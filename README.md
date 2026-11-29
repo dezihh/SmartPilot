@@ -44,9 +44,9 @@ liegen danach nur `compose.yaml`, `.env` und `data/`.
 > Netz. Lokal einschränken mit `127.0.0.1:3000:3000` im Override. Mit
 > `BASE_PATH` liegt die UI unter `/<BASE_PATH>/admin/`.
 
-Der Ablauf im Video (1:03):
+Der Ablauf im Video (0:36):
 
-![Installation in 30 Sekunden](doc/media/basic-setup-preview.gif)
+![Installation in 36 Sekunden](doc/media/basic-setup-preview.gif)
 
 [Alle Demos →](doc/DEMO.md)
 
