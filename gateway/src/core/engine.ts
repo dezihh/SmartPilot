@@ -8,6 +8,9 @@ import {
   getPrompt,
   getSetting,
   getSettingNum,
+  listInstalledPackages,
+  listMcpServers,
+  parseStoredManifest,
   recentAgentTurns,
 } from '../db.js';
 import { chatCompletion, type ChatMessage } from '../llm/client.js';
@@ -497,10 +500,69 @@ function actionNeedsMcp(action: ParsedAction, helpAllow?: string[] | null): bool
 
 const CHAT_ON_RE = /(chat[-\s]?modus|chatmodus|unterhaltung[-\s]?modus|gespraechs?[-\s]?modus|im gespraech bleiben)/i;
 const CHAT_OFF_RE = /(one[-\s]?shot|einzelmodus|alltag[-\s]?modus|beende.*chat|chat[-\s]?beenden|wechsle.*one[-\s]?shot)/i;
-// Issue #34: Versionsfrage deterministisch beantworten (ohne LLM). Bewusst eng
-// gefasst, damit "die Version von Python" nicht die Gateway-Version ausloest.
+// Issue #34: Versionsfrage deterministisch beantworten (ohne LLM). Der
+// Kurzschluss greift nur bei einer echten Selbstfrage oder bei einem eindeutig
+// benannten Subjekt (Paket, MCP-Server); "Welche Version hat Python" bleibt
+// beim Agenten. Reine Praeposition-Formen ("version von X") sind bewusst nicht
+// dabei - sonst faengt die Regel fremde Subjekte ab.
 const VERSION_RE =
-  /\b(?:welche|was für eine|was fuer eine|deine|eure)\s+version\b|\bversion\s+(?:hast du|habt ihr|läuft|laeuft|ist das|von smartpilot|vom gateway)\b|^\s*version\s*\??\s*$/i;
+  /\b(?:deine|eure)\s+version\b|\bversion\s+(?:hast du|habt ihr|läuft|laeuft|ist das)\b|^\s*version\s*\??\s*$/i;
+
+/** Normalisiert Subjektnamen fuer den Vergleich (MQTT-Broker == mqtt broker). */
+function versionSubject(text: string): string {
+  // Satzzeichen zaehlen als Trenner: sonst scheitert "home assistant?" an
+  // der Wortgrenze (Paketname ohne Fragezeichen).
+  return ` ${text.toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').replace(/\s+/g, ' ').trim()} `;
+}
+
+/** Installiertes Paket, dessen id oder Manifest-Name im Satz vorkommt. */
+function packageVersionIn(text: string): { id: string; version: string } | null {
+  const hay = versionSubject(text);
+  const hit = listInstalledPackages()
+    .map((row) => {
+      const manifest = row.manifest ? parseStoredManifest(row.manifest) : null;
+      const names = [row.id, manifest?.name ?? '']
+        .map((n) => (n ? versionSubject(n).trim() : ''))
+        .filter((n) => n.length > 1);
+      return { row, names, longest: Math.max(0, ...names.map((n) => n.length)) };
+    })
+    .filter((e) => e.names.some((n) => hay.includes(` ${n} `) || hay.includes(` ${n}s `)))
+    .sort((a, b) => b.longest - a.longest)[0];
+  return hit ? { id: hit.row.id, version: hit.row.version } : null;
+}
+
+/** MCP-Server, dessen Name im Satz vorkommt (nur wenn "MCP" fällt). */
+function mcpNameIn(text: string): string | null {
+  const hay = versionSubject(text);
+  const hit = listMcpServers(true)
+    .map((s) => ({ name: s.name, norm: versionSubject(s.name).trim() }))
+    .filter((s) => s.norm.length > 1 && hay.includes(` ${s.norm} `))
+    .sort((a, b) => b.norm.length - a.norm.length)[0];
+  return hit ? hit.name : null;
+}
+
+/**
+ * Antwort auf eine Versionsfrage oder null. Reihenfolge: MCP-Server (eigene
+ * Ebene, Version wird nicht erfasst), installiertes Paket, sonst Gateway mit
+ * Paketliste. Fremde Subjekte liefern null und gehen an den Agenten.
+ */
+export function versionAnswer(qLower: string): string | null {
+  if (!/\bversion(en)?\b/.test(qLower)) return null;
+  if (/\bmcp\b/.test(qLower)) {
+    const mcp = mcpNameIn(qLower);
+    if (mcp) return `Die Version des MCP-Servers ${mcp} erfasse ich nicht.`;
+  }
+  const pkg = packageVersionIn(qLower);
+  if (pkg) return `Das SmartPilot-Paket ${pkg.id} ist in Version ${pkg.version} installiert.`;
+  const mcp = mcpNameIn(qLower);
+  if (mcp) return `Die Version des MCP-Servers ${mcp} erfasse ich nicht.`;
+  if (!VERSION_RE.test(qLower)) return null;
+  const pkgs = listInstalledPackages();
+  if (pkgs.length === 0) return `Ich bin SmartPilot, Version ${GATEWAY_VERSION}. Es sind keine Pakete installiert.`;
+  const shown = pkgs.slice(0, 5).map((p) => `${p.id} ${p.version}`).join(', ');
+  const rest = pkgs.length > 5 ? ` und ${pkgs.length - 5} weitere` : '';
+  return `Ich bin SmartPilot, Version ${GATEWAY_VERSION}. Installiert: ${shown}${rest}.`;
+}
 // Issue #4: Antworten auf "Sag ja oder nein." - bewusst eng gefasst, damit
 // "ja, aber ..." nicht versehentlich einen schreibenden Vorgang startet.
 const CONFIRM_YES_RE = /^(ja|jawohl|ja bitte|ja gerne|bestätigen|bestaetigen|ausführen|ausfuehren|mach das|mach es|okay|ok)$/i;
@@ -640,9 +702,10 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
 
   // Issue #34: Versionsfrage ohne LLM beantworten. Nach der Bestaetigungs-
   // Behandlung, damit eine offene Rueckfrage wie jede andere Aeusserung endet.
-  if (VERSION_RE.test(qLower)) {
+  const versionSpeech = versionAnswer(qLower);
+  if (versionSpeech) {
     trace.push({ ts: Date.now(), step: 'version.shortcut' });
-    const response: AssistantResponse = { speech: `Ich bin SmartPilot, Version ${GATEWAY_VERSION}.` };
+    const response: AssistantResponse = { speech: versionSpeech };
     rememberTurn(query.sessionId, query.text, response.speech);
     return finishResult(query, trace, start, response, { route: 'chat' });
   }
