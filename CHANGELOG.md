@@ -10,6 +10,36 @@ Mensch-lesbar, neueste zuerst. Format angelehnt an
 Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 (siehe [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## [0.6.4] – 2026-12-04
+
+### Hinzugefügt
+
+- **Demo-Medien:** `doc/DEMO.md` mit Installationsvideo und GIF-Vorschau;
+  README-Hero und Galerie verlinken die Aufnahme.
+- **Vorab-Kanal für Pakete:** `pkg-next` ist als Pre-Release-Kanal dokumentiert,
+  damit Paketänderungen vor dem Registry-Update testbar sind.
+
+### Geändert
+
+- **Release-Kandidaten:** Ein `vX.Y.Z-rc.N`-Tag erscheint als Pre-Release und
+  bekommt zusätzlich den Image-Tag `:rc`; `latest` bleibt unberührt.
+- **Marke in der Admin-UI:** Die Kopfzeile nutzt den gesetzten Anzeigenamen
+  (`display_title`) statt des festen „VoiceAssist".
+
+### Behoben
+
+- **Versionsfrage:** „Welche Version hat …?" trennt jetzt Gateway, Paket und
+  MCP-Server. Ein Paketname liefert dessen Version, ein MCP-Server die ehrliche
+  Antwort „erfasse ich nicht" (Erfassung offen, Issue #48), fremde Subjekte
+  gehen an den Agenten. Vorher antwortete jede Frage mit der Gateway-Version.
+- **Shell-Kommandos mit inneren Anführungszeichen:** `shell('…')`-Aufrufe werden
+  vollständig extrahiert, auch wenn der Befehl selbst Quotes enthält.
+- **CI:** Der Runtime-Image-Build in `gateway-ci.yml` nutzt die Repo-Wurzel als
+  Kontext (das Dockerfile kopiert `gateway/` und `packages/`).
+- **Audit-Gate:** `ws` (transitiv über `mqtt`) ist per Override auf `^8.23.0`
+  gepinnt — schließt GHSA-37g9-w4hg-h9qr (Memory-DoS über unbegrenzte
+  Pong-Antworten) und hält `npm run audit:gate` grün.
+
 ## [0.6.3] – 2026-11-22
 
 ### Hinzugefügt
@@ -1150,7 +1180,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/dezihh/SmartPilot/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/dezihh/SmartPilot/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/dezihh/SmartPilot/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/dezihh/SmartPilot/compare/v0.6.0...v0.6.1
