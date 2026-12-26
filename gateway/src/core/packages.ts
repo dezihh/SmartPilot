@@ -43,6 +43,13 @@ export interface PackageParam {
   type?: 'text' | 'password' | 'number';
 }
 
+// Parameter mit type "password" gelten immer als Secret - auch ohne
+// explizites secret:true. So bleiben Werte in allen API-Antworten maskiert
+// und landen ohne Token-Freigabe nicht im Klartext-Backup.
+export function isSecretParam(p: Pick<PackageParam, 'secret' | 'type'>): boolean {
+  return p.secret === true || p.type === 'password';
+}
+
 export interface PackageServer {
   name: string;
   transport: 'http' | 'stdio';
@@ -144,6 +151,18 @@ export interface PackageManifest {
    * Sie erzwingen wie shell()/stdio eine Bestaetigung bei der Installation.
    */
   dangerousItems?: string[];
+  /** Paket-Logo als data:image/(svg+xml|png);base64-URI (max. 16.384 Zeichen). */
+  logo?: string;
+}
+
+export const LOGO_MAX_LENGTH = 16384;
+const LOGO_DATA_URI = /^data:image\/(?:svg\+xml|png);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+// Nur eingebettete SVG/PNG-Grafiken sind erlaubt (CSP img-src 'self' data:).
+// Alles andere (externe URLs, relative Pfade, fremde MIME-Typen, zu lang,
+// kein String) wird abgelehnt.
+export function isValidLogo(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= LOGO_MAX_LENGTH && LOGO_DATA_URI.test(value);
 }
 
 // Zahl-fuer-Zahl-Vergleich zweier "x.y.z"-Versionen: <0, 0, >0.
@@ -300,6 +319,7 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
   if (m.license !== undefined && typeof m.license !== 'string') errors.push('license muss ein String sein');
   if (m.minGatewayVersion !== undefined && (typeof m.minGatewayVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(m.minGatewayVersion))) errors.push('minGatewayVersion muss semver (x.y.z) sein');
   if (m.category !== undefined && m.category !== 'driver' && m.category !== 'function' && m.category !== 'mixed') errors.push('category muss driver, function oder mixed sein');
+  if (m.logo !== undefined && !isValidLogo(m.logo)) errors.push('logo muss eine data:image/(svg+xml|png);base64-URI mit max. 16384 Zeichen sein');
   if (m.servers !== undefined) {
     if (!Array.isArray(m.servers)) errors.push('servers muss ein Array sein');
     else {

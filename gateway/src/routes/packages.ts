@@ -11,6 +11,7 @@ import {
   localCollisions,
   packageDiff,
   existingParams,
+  maskInstalledPackageParams,
   getInstalledPackage,
   parseStoredManifest,
   deriveCategory,
@@ -26,13 +27,14 @@ import {
   listActions,
   listFunctions,
   listMcpServers,
+  listHttpConnections,
   listPrompts,
   getDb,
   type PackageManifest,
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
-import { meetsMinVersion, verifyManifestIntegrity } from '../core/packages.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -44,7 +46,7 @@ function manifestView(m: PackageManifest) {
     id: m.id, version: m.version, name: m.name, summary: m.summary,
     description: m.description, requires: m.requires, setupDocs: m.setupDocs, params: m.params ?? [],
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
-    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog,
+    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo,
   };
 }
 
@@ -63,6 +65,10 @@ interface RegistryEntry {
   summary: string;
   version: string;
   category?: 'driver' | 'function' | 'mixed';
+  /** Mindestversion des Gateways (fuer "gesperrt: Gateway zu alt"). */
+  minGatewayVersion?: string;
+  /** Paket-Logo als data:image/(svg+xml|png);base64-URI. */
+  logo?: string;
   /** SHA-256 der Manifest-Datei (seit Index-Format mit Integritaetspruefung). */
   sha256?: string;
 }
@@ -72,6 +78,11 @@ interface RegistryIndex {
 }
 
 let registryCache: { at: number; lang: string; data: RegistryIndex } | null = null;
+
+function forceParam(v: unknown): boolean {
+  const s = String(v ?? '').trim().toLowerCase();
+  return s === '1' || s === 'true';
+}
 
 function registryLanguage(): string {
   const v = (getSetting('registry_language') ?? 'de').trim().toLowerCase();
@@ -127,15 +138,22 @@ async function fetchManifest(id: string): Promise<PackageManifest> {
   }
   const problem = verifyManifestIntegrity(entry, text, parsed.manifest.version);
   if (problem) throw new Error(problem);
+  // Das Logo steht im Registry-Index (nicht im Manifest selbst); fuer
+  // Vorschau und Install wird es hier an das Manifest gereicht.
+  if (!parsed.manifest.logo && entry?.logo && isValidLogo(entry.logo)) {
+    return { ...parsed.manifest, logo: entry.logo };
+  }
   return parsed.manifest;
 }
 
-// Verfuegbare Pakete (Registry).
-packagesRoutes.get('/admin/api/packages/registry', requireAdminAuth, async (_req, res) => {
+// Verfuegbare Pakete (Registry). ?force=1 umgeht den Cache.
+packagesRoutes.get('/admin/api/packages/registry', requireAdminAuth, async (req, res) => {
   try {
-    res.json({ packages: await registryEntries(true) });
+    const packages = await registryEntries(forceParam(req.query.force));
+    res.json({ packages, registryError: null });
   } catch (e) {
-    res.status(400).json({ error: errMsg(e) });
+    const error = errMsg(e);
+    res.status(400).json({ error, registryError: error });
   }
 });
 
@@ -182,7 +200,14 @@ packagesRoutes.post('/admin/api/packages/preview', requireAdminAuth, (req, res) 
 // Install: Registry-Id ODER Offline-Manifest im Body; Parameter per Body.
 packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (req, res) => {
   try {
-    const body = req.body as { manifest?: unknown; params?: Record<string, string>; dangerousAck?: boolean; dryRun?: boolean; decisions?: Record<string, 'take' | 'keep'> };
+    const body = req.body as {
+      manifest?: unknown;
+      params?: Record<string, string>;
+      dangerousAck?: boolean;
+      dryRun?: boolean;
+      decisions?: Record<string, 'take' | 'keep'>;
+      expectedVersion?: string;
+    };
     let manifest: PackageManifest;
     if (body.manifest) {
       const parsed = parseManifest(JSON.stringify(body.manifest));
@@ -193,6 +218,21 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
     }
     if (!meetsMinVersion(GATEWAY_VERSION, manifest.minGatewayVersion)) {
       return res.status(400).json({ error: `Paket ${manifest.id} benoetigt Gateway >= ${manifest.minGatewayVersion} (installiert: ${GATEWAY_VERSION}). Bitte zuerst das Gateway aktualisieren.` });
+    }
+    // Optimistische Sperre: ein Update nur auf die bestaetigte Ausgangsversion.
+    if (body.expectedVersion !== undefined && body.expectedVersion !== null) {
+      const installed = getInstalledPackage(manifest.id);
+      const expected = String(body.expectedVersion);
+      if (!installed) {
+        return res.status(409).json({
+          error: `Paket "${manifest.id}" ist nicht installiert (erwartet war Version ${expected}). Bitte Vorschau neu laden.`,
+        });
+      }
+      if (installed.version !== expected) {
+        return res.status(409).json({
+          error: `Paket "${manifest.id}" ist in Version ${installed.version} installiert, erwartet war Version ${expected}. Bitte Vorschau neu laden.`,
+        });
+      }
     }
     // Reinstall: leere Felder mit den bestehenden Werten (inkl. Secrets)
     // auffuellen -> keine erneute Eingabe noetig. Neuinstallation ohne Wert
@@ -239,25 +279,37 @@ packagesRoutes.post('/admin/api/packages/:id/uninstall', requireAdminAuth, (req,
 });
 
 // Installierte Pakete inkl. Items.
-packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (_req, res) => {
+packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => {
   // Manifest nicht in die Liste aufnehmen (Groesse); Name/Kategorie daraus
   // ableiten, damit die UI Klartext statt technischer IDs zeigt.
-  const installed = listInstalledPackages().map(({ manifest, ...p }) => {
+  const installed = listInstalledPackages().map((row) => {
+    const { manifest, ...p } = row;
     const parsed = manifest ? parseStoredManifest(manifest) : null;
     return {
       ...p,
+      params: maskInstalledPackageParams(row),
       name: parsed?.name ?? p.id,
       category: parsed?.category ?? (parsed ? deriveCategory(parsed) : undefined),
+      logo: parsed?.logo && isValidLogo(parsed.logo) ? parsed.logo : undefined,
       items: listPackageItems(p.id).map((i) => ({ kind: i.kind, name: i.name, hash: i.content_hash })),
     };
   });
   let registry: RegistryEntry[] | null = null;
+  let registryError: string | null = null;
   try {
-    registry = await registryEntries(false);
-  } catch {
+    registry = await registryEntries(forceParam(req.query.force));
+  } catch (e) {
     registry = null;
+    registryError = errMsg(e);
   }
-  res.json({ installed, registry, language: registryLanguage() });
+  // Installierte Pakete ohne eigenes manifest.logo bekommen das Logo des
+  // Registry-Index zur selben ID (Offline-Import/Seed bleibt ohne Feld).
+  const withLogo = installed.map((p) => {
+    if (p.logo) return p;
+    const regLogo = registry?.find((r) => r.id === p.id)?.logo;
+    return regLogo && isValidLogo(regLogo) ? { ...p, logo: regLogo } : p;
+  });
+  res.json({ installed: withLogo, registry, registryError, language: registryLanguage() });
 });
 
 // Lokale Abweichungen eines installierten Pakets (Diff vor dem Reinstall).
@@ -272,7 +324,7 @@ packagesRoutes.get('/admin/api/packages/:id/conflicts', requireAdminAuth, (req, 
 // Vorschau-Diff: welche Items/Felder wuerde ein Install aendern (kein Schreiben).
 packagesRoutes.post('/admin/api/packages/:id/diff', requireAdminAuth, async (req, res) => {
   try {
-    const body = req.body as { manifest?: unknown };
+    const body = req.body as { manifest?: unknown; params?: Record<string, string> };
     let manifest: PackageManifest;
     if (body.manifest) {
       const parsed = parseManifest(JSON.stringify(body.manifest));
@@ -284,7 +336,7 @@ packagesRoutes.post('/admin/api/packages/:id/diff', requireAdminAuth, async (req
     const npmServers = (manifest.servers ?? [])
       .filter((s) => s.transport === 'stdio' && s.npmSpec)
       .map((s) => s.name);
-    res.json({ diffs: packageDiff(manifest), restartRequired: npmServers.length > 0, npmServers });
+    res.json({ diffs: packageDiff(manifest, body.params ?? {}), restartRequired: npmServers.length > 0, npmServers });
   } catch (e) {
     res.status(502).json({ error: `Diff nicht moeglich (${errMsg(e)})` });
   }
@@ -308,7 +360,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
     const safeValues: Record<string, string> = {};
     for (const p of manifest.params ?? []) {
       const v = values[p.key];
-      safeValues[p.key] = p.secret ? (v ? '(gesetzt)' : '') : (v ?? '');
+      safeValues[p.key] = isSecretParam(p) ? (v ? '(gesetzt)' : '') : (v ?? '');
     }
     const danger = manifestDangerous(manifest);
     res.json({
@@ -389,7 +441,10 @@ packagesRoutes.get('/admin/api/backup', requireAdminAuth, (req, res) => {
     })),
     functions: listFunctions(false).map((f) => ({ ...f, enabled: f.enabled ? 1 : 0, parameters: f.parameters ? JSON.stringify(f.parameters) : null })),
     actions: listActions(false),
-    packages: listInstalledPackages(),
+    http_connections: listHttpConnections(false, includeTokens),
+    packages: listInstalledPackages().map((p) =>
+      includeTokens ? p : { ...p, params: maskInstalledPackageParams(p) }
+    ),
     package_items: listAllPackageItems(),
   });
 });
@@ -437,6 +492,23 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
         ).run(s.name as string, (s.url as string) ?? '', (s.auth_token as string | null) ?? null, (s.transport as string) ?? 'http', (s.command as string | null) ?? null, (s.args as string | null) ?? null, (s.env as string | null) ?? null, (s.headers as string | null) ?? null, (s.npm_spec as string | null) ?? null, (s.inventory_prompt as string | null) ?? null, (s.side_effect as string) ?? 'write', (s.enabled as number) ?? 1);
       }
     }
+    if (Array.isArray(backup.http_connections)) {
+      db.prepare('DELETE FROM http_connections').run();
+      for (const c of backup.http_connections as Record<string, unknown>[]) {
+        if (!c.name) continue;
+        db.prepare(
+          'INSERT INTO http_connections (name, base_url, headers, allow_private, timeout_ms, description, enabled) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        ).run(
+          c.name as string,
+          (c.base_url as string | null) ?? '',
+          (c.headers as string | null) ?? null,
+          (c.allow_private as number) ?? 0,
+          (c.timeout_ms as number | null) ?? null,
+          (c.description as string | null) ?? null,
+          (c.enabled as number) ?? 1
+        );
+      }
+    }
     if (Array.isArray(backup.functions)) {
       db.prepare('DELETE FROM tpl_functions').run();
       for (const f of backup.functions as Record<string, unknown>[]) {
@@ -482,7 +554,15 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
       const kind = String(i.kind);
       const name = String(i.name);
       const table =
-        kind === 'server' ? 'mcp_servers' : kind === 'function' ? 'tpl_functions' : kind === 'action' ? 'actions' : null;
+        kind === 'server'
+          ? 'mcp_servers'
+          : kind === 'function'
+            ? 'tpl_functions'
+            : kind === 'action'
+              ? 'actions'
+              : kind === 'httpConnection'
+                ? 'http_connections'
+                : null;
       // row_id zeigt nach dem Restore auf die neu vergebenen IDs; anhand des
       // Namens neu aufloesen statt die alte ID aus der Sicherung zu uebernehmen.
       const rowId = table

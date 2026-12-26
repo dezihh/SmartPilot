@@ -1,5 +1,5 @@
 import { $, api, esc, token, brandTitle } from './lib.js';
-import { loadMaintenance, setTestPackageHandler, getPackageForTest } from './packages.js';
+import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
 import { loadLogs } from './logs.js';
 import { initMonitor, testInMonitor, testPackage, sendTest } from './monitor.js';
 
@@ -743,3 +743,4 @@ setServerContext({ reload: loadBootstrap });
 init();
 initMonitor({ showTab, openFunctionEditor, previewFunction, getBootstrap: () => state.bootstrap, getPackageForTest });
 setTestPackageHandler(testPackage);
+setBootstrapRefreshHandler(loadBootstrap);

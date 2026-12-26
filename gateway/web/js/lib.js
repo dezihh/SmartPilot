@@ -34,3 +34,14 @@ export const $ = (id) => document.getElementById(id);
 // Der Display-Titel ist derselbe Name, den das Echo-Show-Display zeigt.
 export const brandTitle = (settings) => String(settings?.display_title ?? '').trim() || 'SmartPilot';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// Semantischer Versionsvergleich (nur Ziffernteile; robust gegen fehlende Teile).
+export function cmpVersion(a, b) {
+  const pa = String(a ?? '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b ?? '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}

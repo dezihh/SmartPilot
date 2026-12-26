@@ -39,7 +39,7 @@ Jeder Parameter kann die Darstellung steuern:
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `help` | Hilfetext unter dem Feld (optional) |
-| `type` | `text`, `password` oder `number` (optional; `secret: true` wirkt wie `password`) |
+| `type` | `text`, `password` oder `number` (optional; `password` und `secret: true` gelten als Secret) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
 
 Nach dem Install lassen sich die Werte über **Konfigurieren** in der
@@ -61,6 +61,8 @@ packages/
     index.json            Liste der verfuegbaren Pakete dieser Sprache
     <id>/manifest.json    Installations-Manifest
     <id>/README.md        Einrichtungs-/Nutzungsdoku
+    <id>/logo.svg|png     Paket-Logo (optional, im Index als Data-URI)
+    <id>/SOURCE.txt       Herkunft/Lizenz des Logos
 ```
 
 Die aktive Sprache kommt aus dem Gateway-Setting `registry_language`
@@ -101,7 +103,8 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `language` | optional | Sprachkuerzel, Default `de` |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
 | `requires`, `setupDocs` | optional | benoetigte Gegenseite / Einrichtungshinweise |
-| `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**) |
+| `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**; steht im Registry-Index, damit die Paketliste zu alte Gateways vorab markieren kann) |
+| `logo` | optional | Paket-Logo als Data-URI (`data:image/svg+xml;base64,…` oder `data:image/png;base64,…`), max. 16.384 Zeichen; wird fuer den Index aus `logo.svg`/`logo.png` erzeugt |
 | `changelog` | empfohlen | Versionshistorie und Upgrade-Hinweise |
 | `params` | optional | Eingabefelder (Werte ersetzen `${key}` im Manifest) |
 | `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte |
@@ -195,6 +198,21 @@ Verstoesse im Klartext:
 - Param-Key: `a-z`, `0-9`, `_` (1–40) mit `label`.
 - `sideEffect`: nur `read` oder `write`.
 - `language`: z. B. `de`; `minGatewayVersion`: `x.y.z`.
+- `logo`: nur `data:image/svg+xml;base64,…` oder `data:image/png;base64,…`,
+  max. 16.384 Zeichen; externe URLs, relative Pfade, fremde MIME-Typen und
+  Nicht-Strings werden abgelehnt.
+
+## Logos und Marken
+
+Die Paket-Logos liegen als Datei im Paketordner (`logo.svg` oder `logo.png`,
+max. 12 KB) und werden von `scripts/build-registry-index.mjs` deterministisch
+als Data-URI in `packages/<lang>/index.json` geschrieben. Das Manifest selbst
+muss das Feld `logo` nicht tragen; alte Gateways ignorieren es, deshalb ist
+kein `minGatewayVersion` noetig. `SOURCE.txt` nennt Quelle und Lizenz des
+Logos. Die Grafiken zeigen Marken der jeweiligen Hersteller und belegen keine
+Verbindung zu SmartPilot; die Markenrechte liegen beim Hersteller. Offline-
+Import und Seed-Pakete ohne Logo liefern kein Feld — die UI faellt auf einen
+Initialen-Fallback zurueck.
 
 Ein Manifest laesst sich ohne Registry ueber den **Offline-Import** (Admin →
 „Wartung und Pakete") vorab pruefen und installieren — der praktische Weg,
@@ -221,6 +239,13 @@ Install:
 - **Updates**: „Neu installieren" ist ein Upsert. Lokal geaenderte Zeilen
   werden erkannt und pro Element zum Entscheiden angezeigt
   („Paket-Version uebernehmen" / „lokale Aenderung behalten" / abbrechen).
+  Die Vorschau zeigt auch, welche Items das neue Manifest nicht mehr enthaelt
+  (`removed`) und ob ein lokal geloeschtes Item wiederhergestellt wird
+  (`restored`). Beim Update werden verwaiste Items entfernt, wenn sie
+  unveraendert sind; lokal geaenderte bleiben ebenso erhalten wie Items, die
+  andere Pakete noch nutzen (Allowlist, Funktionsreferenzen, HTTP-Verbindungen).
+  Ein Update kann per `expectedVersion` an die bestaetigte Ausgangsversion
+  gebunden werden (Abweichung -> HTTP 409).
 
 ## Eigene Pakete beitragen
 
@@ -238,7 +263,8 @@ eigenen Paket eines davon nebenbei lesen: `autobahn` als schlankes Beispiel
 - **README-Struktur**: „Was es braucht (Gegenseite)“ → „Parameter beim
   Install“ → „Nach der Installation“ (mit Pruefschritt).
 - **Meta pflegen**: `author`, `license`, `changelog`; bei Shell- oder
-  HTTP-Nutzung ist das ohnehin Teil des Vertrauensmodells.
+  HTTP-Nutzung ist das ohnehin Teil des Vertrauensmodells. Optional ein
+  Paket-Logo (`logo.svg`/`logo.png` + `SOURCE.txt`) mitliefern.
 
 Beitrag per Issue oder Pull Request gegen `packages/de/<id>/` — inklusive
 Eintrag in `packages/de/index.json`.

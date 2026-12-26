@@ -1,0 +1,5 @@
+Paket: aufgabenliste
+Quelle: https://cdn.simpleicons.org/homeassistant
+Datei: logo.svg
+Hinweis: Marke des jeweiligen Herstellers, keine Verbindung zu SmartPilot.
+Lizenz: Simple Icons (CC0-1.0), Markenrechte beim Hersteller (Home Assistant / Nabu Casa); Paket ist eine Home-Assistant-Erweiterung

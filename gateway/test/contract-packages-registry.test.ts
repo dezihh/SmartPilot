@@ -13,6 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   deriveCategory,
+  isValidLogo,
   manifestDangerous,
   meetsMinVersion,
   sha256Hex,
@@ -33,6 +34,8 @@ interface RegistryEntry {
   summary: string;
   version: string;
   category?: string;
+  minGatewayVersion?: string;
+  logo?: string;
   sha256?: string;
 }
 
@@ -128,11 +131,39 @@ t('index.json passt zu den Manifesten', () => {
         deriveCategory(actual),
         `${entry.id}: category im Index passt nicht zum Manifest`,
       );
+      assert.equal(
+        entry.minGatewayVersion,
+        actual.minGatewayVersion,
+        `${entry.id}: minGatewayVersion im Index passt nicht zum Manifest`,
+      );
+      // Das Logo wird aus logo.svg|png im Paketordner erzeugt; die Datei
+      // selbst muss nicht im Manifest stehen.
+      const shipped = manifests.find((m) => m.id === entry.id)!;
+      const pkgDir = join(ROOT, lang, entry.id);
+      const logoFile = [join(pkgDir, 'logo.svg'), join(pkgDir, 'logo.png')].find((p) => existsSync(p));
+      if (logoFile) {
+        const mime = logoFile.endsWith('.svg') ? 'svg+xml' : 'png';
+        const expected = `data:image/${mime};base64,${readFileSync(logoFile).toString('base64')}`;
+        assert.equal(entry.logo, expected, `${entry.id}: logo im Index passt nicht zur Logo-Datei`);
+        assert.equal(isValidLogo(entry.logo), true, `${entry.id}: logo im Index ist kein gueltiger Data-URI`);
+        assert.ok(existsSync(join(pkgDir, 'SOURCE.txt')), `${entry.id}: SOURCE.txt fehlt zum Logo`);
+      } else {
+        assert.equal(entry.logo, undefined, `${entry.id}: logo im Index ohne Logo-Datei`);
+      }
       // Der Hash bezieht sich auf die Datei-Bytes; das Gateway laedt genau
       // diese Datei und vergleicht sie mit dem Index.
-      const shipped = manifests.find((m) => m.id === entry.id)!;
       assert.equal(sha256Hex(readFileSync(shipped.file, 'utf8')), entry.sha256, `${entry.id}: sha256 im Index passt nicht zur Datei`);
     }
+  }
+});
+
+t('jedes ausgelieferte Paket hat ein Logo mit Quellenangabe', () => {
+  for (const s of ALL) {
+    const dir = join(ROOT, s.lang, s.id);
+    const logoFile = [join(dir, 'logo.svg'), join(dir, 'logo.png')].find((p) => existsSync(p));
+    assert.ok(logoFile, `${s.lang}/${s.id}: logo.svg oder logo.png fehlt`);
+    assert.ok(existsSync(join(dir, 'SOURCE.txt')), `${s.lang}/${s.id}: SOURCE.txt fehlt`);
+    assert.ok(statSync(logoFile).size <= 12 * 1024, `${s.lang}/${s.id}: Logo groesser als 12 KB`);
   }
 });
 

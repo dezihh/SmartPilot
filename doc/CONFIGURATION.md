@@ -189,8 +189,9 @@ und ein ausreichend großes Ausgabe-Budget.
 
 ## Installierte Pakete
 
-Installierte Pakete zeigen ihre Parameter unter **Wartung → Installierte
-Pakete → Konfigurieren**. Die Ansicht wird aus dem Manifest abgeleitet
+Installierte Pakete zeigen ihre Parameter unter **Wartung und Pakete →
+installierte Paket-Kachel anklicken → Konfiguration**. Die Ansicht wird aus
+dem Manifest abgeleitet
 (`label`, `help`, `type`, `required`, `secret`) — es gibt keine
 paketspezifische Oberfläche. Speichern ändert nur die Parameter: Version,
 Quelle und Installationszeitpunkt bleiben unverändert
