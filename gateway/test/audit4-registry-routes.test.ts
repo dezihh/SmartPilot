@@ -13,6 +13,7 @@ process.env.LLM_MODEL = 'test-model';
 
 const { tmpDb } = await import('./_tmpdb.js');
 const { initDb, closeDb } = await import('../src/db/schema.js');
+const { setSetting, deleteSetting } = await import('../src/db/settings.js');
 const { createApp } = await import('../src/app.js');
 
 closeDb();
@@ -157,4 +158,73 @@ test('Install: Dry-Run liefert einen Bericht', async () => {
 
 test('Uninstall: unbekanntes Paket wird als 400 gemeldet', async () => {
   assert.equal((await call('POST', '/admin/api/packages/nie-installiert/uninstall')).status, 400);
+});
+
+test('Registry-Status: registryError bei Fehler, ?force=1 umgeht den Cache', async () => {
+  setSetting('registry_language', 'it');
+  try {
+    const INDEX_A = JSON.stringify({
+      registryVersion: 1,
+      packages: [{ id: 'pkg-a', name: 'A', summary: 'S', version: '1.0.0', minGatewayVersion: '0.6.0' }],
+    });
+    const INDEX_B = JSON.stringify({
+      registryVersion: 1,
+      packages: [{ id: 'pkg-b', name: 'B', summary: 'S', version: '1.0.0' }],
+    });
+    stubFetch(() => fakeResponse(200, INDEX_A));
+    const first = await call('GET', '/admin/api/packages');
+    assert.equal(first.status, 200);
+    const firstJson = first.json as {
+      registry: { id: string; minGatewayVersion?: string }[] | null;
+      registryError: string | null;
+    };
+    assert.equal(firstJson.registryError, null);
+    assert.equal(firstJson.registry?.[0]?.id, 'pkg-a');
+    assert.equal(firstJson.registry?.[0]?.minGatewayVersion, '0.6.0');
+
+    // Ohne force kommt der gecachte Index.
+    stubFetch(() => fakeResponse(200, INDEX_B));
+    const cached = await call('GET', '/admin/api/packages');
+    assert.equal((cached.json as { registry: { id: string }[] | null }).registry?.[0]?.id, 'pkg-a');
+
+    // force=1 laedt neu.
+    const forced = await call('GET', '/admin/api/packages?force=1');
+    assert.equal((forced.json as { registry: { id: string }[] | null }).registry?.[0]?.id, 'pkg-b');
+
+    // Fehler: registryError statt stillem null, Fehlschlag wird nicht gecacht.
+    stubFetch(() => fakeResponse(500, ''));
+    const failed = await call('GET', '/admin/api/packages?force=1');
+    assert.equal(failed.status, 200);
+    const failedJson = failed.json as { registry: unknown; registryError: string | null };
+    assert.equal(failedJson.registry, null);
+    assert.match(String(failedJson.registryError), /HTTP 500/);
+    const afterFail = await call('GET', '/admin/api/packages');
+    const afterJson = afterFail.json as { registry: { id: string }[] | null; registryError: string | null };
+    assert.equal(afterJson.registry?.[0]?.id, 'pkg-b');
+    assert.equal(afterJson.registryError, null);
+  } finally {
+    deleteSetting('registry_language');
+  }
+});
+
+test('Registry-Route: ?force=1 umgeht den Cache', async () => {
+  setSetting('registry_language', 'pt');
+  try {
+    const index = (id: string): string =>
+      JSON.stringify({
+        registryVersion: 1,
+        packages: [{ id, name: id, summary: 'S', version: '1.0.0' }],
+      });
+    stubFetch(() => fakeResponse(200, index('first')));
+    const first = await call('GET', '/admin/api/packages/registry');
+    assert.equal(first.status, 200);
+    assert.equal((first.json as { packages: { id: string }[] }).packages[0]?.id, 'first');
+    stubFetch(() => fakeResponse(200, index('second')));
+    const cached = await call('GET', '/admin/api/packages/registry');
+    assert.equal((cached.json as { packages: { id: string }[] }).packages[0]?.id, 'first');
+    const forced = await call('GET', '/admin/api/packages/registry?force=1');
+    assert.equal((forced.json as { packages: { id: string }[] }).packages[0]?.id, 'second');
+  } finally {
+    deleteSetting('registry_language');
+  }
 });

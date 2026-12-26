@@ -65,6 +65,8 @@ interface RegistryEntry {
   summary: string;
   version: string;
   category?: 'driver' | 'function' | 'mixed';
+  /** Mindestversion des Gateways (fuer "gesperrt: Gateway zu alt"). */
+  minGatewayVersion?: string;
   /** SHA-256 der Manifest-Datei (seit Index-Format mit Integritaetspruefung). */
   sha256?: string;
 }
@@ -74,6 +76,11 @@ interface RegistryIndex {
 }
 
 let registryCache: { at: number; lang: string; data: RegistryIndex } | null = null;
+
+function forceParam(v: unknown): boolean {
+  const s = String(v ?? '').trim().toLowerCase();
+  return s === '1' || s === 'true';
+}
 
 function registryLanguage(): string {
   const v = (getSetting('registry_language') ?? 'de').trim().toLowerCase();
@@ -132,12 +139,14 @@ async function fetchManifest(id: string): Promise<PackageManifest> {
   return parsed.manifest;
 }
 
-// Verfuegbare Pakete (Registry).
-packagesRoutes.get('/admin/api/packages/registry', requireAdminAuth, async (_req, res) => {
+// Verfuegbare Pakete (Registry). ?force=1 umgeht den Cache.
+packagesRoutes.get('/admin/api/packages/registry', requireAdminAuth, async (req, res) => {
   try {
-    res.json({ packages: await registryEntries(true) });
+    const packages = await registryEntries(forceParam(req.query.force));
+    res.json({ packages, registryError: null });
   } catch (e) {
-    res.status(400).json({ error: errMsg(e) });
+    const error = errMsg(e);
+    res.status(400).json({ error, registryError: error });
   }
 });
 
@@ -184,7 +193,14 @@ packagesRoutes.post('/admin/api/packages/preview', requireAdminAuth, (req, res) 
 // Install: Registry-Id ODER Offline-Manifest im Body; Parameter per Body.
 packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (req, res) => {
   try {
-    const body = req.body as { manifest?: unknown; params?: Record<string, string>; dangerousAck?: boolean; dryRun?: boolean; decisions?: Record<string, 'take' | 'keep'> };
+    const body = req.body as {
+      manifest?: unknown;
+      params?: Record<string, string>;
+      dangerousAck?: boolean;
+      dryRun?: boolean;
+      decisions?: Record<string, 'take' | 'keep'>;
+      expectedVersion?: string;
+    };
     let manifest: PackageManifest;
     if (body.manifest) {
       const parsed = parseManifest(JSON.stringify(body.manifest));
@@ -195,6 +211,21 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
     }
     if (!meetsMinVersion(GATEWAY_VERSION, manifest.minGatewayVersion)) {
       return res.status(400).json({ error: `Paket ${manifest.id} benoetigt Gateway >= ${manifest.minGatewayVersion} (installiert: ${GATEWAY_VERSION}). Bitte zuerst das Gateway aktualisieren.` });
+    }
+    // Optimistische Sperre: ein Update nur auf die bestaetigte Ausgangsversion.
+    if (body.expectedVersion !== undefined && body.expectedVersion !== null) {
+      const installed = getInstalledPackage(manifest.id);
+      const expected = String(body.expectedVersion);
+      if (!installed) {
+        return res.status(409).json({
+          error: `Paket "${manifest.id}" ist nicht installiert (erwartet war Version ${expected}). Bitte Vorschau neu laden.`,
+        });
+      }
+      if (installed.version !== expected) {
+        return res.status(409).json({
+          error: `Paket "${manifest.id}" ist in Version ${installed.version} installiert, erwartet war Version ${expected}. Bitte Vorschau neu laden.`,
+        });
+      }
     }
     // Reinstall: leere Felder mit den bestehenden Werten (inkl. Secrets)
     // auffuellen -> keine erneute Eingabe noetig. Neuinstallation ohne Wert
@@ -241,7 +272,7 @@ packagesRoutes.post('/admin/api/packages/:id/uninstall', requireAdminAuth, (req,
 });
 
 // Installierte Pakete inkl. Items.
-packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (_req, res) => {
+packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => {
   // Manifest nicht in die Liste aufnehmen (Groesse); Name/Kategorie daraus
   // ableiten, damit die UI Klartext statt technischer IDs zeigt.
   const installed = listInstalledPackages().map((row) => {
@@ -256,12 +287,14 @@ packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (_req, res) =>
     };
   });
   let registry: RegistryEntry[] | null = null;
+  let registryError: string | null = null;
   try {
-    registry = await registryEntries(false);
-  } catch {
+    registry = await registryEntries(forceParam(req.query.force));
+  } catch (e) {
     registry = null;
+    registryError = errMsg(e);
   }
-  res.json({ installed, registry, language: registryLanguage() });
+  res.json({ installed, registry, registryError, language: registryLanguage() });
 });
 
 // Lokale Abweichungen eines installierten Pakets (Diff vor dem Reinstall).
@@ -276,7 +309,7 @@ packagesRoutes.get('/admin/api/packages/:id/conflicts', requireAdminAuth, (req, 
 // Vorschau-Diff: welche Items/Felder wuerde ein Install aendern (kein Schreiben).
 packagesRoutes.post('/admin/api/packages/:id/diff', requireAdminAuth, async (req, res) => {
   try {
-    const body = req.body as { manifest?: unknown };
+    const body = req.body as { manifest?: unknown; params?: Record<string, string> };
     let manifest: PackageManifest;
     if (body.manifest) {
       const parsed = parseManifest(JSON.stringify(body.manifest));
@@ -288,7 +321,7 @@ packagesRoutes.post('/admin/api/packages/:id/diff', requireAdminAuth, async (req
     const npmServers = (manifest.servers ?? [])
       .filter((s) => s.transport === 'stdio' && s.npmSpec)
       .map((s) => s.name);
-    res.json({ diffs: packageDiff(manifest), restartRequired: npmServers.length > 0, npmServers });
+    res.json({ diffs: packageDiff(manifest, body.params ?? {}), restartRequired: npmServers.length > 0, npmServers });
   } catch (e) {
     res.status(502).json({ error: `Diff nicht moeglich (${errMsg(e)})` });
   }

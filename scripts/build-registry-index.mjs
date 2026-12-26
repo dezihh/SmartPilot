@@ -65,12 +65,17 @@ function buildIndex(lang) {
       console.error(`Manifest ${lang}/${id} fehlt name/summary/version`);
       process.exit(1);
     }
+    if (m.minGatewayVersion !== undefined && !/^\d+\.\d+\.\d+$/.test(m.minGatewayVersion)) {
+      console.error(`Manifest ${lang}/${id}: minGatewayVersion muss semver (x.y.z) sein`);
+      process.exit(1);
+    }
     return {
       id: m.id,
       name: m.name,
       summary: m.summary,
       version: m.version,
       category: m.category ?? deriveCategory(m),
+      ...(m.minGatewayVersion ? { minGatewayVersion: m.minGatewayVersion } : {}),
       // Hash der Datei-Bytes: das Gateway lehnt ein Manifest ab, das nicht
       // exakt zu diesem Index-Eintrag passt (Schutz vor nachtraeglich
       // getauschten Inhalten und vor halb aktualisierten Registries).

@@ -140,6 +140,14 @@ export interface PackageReport {
   conflicts: string[];
   /** Items, die auf Wunsch lokal behalten wurden (Install-Entscheidung 'keep'). */
   kept: string[];
+  /** Verwaiste Items, die aus dem neuen Manifest entfernt und geloescht wurden. */
+  removed: string[];
+  /** Verwaiste Items, die wegen lokaler Aenderung erhalten blieben. */
+  keptLocal: string[];
+  /** Verwaiste Items, die andere Pakete noch nutzen und deshalb blieben. */
+  keptShared: string[];
+  /** Lokal geloeschte Paket-Items, die wiederhergestellt wurden. */
+  restored: string[];
   dangerous: boolean;
   dangerousItems: string[];
   infoItems: string[];
@@ -158,11 +166,25 @@ export interface DiffItem {
   key: string;
   kind: string;
   name: string;
-  status: 'new' | 'changed' | 'unchanged' | 'conflict';
+  status: 'new' | 'changed' | 'unchanged' | 'conflict' | 'removed' | 'restored';
   fields: DiffField[];
 }
 
 class DryRunSignal extends Error {}
+
+// Aktueller DB-Inhalt eines Paket-Items (null, wenn die Zeile fehlt).
+function currentItemContent(kind: string, name: string): unknown {
+  if (kind === 'server') return serverRowContent(name);
+  if (kind === 'function') return functionRowContent(name);
+  if (kind === 'action') return actionRowContent(name);
+  if (kind === 'httpConnection') return httpConnectionRowContent(name);
+  if (kind === 'index') {
+    const raw = getSetting(name);
+    if (raw === undefined) return null;
+    try { return JSON.parse(raw); } catch { return raw; }
+  }
+  return null;
+}
 
 // Items mit lokaler Abweichung: der aktuelle DB-Stand (Server/Funktion/Index)
 // weicht vom zuletzt vom Paket gesetzten Inhalt (package_items.content_hash) ab.
@@ -171,17 +193,7 @@ export function conflictItems(packageId: string): string[] {
   const conflicts: string[] = [];
   for (const item of listPackageItems(packageId)) {
     if (item.kind === 'allowTools') continue;
-    let content: unknown = null;
-    if (item.kind === 'server') content = serverRowContent(item.name);
-    else if (item.kind === 'function') content = functionRowContent(item.name);
-    else if (item.kind === 'action') content = actionRowContent(item.name);
-    else if (item.kind === 'httpConnection') content = httpConnectionRowContent(item.name);
-    else if (item.kind === 'index') {
-      const raw = getSetting(item.name);
-      if (raw !== undefined) {
-        try { content = JSON.parse(raw); } catch { content = raw; }
-      }
-    } else continue;
+    const content = currentItemContent(item.kind, item.name);
     if (content === null) continue; // Zeile fehlt -> wird neu angelegt, kein Konflikt
     if (hashContent(item.kind, item.name, content) !== item.content_hash) conflicts.push(`${item.kind}:${item.name}`);
   }
@@ -226,9 +238,36 @@ function isParamDependent(v: unknown): boolean {
   return typeof v === 'string' && v.includes('${');
 }
 
-// Feld-Diff Ziel (Manifest) vs aktueller DB-Stand. Felder mit ${...} werden
-// uebersprungen (Wert kommt erst aus den Parametern); Secrets werden maskiert.
-function diffFields(target: Record<string, unknown>, current: Record<string, unknown>): DiffField[] {
+// Secret-Werte (auch JSON-escaped) fuer die Diff-Anzeige unkenntlich machen.
+function secretNeedles(values: string[]): string[] {
+  const out = new Set<string>();
+  for (const v of values) {
+    if (!v) continue;
+    out.add(v);
+    const escaped = JSON.stringify(v).slice(1, -1);
+    if (escaped) out.add(escaped);
+  }
+  return [...out].sort((a, b) => b.length - a.length);
+}
+function maskSecrets(v: unknown, secrets: string[]): unknown {
+  if (!secrets.length) return v;
+  if (typeof v === 'string') {
+    let out = v;
+    for (const s of secrets) out = out.split(s).join('***');
+    return out;
+  }
+  if (Array.isArray(v)) return v.map((x) => maskSecrets(x, secrets));
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>).map(([k, val]) => [k, maskSecrets(val, secrets)])
+    );
+  }
+  return v;
+}
+
+// Feld-Diff Ziel (bereits substituiertes Manifest) vs aktueller DB-Stand.
+// Secrets werden maskiert; Platzhalter sind zu diesem Zeitpunkt aufgeloest.
+function diffFields(target: Record<string, unknown>, current: Record<string, unknown>, secrets: string[] = []): DiffField[] {
   const out: DiffField[] = [];
   for (const field of Object.keys(target)) {
     const to = target[field];
@@ -240,38 +279,110 @@ function diffFields(target: Record<string, unknown>, current: Record<string, unk
       continue;
     }
     const mask = MASKED_DIFF_FIELDS.has(field);
-    out.push({ field, from: mask && from != null ? '***' : from, to: mask && to != null ? '***' : to });
+    out.push({
+      field,
+      from: mask && from != null ? '***' : maskSecrets(from, secrets),
+      to: mask && to != null ? '***' : maskSecrets(to, secrets),
+    });
   }
   return out;
 }
 
-// Vorschau (kein Schreiben): je Item Status + geaenderte Felder.
-export function packageDiff(m: PackageManifest): DiffItem[] {
+// Vorschau (kein Schreiben): je Item Status + geaenderte Felder. Parameter
+// (bestehende + neue) loesen ${...}-Platzhalter auf, damit echte Aenderungen
+// sichtbar sind; Secrets bleiben maskiert.
+export function packageDiff(m: PackageManifest, values: Record<string, string> = {}): DiffItem[] {
+  const existing = existingParams(m.id, m);
+  const params: Record<string, string> = {};
+  for (const p of m.params ?? []) {
+    const provided = values[p.key];
+    const prev = existing[p.key];
+    if (provided != null && String(provided).trim() !== '') params[p.key] = String(provided);
+    else if (prev != null && prev !== '') params[p.key] = prev;
+    else if (p.default !== undefined) params[p.key] = p.default;
+    else params[p.key] = prev ?? '';
+  }
+  for (const [k, v] of Object.entries(values)) if (params[k] === undefined) params[k] = String(v);
+  let applied: PackageManifest = m;
+  try {
+    applied = substituteManifest(m, params);
+  } catch {
+    // Fehlende Platzhalter: Vorschau bleibt roh (diffFields ueberspringt ${...}).
+  }
+  const secretValues: string[] = [];
+  for (const p of m.params ?? []) {
+    if (!isSecretParam(p)) continue;
+    for (const v of [params[p.key], values[p.key], existing[p.key]]) {
+      if (typeof v === 'string' && v) secretValues.push(v);
+    }
+  }
+  // Auch Secrets aus dem frueheren Manifest maskieren (falls der Parameter
+  // im neuen Manifest umbenannt/entfernt wurde).
+  const storedPkg = getInstalledPackage(m.id);
+  const oldManifest = storedPkg?.manifest ? parseStoredManifest(storedPkg.manifest) : null;
+  if (oldManifest) {
+    const oldValues = existingParams(m.id, oldManifest);
+    for (const p of oldManifest.params ?? []) {
+      if (!isSecretParam(p)) continue;
+      const v = oldValues[p.key];
+      if (typeof v === 'string' && v) secretValues.push(v);
+    }
+  }
+  const secrets = secretNeedles(secretValues);
+
   const conflicts = new Set(conflictItems(m.id));
+  const oldItems = listPackageItems(m.id);
+  const ownedKeys = new Set(oldItems.map((i) => `${i.kind}:${i.name}`));
+  const presentKeys = new Set<string>();
   const out: DiffItem[] = [];
   const add = (kind: 'server' | 'function' | 'action' | 'httpConnection', name: string, target: Record<string, unknown>, current: Record<string, unknown> | null): void => {
     const key = `${kind}:${name}`;
+    presentKeys.add(key);
     if (current == null) {
-      out.push({ key, kind, name, status: 'new', fields: diffFields(target, {}) });
+      out.push({ key, kind, name, status: ownedKeys.has(key) ? 'restored' : 'new', fields: diffFields(target, {}, secrets) });
       return;
     }
-    const fields = diffFields(target, current);
+    const fields = diffFields(target, current, secrets);
     const status: DiffItem['status'] = conflicts.has(key) ? 'conflict' : fields.length ? 'changed' : 'unchanged';
     out.push({ key, kind, name, status, fields });
   };
-  for (const s of m.servers ?? []) add('server', s.name, serverContent(s), serverRowContent(s.name));
-  for (const c of m.httpConnections ?? []) add('httpConnection', c.name, httpConnectionContent(c), httpConnectionRowContent(c.name));
-  for (const f of m.functions ?? []) add('function', f.name, functionContent(f), functionRowContent(f.name));
-  for (const a of m.actions ?? []) add('action', a.name, actionContent(a), actionRowContent(a.name));
-  for (const ix of m.indexes ?? []) {
+  for (const s of applied.servers ?? []) add('server', s.name, serverContent(s), serverRowContent(s.name));
+  for (const c of applied.httpConnections ?? []) add('httpConnection', c.name, httpConnectionContent(c), httpConnectionRowContent(c.name));
+  for (const f of applied.functions ?? []) add('function', f.name, functionContent(f), functionRowContent(f.name));
+  for (const a of applied.actions ?? []) add('action', a.name, actionContent(a), actionRowContent(a.name));
+  for (const ix of applied.indexes ?? []) {
     const key = ix.key ? `entity_index_${ix.key}` : 'entity_index';
+    const itemKey = `index:${key}`;
+    presentKeys.add(itemKey);
     const stored = getSetting(key);
     let current: unknown = null;
     if (stored !== undefined) {
       try { current = JSON.parse(stored); } catch { current = stored; }
     }
-    const status: DiffItem['status'] = current == null ? 'new' : JSON.stringify(ix.config) === JSON.stringify(current) ? 'unchanged' : 'changed';
-    out.push({ key: `index:${key}`, kind: 'index', name: key, status, fields: [] });
+    const currentObj =
+      current && typeof current === 'object' && !Array.isArray(current) ? (current as Record<string, unknown>) : null;
+    const fields = currentObj ? diffFields(ix.config, currentObj, secrets) : [];
+    const status: DiffItem['status'] =
+      current == null
+        ? ownedKeys.has(itemKey)
+          ? 'restored'
+          : 'new'
+        : conflicts.has(itemKey)
+          ? 'conflict'
+          : JSON.stringify(ix.config) === JSON.stringify(current)
+            ? 'unchanged'
+            : 'changed';
+    out.push({ key: itemKey, kind: 'index', name: key, status, fields });
+  }
+  if (applied.allowTools?.length) presentKeys.add(`allowTools:${applied.allowTools.join(',')}`);
+  // Items aus dem installierten Manifest/Provenienz, die das neue Manifest
+  // nicht mehr enthaelt.
+  for (const item of oldItems) {
+    const key = `${item.kind}:${item.name}`;
+    if (presentKeys.has(key)) continue;
+    // Allowlist wird beim Install vereinigt; nur ohne neue Allowlist entfernt.
+    if (item.kind === 'allowTools' && applied.allowTools?.length) continue;
+    out.push({ key, kind: item.kind, name: item.name, status: 'removed', fields: [] });
   }
   return out;
 }
@@ -463,6 +574,152 @@ export function healthToolForServer(serverName: string): string | undefined {
   return manifest?.servers?.find((s) => s.name === serverName)?.healthTool;
 }
 
+interface OrphanPlan {
+  kind: string;
+  name: string;
+  mode: 'delete' | 'keep-local' | 'keep-shared';
+  removeTools: string[];
+  keepTools: string[];
+  rowMissing: boolean;
+}
+
+// Verwaiste Items (im alten Manifest/Provenienz, im neuen nicht mehr): Plan,
+// welche DB-Zeilen geloescht, lokal geaendert behalten oder weil von anderen
+// Paketen genutzt behalten werden. allowTools wird nur um nicht mehr benoetigte
+// Tools bereinigt (andere Pakete behalten ihre Tools).
+function planOrphans(packageId: string, applied: PackageManifest): { oldItems: PackageItemRow[]; plans: OrphanPlan[] } {
+  const oldItems = listPackageItems(packageId);
+  const presentKeys = new Set<string>();
+  for (const s of applied.servers ?? []) presentKeys.add(`server:${s.name}`);
+  for (const c of applied.httpConnections ?? []) presentKeys.add(`httpConnection:${c.name}`);
+  for (const f of applied.functions ?? []) presentKeys.add(`function:${f.name}`);
+  for (const a of applied.actions ?? []) presentKeys.add(`action:${a.name}`);
+  for (const ix of applied.indexes ?? []) {
+    const key = ix.key ? `entity_index_${ix.key}` : 'entity_index';
+    presentKeys.add(`index:${key}`);
+  }
+  if (applied.allowTools?.length) presentKeys.add(`allowTools:${applied.allowTools.join(',')}`);
+  const otherItems = listAllPackageItems().filter((i) => i.package_id !== packageId);
+  const otherKeys = new Set(otherItems.map((i) => `${i.kind}:${i.name}`));
+  const toolsOthersNeed = new Set<string>();
+  for (const item of otherItems) {
+    if (item.kind !== 'allowTools') continue;
+    for (const raw of item.name.split(',')) {
+      const tool = raw.trim();
+      if (tool) toolsOthersNeed.add(tool);
+    }
+  }
+  const candidates = oldItems.filter((i) => !presentKeys.has(`${i.kind}:${i.name}`));
+  const plans: OrphanPlan[] = [];
+  const decideSimple = (item: PackageItemRow, usedByOthers: boolean): void => {
+    const content = currentItemContent(item.kind, item.name);
+    if (content === null) {
+      plans.push({ kind: item.kind, name: item.name, mode: 'delete', removeTools: [], keepTools: [], rowMissing: true });
+      return;
+    }
+    if (hashContent(item.kind, item.name, content) !== item.content_hash) {
+      plans.push({ kind: item.kind, name: item.name, mode: 'keep-local', removeTools: [], keepTools: [], rowMissing: false });
+      return;
+    }
+    plans.push({
+      kind: item.kind,
+      name: item.name,
+      mode: usedByOthers ? 'keep-shared' : 'delete',
+      removeTools: [],
+      keepTools: [],
+      rowMissing: false,
+    });
+  };
+
+  // 1. allowTools + Aktionen (Aktionen werden von keiner Referenz geprueft).
+  for (const item of candidates) {
+    if (item.kind === 'allowTools') {
+      const newTools = new Set(applied.allowTools ?? []);
+      const removeTools: string[] = [];
+      const keepTools: string[] = [];
+      for (const raw of item.name.split(',')) {
+        const tool = raw.trim();
+        if (!tool || newTools.has(tool)) continue;
+        if (toolsOthersNeed.has(tool)) keepTools.push(tool);
+        else removeTools.push(tool);
+      }
+      plans.push({ kind: item.kind, name: item.name, mode: 'delete', removeTools, keepTools, rowMissing: false });
+    } else if (item.kind === 'action') {
+      decideSimple(item, otherKeys.has(`action:${item.name}`));
+    }
+  }
+  const deletedActionNames = new Set(
+    plans.filter((p) => p.kind === 'action' && p.mode === 'delete' && !p.rowMissing).map((p) => p.name)
+  );
+
+  // 2. Funktionen: Referenzen aus verbleibenden oder neuen Aktionen/Allowlists.
+  const actionRows = getDb()
+    .prepare('SELECT name, function_ref, tools FROM actions')
+    .all() as { name: string; function_ref: string | null; tools: string | null }[];
+  const remainingActions = actionRows.filter((a) => !deletedActionNames.has(a.name));
+  const toolsListHas = (raw: string | null | undefined, tool: string): boolean => {
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed) && parsed.includes(tool);
+    } catch {
+      return false;
+    }
+  };
+  const functionReferenced = (name: string): boolean => {
+    const tool = `fn_${name}`;
+    if (toolsOthersNeed.has(tool) || (applied.allowTools ?? []).includes(tool)) return true;
+    for (const a of remainingActions) {
+      if (a.function_ref === name || toolsListHas(a.tools, tool)) return true;
+    }
+    for (const a of applied.actions ?? []) {
+      if (a.function_ref === name || (a.tools ?? []).includes(tool)) return true;
+    }
+    return false;
+  };
+  for (const item of candidates) {
+    if (item.kind !== 'function') continue;
+    decideSimple(item, otherKeys.has(`function:${item.name}`) || functionReferenced(item.name));
+  }
+  const deletedFunctionNames = new Set(
+    plans.filter((p) => p.kind === 'function' && p.mode === 'delete' && !p.rowMissing).map((p) => p.name)
+  );
+
+  // 3. HTTP-Verbindungen: Referenzen ueber http.request('<name>', ...).
+  const functionRows = getDb()
+    .prepare('SELECT name, template FROM tpl_functions')
+    .all() as { name: string; template: string | null }[];
+  const remainingFunctionTemplates = functionRows.filter((f) => !deletedFunctionNames.has(f.name));
+  const actionTemplates = getDb()
+    .prepare('SELECT name, template FROM actions')
+    .all() as { name: string; template: string | null }[];
+  const remainingActionTemplates = actionTemplates.filter((a) => !deletedActionNames.has(a.name));
+  const connectionReferenced = (name: string): boolean => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`http\\.request\\(\\s*['"]${escaped}['"]`);
+    if (remainingFunctionTemplates.some((f) => f.template && re.test(f.template))) return true;
+    if (remainingActionTemplates.some((a) => a.template && re.test(a.template))) return true;
+    if ((applied.functions ?? []).some((f) => re.test(f.template))) return true;
+    if ((applied.actions ?? []).some((a) => a.template && re.test(a.template))) return true;
+    return false;
+  };
+  for (const item of candidates) {
+    if (item.kind !== 'httpConnection') continue;
+    decideSimple(item, otherKeys.has(`httpConnection:${item.name}`) || connectionReferenced(item.name));
+  }
+
+  // 4. Server und Indizes: nur andere Paket-Provenienz schuetzt.
+  for (const item of candidates) {
+    if (item.kind !== 'server') continue;
+    decideSimple(item, otherKeys.has(`server:${item.name}`));
+  }
+  for (const item of candidates) {
+    if (item.kind !== 'index') continue;
+    decideSimple(item, otherKeys.has(`index:${item.name}`));
+  }
+  return { oldItems, plans };
+}
+
 // Install = Upsert (mehrfach installieren ueberschreibt/aktualisiert).
 // Provenienz in packages + package_items. dangerAck: bei shell()-Templates
 // erforderlich. decisions: pro Item 'take' (Paket-Inhalt uebernehmen) oder
@@ -514,8 +771,11 @@ export function installPackage(
   const npmServers = (applied.servers ?? [])
     .filter((s) => s.transport === 'stdio' && s.npmSpec)
     .map((s) => s.name);
+  const { oldItems: previousItems, plans: orphanPlans } = planOrphans(m.id, applied);
+  const ownedKeys = new Set(previousItems.map((i) => `${i.kind}:${i.name}`));
   const report: PackageReport = {
     created: [], updated: [], unchanged: [], kept: [], conflicts,
+    removed: [], keptLocal: [], keptShared: [], restored: [],
     dangerous: danger.dangerous, dangerousItems: danger.items, infoItems: danger.info,
     restartRequired: npmServers.length > 0, npmServers,
   };
@@ -540,7 +800,7 @@ export function installPackage(
           `INSERT INTO mcp_servers (name, url, auth_token, transport, command, args, env, npm_spec, headers, inventory_prompt, side_effect, enabled)
            VALUES (@name, @url, @auth_token, @transport, @command, @args, @env, @npm_spec, @headers, @inventory_prompt, @side_effect, @enabled)`
         ).run(content);
-        report.created.push(key);
+        (ownedKeys.has(key) ? report.restored : report.created).push(key);
       }
       const row = db.prepare('SELECT id FROM mcp_servers WHERE name = ?').get(s.name) as { id: number } | undefined;
       recordItem(m.id, 'server', s.name, row?.id ?? null, hashContent('server', s.name, content));
@@ -572,7 +832,7 @@ export function installPackage(
           `INSERT INTO http_connections (name, base_url, headers, allow_private, timeout_ms, description, enabled)
            VALUES (@name, @base_url, @headers, @allow_private, @timeout_ms, @description, @enabled)`
         ).run(content);
-        report.created.push(key);
+        (ownedKeys.has(key) ? report.restored : report.created).push(key);
       }
       const row = db.prepare('SELECT id FROM http_connections WHERE name = ?').get(c.name) as { id: number } | undefined;
       recordItem(m.id, 'httpConnection', c.name, row?.id ?? null, hashContent('httpConnection', c.name, content));
@@ -595,7 +855,7 @@ export function installPackage(
           `INSERT INTO tpl_functions (name, description, template, parameters, budget, inventory_prompt, side_effect, enabled)
            VALUES (@name, @description, @template, @parameters, @budget, @inventory_prompt, @side_effect, @enabled)`
         ).run(content);
-        report.created.push(key);
+        (ownedKeys.has(key) ? report.restored : report.created).push(key);
       }
       const row = db.prepare('SELECT id FROM tpl_functions WHERE name = ?').get(f.name) as { id: number } | undefined;
       recordItem(m.id, 'function', f.name, row?.id ?? null, hashContent('function', f.name, content));
@@ -618,7 +878,7 @@ export function installPackage(
           `INSERT INTO actions (name, mode, trigger_phrases, fuzzy_threshold, system_prompt, template, function_ref, function_args, tools, enabled, side_effect, confirm, tool_params)
            VALUES (@name, @mode, @trigger_phrases, @fuzzy_threshold, @system_prompt, @template, @function_ref, @function_args, @tools, @enabled, @side_effect, @confirm, @tool_params)`
         ).run(content);
-        report.created.push(key);
+        (ownedKeys.has(key) ? report.restored : report.created).push(key);
       }
       const row = db.prepare('SELECT id FROM actions WHERE name = ?').get(a.name) as { id: number } | undefined;
       recordItem(m.id, 'action', a.name, row?.id ?? null, hashContent('action', a.name, content));
@@ -631,7 +891,9 @@ export function installPackage(
         report.kept.push(itemKey);
       } else {
         setSetting(key, JSON.stringify(ix.config));
-        (existed ? report.updated : report.created).push(itemKey);
+        if (existed) report.updated.push(itemKey);
+        else if (ownedKeys.has(itemKey)) report.restored.push(itemKey);
+        else report.created.push(itemKey);
       }
       recordItem(m.id, 'index', key, null, hashContent('index', key, ix.config));
     }
@@ -653,6 +915,43 @@ export function installPackage(
         report.unchanged.push('allowTools');
       }
       recordItem(m.id, 'allowTools', applied.allowTools.join(','), null, hashContent('allowTools', 'agent_tools', applied.allowTools));
+    }
+    // Verwaiste Items (nicht mehr im neuen Manifest): unveraenderte loeschen,
+    // lokal geaenderte oder von anderen Paketen genutzte behalten und melden.
+    for (const plan of orphanPlans) {
+      if (plan.kind === 'allowTools') {
+        db.prepare('DELETE FROM package_items WHERE package_id = ? AND kind = ? AND name = ?').run(m.id, plan.kind, plan.name);
+        if (plan.removeTools.length) {
+          const current = (getSetting('agent_tools') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+          const set = new Set(current);
+          const removed: string[] = [];
+          for (const t of plan.removeTools) if (set.delete(t)) removed.push(t);
+          if (removed.length) {
+            setSetting('agent_tools', [...set].join(','));
+            report.removed.push(`allowTools:${removed.join(',')}`);
+          }
+        }
+        for (const t of plan.keepTools) report.keptShared.push(`allowTools:${t}`);
+        continue;
+      }
+      const key = `${plan.kind}:${plan.name}`;
+      db.prepare('DELETE FROM package_items WHERE package_id = ? AND kind = ? AND name = ?').run(m.id, plan.kind, plan.name);
+      if (plan.mode === 'keep-local') {
+        report.keptLocal.push(key);
+        continue;
+      }
+      if (plan.mode === 'keep-shared') {
+        report.keptShared.push(key);
+        continue;
+      }
+      if (!plan.rowMissing) {
+        if (plan.kind === 'server') db.prepare('DELETE FROM mcp_servers WHERE name = ?').run(plan.name);
+        else if (plan.kind === 'function') db.prepare('DELETE FROM tpl_functions WHERE name = ?').run(plan.name);
+        else if (plan.kind === 'httpConnection') db.prepare('DELETE FROM http_connections WHERE name = ?').run(plan.name);
+        else if (plan.kind === 'action') db.prepare('DELETE FROM actions WHERE name = ?').run(plan.name);
+        else if (plan.kind === 'index') db.prepare('DELETE FROM settings WHERE key = ?').run(plan.name);
+      }
+      report.removed.push(key);
     }
     const safeParams: Record<string, string> = {};
     for (const p of m.params ?? []) safeParams[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');

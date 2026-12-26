@@ -1070,3 +1070,208 @@ test('dangerSignature enthaelt http-Hosts und allow_private', () => {
     'allow_private aendert die Signatur'
   );
 });
+
+test('Update: verwaiste Items loeschen/behalten (lokal, Referenz, Allowlist)', () => {
+  const db = getDb();
+  const cleanup = (): void => {
+    for (const id of ['orphan-pkg', 'other-pkg']) {
+      try { uninstallPackage(id); } catch { /* nicht installiert */ }
+    }
+    db.prepare("DELETE FROM packages WHERE id IN ('orphan-pkg','other-pkg')").run();
+    db.prepare("DELETE FROM package_items WHERE package_id IN ('orphan-pkg','other-pkg')").run();
+    db.prepare("DELETE FROM mcp_servers WHERE name = 'Orphan Srv'").run();
+    db.prepare(
+      "DELETE FROM tpl_functions WHERE name IN ('orphan_fn_changed','orphan_fn_ref','orphan_fn_allow','orphan_fn_deleted','other_fn')"
+    ).run();
+    db.prepare("DELETE FROM actions WHERE name IN ('orphan_action','other_action')").run();
+    db.prepare("DELETE FROM settings WHERE key IN ('entity_index_orphan','agent_tools')").run();
+  };
+  cleanup();
+  try {
+    setSetting('agent_tools', 'custom_tool');
+    const v1 = {
+      id: 'orphan-pkg', version: '1.0.0', name: 'Orphan', summary: 'S', description: 'D',
+      servers: [{ name: 'Orphan Srv', transport: 'http' as const, url: 'http://h/a' }],
+      functions: [
+        { name: 'orphan_fn_changed', template: 'ALT' },
+        { name: 'orphan_fn_ref', template: 'REF' },
+        { name: 'orphan_fn_allow', template: 'ALLOW' },
+        { name: 'orphan_fn_deleted', template: 'DEL' },
+      ],
+      actions: [{ name: 'orphan_action', mode: 'llm' as const, system_prompt: 's' }],
+      indexes: [{ key: 'orphan', config: { tool: 't', args: {} } }],
+      allowTools: ['pkg_tool_a', 'shared_tool'],
+    };
+    installPackage(v1 as never, { source: 'import' });
+    const other = {
+      id: 'other-pkg', version: '1.0.0', name: 'Other', summary: 'S', description: 'D',
+      functions: [{ name: 'other_fn', template: 'x' }],
+      actions: [{ name: 'other_action', mode: 'llm' as const, function_ref: 'orphan_fn_ref' }],
+      allowTools: ['shared_tool', 'fn_orphan_fn_allow'],
+    };
+    installPackage(other as never, { source: 'import' });
+    db.prepare("UPDATE tpl_functions SET template = 'LOKAL' WHERE name = 'orphan_fn_changed'").run();
+    const v2 = { id: 'orphan-pkg', version: '2.0.0', name: 'Orphan', summary: 'S', description: 'D' };
+    // Vorschau (dryRun) meldet die Aenderungen, schreibt aber nichts.
+    const dry = installPackage(v2 as never, { source: 'import', dryRun: true });
+    assert.ok(dry.removed.includes('server:Orphan Srv'));
+    assert.ok(dry.keptLocal.includes('function:orphan_fn_changed'));
+    assert.equal((db.prepare("SELECT count(*) c FROM mcp_servers WHERE name='Orphan Srv'").get() as { c: number }).c, 1);
+    const r = installPackage(v2 as never, { source: 'import' });
+    assert.ok(r.removed.includes('server:Orphan Srv'));
+    assert.ok(r.removed.includes('function:orphan_fn_deleted'));
+    assert.ok(r.removed.includes('action:orphan_action'));
+    assert.ok(r.removed.includes('index:entity_index_orphan'));
+    assert.ok(r.removed.includes('allowTools:pkg_tool_a'));
+    assert.deepEqual(r.keptLocal, ['function:orphan_fn_changed']);
+    assert.ok(r.keptShared.includes('function:orphan_fn_ref'));
+    assert.ok(r.keptShared.includes('function:orphan_fn_allow'));
+    assert.ok(r.keptShared.includes('allowTools:shared_tool'));
+    assert.equal((db.prepare("SELECT count(*) c FROM mcp_servers WHERE name='Orphan Srv'").get() as { c: number }).c, 0);
+    assert.equal((db.prepare("SELECT count(*) c FROM tpl_functions WHERE name='orphan_fn_deleted'").get() as { c: number }).c, 0);
+    assert.equal((db.prepare("SELECT count(*) c FROM actions WHERE name='orphan_action'").get() as { c: number }).c, 0);
+    assert.equal(getSetting('entity_index_orphan'), undefined);
+    const changed = db.prepare("SELECT template FROM tpl_functions WHERE name='orphan_fn_changed'").get() as { template: string };
+    assert.equal(changed.template, 'LOKAL');
+    assert.equal((db.prepare("SELECT count(*) c FROM tpl_functions WHERE name='orphan_fn_ref'").get() as { c: number }).c, 1);
+    assert.equal((db.prepare("SELECT count(*) c FROM tpl_functions WHERE name='orphan_fn_allow'").get() as { c: number }).c, 1);
+    const tools = (getSetting('agent_tools') ?? '').split(',').map((s) => s.trim());
+    assert.ok(tools.includes('custom_tool'));
+    assert.ok(tools.includes('shared_tool'));
+    assert.ok(tools.includes('fn_orphan_fn_allow'));
+    assert.ok(!tools.includes('pkg_tool_a'));
+    assert.equal(listPackageItems('orphan-pkg').length, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('packageDiff: Platzhalter substituiert, Secrets maskiert, removed/restored', () => {
+  const db = getDb();
+  const cleanup = (): void => {
+    try { uninstallPackage('diff-params'); } catch { /* nicht installiert */ }
+    db.prepare("DELETE FROM packages WHERE id='diff-params'").run();
+    db.prepare("DELETE FROM package_items WHERE package_id='diff-params'").run();
+    db.prepare("DELETE FROM mcp_servers WHERE name IN ('DiffP Srv','DiffP Removed','DiffP New')").run();
+    db.prepare("DELETE FROM tpl_functions WHERE name IN ('diffp_host','diffp_secret','diffp_restored')").run();
+  };
+  cleanup();
+  try {
+    const v1 = {
+      id: 'diff-params', version: '1.0.0', name: 'Diff', summary: 'S', description: 'D',
+      params: [
+        { key: 'host', label: 'Host', default: 'alt.example' },
+        { key: 'token', label: 'Token', secret: true, default: 'secret-old' },
+      ],
+      servers: [
+        { name: 'DiffP Srv', transport: 'http' as const, url: 'http://${host}:8086/mcp', auth_token: '${token}' },
+        { name: 'DiffP Removed', transport: 'http' as const, url: 'http://old.example/x' },
+      ],
+      functions: [
+        { name: 'diffp_host', template: 'Host ${host}' },
+        { name: 'diffp_secret', template: 'Token ${token}' },
+        { name: 'diffp_restored', template: 'R' },
+      ],
+      indexes: [],
+      allowTools: [],
+    };
+    installPackage(v1 as never, {
+      source: 'import',
+      values: { host: 'alt.example', token: 'secret-old' },
+    });
+    db.prepare("DELETE FROM tpl_functions WHERE name = 'diffp_restored'").run();
+    const v2 = {
+      ...v1,
+      version: '2.0.0',
+      servers: [
+        { name: 'DiffP Srv', transport: 'http' as const, url: 'http://${host}:8086/mcp', auth_token: '${token}' },
+        { name: 'DiffP New', transport: 'http' as const, url: 'http://new.example/x' },
+      ],
+    };
+    const diffs = packageDiff(v2 as never, { host: 'neu.example', token: 'secret-new' });
+    const srv = diffs.find((d) => d.key === 'server:DiffP Srv');
+    assert.equal(srv?.status, 'changed');
+    const url = srv?.fields.find((f) => f.field === 'url');
+    assert.equal(url?.from, 'http://alt.example:8086/mcp');
+    assert.equal(url?.to, 'http://neu.example:8086/mcp');
+    const tokenField = srv?.fields.find((f) => f.field === 'auth_token');
+    assert.equal(tokenField?.from, '***');
+    assert.equal(tokenField?.to, '***');
+    assert.equal(diffs.find((d) => d.key === 'server:DiffP Removed')?.status, 'removed');
+    assert.equal(diffs.find((d) => d.key === 'server:DiffP New')?.status, 'new');
+    assert.equal(diffs.find((d) => d.key === 'function:diffp_restored')?.status, 'restored');
+    const hostFn = diffs.find((d) => d.key === 'function:diffp_host');
+    assert.equal(hostFn?.status, 'changed');
+    assert.equal(hostFn?.fields.find((f) => f.field === 'template')?.from, 'Host alt.example');
+    assert.equal(hostFn?.fields.find((f) => f.field === 'template')?.to, 'Host neu.example');
+    const secretFn = diffs.find((d) => d.key === 'function:diffp_secret');
+    assert.equal(secretFn?.status, 'changed');
+    assert.equal(secretFn?.fields.find((f) => f.field === 'template')?.from, 'Token ***');
+    assert.equal(secretFn?.fields.find((f) => f.field === 'template')?.to, 'Token ***');
+    const json = JSON.stringify(diffs);
+    assert.ok(!json.includes('secret-old'));
+    assert.ok(!json.includes('secret-new'));
+  } finally {
+    cleanup();
+  }
+});
+
+test('Install expectedVersion: passend ok, Abweichung 409, fehlt kompatibel', async () => {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(packagesRoutes);
+  const server = app.listen(0);
+  const port = (server.address() as AddressInfo).port;
+  const auth = { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' };
+  const url = `http://127.0.0.1:${port}/admin/api/packages/version-pkg/install`;
+  const manifest = (version: string): Record<string, unknown> => ({
+    id: 'version-pkg',
+    version,
+    name: 'Version',
+    summary: 'S',
+    description: 'D',
+    functions: [],
+    indexes: [],
+    allowTools: [],
+  });
+  try {
+    getDb().prepare("DELETE FROM packages WHERE id='version-pkg'").run();
+    getDb().prepare("DELETE FROM package_items WHERE package_id='version-pkg'").run();
+    const fresh = await fetch(url, { method: 'POST', headers: auth, body: JSON.stringify({ manifest: manifest('1.0.0') }) });
+    assert.equal(fresh.status, 200, await fresh.text());
+    const ok = await fetch(url, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ manifest: manifest('1.0.1'), expectedVersion: '1.0.0' }),
+    });
+    assert.equal(ok.status, 200, await ok.text());
+    assert.equal(listInstalledPackages().find((p) => p.id === 'version-pkg')?.version, '1.0.1');
+    const conflict = await fetch(url, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ manifest: manifest('1.0.2'), expectedVersion: '1.0.0' }),
+    });
+    assert.equal(conflict.status, 409);
+    const body = (await conflict.json()) as { error?: string };
+    assert.match(body.error ?? '', /erwartet war Version 1\.0\.0/);
+    assert.equal(listInstalledPackages().find((p) => p.id === 'version-pkg')?.version, '1.0.1');
+    const compat = await fetch(url, { method: 'POST', headers: auth, body: JSON.stringify({ manifest: manifest('1.0.2') }) });
+    assert.equal(compat.status, 200, await compat.text());
+    assert.equal(listInstalledPackages().find((p) => p.id === 'version-pkg')?.version, '1.0.2');
+    // Erwartete Version, aber Paket ist nicht installiert -> 409 (kein stiller Neu-Install).
+    const missing = await fetch(`http://127.0.0.1:${port}/admin/api/packages/missing-ver/install`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        manifest: { ...manifest('1.0.0'), id: 'missing-ver' },
+        expectedVersion: '0.9.0',
+      }),
+    });
+    assert.equal(missing.status, 409);
+    const missingBody = (await missing.json()) as { error?: string };
+    assert.match(missingBody.error ?? '', /nicht installiert/);
+  } finally {
+    try { uninstallPackage('version-pkg'); } catch { /* nicht installiert */ }
+    server.close();
+  }
+});

@@ -143,7 +143,17 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
 ## Paket-Konfiguration (Admin-API)
 
 - `GET /admin/api/packages` — installierte Pakete (Name und Kategorie aus dem
-  persistierten Manifest) plus Registry-Liste.
+  persistierten Manifest) plus Registry-Liste. Ist der Registry-Index nicht
+  abrufbar, bleibt `registry` null und `registryError` nennt den Grund;
+  Fehlschläge werden nicht gecacht. `?force=1` umgeht den 60-s-Cache.
+- `GET /admin/api/packages/registry` — Registry-Einträge (inkl.
+  `minGatewayVersion` je Paket); `?force=1` umgeht den Cache.
+- `POST /admin/api/packages/:id/install` — optional `expectedVersion` der
+  bestätigten Ausgangsversion; weicht sie von der installierten Version ab
+  (oder ist das Paket nicht installiert), antwortet die Route mit HTTP 409.
+  `report` führt `removed`, `keptLocal`, `keptShared` und `restored` getrennt.
+- `POST /admin/api/packages/:id/diff` — Vorschau mit `params` (optional);
+  Status `new`, `changed`, `unchanged`, `conflict`, `removed`, `restored`.
 - `GET /admin/api/packages/:id/config` — Parameter eines installierten Pakets
   (`values` mit maskierten Secrets, `params` aus dem Manifest,
   `manifestSource`: `stored` oder `registry`).

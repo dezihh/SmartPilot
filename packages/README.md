@@ -101,7 +101,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `language` | optional | Sprachkuerzel, Default `de` |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
 | `requires`, `setupDocs` | optional | benoetigte Gegenseite / Einrichtungshinweise |
-| `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**) |
+| `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**; steht im Registry-Index, damit die Paketliste zu alte Gateways vorab markieren kann) |
 | `changelog` | empfohlen | Versionshistorie und Upgrade-Hinweise |
 | `params` | optional | Eingabefelder (Werte ersetzen `${key}` im Manifest) |
 | `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte |
@@ -221,6 +221,13 @@ Install:
 - **Updates**: „Neu installieren" ist ein Upsert. Lokal geaenderte Zeilen
   werden erkannt und pro Element zum Entscheiden angezeigt
   („Paket-Version uebernehmen" / „lokale Aenderung behalten" / abbrechen).
+  Die Vorschau zeigt auch, welche Items das neue Manifest nicht mehr enthaelt
+  (`removed`) und ob ein lokal geloeschtes Item wiederhergestellt wird
+  (`restored`). Beim Update werden verwaiste Items entfernt, wenn sie
+  unveraendert sind; lokal geaenderte bleiben ebenso erhalten wie Items, die
+  andere Pakete noch nutzen (Allowlist, Funktionsreferenzen, HTTP-Verbindungen).
+  Ein Update kann per `expectedVersion` an die bestaetigte Ausgangsversion
+  gebunden werden (Abweichung -> HTTP 409).
 
 ## Eigene Pakete beitragen
 

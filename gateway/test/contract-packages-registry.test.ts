@@ -33,6 +33,7 @@ interface RegistryEntry {
   summary: string;
   version: string;
   category?: string;
+  minGatewayVersion?: string;
   sha256?: string;
 }
 
@@ -127,6 +128,11 @@ t('index.json passt zu den Manifesten', () => {
         entry.category ?? deriveCategory(actual),
         deriveCategory(actual),
         `${entry.id}: category im Index passt nicht zum Manifest`,
+      );
+      assert.equal(
+        entry.minGatewayVersion,
+        actual.minGatewayVersion,
+        `${entry.id}: minGatewayVersion im Index passt nicht zum Manifest`,
       );
       // Der Hash bezieht sich auf die Datei-Bytes; das Gateway laedt genau
       // diese Datei und vergleicht sie mit dem Index.
