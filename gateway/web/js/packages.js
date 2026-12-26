@@ -1,11 +1,24 @@
 import { API, $, api, esc, cmpVersion } from './lib.js';
-import { derivePackageTiles, filterPackageTiles, tileStatusText } from './packages-view.js';
+import {
+  buildInstallBody,
+  dangerAckRequired,
+  dangerAckSatisfied,
+  derivePackageTiles,
+  filterPackageTiles,
+  newDangerItems,
+  restartHint,
+  tileStatusText,
+  updateNotice,
+  updatePreview,
+} from './packages-view.js';
 import { state } from './state.js';
 
 export { cmpVersion };
 
 let testPackageHandler = () => {};
+let bootstrapRefreshHandler = async () => {};
 export function setTestPackageHandler(fn) { testPackageHandler = fn; }
+export function setBootstrapRefreshHandler(fn) { bootstrapRefreshHandler = typeof fn === 'function' ? fn : async () => {}; }
 export function getPackageForTest(id) { return (pkgState.installed ?? []).find((x) => x.id === id) ?? null; }
 
 // ---- Wartung und Pakete ----
@@ -165,6 +178,15 @@ function renderPackages() {
   );
 }
 
+async function refreshAfterChange() {
+  try {
+    await bootstrapRefreshHandler();
+  } catch {
+    // Die Paketliste wird unten trotzdem neu geladen.
+  }
+  await loadMaintenance();
+}
+
 export async function loadMaintenance(force = false) {
   try {
     const data = await api(`/packages${force ? '?force=1' : ''}`);
@@ -188,8 +210,11 @@ function showDialog(titleText, bodyHtml) {
   if (!dialog || !title || !body) return;
   title.textContent = titleText;
   body.innerHTML = bodyHtml;
-  if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
-  else if (typeof dialog.showModal !== 'function') dialog.setAttribute('open', '');
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.setAttribute('open', '');
+  }
 }
 
 function closeDialog() {
@@ -200,6 +225,27 @@ function closeDialog() {
   if (typeof dialog.close === 'function' && dialog.open) dialog.close();
   else dialog.removeAttribute('open');
   if (body) body.innerHTML = '';
+}
+
+function collectParams(root) {
+  const params = {};
+  for (const input of root.querySelectorAll('[data-param]')) params[input.dataset.param] = input.value;
+  return params;
+}
+
+function collectDecisions(root) {
+  const decisions = {};
+  for (const sel of root.querySelectorAll('[data-decision]')) {
+    decisions[sel.dataset.decision] = sel.value === 'take' ? 'take' : 'keep';
+  }
+  return decisions;
+}
+
+function splitKey(key) {
+  const s = String(key ?? '');
+  const i = s.indexOf(':');
+  if (i < 0) return { kind: 'element', name: s };
+  return { kind: s.slice(0, i), name: s.slice(i + 1) };
 }
 
 function itemsListHtml(items) {
@@ -224,63 +270,346 @@ function docsHtml(m) {
   return out.join('');
 }
 
-function openAvailableDialog(id, preset = null) {
-  const tile = [...(pkgState.view?.available ?? []), ...(pkgState.view?.installed ?? [])].find((t) => t.id === id) ?? null;
-  pkgState.dialog = { id, installed: false, preset };
-  showDialog(tile?.name ?? preset?.manifest?.name ?? id, '<div class="field-help">Lade Paketdetails …</div>');
-  const render = (preview) => {
-    const m = preview.manifest ?? {};
-    const when = [];
-    const danger = preview.dangerous
-      ? `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion: ${(preview.dangerousItems ?? []).map(esc).join(' · ')}</div>`
-      : '';
-    const info = (preview.infoItems ?? []).length
-      ? `<p class="field-help">${(preview.infoItems ?? []).map(esc).join(' · ')}</p>`
-      : '';
-    const security = preview.dangerous
-      ? '⚠️ führt Befehle im Container aus (Bestätigung nötig)'
-      : (preview.infoItems ?? []).length ? 'ruft externe Dienste auf (Info)' : 'nur lesend / unkritisch';
-    when.push(`<p class="field-help">Sicherheit: ${esc(security)}</p>`);
-    const html = `
-      <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${categoryChip(m.category)}</div>
-      <p>${esc(m.description ?? m.summary ?? '')}</p>
-      ${metaHtml(m)}
-      ${m.requires ? `<p class="field-help"><strong>Benötigt:</strong> ${esc(m.requires)}</p>` : ''}
-      ${danger}${info}
-      <h4>Enthält</h4>
-      ${itemsListHtml(preview.items ?? [])}
-      ${docsHtml(m)}`;
-    if (pkgState.dialog?.id !== id) return;
-    showDialog(m.name ?? tile?.name ?? id, html);
+function readmeLinkHtml(id) {
+  return `<p class="field-help"><a href="https://github.com/dezihh/SmartPilot/blob/main/packages/${esc(pkgState.language ?? 'de')}/${esc(id)}/README.md" target="_blank" rel="noopener">Installations-Doku</a></p>`;
+}
+
+function diffFieldDetailsHtml(diff) {
+  const withFields = (Array.isArray(diff?.diffs) ? diff.diffs : []).filter((d) => d.fields?.length);
+  if (!withFields.length) return '';
+  const rows = withFields.map((d) => `<li class="diff-item"><div class="diff-item-head"><span class="kind">${esc(KIND_LABELS[d.kind] ?? d.kind)}</span> <strong>${esc(d.name)}</strong></div><ul class="diff-fields">${d.fields.map((f) => `<li><span class="diff-field-name">${esc(labelField(f.field))}</span> ${diffValue(f.from, f.to)}</li>`).join('')}</ul></li>`).join('');
+  return `<details><summary>Felddetails (${withFields.length})</summary><ul class="diff-list">${rows}</ul></details>`;
+}
+
+function renderAvailableDialog(id, preview, offlineManifest) {
+  if (pkgState.dialog?.id !== id || pkgState.dialog?.installed) return;
+  const body = $('pkg-dialog-body');
+  if (!body) return;
+  const m = preview.manifest ?? {};
+  const tile = (pkgState.view?.available ?? []).find((t) => t.id === id) ?? null;
+  const blocked = tile?.state === 'blocked';
+  const required = dangerAckRequired(preview);
+  const dangerItems = Array.isArray(preview.dangerousItems) ? preview.dangerousItems : [];
+  const securityText = preview.dangerous
+    ? '⚠️ führt Befehle im Container aus (Bestätigung nötig)'
+    : (preview.infoItems ?? []).length ? 'ruft externe Dienste auf (Info)' : 'nur lesend / unkritisch';
+  const dangerHtml = preview.dangerous
+    ? `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion — Bestätigung erforderlich:<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`
+    : '';
+  const infoHtml = (preview.infoItems ?? []).length
+    ? `<p class="field-help">${preview.infoItems.map((i) => esc(i)).join(' · ')}</p>`
+    : '';
+  const collisions = Array.isArray(preview.collisions) ? preview.collisions : [];
+  const collisionsHtml = collisions.length ? `
+    <div class="diff-block pkg-conflicts">
+      <h4>Lokal bereits vorhanden <span class="chip update">${collisions.length}</span></h4>
+      <p class="field-help">Diese Namen existieren lokal und gehören nicht zu diesem Paket. Standard: die lokale Version behalten; „Paket-Version übernehmen“ überschreibt sie.</p>
+      <ul class="diff-list">${collisions.map((key) => {
+        const { kind, name } = splitKey(key);
+        return `<li class="diff-item"><div class="diff-item-head"><span class="kind">${esc(KIND_LABELS[kind] ?? kind)}</span> <strong>${esc(name)}</strong></div>
+          <select data-decision="${esc(key)}" aria-label="Entscheidung für ${esc(name)}">
+            <option value="keep" selected>Lokale Version behalten</option>
+            <option value="take">Paket-Version übernehmen</option>
+          </select></li>`;
+      }).join('')}</ul>
+    </div>` : '';
+  const params = m.params ?? [];
+  const html = `
+    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${categoryChip(m.category)}<span class="pkg-state">${esc(blocked ? tileStatusText(tile) : 'verfügbar')}</span></div>
+    <p>${esc(m.description ?? m.summary ?? '')}</p>
+    ${metaHtml(m)}
+    ${m.requires ? `<p class="field-help"><strong>Benötigt:</strong> ${esc(m.requires)}</p>` : ''}
+    <p class="field-help">Sicherheit: ${esc(securityText)}</p>
+    ${blocked ? `<div class="error-text pkg-danger">${esc(tileStatusText(tile))}</div>` : ''}
+    ${dangerHtml}${infoHtml}
+    ${collisionsHtml}
+    ${readmeLinkHtml(id)}
+    <h4>Enthält</h4>
+    ${itemsListHtml(preview.items ?? [])}
+    ${docsHtml(m)}
+    <div class="pkg-dialog-section">
+      <h4>Parameter</h4>
+      ${params.length ? `<div class="form-grid">${paramForm(m, {})}</div>` : '<p class="field-help">Dieses Paket hat keine konfigurierbaren Parameter.</p>'}
+    </div>
+    ${required ? '<label class="pkg-check"><input id="pkg-install-ack" type="checkbox"> Ich habe die Gefahrenhinweise gelesen und bestätige die Installation ausdrücklich.</label>' : ''}
+    <div class="pkg-dialog-actions">
+      <button id="pkg-install-go" class="btn primary" type="button" ${blocked ? 'disabled' : ''}>Installieren</button>
+    </div>
+    <div id="pkg-install-status" class="field-help"></div>`;
+  showDialog(m.name ?? tile?.name ?? id, html);
+  const ack = body.querySelector('#pkg-install-ack');
+  const go = body.querySelector('#pkg-install-go');
+  const sync = () => {
+    if (!go) return;
+    go.disabled = blocked || !dangerAckSatisfied(required, ack ? ack.checked : false);
   };
-  if (preset) {
-    render(preset);
+  ack?.addEventListener('change', sync);
+  sync();
+  if (go) go.onclick = async () => {
+    if (blocked || !dangerAckSatisfied(required, ack ? ack.checked : false)) return;
+    const status = body.querySelector('#pkg-install-status');
+    go.disabled = true;
+    try {
+      const r = await api(`/packages/${encodeURIComponent(id)}/install`, {
+        method: 'POST',
+        body: buildInstallBody({
+          params: collectParams(body),
+          decisions: collectDecisions(body),
+          dangerousAck: ack ? ack.checked === true : false,
+          manifest: offlineManifest,
+        }),
+      });
+      const result = updatePreview(r);
+      alert(`${m.name ?? id}: ${updateNotice(m.version, result)}${result.restartHint ? `\n\n⚠️ ${result.restartHint}` : ''}`);
+      closeDialog();
+      await refreshAfterChange();
+    } catch (e) {
+      go.disabled = false;
+      sync();
+      if (status) status.textContent = e.message;
+      else alert(e.message);
+    }
+  };
+}
+
+function openAvailableDialog(id, offlinePreview = null) {
+  const tile = (pkgState.view?.available ?? []).find((t) => t.id === id) ?? null;
+  const offlineManifest = offlinePreview?.manifest ?? null;
+  pkgState.dialog = { id, installed: false };
+  showDialog(offlineManifest?.name ?? tile?.name ?? id, '<div class="field-help">Lade Paketdetails …</div>');
+  if (offlinePreview) {
+    renderAvailableDialog(id, offlinePreview, offlineManifest);
     return;
   }
   api(`/packages/manifest/${encodeURIComponent(id)}`)
-    .then(render)
+    .then((preview) => renderAvailableDialog(id, preview, null))
     .catch((e) => {
       if (pkgState.dialog?.id !== id) return;
       showDialog(tile?.name ?? id, `<div class="error-text">${esc(e.message)}</div>`);
     });
 }
 
-function openInstalledDialog(id) {
-  const tile = (pkgState.view?.installed ?? []).find((t) => t.id === id)
-    ?? derivePackageTiles({ installed: pkgState.installed, registry: pkgState.registry, registryError: pkgState.registryError, gatewayVersion: state.bootstrap.version ?? '' }).installed.find((t) => t.id === id);
+async function loadDiffSection(container, ctx) {
+  const { id, tile, cfg, manifestPreview, mode } = ctx;
+  if (!container) return;
+  if (!manifestPreview) {
+    container.innerHTML = `<h4>${mode === 'update' ? 'Update' : 'Neu installieren'}</h4><div class="error-text">Gefahrenhinweise nicht ladbar (Registry nicht erreichbar) — Aktion derzeit nicht möglich.</div>`;
+    return;
+  }
+  const m = manifestPreview.manifest ?? {};
+  const target = m.version ?? tile.updateTo ?? tile.version;
+  container.innerHTML = `<h4>${mode === 'update' ? `Update auf v${esc(target)}` : 'Neu installieren'}</h4><div class="field-help">Lade Vorschau …</div>`;
+  let diff;
+  try {
+    diff = await api(`/packages/${encodeURIComponent(id)}/diff`, { method: 'POST', body: {} });
+  } catch (e) {
+    container.innerHTML = `<h4>${mode === 'update' ? 'Update' : 'Neu installieren'}</h4><div class="error-text">${esc(e.message)}</div>`;
+    return;
+  }
+  if (pkgState.dialog?.id !== id || !pkgState.dialog?.installed) return;
+  const preview = updatePreview(diff);
+  const currentDangers = Array.isArray(cfg?.dangerousItems) ? cfg.dangerousItems : [];
+  const nextDangers = Array.isArray(manifestPreview.dangerousItems) ? manifestPreview.dangerousItems : [];
+  const newDangers = newDangerItems(currentDangers, nextDangers);
+  const required = dangerAckRequired(manifestPreview);
+  const conflictHtml = preview.conflicts.length ? `
+    <div class="diff-block pkg-conflicts">
+      <h4>Lokale Änderungen erkannt <span class="chip update">${preview.conflicts.length}</span></h4>
+      <p class="field-help">Standard: deine lokale Version behalten. Wähle „Paket-Version übernehmen“, um sie durch das Paket zu ersetzen.</p>
+      <ul class="diff-list">${preview.conflicts.map((c) => `<li class="diff-item"><div class="diff-item-head"><span class="kind">${esc(KIND_LABELS[c.kind] ?? c.kind)}</span> <strong>${esc(c.name)}</strong></div>
+        <select data-decision="${esc(c.key)}" aria-label="Entscheidung für ${esc(c.name)}">
+          <option value="keep" selected>Lokale Änderung behalten</option>
+          <option value="take">Paket-Version übernehmen</option>
+        </select></li>`).join('')}</ul>
+    </div>` : '';
+  const dangerHtml = (required || newDangers.length) ? `
+    <div class="error-text pkg-danger">⚠️ ${newDangers.length
+    ? `${newDangers.length} neue Gefahr${newDangers.length === 1 ? '' : 'en'} gegenüber der installierten Version`
+    : 'Dieses Paket führt Befehle im Container aus'}:
+      <ul class="pkg-danger-list">${nextDangers.map((i) => `<li class="${newDangers.includes(String(i)) ? 'pkg-danger-new' : ''}">${esc(i)}</li>`).join('')}</ul>
+    </div>` : '';
+  const linesHtml = preview.lines.length
+    ? `<ul class="pkg-preview-lines">${preview.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+    : '<div class="field-help">Keine inhaltlichen Änderungen — bereits auf Registry-Stand.</div>';
+  container.innerHTML = `
+    <h4>${mode === 'update' ? `Update auf v${esc(target)} — Vorschau` : 'Neu installieren — Vorschau'}</h4>
+    <div class="diff-block">
+      <h4>Änderungen${mode === 'update' ? `: v${esc(tile.version)} → v${esc(target)}` : ''} <span class="chip update">${preview.lines.length}</span></h4>
+      ${linesHtml}
+      ${preview.summary ? `<p class="field-help">${esc(preview.summary)}</p>` : ''}
+      ${diffFieldDetailsHtml(diff)}
+      ${preview.restartHint ? `<div class="error-text pkg-danger">⚠️ ${esc(preview.restartHint)}</div>` : ''}
+    </div>
+    ${conflictHtml}
+    ${dangerHtml}
+    ${required ? `<label class="pkg-check"><input id="pkg-diff-ack" type="checkbox"> Ich habe die Gefahrenhinweise gelesen und bestätige die ${mode === 'update' ? 'Aktualisierung' : 'Neuinstallation'} ausdrücklich.</label>` : ''}
+    <div class="pkg-dialog-actions">
+      <button id="pkg-diff-go" class="btn primary" type="button">${mode === 'update' ? `Update auf v${esc(target)} ausführen` : 'Neu installieren'}</button>
+    </div>
+    <div id="pkg-diff-status" class="field-help"></div>`;
+  const ack = container.querySelector('#pkg-diff-ack');
+  const go = container.querySelector('#pkg-diff-go');
+  const sync = () => {
+    if (go) go.disabled = !dangerAckSatisfied(required, ack ? ack.checked : false);
+  };
+  ack?.addEventListener('change', sync);
+  sync();
+  if (go) go.onclick = async () => {
+    if (!dangerAckSatisfied(required, ack ? ack.checked : false)) return;
+    const status = container.querySelector('#pkg-diff-status');
+    go.disabled = true;
+    try {
+      const r = await api(`/packages/${encodeURIComponent(id)}/install`, {
+        method: 'POST',
+        body: buildInstallBody({
+          params: collectParams($('pkg-dialog-body')),
+          decisions: collectDecisions(container),
+          expectedVersion: tile.version,
+          dangerousAck: ack ? ack.checked === true : false,
+        }),
+      });
+      const result = updatePreview(r);
+      alert(`${updateNotice(target, result)}${result.restartHint ? `\n\n⚠️ ${result.restartHint}` : ''}`);
+      closeDialog();
+      await refreshAfterChange();
+    } catch (e) {
+      go.disabled = false;
+      sync();
+      if (status) status.textContent = e.message;
+      else alert(e.message);
+    }
+  };
+}
+
+function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
+  const id = tile.id;
+  const body = $('pkg-dialog-body');
+  if (!body) return;
+  const m = manifestPreview?.manifest ?? {};
+  const items = row?.items ?? tile.items ?? [];
+  const hasServer = items.some((i) => i.kind === 'server');
+  const badge = tile.updateAvailable ? `<span class="chip update">${esc(tile.updateLabel)}</span>` : '';
+  const stateClass = tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : '';
+  const blockedHtml = tile.state === 'blocked'
+    ? `<div class="error-text pkg-danger">${esc(tileStatusText(tile))}</div>`
+    : tile.state === 'unknown'
+      ? `<p class="field-help pkg-state-unknown">${esc(tileStatusText(tile))}</p>`
+      : '';
+  const description = m.description || tile.summary || '';
+  const params = cfg?.params ?? m.params ?? [];
+  const hasParams = params.length > 0;
+  const configHtml = cfg ? `
+    <div class="pkg-dialog-section">
+      <h4>Konfiguration</h4>
+      <p class="field-help">${esc(id)} · Quelle: ${esc(cfg.source ?? row?.source ?? tile.source ?? '')}${cfg.manifestSource === 'registry' ? ' · Manifest aus der Registry geladen (kein lokales)' : ''}</p>
+      ${cfg.dangerous ? '<div class="error-text pkg-danger">⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.</div>' : ''}
+      ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : '<p class="field-help">Dieses Paket hat keine konfigurierbaren Parameter.</p>'}
+      ${cfg.dangerous ? '<label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> Gefährliche Änderung ausdrücklich bestätigen</label>' : ''}
+      <div class="pkg-dialog-actions">${hasParams ? '<button id="pkg-config-save" class="btn primary" type="button">Konfiguration speichern</button>' : ''}</div>
+      <div id="pkg-config-status" class="field-help"></div>
+    </div>` : `
+    <div class="pkg-dialog-section">
+      <h4>Konfiguration</h4>
+      <div class="error-text">${esc(cfgError ?? 'Konfiguration nicht ladbar.')}</div>
+    </div>`;
+  const testHtml = hasServer
+    ? '<button id="pkg-dialog-test" class="btn" type="button" title="MCP-Verbindung des Pakets prüfen">Testen</button>'
+    : '';
+  const testHintHtml = hasServer
+    ? ''
+    : '<p class="field-help">Kein MCP-Server im Paket — Funktionen im Tab „Funktionen“ (Vorschau), Vorgänge im „Monitor“ prüfen.</p>';
+  const canReinstall = !tile.updateAvailable && tile.state !== 'blocked';
+  const reinstallHtml = canReinstall ? '<button id="pkg-dialog-reinstall" class="btn" type="button">Neu installieren</button>' : '';
+  const updateSection = tile.state === 'update'
+    ? '<div id="pkg-update-section" class="pkg-dialog-section"><h4>Update</h4><div class="field-help">Lade Update-Vorschau …</div></div>'
+    : '';
+  const html = `
+    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(tile.version)}</span>${categoryChip(tile.category)}<span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</div>
+    <p>${esc(description)}</p>
+    ${tile.summary && description !== tile.summary ? `<p class="field-help">${esc(tile.summary)}</p>` : ''}
+    ${metaHtml(m)}
+    ${m.requires ? `<p class="field-help"><strong>Benötigt:</strong> ${esc(m.requires)}</p>` : ''}
+    <p class="field-help">${esc(id)} · Quelle: ${esc(row?.source ?? tile.source ?? '')}${row?.installed_at ? ` · installiert ${esc(row.installed_at)}` : ''}</p>
+    ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">Registry: ${esc(tile.registryName)}</p>` : ''}
+    ${blockedHtml}
+    ${readmeLinkHtml(id)}
+    <div class="pkg-dialog-actions">${testHtml}${reinstallHtml}<button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
+    ${testHintHtml}
+    <h4>Enthält</h4>
+    ${itemsListHtml(items)}
+    ${docsHtml(m)}
+    ${configHtml}
+    ${updateSection}
+    ${canReinstall ? '<div id="pkg-reinstall-section" class="pkg-dialog-section hidden"></div>' : ''}`;
+  showDialog(tile.name, html);
+
+  const testBtn = body.querySelector('#pkg-dialog-test');
+  if (testBtn) testBtn.onclick = () => testPackageHandler(id);
+
+  const removeBtn = body.querySelector('#pkg-dialog-remove');
+  if (removeBtn) removeBtn.onclick = async () => {
+    if (!confirm(`Paket "${id}" entfernen? Nur unveränderte Zeilen werden gelöscht.`)) return;
+    try {
+      const r = await api(`/packages/${encodeURIComponent(id)}/uninstall`, { method: 'POST' });
+      const parts = [];
+      if (r.report?.removed?.length) parts.push('Entfernt: ' + r.report.removed.join(', '));
+      if (r.report?.kept?.length) parts.push('Behalten: ' + r.report.kept.join(', '));
+      alert(parts.join('\n') || 'Entfernt.');
+      closeDialog();
+      await refreshAfterChange();
+    } catch (e) { alert(e.message); }
+  };
+
+  const cfgSave = body.querySelector('#pkg-config-save');
+  if (cfgSave) cfgSave.onclick = async () => {
+    const ackBox = body.querySelector('#pkg-config-ack');
+    const ack = ackBox ? ackBox.checked === true : false;
+    const status = body.querySelector('#pkg-config-status');
+    cfgSave.disabled = true;
+    try {
+      const payload = { params: collectParams(body), ...(ack ? { dangerousAck: true } : {}) };
+      const r = await api(`/packages/${encodeURIComponent(id)}/config`, { method: 'PATCH', body: payload });
+      const rep = r.report ?? {};
+      let msg = 'Konfiguration gespeichert.';
+      if (rep.restartRequired) msg += `\n\n⚠️ ${restartHint(rep.restartRequired, rep.npmServers)}`;
+      alert(msg);
+      closeDialog();
+      await refreshAfterChange();
+    } catch (e) {
+      cfgSave.disabled = false;
+      if (status) status.textContent = e.message;
+      else alert(e.message);
+    }
+  };
+
+  const reinstallBtn = body.querySelector('#pkg-dialog-reinstall');
+  if (reinstallBtn) reinstallBtn.onclick = () => {
+    const section = body.querySelector('#pkg-reinstall-section');
+    if (!section) return;
+    section.classList.remove('hidden');
+    loadDiffSection(section, { id, tile, cfg, manifestPreview, mode: 'reinstall' });
+  };
+
+  const updateEl = body.querySelector('#pkg-update-section');
+  if (updateEl) loadDiffSection(updateEl, { id, tile, cfg, manifestPreview, mode: 'update' });
+}
+
+async function openInstalledDialog(id) {
+  const tile = (pkgState.view?.installed ?? []).find((t) => t.id === id);
   if (!tile) return;
   const row = pkgState.installed.find((p) => p.id === id) ?? null;
   pkgState.dialog = { id, installed: true };
-  const badge = tile.updateAvailable ? ` <span class="chip update">${esc(tile.updateLabel)}</span>` : '';
-  const html = `
-    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(tile.version)}</span>${categoryChip(tile.category)}<span class="pkg-state">${esc(tileStatusText(tile))}</span>${badge}</div>
-    <p>${esc(tile.summary)}</p>
-    <p class="field-help">${esc(tile.id)} · Quelle: ${esc(row?.source ?? tile.source ?? '')}${row?.installed_at ? ` · installiert ${esc(row.installed_at)}` : ''}</p>
-    ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">Registry: ${esc(tile.registryName)}</p>` : ''}
-    ${tile.blockedReason ? `<div class="error-text pkg-danger">${esc(tileStatusText(tile))}</div>` : ''}
-    <h4>Enthält</h4>
-    ${itemsListHtml(row?.items ?? tile.items ?? [])}`;
-  showDialog(tile.name, html);
+  showDialog(tile.name, '<div class="field-help">Lade Paketdetails …</div>');
+  let cfg = null;
+  let cfgError = null;
+  try { cfg = await api(`/packages/${encodeURIComponent(id)}/config`); }
+  catch (e) { cfgError = e.message; }
+  let manifestPreview = null;
+  try { manifestPreview = await api(`/packages/manifest/${encodeURIComponent(id)}`); }
+  catch { manifestPreview = null; }
+  if (pkgState.dialog?.id !== id || !pkgState.dialog?.installed) return;
+  const freshTile = (pkgState.view?.installed ?? []).find((t) => t.id === id) ?? tile;
+  renderInstalledDialog(freshTile, row, cfg, cfgError, manifestPreview);
 }
 
 function openPackageDialog(id, installed) {

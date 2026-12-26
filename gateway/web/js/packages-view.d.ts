@@ -81,6 +81,18 @@ export function derivePackageTiles(input?: {
   gatewayVersion?: string;
 }): PackagesView;
 export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean }): PackageTile[];
+export function dangerAckRequired(danger?: { dangerous?: unknown; dangerousItems?: unknown } | null): boolean;
+export function dangerAckSatisfied(required: unknown, checked: unknown): boolean;
+export function newDangerItems(installedItems: unknown, nextItems: unknown): string[];
+export function localDeviationCount(preview: unknown): number;
+export function updateNotice(version: unknown, preview: unknown): string;
+export function buildInstallBody(opts?: {
+  params?: Record<string, string>;
+  dangerousAck?: unknown;
+  decisions?: Record<string, 'keep' | 'take'>;
+  expectedVersion?: unknown;
+  manifest?: unknown;
+}): Record<string, unknown>;
 export function defaultConflictDecisions(keys: unknown, decisions?: Record<string, string>): Record<string, 'keep' | 'take'>;
 export function restartHint(required: unknown, npmServers?: unknown): string;
 export function diffPreview(diff: unknown): UpdatePreview;

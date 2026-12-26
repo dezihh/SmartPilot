@@ -170,6 +170,54 @@ export function filterPackageTiles(tiles, { query = '', onlyUpdates = false } = 
   });
 }
 
+// Gefahren-Bestaetigung: Sobald ein Paket oder eine Aenderung Gefahren meldet,
+// muss der Nutzer die Checkbox ausdruecklich setzen. Ohne Gefahren ist keine
+// Bestaetigung noetig.
+export function dangerAckRequired(danger) {
+  if (!danger) return false;
+  if (danger.dangerous === true) return true;
+  return Array.isArray(danger.dangerousItems) && danger.dangerousItems.length > 0;
+}
+
+export function dangerAckSatisfied(required, checked) {
+  return required !== true || checked === true;
+}
+
+// Gegenueber der installierten Fassung neue Gefahrenhinweise heben sich
+// einzeln hervor; bereits bekannte bleiben unmarkiert.
+export function newDangerItems(installedItems, nextItems) {
+  const known = new Set((Array.isArray(installedItems) ? installedItems : []).map(String));
+  return (Array.isArray(nextItems) ? nextItems : [])
+    .map(String)
+    .filter((item) => !known.has(item));
+}
+
+// Anzahl lokal abweichender Elemente aus einer Vorschau (Diff oder Report).
+export function localDeviationCount(preview) {
+  const c = preview?.counts ?? {};
+  return Number(c.keptLocal ?? 0) + Number(c.keptShared ?? 0) + Number(c.kept ?? 0);
+}
+
+export function updateNotice(version, preview) {
+  const v = String(version ?? '').trim() || '?';
+  const n = localDeviationCount(preview);
+  const base = `v${v} installiert`;
+  if (!n) return base;
+  return `${base}, ${n} ${n === 1 ? 'Element' : 'Elemente'} lokal abweichend`;
+}
+
+// Request-Body fuer Install/Update/Reinstall. dangerousAck wird nur gesetzt,
+// wenn der Aufrufer die ausdrueckliche Bestaetigung als true uebergibt.
+export function buildInstallBody(opts = {}) {
+  const body = { params: opts.params && typeof opts.params === 'object' ? opts.params : {} };
+  if (opts.dangerousAck === true) body.dangerousAck = true;
+  const decisions = opts.decisions && typeof opts.decisions === 'object' ? opts.decisions : {};
+  if (Object.keys(decisions).length) body.decisions = { ...decisions };
+  if (opts.expectedVersion) body.expectedVersion = String(opts.expectedVersion);
+  if (opts.manifest) body.manifest = opts.manifest;
+  return body;
+}
+
 // Konfliktentscheidungen: Standard ist 'keep' (lokale Aenderung behalten);
 // nur ein ausdrueckliches 'take' uebernimmt die Paket-Version.
 export function defaultConflictDecisions(conflictKeys, decisions = {}) {

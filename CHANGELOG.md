@@ -10,6 +10,41 @@ Mensch-lesbar, neueste zuerst. Format angelehnt an
 Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 (siehe [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## [Unreleased]
+
+### Hinzugefügt
+
+- **Paket-Kacheln und Detail-Dialog:** Der Tab „Wartung und Pakete“ zeigt
+  installierte und verfügbare Pakete als Kacheln mit Logo (Initial-Fallback),
+  Kurzbeschreibung, Version, Status als Text, Update-Badge und Grund bei
+  Sperre; dazu Suche und Filter „Updates (n)“. Ein Klick öffnet einen nativen
+  Detail-Dialog mit Übersicht, Konfiguration, Testen (nur mit MCP-Server) und
+  Entfernen. Offline-Import sowie Sicherung/Rücksicherung liegen eingeklappt
+  unter „Erweitert & Sicherung“.
+- **Update-Vorschau:** Klartext-Vorschau vor Update/Neuinstallation (neu,
+  geändert, entfernt, wiederhergestellt, lokal behalten, von anderen Paketen
+  genutzt), Konflikt-Entscheidung keep/take (Standard: keep), Neustart-Hinweis
+  und Hinweis nach dem Update (Version und lokal abweichende Elemente).
+- **Logos:** Pakete liefern ein Logo im Manifest/Registry-Index; die UI zeigt
+  es auf der Kachel und im Dialog.
+- **Gefahren-Bestätigung:** Installieren/Update verlangt bei gefährlichen
+  Paketen eine ausdrückliche Checkbox (`dangerousAck`); neue Gefahren gegenüber
+  der installierten Version werden hervorgehoben.
+- **Optimistische Sperre:** Update/Neuinstallation sendet die bestätigte
+  Ausgangsversion (`expectedVersion`); weicht der Stand ab, antwortet die API
+  mit 409 und die UI muss die Vorschau neu laden.
+- **Registry-Status:** Ohne erreichbare Registry zeigen installierte Pakete
+  „Update-Status unbekannt“ statt fälschlich „aktuell“.
+
+### Behoben
+
+- **Paket-Sicherung:** Sicherung und Rücksicherung erfassen die Konfiguration
+  vollständig.
+- **Secret-Maskierung:** Passwort-Parameter werden in der Paketliste maskiert
+  angezeigt.
+- **Verwaiste Paket-Elemente:** Update-Diff und Install melden entfernte,
+  wiederhergestellte, lokal behaltene und geteilt genutzte Elemente getrennt.
+
 ## [0.6.4] – 2026-12-04
 
 ### Hinzugefügt

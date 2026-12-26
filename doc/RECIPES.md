@@ -8,8 +8,9 @@ hier.
 ## Pakete installieren
 
 Fertige Erweiterungen liegen als **Installationspakete** bereit (Tab
-**Wartung und Pakete** → „Installationspakete"). Ein Paket legt
-Registry-Einträge, Index-Quellen und/oder Funktionen an — teils mit
+**Wartung und Pakete**). Der Tab zeigt zwei Kachel-Bereiche: **„Installiert"**
+und **„Verfügbar"**, oben Suche und der Filter **„Updates (n)"**. Ein Paket
+legt Registry-Einträge, Index-Quellen und/oder Funktionen an — teils mit
 Parameterformular (Host/Port/Token) und Vorschau. Die Registry wird aus
 `packages/` im Repository geladen; Grundgedanke, Parametrierung und
 Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
@@ -36,15 +37,25 @@ funktioniert auch ohne.
 
 Vorgehen:
 
-1. **Wartung und Pakete** → Paket wählen → Vorschau prüfen → installieren.
-   Ein Paket mit `shell()` verlangt eine ausdrückliche Bestätigung.
+1. **Wartung und Pakete** → Kachel unter „Verfügbar" anklicken → Beschreibung,
+   „Enthält", Sicherheits-/Gefahrenhinweise und Parameter prüfen. Ein Paket mit
+   `shell()` verlangt eine ausdrückliche Bestätigung per Checkbox; bis dahin
+   bleibt „Installieren" gesperrt.
 2. Die Gegenseiten-Schritte aus `packages/de/<id>/README.md` ausführen.
 3. Betroffene Artefakte prüfen: **Tool-Registry** → **Tools abfragen**,
    **Index-Quellen** → Probe, **Funktionen** → **Ausführen**.
 4. Erst danach einen **Vorgang** oder Trigger darauf setzen.
 
-„Neu installieren" ist ein Upsert: lokal geänderte Zeilen werden erkannt und
-pro Element zur Entscheidung angezeigt.
+Die Kachel einer Installation öffnet den Detail-Dialog: Übersicht,
+Parameter-Konfiguration, **Testen** (nur bei Paketen mit MCP-Server),
+**Update prüfen/aktualisieren** mit Klartext-Vorschau (neu, geändert, entfernt,
+wiederhergestellt, lokal behalten, von anderen Paketen genutzt), Konflikt-
+Entscheidung keep/take (Standard: keep), Neustart-Hinweis und ausdrückliche
+Bestätigung. Nach dem Update nennt der Hinweis die installierte Version und
+lokal abweichende Elemente. **„Neu installieren"** steht bei gleicher Version
+im Detail-Dialog und arbeitet als Upsert: lokal geänderte Zeilen werden
+erkannt und pro Element zur Entscheidung angezeigt. Steht der Update-Status
+wegen nicht erreichbarer Registry auf „unbekannt", wird nie „aktuell" gemeldet.
 
 ## Eigene Funktionen erweitern
 

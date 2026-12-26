@@ -13,7 +13,7 @@ der [Installation](INSTALLATION.md).
 | Funktionen | wiederverwendbare Templates erstellen und testen |
 | Index-Quellen | gecachte Lesesichten konfigurieren |
 | Tool-Registry | MCP-Server verbinden und Werkzeuge abfragen |
-| Wartung und Pakete | Installationspakete, Backup und Restore |
+| Wartung und Pakete | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
 | Logs | Anfragen, Route, Laufzeit und Verbrauch prüfen |
 
 ## Funktionsfelder

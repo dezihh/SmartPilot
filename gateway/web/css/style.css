@@ -309,6 +309,8 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-check input { margin-top: 0.15rem; }
 .pkg-danger-new { font-weight: 600; }
 .pkg-danger-new::after { content: " (neu)"; color: #ffd45e; }
+.pkg-danger-list, .pkg-items-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 2px; }
+.pkg-items-list .kind { font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
 .pkg-muted { color: var(--text-muted); font-size: 0.8rem; }
 
 /* Links im Inhalt: dezentes Akzentblau statt Browser-Blau */

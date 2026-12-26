@@ -4,6 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildInstallBody,
+  dangerAckRequired,
+  dangerAckSatisfied,
   derivePackageState,
   derivePackageTiles,
   diffPreview,
@@ -12,8 +15,11 @@ import {
   initialFor,
   installPreview,
   isLogoDataUri,
+  localDeviationCount,
+  newDangerItems,
   restartHint,
   tileStatusText,
+  updateNotice,
   updatePreview,
 } from '../web/js/packages-view.js';
 
@@ -309,6 +315,68 @@ test('Install-Vorschau: Report-Listen, behaltene verwaiste Items und Neustart', 
   ]);
   assert.deepEqual(preview.decisions, { 'function:lokal': 'keep' });
   assert.match(preview.restartHint, /pkg-npm/);
+});
+
+test('dangerAckRequired: Gefahr oder Gefahrenliste verlangt Bestaetigung', () => {
+  assert.equal(dangerAckRequired({ dangerous: true }), true);
+  assert.equal(dangerAckRequired({ dangerous: false, dangerousItems: ['shell()'] }), true);
+  assert.equal(dangerAckRequired({ dangerous: false, dangerousItems: [] }), false);
+  assert.equal(dangerAckRequired({}), false);
+  assert.equal(dangerAckRequired(null), false);
+  assert.equal(dangerAckRequired(undefined), false);
+});
+
+test('dangerAckSatisfied: ohne Pflicht erlaubt, mit Pflicht nur bei checked=true', () => {
+  assert.equal(dangerAckSatisfied(false, false), true);
+  assert.equal(dangerAckSatisfied(false, undefined), true);
+  assert.equal(dangerAckSatisfied(true, true), true);
+  assert.equal(dangerAckSatisfied(true, false), false);
+  assert.equal(dangerAckSatisfied(true, undefined), false);
+  assert.equal(dangerAckSatisfied(true, 'true'), false, 'nur echtes true zaehlt');
+});
+
+test('newDangerItems markiert nur Gegenueber-neue Gefahrenhinweise', () => {
+  assert.deepEqual(newDangerItems(['a', 'b'], ['b', 'c', 'd']), ['c', 'd']);
+  assert.deepEqual(newDangerItems([], ['x']), ['x']);
+  assert.deepEqual(newDangerItems(['a'], ['a']), []);
+  assert.deepEqual(newDangerItems(null, ['a']), ['a']);
+  assert.deepEqual(newDangerItems(['a'], null), []);
+});
+
+test('updateNotice: Version plus Anzahl lokal abweichender Elemente', () => {
+  const none = { counts: { keptLocal: 0, keptShared: 0, kept: 0 } };
+  assert.equal(updateNotice('1.2.0', none), 'v1.2.0 installiert');
+  const one = { counts: { keptLocal: 1, keptShared: 0, kept: 0 } };
+  assert.equal(updateNotice('1.2.0', one), 'v1.2.0 installiert, 1 Element lokal abweichend');
+  const many = { counts: { keptLocal: 1, keptShared: 1, kept: 1 } };
+  assert.equal(localDeviationCount(many), 3);
+  assert.equal(updateNotice('1.2.0', many), 'v1.2.0 installiert, 3 Elemente lokal abweichend');
+  assert.equal(localDeviationCount(null), 0);
+  assert.equal(updateNotice('', none), 'v? installiert');
+});
+
+test('buildInstallBody setzt dangerousAck nie still, nur explizit true', () => {
+  assert.deepEqual(buildInstallBody({ params: { a: '1' } }), { params: { a: '1' } });
+  assert.deepEqual(buildInstallBody({ params: {}, dangerousAck: false }), { params: {} });
+  assert.deepEqual(buildInstallBody({ params: {}, dangerousAck: 'true' }), { params: {} });
+  assert.deepEqual(buildInstallBody({ params: {}, dangerousAck: true }), { params: {}, dangerousAck: true });
+});
+
+test('buildInstallBody fuehrt decisions, expectedVersion und manifest nur bei Angabe mit', () => {
+  const full = buildInstallBody({
+    params: { x: 'y' },
+    decisions: { 'function:a': 'take' },
+    expectedVersion: '1.0.0',
+    manifest: { id: 'demo' },
+  });
+  assert.deepEqual(full, {
+    params: { x: 'y' },
+    decisions: { 'function:a': 'take' },
+    expectedVersion: '1.0.0',
+    manifest: { id: 'demo' },
+  });
+  assert.deepEqual(buildInstallBody({ decisions: {} }), { params: {} });
+  assert.deepEqual(buildInstallBody(), { params: {} });
 });
 
 test('updatePreview erkennt Diff- und Install-Antwort und leeres Ergebnis', () => {

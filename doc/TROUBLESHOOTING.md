@@ -141,8 +141,10 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
    fällt auf `de` zurück.
 2. „Aktualisieren" nutzt bis 60 Sekunden den Registry-Cache; ein Neustart leert
    ihn.
-3. Ohne Internet das Manifest **offline importieren** (Vorschau →
-   installieren).
+3. Ist die Registry nicht erreichbar, bleibt der Bereich „Verfügbar" leer und
+   installierte Pakete zeigen „Update-Status unbekannt" (nie „aktuell").
+4. Ohne Internet das Manifest **offline importieren** (unter „Erweitert &
+   Sicherung" → Vorschau → installieren).
 
 ### Installation wird abgelehnt
 
@@ -153,16 +155,16 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
    den Parametern steht.
 4. Ungültiges Manifest — der Validator nennt die betroffenen Felder im
    Klartext.
-5. Pakete mit `shell()` verlangen eine ausdrückliche Bestätigung
-   (`dangerousAck`).
+5. Pakete mit `shell()` verlangen eine ausdrückliche Bestätigung per Checkbox
+   im Detail-Dialog (`dangerousAck`).
 
 ### Nach der Installation greift nichts
 
 1. Registry-Änderungen verwerfen MCP-Katalog und Index-Cache; prüfe
    **Tools abfragen** und die Index-**Probe** neu.
 2. HTTP-Server: URL und Token prüfen; stdio: Befehl und Paket im Container.
-3. Ein erneutes Installieren zeigt lokal geänderte Zeilen als Konflikt zur
-   Entscheidung.
+3. Ein Update oder „Neu installieren" im Detail-Dialog zeigt lokal geänderte
+   Zeilen als Konflikt zur Entscheidung (Standard: lokal behalten).
 
 ### Aufgabenliste (Home Assistant) findet keine Listen
 
