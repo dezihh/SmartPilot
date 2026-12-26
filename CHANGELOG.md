@@ -12,6 +12,18 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Pakete deaktivieren:** Pakete lassen sich über
+  `PATCH /admin/api/packages/:id/enabled` (`{ "enabled": boolean }`)
+  deaktivieren und wieder aktivieren. Solange ein Paket deaktiviert ist,
+  sind seine Artefakte (MCP-Server, Funktionen, Vorgänge, HTTP-Verbindungen,
+  Indizes) zentral gesperrt: Sie fehlen in Router, Agent-Tools, Inventar,
+  Hilfe und Index und lösen weder MCP- noch HTTP-Aufrufe aus. Geteilte Items
+  bleiben aktiv, solange ein anderes aktives Paket sie nutzt; manuell
+  referenzierte Items eines deaktivierten Pakets sind gesperrt. Das Flag
+  bleibt bei Updates erhalten und wird in Backup/Restore mitgesichert.
+
 ## [0.7.0] – 2026-12-26
 
 ### Hinzugefügt

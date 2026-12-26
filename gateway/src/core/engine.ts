@@ -10,6 +10,7 @@ import {
   getSettingNum,
   listInstalledPackages,
   listMcpServers,
+  isItemPackageActive,
   parseStoredManifest,
   recentAgentTurns,
 } from '../db.js';
@@ -667,7 +668,9 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
     }
     if (CONFIRM_YES_RE.test(answer)) {
       const action = getAction(pending.actionId);
-      if (!action) {
+      // Zwischen Nachfrage und "ja" kann der Vorgang deaktiviert (Spalte oder
+      // Paket) oder geloescht worden sein: dann nicht ausfuehren.
+      if (!action || !action.enabled || !isItemPackageActive('action', action.name)) {
         trace.push({ ts: Date.now(), step: 'action.confirm_missing', detail: { actionId: pending.actionId } });
         const response: AssistantResponse = { speech: 'Der Vorgang existiert nicht mehr.' };
         rememberTurn(query.sessionId, query.text, response.speech);

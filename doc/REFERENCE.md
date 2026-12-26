@@ -161,6 +161,11 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
   "dangerousAck": true }`. Ändert nur Parameter (`configOnly`); leere Werte
   behalten den bisherigen Stand. Ein Ack ist nötig, sobald sich der Inhalt
   eines gefährlichen Feldes ändert.
+- `PATCH /admin/api/packages/:id/enabled` — `{ "enabled": boolean }`.
+  Deaktiviert oder aktiviert ein installiertes Paket; 404 bei unbekannter ID,
+  400 bei ungültigem Body. Gesperrte Artefakte werden sofort aus MCP-Cache und
+  Index entfernt. `GET /admin/api/packages` und `GET …/:id/config` liefern das
+  Flag als `enabled` mit.
 
 ## Vorgangsfelder
 

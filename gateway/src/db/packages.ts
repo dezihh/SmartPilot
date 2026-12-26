@@ -27,6 +27,7 @@ export interface InstalledPackageRow {
   /** Unsubstituiertes Manifest (JSON) fuer die Konfigurationsansicht. */
   manifest: string | null;
   manifest_hash: string;
+  enabled: number;
   installed_at: string;
 }
 
@@ -44,6 +45,13 @@ export function listInstalledPackages(): InstalledPackageRow[] {
 
 export function getInstalledPackage(id: string): InstalledPackageRow | undefined {
   return getDb().prepare('SELECT * FROM packages WHERE id = ?').get(id) as InstalledPackageRow | undefined;
+}
+
+// Paket aktivieren/deaktivieren (Item-Zeilen bleiben unveraendert; der
+// Paket-Filter sperrt sie zentral). Liefert false fuer unbekannte IDs.
+export function setPackageEnabled(id: string, enabled: boolean): boolean {
+  const info = getDb().prepare('UPDATE packages SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
+  return info.changes > 0;
 }
 
 export function listPackageItems(id: string): PackageItemRow[] {
