@@ -127,7 +127,7 @@
       "summary": "Container, Stacks, Images und Systemstatus direkt aus Portainer lesen.",
       "version": "1.0.1",
       "category": "function",
-      "sha256": "8ca487f0438ffbe2104b27374c892a234e9a76f9115c592b1764098e0691b8b3"
+      "sha256": "a755ceafed4d0c98c471547016c6f69db81b427f20cdbd80f463b87f75d61204"
     }
   ]
 }

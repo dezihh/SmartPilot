@@ -30,6 +30,7 @@ import {
   deriveCategory,
 } from '../src/core/packages.js';
 import { getSetting, setSetting } from '../src/db/settings.js';
+import { getHttpConnectionByName } from '../src/db/httpConnections.js';
 import { tmpDb } from './_tmpdb.js';
 
 const DB_PATH = tmpDb('packages');
@@ -830,6 +831,160 @@ test('Konfig-Route: Header-Secret wird rekonstruiert und beim PATCH erhalten', a
     getDb().prepare("DELETE FROM mcp_servers WHERE name = 'Cfg-Hdr Srv'").run();
     db_cleanup('cfg-hdr');
     server.close();
+  }
+});
+
+// Regression: type "password" gilt ohne explizites secret:true als Secret;
+// der Wert darf weder in /packages, /config noch im Backup (ohne tokens=1)
+// im Klartext erscheinen.
+const PASSWORD_PARAM_MANIFEST = {
+  ...OK_MANIFEST,
+  id: 'pw-param',
+  params: [
+    { key: 'base_url', label: 'URL', required: true },
+    { key: 'api_key', label: 'API-Key', type: 'password' as const, required: true },
+  ],
+  servers: [],
+  functions: [],
+  indexes: [],
+  allowTools: [],
+  httpConnections: [
+    { name: 'pwconn', baseUrl: '${base_url}', headers: { 'X-API-Key': '${api_key}' }, allowPrivate: true },
+  ],
+};
+
+test('type=password ohne secret wird in /packages, /config und Backup maskiert', async () => {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(packagesRoutes);
+  const server = app.listen(0);
+  const port = (server.address() as AddressInfo).port;
+  const auth = { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' };
+  const base = `http://127.0.0.1:${port}/admin/api/packages`;
+  const SECRET = 'pw-streng-geheim';
+  try {
+    const inst = await fetch(`${base}/pw-param/install`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        manifest: PASSWORD_PARAM_MANIFEST,
+        params: { base_url: 'http://192.168.10.3:9000', api_key: SECRET },
+        dangerousAck: true,
+      }),
+    });
+    assert.equal(inst.status, 200, await inst.text());
+    assert.equal(getHttpConnectionByName('pwconn')!.headers, `{"X-API-Key":"${SECRET}"}`);
+
+    const listRes = await fetch(base, { headers: auth });
+    const listText = await listRes.text();
+    assert.ok(!listText.includes(SECRET), 'GET /packages darf das Passwort nicht zeigen');
+    const list = JSON.parse(listText) as { installed: { id: string; params: string }[] };
+    const row = list.installed.find((p) => p.id === 'pw-param');
+    assert.equal((JSON.parse(row!.params) as Record<string, string>).api_key, '(gesetzt)');
+
+    const cfgRes = await fetch(`${base}/pw-param/config`, { headers: auth });
+    const cfgText = await cfgRes.text();
+    assert.ok(!cfgText.includes(SECRET), 'GET /config darf das Passwort nicht zeigen');
+    assert.equal((JSON.parse(cfgText) as { values: Record<string, string> }).values.api_key, '(gesetzt)');
+
+    const backupRes = await fetch(`http://127.0.0.1:${port}/admin/api/backup`, { headers: auth });
+    const backupText = await backupRes.text();
+    assert.ok(!backupText.includes(SECRET), 'Backup ohne tokens=1 darf das Passwort nicht zeigen');
+    const maskedBackup = JSON.parse(backupText) as {
+      packages: { id: string; params: string }[];
+      http_connections: { name: string; headers: string | null }[];
+    };
+    assert.equal((JSON.parse(maskedBackup.packages.find((p) => p.id === 'pw-param')!.params) as Record<string, string>).api_key, '(gesetzt)');
+    assert.equal(maskedBackup.http_connections.find((c) => c.name === 'pwconn')?.headers, null, 'Header ohne tokens=1 maskiert');
+
+    // tokens=1 erlaubt Secrets im Backup (Header der Verbindung), die Paket-
+    // params bleiben trotzdem maskiert gespeichert.
+    const fullRes = await fetch(`http://127.0.0.1:${port}/admin/api/backup?tokens=1`, { headers: auth });
+    const full = (await fullRes.json()) as { http_connections: { name: string; headers: string | null }[] };
+    assert.equal(full.http_connections.find((c) => c.name === 'pwconn')?.headers, `{"X-API-Key":"${SECRET}"}`);
+  } finally {
+    db_cleanup('pw-param');
+    server.close();
+  }
+});
+
+// Regression: Secrets aus http_connections (Header/Base-URL) werden fuer
+// Config-PATCH und Reinstall wiedererkannt; ein leer gelassenes Secret bleibt
+// im Header erhalten statt zu verschwinden.
+test('existingParams/Config: Secret aus httpConnection wiederhergestellt und beim PATCH erhalten', async () => {
+  const manifest = { ...PASSWORD_PARAM_MANIFEST, id: 'pw-conn-cfg' };
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(packagesRoutes);
+  const server = app.listen(0);
+  const port = (server.address() as AddressInfo).port;
+  const auth = { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' };
+  const base = `http://127.0.0.1:${port}/admin/api/packages`;
+  const SECRET = 'conn-geheim';
+  try {
+    const inst = await fetch(`${base}/pw-conn-cfg/install`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        manifest,
+        params: { base_url: 'http://192.168.10.3:9000', api_key: SECRET },
+        dangerousAck: true,
+      }),
+    });
+    assert.equal(inst.status, 200, await inst.text());
+
+    const current = existingParams('pw-conn-cfg', manifest);
+    assert.equal(current.api_key, SECRET, 'Header-Secret aus http_connections zurueckgemappt');
+    assert.equal(current.base_url, 'http://192.168.10.3:9000');
+
+    const patch = await fetch(`${base}/pw-conn-cfg/config`, {
+      method: 'PATCH',
+      headers: auth,
+      body: JSON.stringify({ params: { base_url: 'http://192.168.10.4:9000', api_key: '' }, dangerousAck: true }),
+    });
+    assert.equal(patch.status, 200, await patch.text());
+    const conn = getHttpConnectionByName('pwconn')!;
+    assert.equal(conn.base_url, 'http://192.168.10.4:9000');
+    assert.equal(conn.headers, `{"X-API-Key":"${SECRET}"}`, 'Secret im Header bleibt erhalten');
+  } finally {
+    db_cleanup('pw-conn-cfg');
+    server.close();
+  }
+});
+
+test('existingParams: exakte Platzhalter aus Funktion, Vorgang und Index werden rekonstruiert', () => {
+  const manifest = {
+    ...OK_MANIFEST,
+    id: 'artifact-params',
+    params: [
+      { key: 'fn_secret', label: 'Fn', type: 'password' as const },
+      { key: 'act_secret', label: 'Act', secret: true },
+      { key: 'idx_secret', label: 'Idx', type: 'password' as const },
+    ],
+    servers: [],
+    functions: [{ name: 'artifact_fn', template: '${fn_secret}' }],
+    actions: [
+      {
+        name: 'artifact_act',
+        mode: 'llm' as const,
+        system_prompt: '${act_secret}',
+        function_args: { key: '${act_secret}' },
+      },
+    ],
+    indexes: [{ key: 'artifact', config: { tool: 't', args: { token: '${idx_secret}' } } }],
+    allowTools: [],
+  };
+  try {
+    installPackage(manifest, {
+      source: 'import',
+      values: { fn_secret: 'fn-wert', act_secret: 'act-wert', idx_secret: 'idx-wert' },
+    });
+    const cur = existingParams('artifact-params', manifest);
+    assert.equal(cur.fn_secret, 'fn-wert');
+    assert.equal(cur.act_secret, 'act-wert');
+    assert.equal(cur.idx_secret, 'idx-wert');
+  } finally {
+    db_cleanup('artifact-params');
   }
 });
 

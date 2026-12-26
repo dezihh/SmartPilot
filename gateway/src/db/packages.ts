@@ -6,7 +6,14 @@ import type {
   PackageAction,
   PackageHttpConnection,
 } from '../core/packages.js';
-import { substituteManifest, manifestDangerous, manifestHash, validateManifest, dangerSignature } from '../core/packages.js';
+import {
+  substituteManifest,
+  manifestDangerous,
+  manifestHash,
+  validateManifest,
+  dangerSignature,
+  isSecretParam,
+} from '../core/packages.js';
 import { getSetting, setSetting } from './settings.js';
 import { isPrivateHost } from '../core/ssrf.js';
 import { hashContent, actionContentNew, serverContentNew, normalizeHeaders, type ActionHashRow, type ServerHashRow } from './itemHash.js';
@@ -290,12 +297,13 @@ export function parseStoredManifest(raw: string): PackageManifest | null {
 
 // Bestehende Parameterwerte einer installierten Instanz rekonstruieren, damit
 // ein Reinstall sie ohne erneute Eingabe beibehalten kann. Nicht-geheime Werte
-// kommen aus packages.params; Secrets werden aus den aufgeloesten Server-Feldern
-// (env/auth_token/url/command) zurueckgemappt (Feld == "${param}").
+// kommen aus packages.params; Secrets werden aus den aufgeloesten Artefakten
+// (Server-, Verbindungs-, Funktions-, Vorgangs- und Index-Felder) zurueckgemappt
+// (Feld == "${param}").
 export function existingParams(id: string, m: PackageManifest): Record<string, string> {
   const out: Record<string, string> = {};
   const pkg = getInstalledPackage(id);
-  const secretKeys = new Set((m.params ?? []).filter((p) => p.secret).map((p) => p.key));
+  const secretKeys = new Set((m.params ?? []).filter((p) => isSecretParam(p)).map((p) => p.key));
   if (pkg?.params) {
     try {
       const stored = JSON.parse(pkg.params) as Record<string, string>;
@@ -309,37 +317,133 @@ export function existingParams(id: string, m: PackageManifest): Record<string, s
       // defekte params: ignorieren
     }
   }
-  // Nur Server, die dieses Paket installiert hat (kein Rueckgriff auf
-  // gleichnamige Server anderer Pakete).
-  const ownedServers = new Set(listPackageItems(id).filter((i) => i.kind === 'server').map((i) => i.name));
+  const map = (raw: unknown, resolved: unknown): void => {
+    const key = placeholderKey(raw);
+    if (key && typeof resolved === 'string' && resolved) out[key] = resolved;
+  };
+  // Struktureller Rueckweg fuer verschachtelte Artefakte (Arrays/Objekte):
+  // exakte "${param}"-Blaetter gegen den aufgeloesten DB-Stand mappen.
+  const reverse = (raw: unknown, resolved: unknown): void => {
+    if (typeof raw === 'string') {
+      map(raw, resolved);
+      return;
+    }
+    if (Array.isArray(raw)) {
+      const resolvedArray = Array.isArray(resolved) ? resolved : [];
+      raw.forEach((item, i) => reverse(item, resolvedArray[i]));
+      return;
+    }
+    if (raw && typeof raw === 'object') {
+      const resolvedObj =
+        resolved && typeof resolved === 'object' && !Array.isArray(resolved) ? (resolved as Record<string, unknown>) : {};
+      for (const [k, v] of Object.entries(raw)) reverse(v, resolvedObj[k]);
+    }
+  };
+  const parseJson = (raw: string | null | undefined): unknown => {
+    if (raw == null) return null;
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      return raw;
+    }
+  };
+  const parseObject = (raw: string | null | undefined): Record<string, string> => {
+    const parsed = parseJson(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
+  };
+  // Nur Artefakte, die dieses Paket installiert hat (kein Rueckgriff auf
+  // gleichnamige Zeilen anderer Pakete).
+  const items = listPackageItems(id);
+  const ownedServers = new Set(items.filter((i) => i.kind === 'server').map((i) => i.name));
   for (const s of m.servers ?? []) {
     if (!ownedServers.has(s.name)) continue;
     const row = getDb()
       .prepare('SELECT url, auth_token, command, env, headers FROM mcp_servers WHERE name = ?')
       .get(s.name) as { url: string | null; auth_token: string | null; command: string | null; env: string | null; headers: string | null } | undefined;
     if (!row) continue;
-    const map = (raw: unknown, resolved: string | null): void => {
-      const key = placeholderKey(raw);
-      if (key && resolved) out[key] = resolved;
-    };
     map(s.url, row.url);
     map(s.auth_token, row.auth_token);
     map(s.command, row.command);
     if (s.env) {
-      let renv: Record<string, string> = {};
-      try { renv = row.env ? (JSON.parse(row.env) as Record<string, string>) : {}; } catch { renv = {}; }
+      const renv = parseObject(row.env);
       for (const [k, v] of Object.entries(s.env)) map(v, renv[k] ?? null);
     }
     if (s.headers) {
-      let rheaders: Record<string, string> = {};
-      try { rheaders = row.headers ? (JSON.parse(row.headers) as Record<string, string>) : {}; } catch { rheaders = {}; }
+      const rheaders = parseObject(row.headers);
       for (const [name, value] of Object.entries(s.headers)) map(value, rheaders[name] ?? null);
     }
+  }
+  const ownedConnections = new Set(items.filter((i) => i.kind === 'httpConnection').map((i) => i.name));
+  for (const c of m.httpConnections ?? []) {
+    if (!ownedConnections.has(c.name)) continue;
+    const row = getDb()
+      .prepare('SELECT base_url, headers FROM http_connections WHERE name = ?')
+      .get(c.name) as { base_url: string | null; headers: string | null } | undefined;
+    if (!row) continue;
+    map(c.baseUrl, row.base_url);
+    if (c.headers) {
+      const rheaders = parseObject(row.headers);
+      for (const [name, value] of Object.entries(c.headers)) map(value, rheaders[name] ?? null);
+    }
+  }
+  const ownedFunctions = new Set(items.filter((i) => i.kind === 'function').map((i) => i.name));
+  for (const f of m.functions ?? []) {
+    if (!ownedFunctions.has(f.name)) continue;
+    const row = getDb()
+      .prepare('SELECT description, template, parameters, inventory_prompt FROM tpl_functions WHERE name = ?')
+      .get(f.name) as { description: string | null; template: string | null; parameters: string | null; inventory_prompt: string | null } | undefined;
+    if (!row) continue;
+    reverse(f.description, row.description);
+    reverse(f.template, row.template);
+    reverse(f.parameters, parseJson(row.parameters));
+    reverse(f.inventory_prompt, row.inventory_prompt);
+  }
+  const ownedActions = new Set(items.filter((i) => i.kind === 'action').map((i) => i.name));
+  for (const a of m.actions ?? []) {
+    if (!ownedActions.has(a.name)) continue;
+    const row = getDb()
+      .prepare('SELECT trigger_phrases, system_prompt, template, function_ref, function_args, tools, tool_params FROM actions WHERE name = ?')
+      .get(a.name) as Record<string, string | null> | undefined;
+    if (!row) continue;
+    reverse(a.trigger_phrases, parseJson(row.trigger_phrases));
+    reverse(a.system_prompt, row.system_prompt);
+    reverse(a.template, row.template);
+    reverse(a.function_ref, row.function_ref);
+    reverse(a.function_args, parseJson(row.function_args));
+    reverse(a.tools, parseJson(row.tools));
+    reverse(a.tool_params, parseJson(row.tool_params));
+  }
+  const ownedIndexes = new Set(items.filter((i) => i.kind === 'index').map((i) => i.name));
+  for (const ix of m.indexes ?? []) {
+    const settingKey = ix.key ? `entity_index_${ix.key}` : 'entity_index';
+    if (!ownedIndexes.has(settingKey)) continue;
+    const stored = getSetting(settingKey);
+    if (stored === undefined) continue;
+    reverse(ix.config, parseJson(stored));
   }
   // Jeder deklarierte Parameter muss einen String haben (auch ''), sonst
   // scheitert substituteManifest beim Rebuild der alten Manifest-Version.
   for (const p of m.params ?? []) if (out[p.key] === undefined) out[p.key] = '';
   return out;
+}
+
+// Gespeicherte Paket-Parameter fuer API-Liste/Backup maskieren: Secret-Werte
+// (secret:true oder type:password) erscheinen nie im Klartext - auch nicht bei
+// Altdaten, die vor der Typ-Regel noch im Klartext abgelegt wurden.
+export function maskInstalledPackageParams(pkg: InstalledPackageRow): string {
+  let values: Record<string, string>;
+  try {
+    values = pkg.params ? (JSON.parse(pkg.params) as Record<string, string>) : {};
+  } catch {
+    return pkg.params;
+  }
+  const manifest = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
+  for (const p of manifest?.params ?? []) {
+    if (!isSecretParam(p)) continue;
+    const v = values[p.key];
+    values[p.key] = typeof v === 'string' && v ? '(gesetzt)' : '';
+  }
+  return JSON.stringify(values);
 }
 
 // Funktionstest fuer die Paket-Pruefung: Das Manifest darf pro Server ein
@@ -551,7 +655,7 @@ export function installPackage(
       recordItem(m.id, 'allowTools', applied.allowTools.join(','), null, hashContent('allowTools', 'agent_tools', applied.allowTools));
     }
     const safeParams: Record<string, string> = {};
-    for (const p of m.params ?? []) safeParams[p.key] = p.secret ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
+    for (const p of m.params ?? []) safeParams[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
     const rawManifest = JSON.stringify(m);
     if (opts.configOnly) {
       const r = db.prepare(

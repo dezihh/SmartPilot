@@ -59,6 +59,7 @@ export {
   localCollisions,
   packageDiff,
   existingParams,
+  maskInstalledPackageParams,
   healthToolForServer,
   parseStoredManifest,
 } from './db/packages.js';

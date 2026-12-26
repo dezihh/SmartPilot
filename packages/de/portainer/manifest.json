@@ -24,6 +24,7 @@
       "key": "api_key",
       "label": "Portainer API-Key",
       "type": "password",
+      "secret": true,
       "help": "X-API-Key aus Portainer (My account -> Access tokens). Wird maskiert gespeichert und nur an diese Verbindung gesendet.",
       "required": true
     },

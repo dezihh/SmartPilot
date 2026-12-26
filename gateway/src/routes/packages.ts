@@ -11,6 +11,7 @@ import {
   localCollisions,
   packageDiff,
   existingParams,
+  maskInstalledPackageParams,
   getInstalledPackage,
   parseStoredManifest,
   deriveCategory,
@@ -26,13 +27,14 @@ import {
   listActions,
   listFunctions,
   listMcpServers,
+  listHttpConnections,
   listPrompts,
   getDb,
   type PackageManifest,
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
-import { meetsMinVersion, verifyManifestIntegrity } from '../core/packages.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -242,10 +244,12 @@ packagesRoutes.post('/admin/api/packages/:id/uninstall', requireAdminAuth, (req,
 packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (_req, res) => {
   // Manifest nicht in die Liste aufnehmen (Groesse); Name/Kategorie daraus
   // ableiten, damit die UI Klartext statt technischer IDs zeigt.
-  const installed = listInstalledPackages().map(({ manifest, ...p }) => {
+  const installed = listInstalledPackages().map((row) => {
+    const { manifest, ...p } = row;
     const parsed = manifest ? parseStoredManifest(manifest) : null;
     return {
       ...p,
+      params: maskInstalledPackageParams(row),
       name: parsed?.name ?? p.id,
       category: parsed?.category ?? (parsed ? deriveCategory(parsed) : undefined),
       items: listPackageItems(p.id).map((i) => ({ kind: i.kind, name: i.name, hash: i.content_hash })),
@@ -308,7 +312,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
     const safeValues: Record<string, string> = {};
     for (const p of manifest.params ?? []) {
       const v = values[p.key];
-      safeValues[p.key] = p.secret ? (v ? '(gesetzt)' : '') : (v ?? '');
+      safeValues[p.key] = isSecretParam(p) ? (v ? '(gesetzt)' : '') : (v ?? '');
     }
     const danger = manifestDangerous(manifest);
     res.json({
@@ -389,7 +393,10 @@ packagesRoutes.get('/admin/api/backup', requireAdminAuth, (req, res) => {
     })),
     functions: listFunctions(false).map((f) => ({ ...f, enabled: f.enabled ? 1 : 0, parameters: f.parameters ? JSON.stringify(f.parameters) : null })),
     actions: listActions(false),
-    packages: listInstalledPackages(),
+    http_connections: listHttpConnections(false, includeTokens),
+    packages: listInstalledPackages().map((p) =>
+      includeTokens ? p : { ...p, params: maskInstalledPackageParams(p) }
+    ),
     package_items: listAllPackageItems(),
   });
 });
@@ -437,6 +444,23 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
         ).run(s.name as string, (s.url as string) ?? '', (s.auth_token as string | null) ?? null, (s.transport as string) ?? 'http', (s.command as string | null) ?? null, (s.args as string | null) ?? null, (s.env as string | null) ?? null, (s.headers as string | null) ?? null, (s.npm_spec as string | null) ?? null, (s.inventory_prompt as string | null) ?? null, (s.side_effect as string) ?? 'write', (s.enabled as number) ?? 1);
       }
     }
+    if (Array.isArray(backup.http_connections)) {
+      db.prepare('DELETE FROM http_connections').run();
+      for (const c of backup.http_connections as Record<string, unknown>[]) {
+        if (!c.name) continue;
+        db.prepare(
+          'INSERT INTO http_connections (name, base_url, headers, allow_private, timeout_ms, description, enabled) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        ).run(
+          c.name as string,
+          (c.base_url as string | null) ?? '',
+          (c.headers as string | null) ?? null,
+          (c.allow_private as number) ?? 0,
+          (c.timeout_ms as number | null) ?? null,
+          (c.description as string | null) ?? null,
+          (c.enabled as number) ?? 1
+        );
+      }
+    }
     if (Array.isArray(backup.functions)) {
       db.prepare('DELETE FROM tpl_functions').run();
       for (const f of backup.functions as Record<string, unknown>[]) {
@@ -482,7 +506,15 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
       const kind = String(i.kind);
       const name = String(i.name);
       const table =
-        kind === 'server' ? 'mcp_servers' : kind === 'function' ? 'tpl_functions' : kind === 'action' ? 'actions' : null;
+        kind === 'server'
+          ? 'mcp_servers'
+          : kind === 'function'
+            ? 'tpl_functions'
+            : kind === 'action'
+              ? 'actions'
+              : kind === 'httpConnection'
+                ? 'http_connections'
+                : null;
       // row_id zeigt nach dem Restore auf die neu vergebenen IDs; anhand des
       // Namens neu aufloesen statt die alte ID aus der Sicherung zu uebernehmen.
       const rowId = table

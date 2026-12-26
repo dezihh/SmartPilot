@@ -39,7 +39,7 @@ Jeder Parameter kann die Darstellung steuern:
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `help` | Hilfetext unter dem Feld (optional) |
-| `type` | `text`, `password` oder `number` (optional; `secret: true` wirkt wie `password`) |
+| `type` | `text`, `password` oder `number` (optional; `password` und `secret: true` gelten als Secret) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
 
 Nach dem Install lassen sich die Werte über **Konfigurieren** in der

@@ -43,6 +43,13 @@ export interface PackageParam {
   type?: 'text' | 'password' | 'number';
 }
 
+// Parameter mit type "password" gelten immer als Secret - auch ohne
+// explizites secret:true. So bleiben Werte in allen API-Antworten maskiert
+// und landen ohne Token-Freigabe nicht im Klartext-Backup.
+export function isSecretParam(p: Pick<PackageParam, 'secret' | 'type'>): boolean {
+  return p.secret === true || p.type === 'password';
+}
+
 export interface PackageServer {
   name: string;
   transport: 'http' | 'stdio';
