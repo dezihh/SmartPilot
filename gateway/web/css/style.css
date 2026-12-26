@@ -288,6 +288,9 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-tile-meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
 .pkg-state { display: inline-block; font-size: 0.75rem; color: var(--text-muted); }
 .pkg-state-blocked, .pkg-state-unknown { color: #ffd45e; }
+.pkg-state-disabled { color: var(--text-muted); }
+.pkg-tile-disabled { opacity: 0.62; }
+.pkg-tile-disabled .pkg-logo { filter: grayscale(0.6); }
 .pkg-empty { color: var(--text-muted); font-size: 0.82rem; padding: 0.25rem 0; }
 .pkg-logo-fallback { color: var(--text); }
 
@@ -312,6 +315,9 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-danger-list, .pkg-items-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 2px; }
 .pkg-items-list .kind { font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
 .pkg-muted { color: var(--text-muted); font-size: 0.8rem; }
+.pkg-guide { margin: 0.5rem 0; }
+.pkg-guide > summary { cursor: pointer; color: var(--text-muted); font-weight: 600; }
+.pkg-toggle-warning { border: 1px solid rgba(241, 196, 15, 0.5); border-radius: 0.5rem; padding: 0.6rem 0.75rem; background: rgba(241, 196, 15, 0.06); }
 
 /* Links im Inhalt: dezentes Akzentblau statt Browser-Blau */
 main a { color: #7fb5f7; text-decoration: none; border-bottom: 1px solid rgba(127, 181, 247, 0.35); }

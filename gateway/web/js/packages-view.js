@@ -16,6 +16,7 @@ export const STATE_LABELS = {
 // Registry heisst der Zustand ausdruecklich "unbekannt", nie "aktuell".
 export function tileStatusText(tile) {
   if (!tile) return '';
+  if (tile.enabled === false) return 'Deaktiviert';
   if (tile.state === 'unknown') return 'Update-Status unbekannt';
   if (tile.state === 'blocked') return `Gesperrt: ${tile.blockedReason ?? tile.reason ?? 'Voraussetzung fehlt'}`;
   return tile.stateLabel ?? tile.state ?? '';
@@ -92,6 +93,7 @@ function installedTile(pkg, entry, decision) {
     installed: true,
     installedAt: pkg.installed_at ?? null,
     items: pkg.items ?? [],
+    enabled: pkg.enabled !== false,
     state: decision.state,
     stateLabel: STATE_LABELS[decision.state] ?? decision.state,
     updateAvailable,
@@ -120,6 +122,7 @@ function availableTile(entry, gatewayVersion) {
     installed: false,
     installedAt: null,
     items: [],
+    enabled: true,
     state,
     stateLabel: STATE_LABELS[state],
     updateAvailable: false,
@@ -165,9 +168,41 @@ export function filterPackageTiles(tiles, { query = '', onlyUpdates = false } = 
   return (Array.isArray(tiles) ? tiles : []).filter((tile) => {
     if (onlyUpdates && !tile?.updateAvailable) return false;
     if (!needle) return true;
-    return [tile?.name, tile?.summary, tile?.id, tile?.version, tile?.category]
+    return [tile?.name, tile?.summary, tile?.id, tile?.version, tile?.category, tile?.enabled === false ? 'deaktiviert' : '']
       .some((v) => String(v ?? '').toLowerCase().includes(needle));
   });
+}
+
+const DEPENDENT_KIND_LABELS = {
+  server: 'Server',
+  function: 'Funktion',
+  action: 'Vorgang',
+  index: 'Index',
+  httpConnection: 'HTTP-Verbindung',
+  allowTools: 'Allowlist',
+};
+
+function dependentKind(kind) {
+  return DEPENDENT_KIND_LABELS[kind] ?? String(kind ?? 'Element');
+}
+
+// Klartext-Zeilen fuer die Warnung vor dem Deaktivieren: was gesperrt wird,
+// was geteilt aktiv bleibt und welche eigenen Vorgaenge referenzieren.
+export function dependentLines(info) {
+  const stops = (Array.isArray(info?.stops) ? info.stops : [])
+    .map((s) => `${dependentKind(s?.kind)} ${s?.name ?? ''}`.trim());
+  const shared = (Array.isArray(info?.shared) ? info.shared : [])
+    .map((s) => {
+      const others = (Array.isArray(s?.packages) ? s.packages : []).map(String).filter(Boolean);
+      const suffix = others.length ? ` - bleibt aktiv, weil ${others.join(', ')} es ebenfalls besitzt` : ' - bleibt aktiv';
+      return `${dependentKind(s?.kind)} ${s?.name ?? ''}${suffix}`.trim();
+    });
+  const dependents = (Array.isArray(info?.dependents) ? info.dependents : [])
+    .map((d) => {
+      const via = d?.via === 'mcp.call' ? 'mcp.call' : 'Funktion';
+      return `Vorgang ${d?.action ?? ''} nutzt ${d?.target ?? ''} (${via})`.trim();
+    });
+  return { stops, shared, dependents };
 }
 
 // Gefahren-Bestaetigung: Sobald ein Paket oder eine Aenderung Gefahren meldet,

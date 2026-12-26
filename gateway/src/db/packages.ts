@@ -15,6 +15,7 @@ import {
   isSecretParam,
 } from '../core/packages.js';
 import { getSetting, setSetting } from './settings.js';
+import { listActions } from './actions.js';
 import { isPrivateHost } from '../core/ssrf.js';
 import { hashContent, actionContentNew, serverContentNew, normalizeHeaders, type ActionHashRow, type ServerHashRow } from './itemHash.js';
 
@@ -60,6 +61,69 @@ export function listPackageItems(id: string): PackageItemRow[] {
 
 export function listAllPackageItems(): PackageItemRow[] {
   return getDb().prepare('SELECT * FROM package_items ORDER BY package_id, kind, name').all() as PackageItemRow[];
+}
+
+export interface PackageDependents {
+  /** Eigene Artefakte, die beim Deaktivieren gesperrt werden. */
+  stops: { kind: string; name: string }[];
+  /** Geteilte Artefakte, die aktiv bleiben, solange ein anderes aktives Paket sie besitzt. */
+  shared: { kind: string; name: string; packages: string[] }[];
+  /** Eigene Vorgaenge, die Funktionen/Tools des Pakets referenzieren. */
+  dependents: { action: string; via: 'function_ref' | 'mcp.call'; target: string }[];
+}
+
+const DEPENDENT_RUNTIME_KINDS = new Set(['server', 'function', 'action', 'httpConnection', 'index']);
+
+// Abhaengigkeiten eines installierten Pakets fuer die Deaktivieren-Warnung.
+// Geteilte Items bleiben aktiv, wenn ein anderes aktives Paket sie ebenfalls
+// besitzt; sonst werden sie gesperrt.
+export function packageDependents(id: string): PackageDependents {
+  const db = getDb();
+  const allItems = listPackageItems(id);
+  const runtimeItems = allItems.filter((i) => DEPENDENT_RUNTIME_KINDS.has(i.kind));
+  const stops: PackageDependents['stops'] = [];
+  const shared: PackageDependents['shared'] = [];
+  for (const item of runtimeItems) {
+    const others = db
+      .prepare(
+        `SELECT p.id AS id, p.enabled AS enabled FROM package_items pi
+         JOIN packages p ON p.id = pi.package_id
+         WHERE pi.kind = ? AND pi.name = ? AND pi.package_id != ? ORDER BY p.id`
+      )
+      .all(item.kind, item.name, id) as { id: string; enabled: number }[];
+    const activeOthers = others.filter((o) => o.enabled === 1).map((o) => o.id);
+    if (activeOthers.length) shared.push({ kind: item.kind, name: item.name, packages: activeOthers });
+    else stops.push({ kind: item.kind, name: item.name });
+  }
+  const ownFunctions = new Set(runtimeItems.filter((i) => i.kind === 'function').map((i) => i.name));
+  const ownActions = new Set(runtimeItems.filter((i) => i.kind === 'action').map((i) => i.name));
+  const allowToolsItem = allItems.find((i) => i.kind === 'allowTools');
+  const allowTools = allowToolsItem
+    ? new Set(allowToolsItem.name.split(',').map((t) => t.trim()).filter(Boolean))
+    : null;
+  const dependents: PackageDependents['dependents'] = [];
+  const seen = new Set<string>();
+  const addDependent = (action: string, via: 'function_ref' | 'mcp.call', target: string): void => {
+    const key = `${action}:${via}:${target}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    dependents.push({ action, via, target });
+  };
+  if (ownActions.size) {
+    for (const action of listActions(false)) {
+      if (!ownActions.has(action.name)) continue;
+      if (action.function_ref && ownFunctions.has(action.function_ref)) {
+        addDependent(action.name, 'function_ref', action.function_ref);
+      }
+      if (action.template) {
+        for (const hit of action.template.matchAll(/\bmcp\.call\(\s*['"]([a-zA-Z0-9_-]+)['"]/g)) {
+          const tool = hit[1]!;
+          if (!allowTools || allowTools.has(tool)) addDependent(action.name, 'mcp.call', tool);
+        }
+      }
+    }
+  }
+  return { stops, shared, dependents };
 }
 
 // Server-Row-Content aus Manifest-Server (fuer Hash + Upsert identisch).

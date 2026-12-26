@@ -636,6 +636,47 @@ test('Toggle-API: Auth, Validierung, 404, Persistenz, Admin-Liste, Index-Invalid
   assert.equal(indexInvalidationsForTests(), beforeInv + 2);
 });
 
+test('Dependents-API: eigene Sperren, geteilte Items, Referenzen per function_ref und mcp.call', async () => {
+  addPackage('dep-pkg', 1);
+  addPackage('dep-other', 1);
+  addFunction('dep_fn', 'Hallo');
+  addItem('dep-pkg', 'function', 'dep_fn');
+  addItem('dep-pkg', 'action', 'dep_action');
+  addItem('dep-pkg', 'action', 'dep_action_mcp');
+  addItem('dep-pkg', 'allowTools', 'ha_tool');
+  addItem('dep-pkg', 'server', 'Dep Shared');
+  addItem('dep-other', 'server', 'Dep Shared');
+  db()
+    .prepare("INSERT INTO actions (name, mode, trigger_phrases, function_ref, tools, enabled) VALUES ('dep_action','deterministic','[]','dep_fn','[]',1)")
+    .run();
+  db()
+    .prepare("INSERT INTO actions (name, mode, trigger_phrases, template, tools, enabled) VALUES ('dep_action_mcp','llm','[]','{{ mcp.call(\"ha_tool\", {}) }}','[]',1)")
+    .run();
+  const unauth = await call('GET', '/admin/api/packages/dep-pkg/dependents', { auth: false });
+  assert.equal(unauth.status, 401);
+  const missing = await call('GET', '/admin/api/packages/unbekannt/dependents');
+  assert.equal(missing.status, 404);
+  const res = await call('GET', '/admin/api/packages/dep-pkg/dependents');
+  assert.equal(res.status, 200);
+  const info = res.json as {
+    id: string;
+    stops: { kind: string; name: string }[];
+    shared: { kind: string; name: string; packages: string[] }[];
+    dependents: { action: string; via: string; target: string }[];
+  };
+  assert.equal(info.id, 'dep-pkg');
+  assert.ok(info.stops.some((s) => s.kind === 'function' && s.name === 'dep_fn'));
+  assert.ok(info.stops.some((s) => s.kind === 'action' && s.name === 'dep_action'));
+  assert.ok(!info.stops.some((s) => s.name === 'Dep Shared'), 'geteiltes Item ist keine Sperre');
+  assert.ok(info.shared.some((s) => s.kind === 'server' && s.name === 'Dep Shared' && s.packages.includes('dep-other')));
+  assert.ok(info.dependents.some((d) => d.action === 'dep_action' && d.via === 'function_ref' && d.target === 'dep_fn'));
+  assert.ok(info.dependents.some((d) => d.action === 'dep_action_mcp' && d.via === 'mcp.call' && d.target === 'ha_tool'));
+  // Geteiltes Item bleibt auch nach dem Deaktivieren aktiv.
+  assert.equal((await call('PATCH', '/admin/api/packages/dep-pkg/enabled', { body: { enabled: false } })).status, 200);
+  assert.equal(isItemPackageActive('server', 'Dep Shared'), true);
+  assert.equal(isItemPackageActive('function', 'dep_fn'), false);
+});
+
 test('Toggle-API: MCP-Cache wird invalidiert (Reaktivierung initialisiert neu)', async () => {
   addPackage('mcp-cache-pkg', 1);
   createMcpServer({

@@ -223,6 +223,28 @@ nötig. Das Registry-Index-Format bleibt unverändert — nach Textänderungen
 ändert sich jedoch der Manifest-Hash (`sha256` in `packages/de/index.json`),
 also `node scripts/build-registry-index.mjs` ausführen.
 
+## Pakete deaktivieren statt entfernen
+
+Im Detail-Dialog eines installierten Pakets lässt sich ein Paket
+**Deaktivieren** und mit einem Klick wieder **Aktivieren**:
+
+- **Deaktivieren ist weich:** Die Konfiguration bleibt erhalten. Solange das
+  Paket deaktiviert ist, sind seine Artefakte (MCP-Server, Funktionen,
+  Vorgänge, HTTP-Verbindungen, Indizes) zentral gesperrt — sie fehlen in
+  Router, Agent-Tools, Inventar, Hilfe und Index. Geteilte Items bleiben
+  aktiv, solange ein anderes aktives Paket sie ebenfalls nutzt. Ein
+  deaktivierter Trigger kann gegebenenfalls an den Agenten durchfallen.
+- Vor dem Deaktivieren zeigt die UI eine Warnung mit den abhängigen Elementen
+  (was gesperrt wird, was geteilt aktiv bleibt, welche eigenen Vorgänge
+  Funktionen/Tools referenzieren). Die Bestätigung erfolgt ausdrücklich per
+  Checkbox.
+- **Entfernen ist hart:** Die Paket-Konfiguration und unveränderte Zeilen
+  werden gelöscht; den Rückweg bildet die Sicherung (`Backup/Restore`).
+- **Ältere Gateways:** Stände ohne Paket-Deaktivierung kennen das Feld
+  `enabled` in Sicherungen nicht und stellen deaktivierte Pakete beim Restore
+  als aktiv wieder her (Standard aktiv); dort nach dem Restore ggf. erneut
+  deaktivieren.
+
 ## Logos und Marken
 
 Die Paket-Logos liegen als Datei im Paketordner (`logo.svg` oder `logo.png`,

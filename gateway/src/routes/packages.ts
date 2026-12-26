@@ -14,6 +14,7 @@ import {
   maskInstalledPackageParams,
   getInstalledPackage,
   setPackageEnabled,
+  packageDependents,
   parseStoredManifest,
   deriveCategory,
   parseManifest,
@@ -289,6 +290,14 @@ packagesRoutes.patch('/admin/api/packages/:id/enabled', requireAdminAuth, (req, 
   invalidateMcpCache();
   invalidateIndex();
   res.json({ id, enabled });
+});
+
+// Abhaengigkeiten vor dem Deaktivieren: was wird gesperrt, was bleibt geteilt
+// aktiv, welche eigenen Vorgaenge referenzieren Funktionen/Tools des Pakets.
+packagesRoutes.get('/admin/api/packages/:id/dependents', requireAdminAuth, (req, res) => {
+  const id = String(req.params.id ?? '');
+  if (!getInstalledPackage(id)) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
+  res.json({ id, ...packageDependents(id) });
 });
 
 // Installierte Pakete inkl. Items.

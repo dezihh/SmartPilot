@@ -7,6 +7,7 @@ import {
   buildInstallBody,
   dangerAckRequired,
   dangerAckSatisfied,
+  dependentLines,
   derivePackageState,
   derivePackageTiles,
   diffPreview,
@@ -377,6 +378,54 @@ test('buildInstallBody fuehrt decisions, expectedVersion und manifest nur bei An
   });
   assert.deepEqual(buildInstallBody({ decisions: {} }), { params: {} });
   assert.deepEqual(buildInstallBody(), { params: {} });
+});
+
+test('Kacheln: deaktiviertes Paket ist gekennzeichnet, Update-Badge bleibt, Suche findet es', () => {
+  const view = derivePackageTiles({
+    installed: [
+      { ...INSTALLED, id: 'off', name: 'Aus', summary: 'Schlafend', enabled: false },
+      { ...INSTALLED, id: 'on', name: 'An', summary: 'Laeuft', enabled: true },
+    ],
+    registry: [
+      { ...ENTRY, id: 'off', name: 'Aus', summary: 'Schlafend', version: '1.1.0' },
+      { ...ENTRY, id: 'on', name: 'An', summary: 'Laeuft', version: '1.1.0' },
+    ],
+    gatewayVersion: '0.6.4',
+  });
+  const off = view.installed.find((t) => t.id === 'off')!;
+  const on = view.installed.find((t) => t.id === 'on')!;
+  assert.equal(off.enabled, false);
+  assert.equal(on.enabled, true);
+  assert.equal(tileStatusText(off), 'Deaktiviert', 'Status nennt Deaktiviert statt Update-Status');
+  assert.equal(off.updateAvailable, true, 'Update-Badge bleibt erhalten');
+  assert.equal(off.state, 'update');
+  assert.equal(tileStatusText(on), 'Update verfügbar');
+  assert.equal(filterPackageTiles(view.installed, { query: 'deaktiviert' }).map((t) => t.id).join(','), 'off');
+  assert.equal(filterPackageTiles(view.installed, { query: 'schlafend' }).map((t) => t.id).join(','), 'off');
+  // Altdaten ohne enabled-Feld gelten als aktiv.
+  const old = derivePackageTiles({ installed: [INSTALLED], registry: [ENTRY], gatewayVersion: '0.6.4' }).installed[0]!;
+  assert.equal(old.enabled, true);
+  assert.equal(tileStatusText(old), 'aktuell');
+  // Verfuegbare Kacheln sind nie deaktiviert.
+  const avail = derivePackageTiles({ installed: [], registry: [ENTRY], gatewayVersion: '0.6.4' }).available[0]!;
+  assert.equal(avail.enabled, true);
+  assert.equal(dependentLines(null).stops.length, 0);
+});
+
+test('dependentLines: geteilte Items, Sperren und Referenzen als Klartext', () => {
+  const lines = dependentLines({
+    stops: [{ kind: 'function', name: 'wetter' }, { kind: 'index', name: 'entity_index' }],
+    shared: [{ kind: 'server', name: 'ha', packages: ['home-assistant'] }],
+    dependents: [
+      { action: 'aufgabenliste', via: 'function_ref', target: 'todo_read' },
+      { action: 'aufgabenliste', via: 'mcp.call', target: 'ha_get_todo' },
+    ],
+  });
+  assert.deepEqual(lines.stops, ['Funktion wetter', 'Index entity_index']);
+  assert.match(lines.shared[0]!, /^Server ha - bleibt aktiv, weil home-assistant es ebenfalls besitzt$/);
+  assert.equal(lines.dependents[0], 'Vorgang aufgabenliste nutzt todo_read (Funktion)');
+  assert.equal(lines.dependents[1], 'Vorgang aufgabenliste nutzt ha_get_todo (mcp.call)');
+  assert.deepEqual(dependentLines({}), { stops: [], shared: [], dependents: [] });
 });
 
 test('updatePreview erkennt Diff- und Install-Antwort und leeres Ergebnis', () => {

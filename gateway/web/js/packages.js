@@ -3,6 +3,7 @@ import {
   buildInstallBody,
   dangerAckRequired,
   dangerAckSatisfied,
+  dependentLines,
   derivePackageTiles,
   filterPackageTiles,
   newDangerItems,
@@ -107,8 +108,10 @@ function tileHtml(tile) {
   const badge = tile.updateAvailable
     ? `<span class="chip update">${esc(`Update v${tile.updateTo} verfügbar`)}</span>`
     : '';
-  const stateClass = tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : '';
-  return `<button type="button" class="pkg-tile" data-pkg-open="${esc(tile.id)}" data-pkg-installed="${tile.installed ? '1' : '0'}" aria-label="${esc(`${tile.name} (v${tile.version}) — ${tileStatusText(tile)}`)}">
+  const disabled = tile.enabled === false;
+  const stateClass = `${tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : ''}${disabled ? ' pkg-state-disabled' : ''}`;
+  const disabledClass = disabled ? ' pkg-tile-disabled' : '';
+  return `<button type="button" class="pkg-tile${disabledClass}" data-pkg-open="${esc(tile.id)}" data-pkg-installed="${tile.installed ? '1' : '0'}" aria-label="${esc(`${tile.name} (v${tile.version}) — ${tileStatusText(tile)}`)}">
     ${tileLogoHtml(tile)}
     <span class="pkg-tile-body">
       <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.name)}</strong> <span class="pkg-version">v${esc(tile.version)}</span>${categoryChip(tile.category)}</span>
@@ -276,6 +279,18 @@ export function guideHtml(guide) {
   const text = typeof guide === 'string' ? guide.trim() : '';
   if (!text) return '';
   return `<details class="pkg-guide"><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
+}
+
+function dependentsHtml(info) {
+  const { stops, shared, dependents } = dependentLines(info);
+  const list = (title, lines) => (lines.length
+    ? `<h4>${esc(title)}</h4><ul class="pkg-items-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+    : '');
+  return [
+    list('Hört auf zu funktionieren', stops),
+    list('Bleibt aktiv (geteilt)', shared),
+    list('Abhängigkeiten im Paket', dependents),
+  ].join('') || '<div class="field-help">Keine abhängigen Elemente gefunden.</div>';
 }
 
 function readmeLinkHtml(id) {
@@ -497,8 +512,9 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   const m = manifestPreview?.manifest ?? {};
   const items = row?.items ?? tile.items ?? [];
   const hasServer = items.some((i) => i.kind === 'server');
+  const enabled = tile.enabled !== false;
   const badge = tile.updateAvailable ? `<span class="chip update">${esc(tile.updateLabel)}</span>` : '';
-  const stateClass = tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : '';
+  const stateClass = `${tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : ''}${enabled ? '' : ' pkg-state-disabled'}`;
   const blockedHtml = tile.state === 'blocked'
     ? `<div class="error-text pkg-danger">${esc(tileStatusText(tile))}</div>`
     : tile.state === 'unknown'
@@ -543,8 +559,9 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${blockedHtml}
     ${readmeLinkHtml(id)}
     ${guideHtml(cfg?.guide ?? m.guide)}
-    <div class="pkg-dialog-actions">${testHtml}${reinstallHtml}<button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
+    <div class="pkg-dialog-actions">${testHtml}${reinstallHtml}<button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
     ${testHintHtml}
+    <div id="pkg-toggle-section" class="hidden"></div>
     <h4>Enthält</h4>
     ${itemsListHtml(items)}
     ${docsHtml(m)}
@@ -555,6 +572,64 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
 
   const testBtn = body.querySelector('#pkg-dialog-test');
   if (testBtn) testBtn.onclick = () => testPackageHandler(id);
+
+  const toggleBtn = body.querySelector('#pkg-dialog-toggle');
+  if (toggleBtn) toggleBtn.onclick = async () => {
+    const section = body.querySelector('#pkg-toggle-section');
+    if (!enabled) {
+      if (!confirm(`Paket "${id}" wieder aktivieren?`)) return;
+      toggleBtn.disabled = true;
+      try {
+        await api(`/packages/${encodeURIComponent(id)}/enabled`, { method: 'PATCH', body: { enabled: true } });
+        closeDialog();
+        await refreshAfterChange();
+      } catch (e) {
+        toggleBtn.disabled = false;
+        alert(e.message);
+      }
+      return;
+    }
+    if (!section) return;
+    section.classList.remove('hidden');
+    section.innerHTML = '<div class="field-help">Lade Abhängigkeiten …</div>';
+    let info;
+    try {
+      info = await api(`/packages/${encodeURIComponent(id)}/dependents`);
+    } catch (e) {
+      section.innerHTML = `<div class="error-text">Abhängigkeiten nicht ladbar: ${esc(e.message)}</div>`;
+      return;
+    }
+    section.innerHTML = `
+      <div class="pkg-dialog-section pkg-toggle-warning">
+        <h4>Paket deaktivieren</h4>
+        <p class="field-help">Deaktivieren ist weich: Die Konfiguration bleibt erhalten und lässt sich mit einem Klick wieder aktivieren. Solange das Paket deaktiviert ist, stehen seine Tools, Funktionen, Vorgänge und Indizes dem Agenten nicht zur Verfügung; ein deaktivierter Trigger fällt gegebenenfalls an den Agenten durch. Entfernen löscht die Konfiguration dagegen endgültig (Backup-Rückweg).</p>
+        ${dependentsHtml(info)}
+        <label class="pkg-check"><input id="pkg-toggle-ack" type="checkbox"> Ich habe die Hinweise gelesen und will das Paket deaktivieren.</label>
+        <div class="pkg-dialog-actions"><button id="pkg-toggle-go" class="btn danger" type="button" disabled>Deaktivieren bestätigen</button></div>
+        <div id="pkg-toggle-status" class="field-help"></div>
+      </div>`;
+    const ack = section.querySelector('#pkg-toggle-ack');
+    const go = section.querySelector('#pkg-toggle-go');
+    const sync = () => { if (go) go.disabled = !(ack && ack.checked === true); };
+    ack?.addEventListener('change', sync);
+    sync();
+    if (go) go.onclick = async () => {
+      if (!(ack && ack.checked === true)) return;
+      const status = section.querySelector('#pkg-toggle-status');
+      go.disabled = true;
+      try {
+        await api(`/packages/${encodeURIComponent(id)}/enabled`, { method: 'PATCH', body: { enabled: false } });
+        alert(`Paket "${id}" deaktiviert. Die Konfiguration bleibt erhalten; jederzeit wieder aktivierbar.`);
+        closeDialog();
+        await refreshAfterChange();
+      } catch (e) {
+        go.disabled = false;
+        sync();
+        if (status) status.textContent = e.message;
+        else alert(e.message);
+      }
+    };
+  };
 
   const removeBtn = body.querySelector('#pkg-dialog-remove');
   if (removeBtn) removeBtn.onclick = async () => {

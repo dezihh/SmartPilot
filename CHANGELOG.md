@@ -23,12 +23,24 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   bleiben aktiv, solange ein anderes aktives Paket sie nutzt; manuell
   referenzierte Items eines deaktivierten Pakets sind gesperrt. Das Flag
   bleibt bei Updates erhalten und wird in Backup/Restore mitgesichert.
+- **Deaktivieren/Aktivieren in der Admin-UI:** Die Paket-Kachel kennzeichnet
+  deaktivierte Pakete (Status „Deaktiviert", gedämpft, Update-Badge bleibt)
+  und die Suche findet sie. Der Detail-Dialog bietet **Deaktivieren** bzw.
+  **Aktivieren**; vor dem Deaktivieren erscheint eine Abhängigkeitswarnung
+  (`GET /admin/api/packages/:id/dependents`: was gesperrt wird, was geteilt
+  aktiv bleibt, welche eigenen Vorgänge Funktionen/Tools referenzieren) mit
+  ausdrücklicher Bestätigung. Deaktivieren ist weich (Konfiguration bleibt),
+  Entfernen bleibt hart (Konfiguration weg, Backup-Rückweg).
 - **Rezept-Leitlinien (`guide`):** Manifest-Feld für mehrzeilige Leitlinien
   der späteren KI (Entscheidungen, Fragen, Standardannahmen, Sicherheits-/
   Nutzungshinweise; optionaler String, max. 4000 Zeichen). Die Admin-UI zeigt
   es im Detail-Dialog als einklappbaren Abschnitt „Leitlinien / Hinweise"
   (maskiert); es fließt **nicht** in Agent-Prompt, Inventory oder Tools ein.
   Die Config-only-Rezepte sind befüllt, der Registry-Index neu gehasht.
+- **Hinweis für ältere Gateways (Restore):** Ältere Stände ohne
+  Paket-Deaktivierung kennen `enabled` in Sicherungen nicht und stellen
+  deaktivierte Pakete beim Rücksichern als aktiv wieder her; nach dem Restore
+  dort ggf. erneut deaktivieren.
 
 ## [0.7.0] – 2026-12-26
 
