@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Baut packages/<lang>/index.json deterministisch aus den Manifesten
-// (packages/<lang>/<id>/manifest.json). Die Version kommt IMMER aus dem
+// (packages/<lang>/<id>/manifest.json) und den Paket-Logos
+// (packages/<lang>/<id>/logo.svg|png). Die Version kommt IMMER aus dem
 // Manifest - so kann der Index nicht mehr driften.
 //
 // Nutzung:
@@ -69,6 +70,16 @@ function buildIndex(lang) {
       console.error(`Manifest ${lang}/${id}: minGatewayVersion muss semver (x.y.z) sein`);
       process.exit(1);
     }
+    const logoPath = [join(dir, id, 'logo.svg'), join(dir, id, 'logo.png')].find((p) => existsSync(p));
+    let logo;
+    if (logoPath) {
+      const mime = logoPath.endsWith('.svg') ? 'svg+xml' : 'png';
+      logo = `data:image/${mime};base64,${readFileSync(logoPath).toString('base64')}`;
+      if (logo.length > 16384) {
+        console.error(`Logo ${lang}/${id}: Data-URI ueberschreitet 16384 Zeichen`);
+        process.exit(1);
+      }
+    }
     return {
       id: m.id,
       name: m.name,
@@ -76,6 +87,7 @@ function buildIndex(lang) {
       version: m.version,
       category: m.category ?? deriveCategory(m),
       ...(m.minGatewayVersion ? { minGatewayVersion: m.minGatewayVersion } : {}),
+      ...(logo ? { logo } : {}),
       // Hash der Datei-Bytes: das Gateway lehnt ein Manifest ab, das nicht
       // exakt zu diesem Index-Eintrag passt (Schutz vor nachtraeglich
       // getauschten Inhalten und vor halb aktualisierten Registries).

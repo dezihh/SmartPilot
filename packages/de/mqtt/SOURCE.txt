@@ -1,0 +1,5 @@
+Paket: mqtt
+Quelle: https://cdn.simpleicons.org/mqtt
+Datei: logo.svg
+Hinweis: Marke des jeweiligen Herstellers, keine Verbindung zu SmartPilot.
+Lizenz: Simple Icons (CC0-1.0), Markenrechte beim Rechteinhaber (MQTT / Eclipse Foundation)

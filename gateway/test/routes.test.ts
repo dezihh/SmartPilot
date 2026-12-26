@@ -108,12 +108,18 @@ const PKG_MANIFEST = {
   allowTools: ['x_tool', 'fn_test_fn'],
 };
 
+const PKG_LOGO = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=';
+const PKG_LOGO_ALT = 'data:image/png;base64,iVBORw0KGgo=';
+
 // Registry-Fetches (GitHub) stubben: index.json + manifest.json.
-function stubRegistry(): void {
+function stubRegistry(logo: string | null = PKG_LOGO): void {
   globalThis.fetch = (async (url: string | URL) => {
     const u = String(url);
     if (u.endsWith('/index.json')) {
-      return jsonRes({ registryVersion: 1, packages: [{ id: 'test-package', name: 'Test-Paket', summary: 'Kurz', version: '1.0.0' }] });
+      return jsonRes({
+        registryVersion: 1,
+        packages: [{ id: 'test-package', name: 'Test-Paket', summary: 'Kurz', version: '1.0.0', ...(logo ? { logo } : {}) }],
+      });
     }
     if (u.endsWith('/manifest.json')) return jsonRes(PKG_MANIFEST);
     return { ok: false, status: 404, json: async () => ({}), text: async () => '' } as unknown as Response;
@@ -479,12 +485,61 @@ test('functions/preview rendert Template mit args', async () => {
 
 test('packages: registry und manifest (Fetch gestubbt)', async () => {
   stubRegistry();
-  const reg = await call('GET', '/admin/api/packages/registry', { cookie });
+  const reg = await call('GET', '/admin/api/packages/registry?force=1', { cookie });
   assert.equal(reg.status, 200);
   assert.ok(Array.isArray((reg.json as { packages: unknown[] }).packages));
+  assert.equal((reg.json as { packages: { logo?: string }[] }).packages[0]?.logo, PKG_LOGO);
   const man = await call('GET', '/admin/api/packages/manifest/test-package', { cookie });
   assert.equal(man.status, 200);
-  assert.equal((man.json as { manifest: { id: string } }).manifest.id, 'test-package');
+  assert.equal((man.json as { manifest: { id: string; logo?: string } }).manifest.id, 'test-package');
+  assert.equal((man.json as { manifest: { logo?: string } }).manifest.logo, PKG_LOGO, 'Logo aus dem Index am Manifest');
+});
+
+test('packages: Logo in der Liste installierter Pakete (eigenes oder aus dem Index)', async () => {
+  stubRegistry(PKG_LOGO);
+  const install = await call('POST', '/admin/api/packages/test-package/install', {
+    cookie,
+    body: { manifest: PKG_MANIFEST, params: { host: '127.0.0.1' } },
+  });
+  assert.equal(install.status, 200, install.text);
+  try {
+    const list = await call('GET', '/admin/api/packages?force=1', { cookie });
+    const row = (list.json as { installed: { id: string; logo?: string }[] }).installed.find((p) => p.id === 'test-package');
+    assert.equal(row?.logo, PKG_LOGO, 'fehlendes manifest.logo wird aus dem Registry-Index ergaenzt');
+  } finally {
+    await call('POST', '/admin/api/packages/test-package/uninstall', { cookie, body: {} });
+  }
+
+  // Eigenes manifest.logo hat Vorrang vor dem Index.
+  const withOwnLogo = { ...PKG_MANIFEST, logo: PKG_LOGO_ALT };
+  const own = await call('POST', '/admin/api/packages/test-package/install', {
+    cookie,
+    body: { manifest: withOwnLogo, params: { host: '127.0.0.1' } },
+  });
+  assert.equal(own.status, 200, own.text);
+  try {
+    const list = await call('GET', '/admin/api/packages?force=1', { cookie });
+    const row = (list.json as { installed: { id: string; logo?: string }[] }).installed.find((p) => p.id === 'test-package');
+    assert.equal(row?.logo, PKG_LOGO_ALT, 'manifest.logo gewinnt');
+  } finally {
+    await call('POST', '/admin/api/packages/test-package/uninstall', { cookie, body: {} });
+  }
+
+  // Ungueltiges Index-Logo wird nicht durchgereicht.
+  stubRegistry('https://example.org/logo.svg');
+  const plain = await call('POST', '/admin/api/packages/test-package/install', {
+    cookie,
+    body: { manifest: PKG_MANIFEST, params: { host: '127.0.0.1' } },
+  });
+  assert.equal(plain.status, 200, plain.text);
+  try {
+    const list = await call('GET', '/admin/api/packages?force=1', { cookie });
+    const row = (list.json as { installed: { id: string; logo?: string }[] }).installed.find((p) => p.id === 'test-package');
+    assert.equal(row?.logo, undefined, 'ungueltiges Logo wird verworfen');
+  } finally {
+    await call('POST', '/admin/api/packages/test-package/uninstall', { cookie, body: {} });
+    stubRegistry();
+  }
 });
 
 test('packages: preview, install (dryRun), conflicts, Liste, backup/restore', async () => {

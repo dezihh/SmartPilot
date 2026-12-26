@@ -34,7 +34,7 @@ import {
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
-import { meetsMinVersion, verifyManifestIntegrity, isSecretParam } from '../core/packages.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -46,7 +46,7 @@ function manifestView(m: PackageManifest) {
     id: m.id, version: m.version, name: m.name, summary: m.summary,
     description: m.description, requires: m.requires, setupDocs: m.setupDocs, params: m.params ?? [],
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
-    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog,
+    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo,
   };
 }
 
@@ -67,6 +67,8 @@ interface RegistryEntry {
   category?: 'driver' | 'function' | 'mixed';
   /** Mindestversion des Gateways (fuer "gesperrt: Gateway zu alt"). */
   minGatewayVersion?: string;
+  /** Paket-Logo als data:image/(svg+xml|png);base64-URI. */
+  logo?: string;
   /** SHA-256 der Manifest-Datei (seit Index-Format mit Integritaetspruefung). */
   sha256?: string;
 }
@@ -136,6 +138,11 @@ async function fetchManifest(id: string): Promise<PackageManifest> {
   }
   const problem = verifyManifestIntegrity(entry, text, parsed.manifest.version);
   if (problem) throw new Error(problem);
+  // Das Logo steht im Registry-Index (nicht im Manifest selbst); fuer
+  // Vorschau und Install wird es hier an das Manifest gereicht.
+  if (!parsed.manifest.logo && entry?.logo && isValidLogo(entry.logo)) {
+    return { ...parsed.manifest, logo: entry.logo };
+  }
   return parsed.manifest;
 }
 
@@ -283,6 +290,7 @@ packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => 
       params: maskInstalledPackageParams(row),
       name: parsed?.name ?? p.id,
       category: parsed?.category ?? (parsed ? deriveCategory(parsed) : undefined),
+      logo: parsed?.logo && isValidLogo(parsed.logo) ? parsed.logo : undefined,
       items: listPackageItems(p.id).map((i) => ({ kind: i.kind, name: i.name, hash: i.content_hash })),
     };
   });
@@ -294,7 +302,14 @@ packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => 
     registry = null;
     registryError = errMsg(e);
   }
-  res.json({ installed, registry, registryError, language: registryLanguage() });
+  // Installierte Pakete ohne eigenes manifest.logo bekommen das Logo des
+  // Registry-Index zur selben ID (Offline-Import/Seed bleibt ohne Feld).
+  const withLogo = installed.map((p) => {
+    if (p.logo) return p;
+    const regLogo = registry?.find((r) => r.id === p.id)?.logo;
+    return regLogo && isValidLogo(regLogo) ? { ...p, logo: regLogo } : p;
+  });
+  res.json({ installed: withLogo, registry, registryError, language: registryLanguage() });
 });
 
 // Lokale Abweichungen eines installierten Pakets (Diff vor dem Reinstall).

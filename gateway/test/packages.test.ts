@@ -70,6 +70,21 @@ test('Manifest-Validierung: korrekt + ungueltig', () => {
   assert.ok(bad.errors.length >= 2);
 });
 
+test('Manifest-Validierung: logo nur als eingebetteter SVG/PNG-Data-URI', () => {
+  const base = { id: 'logo-test', version: '1.0.0', name: 'Logo', summary: 's', description: 'd' };
+  assert.equal(validateManifest({ ...base, logo: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }).ok, true);
+  assert.equal(validateManifest({ ...base, logo: 'data:image/png;base64,iVBORw0KGgo=' }).ok, true);
+  for (const logo of [
+    'https://example.org/logo.svg',
+    './logo.svg',
+    'data:image/gif;base64,R0lGODlh',
+    42,
+    `data:image/png;base64,${'A'.repeat(16384)}`,
+  ]) {
+    assert.equal(validateManifest({ ...base, logo }).ok, false, `logo ungueltig: ${String(logo).slice(0, 30)}`);
+  }
+});
+
 test('Substitution ersetzt Platzhalter; fehlende werfen', () => {
   assert.equal(substituteParams('http://${host}:${port}/mcp', { host: 'h', port: '8' }), 'http://h:8/mcp');
   assert.throws(() => substituteParams('${fehlt}', {}));
