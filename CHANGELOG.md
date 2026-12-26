@@ -10,6 +10,15 @@ Mensch-lesbar, neueste zuerst. Format angelehnt an
 Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 (siehe [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## [Unreleased]
+
+### Geändert
+
+- **`mcp-searxng`:** Auf `^2.15.0` angehoben; behebt die offenen
+  Audit-Advisories in den transitiven Abhängigkeiten (`node-html-parser`,
+  `css-select`, `css-what`, `domutils`). `web_url_read` wandelt HTML nun per
+  Turndown in Markdown um.
+
 ## [0.6.4] – 2026-12-04
 
 ### Hinzugefügt
