@@ -6,3 +6,4 @@ export function api(path: string, options?: Record<string, unknown>): Promise<un
 export function $<T = unknown>(id: string): T | null;
 export function esc(value: unknown): string;
 export function brandTitle(settings?: Record<string, unknown> | null): string;
+export function cmpVersion(a: unknown, b: unknown): number;

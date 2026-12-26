@@ -1,4 +1,6 @@
-import { API, $, api, esc } from './lib.js';
+import { API, $, api, esc, cmpVersion } from './lib.js';
+
+export { cmpVersion };
 
 let testPackageHandler = () => {};
 export function setTestPackageHandler(fn) { testPackageHandler = fn; }
@@ -43,17 +45,6 @@ export function diffValue(from, to) {
   if (!long) return `<code>${esc(a)}</code> → <code>${esc(b)}</code>`;
   const short = (s) => esc(s.length > 80 ? `${s.slice(0, 80)}…` : s);
   return `<details><summary>${short(a)} → ${short(b)} (${a.length}/${b.length} Zeichen)</summary><pre class="pkg-docs">alt:  ${esc(a)}\n\nneu:  ${esc(b)}</pre></details>`;
-}
-
-// Semantischer Versionsvergleich (nur Ziffernteile; robust gegen fehlende Teile).
-export function cmpVersion(a, b) {
-  const pa = String(a ?? '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = String(b ?? '').split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (d) return d;
-  }
-  return 0;
 }
 
 // Versionslabel der Verfuegbarkeitskarte: Ist das Paket installiert, zeigt die
