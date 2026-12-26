@@ -149,5 +149,6 @@
       "inventory_prompt": "Container-Details: fn_portainer_container_inspect mit id (ID oder Name); optional endpoint-ID aus fn_portainer_endpoints.",
       "sideEffect": "read"
     }
-  ]
+  ],
+  "guide": "Leitlinien für die spätere KI:\n- Lesezugriff: Fragen zu Containern, Stacks, Images und Systemstatus zuerst über die Portainer-Funktionen beantworten; Quelle [Portainer] nennen.\n- Standardannahme: lokale Umgebung (Endpoint-ID aus der Konfiguration), sofern keine andere Endpoint-ID genannt ist.\n- Vor schreibenden Aktionen (Start/Stop/Neustart) immer nachfragen; dieses Paket selbst liest nur.\n- Unsicher bei Endpoint, Container-Name oder Stack-Zuordnung: kurz nachfragen statt raten.\n- Keine API-Keys, Tokens oder internen URLs in Antworten ausgeben."
 }

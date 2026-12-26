@@ -29,5 +29,6 @@
     "fn_strompreis"
   ],
   "setupDocs": "Keine Gegenseite nötig. Nach dem Install im Funktionen-Editor prüfen und mit \"Wie teuer ist der Strom gerade?\" testen. Wichtig: Der Wert ist der Börsenpreis (EPEX Spot, EUR/MWh -> ct/kWh), nicht der Endkundenpreis inklusive Netzentgelten, Steuern und Abgaben. Bei 429 (Too Many Requests) den 15-Minuten-Cache nutzen und nicht in kurzen Abständen neu abfragen.",
-  "changelog": "1.0.0: Erste Fassung (Funktion strompreis, aWATTar/EPEX, aktueller Preis plus günstigster/teuerster Slot der nächsten 24 h)."
+  "changelog": "1.0.0: Erste Fassung (Funktion strompreis, aWATTar/EPEX, aktueller Preis plus günstigster/teuerster Slot der nächsten 24 h).",
+  "guide": "Leitlinien für die spätere KI:\n- Strompreisfragen mit der Funktion strompreis beantworten; Werte in ct/kWh nennen und günstigsten/teuersten Slot der nächsten 24 h hervorheben.\n- Wichtig: Es ist der Börsenpreis (EPEX Spot), nicht der Endkundenpreis inklusive Netzentgelten, Steuern und Abgaben - diesen Unterschied nennen.\n- Keine Preisprognose über 24 h hinaus; keine Verbrauchskosten berechnen, ohne nach dem Verbrauch zu fragen.\n- Bei leeren/fehlenden Daten ehrlich sagen, dass der Preis gerade nicht abrufbar ist."
 }

@@ -106,6 +106,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**; steht im Registry-Index, damit die Paketliste zu alte Gateways vorab markieren kann) |
 | `logo` | optional | Paket-Logo als Data-URI (`data:image/svg+xml;base64,…` oder `data:image/png;base64,…`), max. 16.384 Zeichen; wird fuer den Index aus `logo.svg`/`logo.png` erzeugt |
 | `changelog` | empfohlen | Versionshistorie und Upgrade-Hinweise |
+| `guide` | optional | Rezept-Leitlinien für die spätere KI (Entscheidungen, Fragen, Standardannahmen, Sicherheits-/Nutzungshinweise), String mit max. 4000 Zeichen; **nur UI-Anzeige**, fließt nicht in Agent-Prompt oder Inventory ein |
 | `params` | optional | Eingabefelder (Werte ersetzen `${key}` im Manifest) |
 | `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte |
 | `httpConnections` | optional | benannte HTTP-Verbindungen (Base-URL, Header, LAN-Freigabe) |
@@ -201,6 +202,26 @@ Verstoesse im Klartext:
 - `logo`: nur `data:image/svg+xml;base64,…` oder `data:image/png;base64,…`,
   max. 16.384 Zeichen; externe URLs, relative Pfade, fremde MIME-Typen und
   Nicht-Strings werden abgelehnt.
+- `guide`: optionaler String, max. 4000 Zeichen; falscher Typ oder zu lang
+  wird abgelehnt.
+
+## Leitlinien (`guide`)
+
+`guide` ist ein optionaler, mehrzeiliger Text für die spätere KI: welche
+Entscheidungen und Rückfragen es gibt, welche Standardannahmen gelten und
+welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
+(`portainer`, `open-meteo-wetter`, `autobahn`, `strompreis`,
+`victoriametrics-telegraf`, `aufgabenliste`, `system-info`) füllen das Feld;
+Beispiele und Treiber können es leer lassen.
+
+Die Admin-UI zeigt `guide` im Detail-Dialog (installiert und verfügbar) als
+einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit maskiertem Text an.
+Das Feld ist **nur UI**: Es fließt weder in Agent-Prompt noch in Inventory
+oder Tool-Beschreibungen ein (keine Prompt-Injection-Fläche). Alte Gateways
+ignorieren unbekannte Manifest-Felder; deshalb ist kein `minGatewayVersion`
+nötig. Das Registry-Index-Format bleibt unverändert — nach Textänderungen
+ändert sich jedoch der Manifest-Hash (`sha256` in `packages/de/index.json`),
+also `node scripts/build-registry-index.mjs` ausführen.
 
 ## Logos und Marken
 

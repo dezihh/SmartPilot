@@ -34,5 +34,6 @@
     "fn_autobahn"
   ],
   "setupDocs": "Keine Gegenseite - die Autobahn-App-API des Bundes ist oeffentlich (https://verkehr.autobahn.de). ANPASSUNG AUF DIE EIGENE REGION (nach dem Install im Funktionen-Editor): (1) die Autobahn-Nummern in den http()-URLs und pick()-Aufrufen, (2) die Geo-Box (lat/long-Grenzen) im block()-Makro auf die eigene Region. Defaults: Raum Hamburg (A1, A7, A20, A24, A25). Technische Begrenzung: max. 3 Meldungen je Autobahn, Budget 2.",
-  "changelog": "1.0.1: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.0: Erste Fassung (autobahn-Funktion, Referenz-Region Hamburg)."
+  "changelog": "1.0.1: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.0: Erste Fassung (autobahn-Funktion, Referenz-Region Hamburg).",
+  "guide": "Leitlinien für die spätere KI:\n- Verkehrsfragen mit der Funktion autobahn beantworten; optional args.road für eine einzelne Autobahn.\n- Standardannahme: konfigurierte Heimautobahnen und Geo-Box (Referenz-Region Hamburg) - bei anderer Region auf die Anpassung im Funktions-Template hinweisen.\n- Nur die gemeldeten Baustellen/Warnungen nennen; keine Staus erfinden, wenn nichts gemeldet ist (dann 'frei').\n- Quelle [Autobahn-App-API] nennen; bei Fehlern kurz sagen, dass die Abfrage nicht geklappt hat."
 }

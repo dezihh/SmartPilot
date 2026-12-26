@@ -47,7 +47,7 @@ function manifestView(m: PackageManifest) {
     id: m.id, version: m.version, name: m.name, summary: m.summary,
     description: m.description, requires: m.requires, setupDocs: m.setupDocs, params: m.params ?? [],
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
-    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo,
+    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo, guide: m.guide,
   };
 }
 
@@ -385,6 +385,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       manifestSource,
       params: manifest.params ?? [],
       values: safeValues,
+      guide: manifest.guide,
       dangerous: danger.dangerous,
       dangerousItems: danger.items,
     });

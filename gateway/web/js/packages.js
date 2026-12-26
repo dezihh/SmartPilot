@@ -270,6 +270,14 @@ function docsHtml(m) {
   return out.join('');
 }
 
+// Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
+// HTML-maskiert, damit Manifest-Texte kein Markup ausfuehren koennen.
+export function guideHtml(guide) {
+  const text = typeof guide === 'string' ? guide.trim() : '';
+  if (!text) return '';
+  return `<details class="pkg-guide"><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
+}
+
 function readmeLinkHtml(id) {
   return `<p class="field-help"><a href="https://github.com/dezihh/SmartPilot/blob/main/packages/${esc(pkgState.language ?? 'de')}/${esc(id)}/README.md" target="_blank" rel="noopener">Installations-Doku</a></p>`;
 }
@@ -324,6 +332,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     ${dangerHtml}${infoHtml}
     ${collisionsHtml}
     ${readmeLinkHtml(id)}
+    ${guideHtml(m.guide)}
     <h4>Enthält</h4>
     ${itemsListHtml(preview.items ?? [])}
     ${docsHtml(m)}
@@ -533,6 +542,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">Registry: ${esc(tile.registryName)}</p>` : ''}
     ${blockedHtml}
     ${readmeLinkHtml(id)}
+    ${guideHtml(cfg?.guide ?? m.guide)}
     <div class="pkg-dialog-actions">${testHtml}${reinstallHtml}<button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
     ${testHintHtml}
     <h4>Enthält</h4>

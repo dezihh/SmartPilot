@@ -23,6 +23,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   bleiben aktiv, solange ein anderes aktives Paket sie nutzt; manuell
   referenzierte Items eines deaktivierten Pakets sind gesperrt. Das Flag
   bleibt bei Updates erhalten und wird in Backup/Restore mitgesichert.
+- **Rezept-Leitlinien (`guide`):** Manifest-Feld für mehrzeilige Leitlinien
+  der späteren KI (Entscheidungen, Fragen, Standardannahmen, Sicherheits-/
+  Nutzungshinweise; optionaler String, max. 4000 Zeichen). Die Admin-UI zeigt
+  es im Detail-Dialog als einklappbaren Abschnitt „Leitlinien / Hinweise"
+  (maskiert); es fließt **nicht** in Agent-Prompt, Inventory oder Tools ein.
+  Die Config-only-Rezepte sind befüllt, der Registry-Index neu gehasht.
 
 ## [0.7.0] – 2026-12-26
 
