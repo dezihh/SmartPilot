@@ -12,6 +12,15 @@ export const STATE_LABELS = {
   available: 'verfügbar',
 };
 
+// Statuszeile einer Kachel als Klartext (nie nur Farbe). Ohne erreichbare
+// Registry heisst der Zustand ausdruecklich "unbekannt", nie "aktuell".
+export function tileStatusText(tile) {
+  if (!tile) return '';
+  if (tile.state === 'unknown') return 'Update-Status unbekannt';
+  if (tile.state === 'blocked') return `Gesperrt: ${tile.blockedReason ?? tile.reason ?? 'Voraussetzung fehlt'}`;
+  return tile.stateLabel ?? tile.state ?? '';
+}
+
 export const LOGO_MAX_LENGTH = 16384;
 const LOGO_DATA_URI = /^data:image\/(?:svg\+xml|png);base64,[A-Za-z0-9+/]+={0,2}$/;
 

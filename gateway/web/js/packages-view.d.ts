@@ -1,6 +1,7 @@
 // Typen fuer die reinen Paket-View-Helfer, damit die Node-Tests sie typpruefen koennen.
 export const STATE_LABELS: Record<string, string>;
 export const LOGO_MAX_LENGTH: number;
+export function tileStatusText(tile: Partial<PackageTile> | null | undefined): string;
 
 export type PackageState = 'update' | 'blocked' | 'current' | 'local' | 'unknown' | 'available';
 

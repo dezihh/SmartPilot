@@ -333,37 +333,48 @@
       <section id="tab-maintenance" class="tab">
         <div class="card">
           <h2>Installationspakete</h2>
-          <div class="field-help">Installiere fertige Pakete aus der <a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener">Registry</a>.</div>
-          <div class="toolbar">
-            <button id="pkg-refresh" class="btn">Aktualisieren</button>
-            <span id="pkg-filter" class="pkg-filter"></span>
+          <div class="field-help">Installiere fertige Pakete aus der <a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener">Registry</a>. Klicke eine Kachel für Details, Konfiguration und Updates.</div>
+          <div class="toolbar pkg-toolbar">
+            <input id="pkg-search" type="search" placeholder="Pakete durchsuchen …" aria-label="Pakete durchsuchen">
+            <div class="pkg-toolbar-actions">
+              <button id="pkg-only-updates" class="chip pkg-filter-chip" type="button" aria-pressed="false" title="Nur Pakete mit verfügbarem Update anzeigen">Updates (0)</button>
+              <button id="pkg-refresh" class="btn">Aktualisieren</button>
+            </div>
           </div>
-          <div id="pkg-available" class="pkg-list"></div>
-          <div id="pkg-install-form" class="hidden"></div>
+          <div id="pkg-registry-status" class="field-help"></div>
+          <section class="pkg-section" aria-labelledby="pkg-installed-heading">
+            <h3 id="pkg-installed-heading">Installiert</h3>
+            <div id="pkg-installed" class="pkg-grid"></div>
+          </section>
+          <section class="pkg-section" aria-labelledby="pkg-available-heading">
+            <h3 id="pkg-available-heading">Verfügbar</h3>
+            <div id="pkg-available" class="pkg-grid"></div>
+          </section>
         </div>
-        <div class="card">
-          <h2>Installierte Pakete</h2>
-          <div id="pkg-config-form" class="hidden"></div>
-          <div id="pkg-installed"></div>
-        </div>
+        <dialog id="pkg-dialog" class="pkg-dialog" aria-labelledby="pkg-dialog-title">
+          <div class="pkg-dialog-head">
+            <h3 id="pkg-dialog-title"></h3>
+            <button id="pkg-dialog-close" class="btn small" type="button">Schließen</button>
+          </div>
+          <div id="pkg-dialog-body" class="pkg-dialog-body"></div>
+        </dialog>
         <div class="card">
           <details class="pkg-devtools">
-            <summary>Entwicklerwerkzeuge: Offline-Import</summary>
+            <summary>Erweitert &amp; Sicherung</summary>
+            <h3>Offline-Import</h3>
             <div class="field-help">Manifest-JSON direkt einfügen (ohne Registry-Komfort). Gedacht für Entwicklung und Tests.</div>
             <textarea id="pkg-import-manifest" rows="6" class="span-full"></textarea>
             <button id="pkg-import-preview" class="btn">Vorschau</button>
+            <h3>Sicherung und Rücksicherung</h3>
+            <div class="field-help">Logischer Export der Konfiguration (Settings, Prompts, Server, Funktionen, Vorgänge) — ohne Logs.</div>
+            <div class="toolbar">
+              <button id="backup-download" class="btn">Sicherung herunterladen</button>
+              <label class="check"><input id="backup-with-tokens" type="checkbox"> Server-Auth-Tokens einschließen</label>
+            </div>
+            <label>Sicherung einspielen (JSON)</label>
+            <input id="backup-file" type="file" accept=".json,application/json">
+            <button id="backup-restore" class="btn danger">Rücksicherung ausführen</button>
           </details>
-        </div>
-        <div class="card">
-          <h2>Sicherung und Rücksicherung</h2>
-          <div class="field-help">Logischer Export der Konfiguration (Settings, Prompts, Server, Funktionen, Vorgänge) — ohne Logs.</div>
-          <div class="toolbar">
-            <button id="backup-download" class="btn">Sicherung herunterladen</button>
-            <label class="check"><input id="backup-with-tokens" type="checkbox"> Server-Auth-Tokens einschließen</label>
-          </div>
-          <label>Sicherung einspielen (JSON)</label>
-          <input id="backup-file" type="file" accept=".json,application/json">
-          <button id="backup-restore" class="btn danger">Rücksicherung ausführen</button>
         </div>
       </section>
       <section id="tab-logs" class="tab">

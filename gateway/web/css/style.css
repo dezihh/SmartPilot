@@ -267,6 +267,50 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-conflicts { border-color: rgba(241, 196, 15, 0.5); background: rgba(241, 196, 15, 0.06); }
 .pkg-conflicts select { margin-top: 6px; max-width: 100%; }
 
+/* Paket-Kacheln: zwei Bereiche (Installiert / Verfuegbar) */
+.pkg-toolbar { gap: 0.75rem; flex-wrap: wrap; justify-content: flex-start; }
+.pkg-toolbar input[type="search"] { flex: 1 1 220px; max-width: 360px; }
+.pkg-toolbar-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.pkg-toolbar-actions .btn { margin-top: 0; }
+.pkg-filter-chip { border: 1px solid var(--border); background: transparent; color: var(--text-muted); cursor: pointer; padding: 0.35rem 0.7rem; }
+.pkg-filter-chip[aria-pressed="true"] { background: rgba(241, 196, 15, 0.18); color: #ffd45e; border-color: rgba(241, 196, 15, 0.5); }
+.pkg-section { margin-top: 1.25rem; }
+.pkg-section h3 { font-size: 0.95rem; font-weight: 600; margin-bottom: 0.5rem; color: var(--text); }
+.pkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.75rem; }
+.pkg-tile { display: flex; align-items: flex-start; gap: 0.75rem; width: 100%; text-align: left; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.75rem 0.85rem; color: var(--text); font: inherit; cursor: pointer; }
+.pkg-tile:hover, .pkg-tile:focus-visible { background: var(--card-hover); border-color: rgba(255, 255, 255, 0.28); outline: none; }
+.pkg-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 0.4rem; background: rgba(255, 255, 255, 0.08); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; font-weight: 700; font-size: 1.1rem; color: var(--text); }
+.pkg-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pkg-tile-body { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; flex: 1; }
+.pkg-tile-head { display: flex; align-items: baseline; gap: 0.35rem; flex-wrap: wrap; }
+.pkg-tile-name { font-size: 0.95rem; }
+.pkg-tile-summary { color: var(--text-muted); font-size: 0.82rem; line-height: 1.35; overflow-wrap: anywhere; }
+.pkg-tile-meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.pkg-state { display: inline-block; font-size: 0.75rem; color: var(--text-muted); }
+.pkg-state-blocked, .pkg-state-unknown { color: #ffd45e; }
+.pkg-empty { color: var(--text-muted); font-size: 0.82rem; padding: 0.25rem 0; }
+.pkg-logo-fallback { color: var(--text); }
+
+/* Detail-Dialog (natives <dialog>) */
+.pkg-dialog { width: min(760px, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0; margin: 1.5rem auto; overflow: hidden; }
+.pkg-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.pkg-dialog[open] { display: flex; flex-direction: column; }
+.pkg-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.pkg-dialog-head h3 { font-size: 1.05rem; font-weight: 600; }
+.pkg-dialog-head .btn { margin-top: 0; }
+.pkg-dialog-body { padding: 0.9rem 1.1rem 1.1rem; overflow-y: auto; }
+.pkg-dialog-body h4 { margin: 0.9rem 0 0.4rem; font-size: 0.92rem; font-weight: 600; }
+.pkg-dialog-body .btn { margin-top: 0.5rem; }
+.pkg-dialog-meta { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0.35rem 0; }
+.pkg-dialog-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
+.pkg-dialog-section { border-top: 1px solid var(--border); margin-top: 0.9rem; padding-top: 0.6rem; }
+.pkg-preview-lines { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 2px; font-size: 0.88rem; }
+.pkg-check { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text); margin: 0.5rem 0; font-size: 0.88rem; }
+.pkg-check input { margin-top: 0.15rem; }
+.pkg-danger-new { font-weight: 600; }
+.pkg-danger-new::after { content: " (neu)"; color: #ffd45e; }
+.pkg-muted { color: var(--text-muted); font-size: 0.8rem; }
+
 /* Links im Inhalt: dezentes Akzentblau statt Browser-Blau */
 main a { color: #7fb5f7; text-decoration: none; border-bottom: 1px solid rgba(127, 181, 247, 0.35); }
 main a:hover { color: #a5ccfa; border-bottom-color: rgba(127, 181, 247, 0.7); }

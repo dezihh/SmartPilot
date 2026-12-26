@@ -13,6 +13,7 @@ import {
   installPreview,
   isLogoDataUri,
   restartHint,
+  tileStatusText,
   updatePreview,
 } from '../web/js/packages-view.js';
 
@@ -158,6 +159,46 @@ test('Filter: Textsuche ueber Name, Summary, Id und optional nur Updates', () =>
   assert.deepEqual(filterPackageTiles(all, { onlyUpdates: true }).map((t) => t.id), ['alpha']);
   assert.deepEqual(filterPackageTiles(all, { query: 'wetter', onlyUpdates: true }).map((t) => t.id), []);
   assert.deepEqual(filterPackageTiles(undefined), []);
+});
+
+test('Kachel-Statustext: unknown nennt Update-Status unbekannt, nie aktuell', () => {
+  const view = derivePackageTiles({
+    installed: [{ ...INSTALLED, version: '1.0.0' }],
+    registry: [ENTRY],
+    registryError: 'offline',
+    gatewayVersion: '0.6.4',
+  });
+  const tile = view.installed[0]!;
+  assert.equal(tile.state, 'unknown');
+  assert.equal(tileStatusText(tile), 'Update-Status unbekannt');
+  assert.equal(tileStatusText(null), '');
+});
+
+test('Kachel-Statustext: blocked nennt Grund, update/current/available den Zustand', () => {
+  const blocked = derivePackageTiles({
+    installed: [{ ...INSTALLED, version: '1.0.0' }],
+    registry: [{ ...ENTRY, version: '1.1.0', minGatewayVersion: '9.0.0' }],
+    gatewayVersion: '0.6.4',
+  }).installed[0]!;
+  assert.match(tileStatusText(blocked), /^Gesperrt: .*Gateway >= 9\.0\.0/);
+  const update = derivePackageTiles({
+    installed: [{ ...INSTALLED, version: '1.0.0' }],
+    registry: [{ ...ENTRY, version: '1.1.0' }],
+    gatewayVersion: '0.6.4',
+  }).installed[0]!;
+  assert.equal(tileStatusText(update), 'Update verfügbar');
+  const current = derivePackageTiles({
+    installed: [{ ...INSTALLED, version: '1.0.0' }],
+    registry: [ENTRY],
+    gatewayVersion: '0.6.4',
+  }).installed[0]!;
+  assert.equal(tileStatusText(current), 'aktuell');
+  const available = derivePackageTiles({
+    installed: [],
+    registry: [ENTRY],
+    gatewayVersion: '0.6.4',
+  }).available[0]!;
+  assert.equal(tileStatusText(available), 'verfügbar');
 });
 
 test('Initial-Fallback und Logo-Regel', () => {
