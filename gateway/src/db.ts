@@ -64,7 +64,6 @@ export {
   parseStoredManifest,
   setPackageEnabled,
   packageDependents,
-  type PackageDependents,
 } from './db/packages.js';
 export { isItemPackageActive } from './db/packageFilter.js';
 export {
