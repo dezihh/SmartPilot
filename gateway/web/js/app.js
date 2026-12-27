@@ -9,7 +9,7 @@ import { renderIndexes, openIndexEditor, saveIndexUi, deleteIndexUi, previewInde
 import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, healthServer, deleteServer, setServerContext } from './servers.js';
 import { setExpertContext } from './expert.js';
 import { expertGroupOpenState } from './expert-view.js';
-import { llmStatusLabel, llmStatusSymbol, llmStatusTone, llmStatusHint, llmTaskRows, llmCheckMeta } from './llm-check-view.js';
+import { llmStatusLabel, llmStatusSymbol, llmStatusTone, llmStatusHint, llmTaskRows, llmTaskSummary, llmCheckMeta } from './llm-check-view.js';
 
 
 function applyBrand() {
@@ -752,12 +752,21 @@ function renderLlmCheck(status) {
   label.dataset.status = String(statusValue ?? '');
   $('llm-check-hint').textContent = llmStatusHint(statusValue);
   $('llm-check-meta').textContent = llmCheckMeta(status);
+  const rows = llmTaskRows(status?.result);
   const list = $('llm-check-results');
   list.innerHTML = '';
-  for (const row of llmTaskRows(status?.result)) {
+  for (const row of rows) {
     const li = document.createElement('li');
     li.textContent = `${row.passed ? '✓' : '✗'} ${row.label}${row.detail ? ` — ${row.detail}` : ''}`;
     list.append(li);
+  }
+  const details = $('llm-check-details');
+  const summary = $('llm-check-summary');
+  if (details) {
+    const summaryText = llmTaskSummary(rows.length);
+    details.open = false;
+    details.classList.toggle('hidden', !summaryText);
+    if (summary) summary.textContent = summaryText;
   }
   const run = $('llm-check-run');
   run.disabled = false;

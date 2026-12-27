@@ -50,16 +50,18 @@
         <div class="card" id="llm-check-card">
           <div class="field-head">
             <h2>KI-Akzeptanztest</h2>
-            <button type="button" class="help" data-help="Der KI-Akzeptanztest prüft, ob das eingerichtete KI-Modell die künftigen Komfortfunktionen zuverlässig beherrscht, zum Beispiel KI-gestütztes Einrichten und Erstellen. Normale Funktionen bleiben ohne Test nutzbar. Wird beim Start automatisch geprüft, manuell jederzeit möglich." aria-label="Hilfe zu KI-Akzeptanztest">?</button>
+            <div class="llm-check-head-side">
+              <strong id="llm-check-label" class="llm-status llm-status-neutral">○ Nicht geprüft</strong>
+              <button type="button" class="help" data-help="Der KI-Akzeptanztest prüft, ob das eingerichtete KI-Modell die künftigen Komfortfunktionen zuverlässig beherrscht, zum Beispiel KI-gestütztes Einrichten und Erstellen. Gilt für Komfortfunktionen – normale Funktionen bleiben ohne Test nutzbar. Wird beim Start automatisch geprüft, manuell jederzeit möglich." aria-label="Hilfe zu KI-Akzeptanztest">?</button>
+            </div>
           </div>
-          <div class="field-help">Wird beim Start automatisch geprüft, manuell jederzeit möglich. Gilt für Komfortfunktionen (künftig KI-gestütztes Einrichten und Erstellen) – normale Funktionen arbeiten ohne Test.</div>
-          <div class="llm-check-status">
-            <strong id="llm-check-label">Nicht geprüft</strong>
-            <div id="llm-check-hint" class="field-help"></div>
-            <div id="llm-check-meta" class="test-meta"></div>
-          </div>
-          <ul id="llm-check-results" class="llm-check-results"></ul>
-          <div class="toolbar">
+          <div id="llm-check-hint" class="field-help"></div>
+          <div id="llm-check-meta" class="test-meta"></div>
+          <details id="llm-check-details" class="llm-check-details hidden">
+            <summary id="llm-check-summary">Aufgaben anzeigen</summary>
+            <ul id="llm-check-results" class="llm-check-results"></ul>
+          </details>
+          <div class="toolbar llm-check-actions">
             <button id="llm-check-run" class="btn primary">KI-Akzeptanztest starten</button>
           </div>
           <div id="llm-check-error" class="field-help hidden"></div>

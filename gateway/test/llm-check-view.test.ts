@@ -17,6 +17,7 @@ import {
   llmStatusTone,
   llmTaskLabel,
   llmTaskRows,
+  llmTaskSummary,
 } from '../web/js/llm-check-view.js';
 
 test('Status-Labels und Hinweise decken alle Zustaende mit einfacher Sprache ab', () => {
@@ -82,6 +83,15 @@ test('Aufgaben-Labels und Zeilen-Abbildung', () => {
   assert.deepEqual(llmTaskRows({ results: 'kaputt' }), []);
 });
 
+test('Aufgaben-Zusammenfassung zeigt die Anzahl nur bei Ergebnissen', () => {
+  assert.equal(llmTaskSummary(5), 'Aufgaben anzeigen (5)');
+  assert.equal(llmTaskSummary(1), 'Aufgaben anzeigen (1)');
+  assert.equal(llmTaskSummary(0), '');
+  assert.equal(llmTaskSummary(-1), '');
+  assert.equal(llmTaskSummary(undefined), '');
+  assert.equal(llmTaskSummary('5'), '');
+});
+
 test('Meta zeigt Modellname und geprueft am, nichts bei fehlendem Ergebnis', () => {
   assert.equal(formatLlmDate('2026-12-27T10:15:30.000Z'), '2026-12-27 10:15');
   assert.equal(formatLlmDate('2026-12-27'), '2026-12-27');
@@ -109,19 +119,41 @@ test('Basiseinstellungen enthalten die Karte KI-Akzeptanztest statisch verdrahte
     basicTab.indexOf('id="settings-form-basic"') < basicTab.indexOf('id="llm-check-card"'),
     'Karte steht unterhalb der Einstellungsfelder'
   );
-  assert.match(basicTab, /<h2>KI-Akzeptanztest<\/h2>/);
-  assert.match(basicTab, /class="help"[^>]*data-help="[^"]*Komfortfunktionen/);
-  assert.match(basicTab, /data-help="[^"]*KI-gestütztes Einrichten/);
-  assert.match(basicTab, /data-help="[^"]*normale Funktionen bleiben ohne Test nutzbar/i);
-  assert.match(basicTab, /data-help="[^"]*beim Start automatisch geprüft/i);
-  assert.match(basicTab, /data-help="[^"]*manuell jederzeit möglich/i);
-  assert.doesNotMatch(basicTab, /90 Tage|gültig bis/);
-  assert.match(basicTab, /aria-label="Hilfe zu KI-Akzeptanztest"/);
-  assert.match(basicTab, /id="llm-check-label"/);
-  assert.match(basicTab, /id="llm-check-hint"/);
-  assert.match(basicTab, /id="llm-check-meta"/);
-  assert.match(basicTab, /id="llm-check-results"/);
-  assert.match(basicTab, /id="llm-check-run"[^>]*>KI-Akzeptanztest starten<\/button>/);
+  const card = basicTab.slice(basicTab.indexOf('id="llm-check-card"'));
+  assert.match(card, /<h2>KI-Akzeptanztest<\/h2>/);
+  assert.match(card, /class="help"[^>]*data-help="[^"]*Komfortfunktionen/);
+  assert.match(card, /data-help="[^"]*Gilt für Komfortfunktionen/);
+  assert.match(card, /data-help="[^"]*KI-gestütztes Einrichten/);
+  assert.match(card, /data-help="[^"]*normale Funktionen bleiben ohne Test nutzbar/i);
+  assert.match(card, /data-help="[^"]*beim Start automatisch geprüft/i);
+  assert.match(card, /data-help="[^"]*manuell jederzeit möglich/i);
+  assert.doesNotMatch(card, />[^<]*Gilt für Komfortfunktionen/, 'Hinweissatz nicht sichtbar auf der Karte');
+  assert.doesNotMatch(card, /class="field-help">Wird beim Start/, 'Hinweis nicht mehr als sichtbare Zeile');
+  assert.doesNotMatch(card, /90 Tage|gültig bis/);
+  assert.match(card, /aria-label="Hilfe zu KI-Akzeptanztest"/);
+
+  const headStart = card.indexOf('<div class="field-head"');
+  const headEnd = card.indexOf('<div id="llm-check-hint"', headStart);
+  assert.ok(headStart >= 0 && headEnd > headStart);
+  const head = card.slice(headStart, headEnd);
+  assert.match(head, /<h2>KI-Akzeptanztest<\/h2>/);
+  assert.match(head, /id="llm-check-label"/, 'Status steht in der Überschriftzeile');
+  assert.ok(
+    head.indexOf('id="llm-check-label"') > head.indexOf('<h2>KI-Akzeptanztest</h2>'),
+    'Status folgt auf die Überschrift'
+  );
+  assert.doesNotMatch(card, /<div class="llm-check-status">/);
+
+  assert.match(card, /id="llm-check-hint"/);
+  assert.match(card, /id="llm-check-meta"/);
+  const detailsStart = card.indexOf('<details id="llm-check-details"');
+  assert.ok(detailsStart >= 0, 'Aufgaben stehen in einem einklappbaren Block');
+  const detailsOpenTag = card.slice(detailsStart, card.indexOf('>', detailsStart) + 1);
+  assert.doesNotMatch(detailsOpenTag, /\sopen(?:\s|=|>)/, 'standardmäßig zugeklappt');
+  const detailsBody = card.slice(detailsStart);
+  assert.match(detailsBody, /<summary id="llm-check-summary"[^>]*>Aufgaben anzeigen<\/summary>/);
+  assert.match(detailsBody, /<ul id="llm-check-results"/);
+  assert.match(card, /id="llm-check-run"[^>]*>KI-Akzeptanztest starten<\/button>/);
   assert.doesNotMatch(advancedTab, /llm-check-card|KI-Akzeptanztest|KI-Eignung/);
   assert.doesNotMatch(html, /KI-Eignung/);
   const app = readFileSync(join(process.cwd(), 'web', 'js', 'app.js'), 'utf8');
@@ -130,4 +162,7 @@ test('Basiseinstellungen enthalten die Karte KI-Akzeptanztest statisch verdrahte
   assert.match(app, /llmStatusSymbol/);
   assert.match(app, /llmStatusTone/);
   assert.match(app, /KI-Akzeptanztest starten/);
+  assert.match(app, /llmTaskSummary\(rows\.length\)/);
+  assert.match(app, /details\.open = false/);
+  assert.match(app, /details\.classList\.toggle\('hidden', !summaryText\)/);
 });
