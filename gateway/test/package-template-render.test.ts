@@ -1,8 +1,9 @@
 // Rendern der Fehler-/Grenzfaelle ausgelieferter Paket-Templates:
 // strompreis (CET/CEST + leerer Abruf), victoriametrics-telegraf (normal,
-// leer, partiell), autobahn (ok, null, leer, gemischt) und beispiel-http
-// (fehlendes pm2_5). Kein Netz: http() ist als Nunjucks-Funktion gestubbt
-// (gleiche Umgebung wie src/core/template.ts), Zeitstempel sind feste Fixtures.
+// leer, partiell), autobahn (ok, null, leer, gemischt), beispiel-http
+// (fehlendes pm2_5) und music-assistant/ma_players (Spielerliste aus JSON).
+// Kein Netz: http()/mcp sind als Nunjucks-Funktionen gestubbt (gleiche
+// Umgebung wie src/core/template.ts), Zeitstempel sind feste Fixtures.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -35,6 +36,22 @@ function render(template: string, onHttp: (url: string) => unknown, args: Record
     .renderString(template, {
       http,
       args,
+      now: { hour: 12, weekday: 'Mittwoch', date: '1.1.2026', time: '12:00' },
+    })
+    .trim();
+}
+
+function renderMcp(template: string, onCall: (tool: string) => unknown): string {
+  const mcp = {
+    call: (tool: string): unknown => {
+      assert.equal(tool, 'players_list_players');
+      return onCall(tool);
+    },
+  };
+  return env
+    .renderString(template, {
+      mcp,
+      args: {},
       now: { hour: 12, weekday: 'Mittwoch', date: '1.1.2026', time: '12:00' },
     })
     .trim();
@@ -217,4 +234,58 @@ test('beispiel-http: leerer/fehlerhafter Abruf -> Hinweis', { skip: SKIP_MANIFES
   for (const payload of [null, {}, { current: {} }]) {
     assert.equal(render(tpl, () => payload), 'Die Luftqualitaet konnte ich gerade nicht ermitteln.');
   }
+});
+
+// ---- music-assistant/ma_players ----
+
+function renderMaPlayers(raw: string | null): string {
+  return renderMcp(templateOf('music-assistant', 'ma_players'), () => raw);
+}
+
+test('ma_players: normale Antwort mit zwei Spielern', { skip: SKIP_MANIFEST('music-assistant') }, () => {
+  const raw = JSON.stringify([
+    { player_id: 'Echo Wohnzimmer', name: 'Echo Wohnzimmer', state: 'playing', volume_level: 42, available: true },
+    { player_id: '2050883107', name: 'Kueche', state: 'idle', volume_level: null, available: true },
+  ]);
+  assert.equal(
+    renderMaPlayers(raw),
+    'player_id=Echo Wohnzimmer | Echo Wohnzimmer | playing | vol=42\nplayer_id=2050883107 | Kueche | idle | vol=null',
+  );
+});
+
+test('ma_players: leerer/fehlerhafter Abruf -> kein Player', { skip: SKIP_MANIFEST('music-assistant') }, () => {
+  for (const raw of [null, '', '[]', '{"error":"boom"}', 'kein json']) {
+    assert.equal(renderMaPlayers(raw), 'kein Player', `Antwort ${JSON.stringify(raw)}`);
+  }
+});
+
+test('ma_players: inaktiver Spieler bleibt, HA-Kopie wird ausgeblendet', { skip: SKIP_MANIFEST('music-assistant') }, () => {
+  const raw = JSON.stringify([
+    { player_id: 'Echo Bad', name: 'Echo Bad', state: 'idle', volume_level: 0, available: false },
+    { player_id: 'media_player.echo_bad', name: 'Echo Bad HA', state: 'idle', volume_level: 1, available: true },
+  ]);
+  assert.equal(renderMaPlayers(raw), 'player_id=Echo Bad | Echo Bad | idle | vol=0');
+  assert.equal(
+    renderMaPlayers(JSON.stringify([{ player_id: 'media_player.nur_ha', name: 'HA', state: 'idle' }])),
+    'kein Player',
+  );
+});
+
+test('ma_players: abweichende Formatierung, Feldreihenfolge und fehlende Felder', { skip: SKIP_MANIFEST('music-assistant') }, () => {
+  const raw = `[
+    {
+      "name": "Wohnzimmer \\"Ost\\"",
+      "state": "paused",
+      "volume_level": 12.5,
+      "available": false,
+      "player_id": "abc-1"
+    },
+    {
+      "player_id": "p2"
+    }
+  ]`;
+  assert.equal(
+    renderMaPlayers(raw),
+    'player_id=abc-1 | Wohnzimmer "Ost" | paused | vol=12.5\nplayer_id=p2 | p2 | unbekannt | vol=null',
+  );
 });
