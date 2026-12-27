@@ -23,16 +23,19 @@ import {
   defaultConflictDecisions,
   filterCapabilities,
   filterPackageTiles,
+  followUpLabel,
   guideHtml,
   initialFor,
   installPreview,
   isLogoDataUri,
   localDeviationCount,
   newDangerItems,
+  normalizeFollowUpKeywords,
   normalizeRuleInput,
   packageKindOf,
   packageKindLabel,
   paramForm,
+  parseFollowUpKeywords,
   previewCreateLines,
   restartHint,
   ruleControls,
@@ -533,6 +536,8 @@ const ALL_FALSE_RULES = {
   write: false, confirm: true, ssml: false, askWhenUnsure: true,
   index: false, internet: false, shell: false,
   modes: ['deterministic', 'llm', 'hybrid'] as RuleMode[],
+  followUp: 'inherit' as const,
+  followUpKeywords: [] as string[],
 };
 
 test('normalizeRuleInput: Defaults, Teilangaben und ungueltige Modi', () => {
@@ -541,6 +546,8 @@ test('normalizeRuleInput: Defaults, Teilangaben und ungueltige Modi', () => {
     write: false, confirm: true, ssml: false, askWhenUnsure: true,
     index: false, internet: false, shell: false,
     modes: ['deterministic', 'llm', 'hybrid'],
+    followUp: 'inherit',
+    followUpKeywords: [],
   });
   assert.equal(normalizeRuleInput({ write: true, internet: 'ja' }).write, true);
   assert.equal(normalizeRuleInput({ internet: 'ja' }).internet, false);
@@ -550,6 +557,46 @@ test('normalizeRuleInput: Defaults, Teilangaben und ungueltige Modi', () => {
   assert.equal(merged.internet, false);
   assert.deepEqual(merged.modes, ['deterministic', 'hybrid']);
   assert.deepEqual(normalizeRuleInput({ modes: ['llm'] }, { modes: ['deterministic'] }).modes, ['deterministic'], 'nur zulaessige Basis-Modi');
+  // Nachfrage-Regeln: Werte pruefen, keywords normalisieren, ungueltig -> Basis.
+  assert.equal(normalizeRuleInput({ followUp: 'llm' }).followUp, 'llm');
+  assert.equal(normalizeRuleInput({ followUp: 'quatsch' }).followUp, 'inherit');
+  assert.equal(
+    normalizeRuleInput({ followUp: 'inherit' }, { ...ALL_FALSE_RULES, followUp: 'yes' }).followUp,
+    'inherit',
+    'explizit inherit schlaegt Vorlagen-Vorgabe'
+  );
+  assert.equal(
+    normalizeRuleInput({}, { ...ALL_FALSE_RULES, followUp: 'yes' }).followUp,
+    'yes',
+    'fehlend erbt Vorlagen-Vorgabe'
+  );
+  assert.deepEqual(
+    normalizeRuleInput({ followUpKeywords: [' Liste ', 'LISTE', '', 'Noch mehr'] }).followUpKeywords,
+    ['liste', 'noch mehr']
+  );
+  assert.deepEqual(
+    normalizeRuleInput({ followUpKeywords: 'liste, mehr' }).followUpKeywords,
+    [],
+    'String ist kein gueltiges Regelfeld'
+  );
+  assert.deepEqual(
+    normalizeRuleInput({}, { ...ALL_FALSE_RULES, followUpKeywords: ['liste'] }).followUpKeywords,
+    ['liste']
+  );
+});
+
+test('parseFollowUpKeywords / normalizeFollowUpKeywords / followUpLabel', () => {
+  assert.deepEqual(parseFollowUpKeywords(' Liste, liste ,  Noch MEHR ,,'), ['liste', 'noch mehr']);
+  assert.deepEqual(parseFollowUpKeywords(['A', ' b ', 7, null, 'a']), ['a', 'b']);
+  assert.deepEqual(parseFollowUpKeywords(null), []);
+  assert.deepEqual(normalizeFollowUpKeywords(' x, y '), ['x', 'y']);
+  assert.deepEqual(normalizeFollowUpKeywords(['x']), ['x']);
+  assert.deepEqual(normalizeFollowUpKeywords(42), []);
+  assert.equal(followUpLabel(undefined), 'Standard (global)');
+  assert.equal(followUpLabel({ followUp: 'yes' }), 'Ja');
+  assert.equal(followUpLabel({ followUp: 'no' }), 'Nein');
+  assert.equal(followUpLabel({ followUp: 'llm' }), 'Modell entscheidet');
+  assert.equal(followUpLabel({ followUp: 'unbekannt' }), 'Standard (global)');
 });
 
 test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung', () => {
@@ -587,6 +634,18 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   assert.equal(rByKey.write!.locked, false);
   assert.equal(rByKey.internet!.checked, true);
   assert.deepEqual(restricted.modes.filter((m) => m.checked).map((m) => m.mode), ['deterministic']);
+  // Nachfrage: Vorgabe aus der Vorlage, alle vier Optionen waehlbar.
+  const followTemplate = { ...ALL_FALSE_RULES, followUp: 'yes' as const, followUpKeywords: ['liste'] };
+  const followControls = ruleControls(followTemplate, undefined);
+  assert.equal(followControls.followUp.value, 'yes');
+  assert.equal(followControls.followUp.templateValue, 'yes');
+  assert.deepEqual(followControls.followUp.options.map((o) => o.value), ['inherit', 'yes', 'no', 'llm']);
+  assert.deepEqual(followControls.current.followUpKeywords, ['liste']);
+  assert.equal(
+    ruleControls(followTemplate, { followUp: 'no' }).followUp.value,
+    'no',
+    'Nutzer darf frei umstellen'
+  );
 });
 
 test('clampRulesToTemplate: nur einschraenken, nie erweitern; verlangtes Nachfragen bleibt', () => {
@@ -595,12 +654,26 @@ test('clampRulesToTemplate: nur einschraenken, nie erweitern; verlangtes Nachfra
     write: true, confirm: true, ssml: false, askWhenUnsure: true,
     index: false, internet: false, shell: false,
     modes: ['deterministic', 'hybrid'],
+    followUp: 'inherit',
+    followUpKeywords: [],
   });
   assert.deepEqual(clampRulesToTemplate(template, { modes: ['hybrid'] }).modes, ['hybrid']);
   const looseConfirm = clampRulesToTemplate({ ...ALL_FALSE_RULES, confirm: false }, { confirm: true });
   assert.equal(looseConfirm.confirm, true, 'Nachfragen darf man immer einschalten');
   assert.equal(clampRulesToTemplate(undefined, undefined).confirm, true);
   assert.deepEqual(clampRulesToTemplate({ ...ALL_FALSE_RULES, shell: true }, { shell: true }).shell, true);
+  // Nachfrage-Regeln sind frei waehlbar (auch gegen die Vorlagen-Vorgabe).
+  const followTemplate = { ...ALL_FALSE_RULES, followUp: 'yes' as const, followUpKeywords: ['liste'] };
+  const follow = clampRulesToTemplate(followTemplate, { followUp: 'no', followUpKeywords: [' Neu ', 'neu', 'Mehr'] });
+  assert.equal(follow.followUp, 'no');
+  assert.deepEqual(follow.followUpKeywords, ['neu', 'mehr']);
+  const followDefault = clampRulesToTemplate(followTemplate, {});
+  assert.equal(followDefault.followUp, 'yes', 'ohne Auswahl gilt die Vorlagen-Vorgabe');
+  assert.deepEqual(followDefault.followUpKeywords, ['liste']);
+  const cleared = clampRulesToTemplate(followTemplate, { followUpKeywords: [] });
+  assert.deepEqual(cleared.followUpKeywords, [], 'Leeren erlaubt (globaler Fallback)');
+  const invalidFollow = clampRulesToTemplate(followTemplate, { followUp: 'quatsch' });
+  assert.equal(invalidFollow.followUp, 'yes', 'ungueltiger Wert faellt auf die Vorlage zurueck');
 });
 
 test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise', () => {
@@ -612,15 +685,23 @@ test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise', () => {
 
 test('ruleSummary: Klartext statt Schalter', () => {
   assert.deepEqual(ruleSummary(undefined), [
-    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen', 'Arbeitsweise: fest / KI / beides',
+    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen',
+    'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Standard (global)',
   ]);
   assert.deepEqual(ruleSummary({
     write: true, confirm: false, ssml: true, askWhenUnsure: false,
     index: true, internet: true, shell: true, modes: ['hybrid'],
+    followUp: 'llm', followUpKeywords: ['liste', 'noch mehr'],
   }), [
     'Darf auch schalten', 'Sprachausgabe mit Betonung', 'Geräteliste benutzen', 'Internet benutzen',
     'Kommando/Shell erlauben', 'Arbeitsweise: beides',
+    'Nachfrage offen halten: Modell entscheidet', 'Weiter-Wörter: liste, noch mehr',
   ]);
+  assert.deepEqual(ruleSummary({ followUp: 'yes' }), [
+    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen',
+    'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Ja',
+  ]);
+  assert.deepEqual(ruleSummary({ followUp: 'no' }).at(-1), 'Nachfrage offen halten: Nein');
 });
 
 // ---- Faehigkeiten-Ansicht, Namenspruefung, Vorschau ----
@@ -649,12 +730,14 @@ test('deriveCapabilityTiles: Titel, Vorlage, Status, attention und Abweichungs-H
   assert.equal(wetter.attentionLabel, 'bitte prüfen');
   assert.equal(wetter.deviation, 'Vorlage ist neuer');
   assert.ok(wetter.hints.some((h) => /Vorlage ist neuer/.test(h)));
+  assert.equal(wetter.followUpLabel, 'Standard (global)');
   const licht = tiles[1]!;
   assert.equal(licht.templateTitle, 'weg');
   assert.equal(licht.statusText, 'Deaktiviert');
   assert.equal(licht.attention, false);
   assert.equal(licht.attentionLabel, '');
   assert.equal(licht.deviation, 'Vorlage fehlt');
+  assert.equal(licht.followUpLabel, null, 'ohne Regeln kein Nachfrage-Label');
   assert.ok(licht.hints.some((h) => /nicht mehr installiert/.test(h)));
   assert.equal(deriveCapabilityTiles() .length, 0);
   assert.equal(deriveCapabilityTiles([]).length, 0);
@@ -698,8 +781,8 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
     errors: [],
     title: 'Wetter Berlin',
     slug: 'wetter_berlin',
-    functions: ['wetter_wetter_berlin'],
-    actions: [{ name: 'wetter_wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'] }],
+    functions: ['wetter_berlin'],
+    actions: [{ name: 'wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'] }],
     httpConnections: ['conn_wetter_berlin'],
     indexes: ['idx_wetter_berlin'],
     rules: { ...ALL_FALSE_RULES },
@@ -714,8 +797,8 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
   assert.match(model.similar[0]!, /sehr ähnlich/);
   assert.deepEqual(model.dangerousItems, ['shell()']);
   assert.deepEqual(previewCreateLines(model), [
-    'Funktion „wetter_wetter_berlin“',
-    'Vorgang „wetter_wetter_berlin“ (Arbeitsweise: beides) — Auslöser: „wetter berlin“',
+    'Funktion „wetter_berlin“',
+    'Vorgang „wetter_berlin“ (Arbeitsweise: beides) — Auslöser: „wetter berlin“',
     'Verbindung „conn_wetter_berlin“',
     'Nachschlageliste „idx_wetter_berlin“',
   ]);

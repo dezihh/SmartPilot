@@ -115,6 +115,7 @@ export function installPreview(input: unknown): UpdatePreview;
 export function updatePreview(payload: unknown): UpdatePreview;
 
 export type RuleMode = 'deterministic' | 'llm' | 'hybrid';
+export type RuleFollowUp = 'inherit' | 'yes' | 'no' | 'llm';
 
 export interface PackageRules {
   write: boolean;
@@ -125,6 +126,8 @@ export interface PackageRules {
   internet: boolean;
   shell: boolean;
   modes: RuleMode[];
+  followUp: RuleFollowUp;
+  followUpKeywords: string[];
 }
 
 export interface RuleSwitchControl {
@@ -145,15 +148,27 @@ export interface RuleModeControl {
   lockReason: string | null;
 }
 
+export interface RuleFollowUpControl {
+  value: RuleFollowUp;
+  templateValue: RuleFollowUp;
+  options: { value: string; label: string }[];
+}
+
 export interface RuleControlsView {
   template: PackageRules;
   current: PackageRules;
   switches: RuleSwitchControl[];
   modes: RuleModeControl[];
+  followUp: RuleFollowUpControl;
 }
 
 export const RULE_MODES: RuleMode[];
 export const MODE_LABELS: Record<RuleMode, string>;
+export const FOLLOWUP_MODES: RuleFollowUp[];
+export const FOLLOWUP_LABELS: Record<RuleFollowUp, string>;
+export const FOLLOWUP_OPTIONS: { value: string; label: string }[];
+export const FOLLOWUP_HELP: string;
+export const FOLLOWUP_KEYWORDS_HELP: string;
 export const DEFAULT_RULES: PackageRules;
 export const RULE_DEFS: { key: string; label: string; help: string; risky?: boolean }[];
 export function normalizeRuleInput(raw: unknown, base?: unknown): PackageRules;
@@ -161,6 +176,9 @@ export function ruleControls(templateRaw?: unknown, currentRaw?: unknown): RuleC
 export function clampRulesToTemplate(templateRaw: unknown, selectionRaw: unknown): PackageRules;
 export function rulesSelectionError(templateRaw: unknown, selectionRaw: unknown): string | null;
 export function ruleSummary(rulesRaw?: unknown): string[];
+export function parseFollowUpKeywords(raw: unknown): string[];
+export function normalizeFollowUpKeywords(raw: unknown): string[];
+export function followUpLabel(rulesRaw?: unknown): string;
 
 export interface CapabilityTile {
   id: string;
@@ -175,6 +193,7 @@ export interface CapabilityTile {
   deviation: string | null;
   hints: string[];
   rules: PackageRules | null;
+  followUpLabel: string | null;
   version: string;
   installedAt: string | null;
   items: { kind: string; name: string; hash?: string }[];

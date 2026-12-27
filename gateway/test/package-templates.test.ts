@@ -112,17 +112,17 @@ const TEMPLATE_MANIFEST = {
   description: 'D',
   params: [{ key: 'host', label: 'Host', default: 'h1' }],
   rules: { write: false, internet: true, modes: ['deterministic', 'hybrid'] },
-  functions: [{ name: 'wetter_${cap}', template: "{{ http('https://api.example.org/${host}') }}" }],
+  functions: [{ name: '${cap}', template: "{{ http('https://api.example.org/${host}') }}" }],
   actions: [
     {
-      name: 'wetter_${cap}',
+      name: '${cap}',
       mode: 'deterministic',
-      function_ref: 'wetter_${cap}',
+      function_ref: '${cap}',
       trigger_phrases: ['wetter'],
       tools: [],
     },
   ],
-  allowTools: ['fn_wetter_${cap}'],
+  allowTools: ['fn_${cap}'],
 };
 
 const DRIVER_MANIFEST = {
@@ -169,6 +169,8 @@ test('normalizeRules: Defaults, Teilwerte, ungueltige Felder', () => {
   assert.equal(partial.rules.write, true);
   assert.equal(partial.rules.confirm, true, 'fehlende Felder bleiben sicher');
   assert.deepEqual(partial.rules.modes, ['llm']);
+  assert.equal(partial.rules.followUp, 'inherit', 'Default: globaler Schalter');
+  assert.deepEqual(partial.rules.followUpKeywords, []);
 
   for (const bad of [
     null,
@@ -180,10 +182,39 @@ test('normalizeRules: Defaults, Teilwerte, ungueltige Felder', () => {
     { modes: [] },
     { modes: ['llm', 'frei'] },
     { modes: 'llm' },
+    { followUp: 'immer' },
+    { followUp: true },
   ]) {
     const res = normalizeRules(bad);
     assert.equal(res.ok, false, `ungueltig: ${JSON.stringify(bad)}`);
   }
+});
+
+test('normalizeRules: followUp und followUpKeywords (Grenzen, Normalisierung)', () => {
+  for (const value of ['inherit', 'yes', 'no', 'llm']) {
+    const res = normalizeRules({ followUp: value });
+    assert.equal(res.ok, true, value);
+    if (res.ok) assert.equal(res.rules.followUp, value);
+  }
+  const kw = normalizeRules({ followUpKeywords: ['  Temperatur ', 'temperatur', '', 'NEWS'] });
+  assert.equal(kw.ok, true);
+  if (kw.ok) assert.deepEqual(kw.rules.followUpKeywords, ['temperatur', 'news']);
+  // Leere Liste erlaubt; Strings/Objekte nicht.
+  for (const bad of [
+    { followUpKeywords: 'temperatur' },
+    { followUpKeywords: 'temperatur, news' },
+    { followUpKeywords: null },
+    { followUpKeywords: [1] },
+    { followUpKeywords: ['a'.repeat(61)] },
+    { followUpKeywords: Array.from({ length: 51 }, (_, i) => `w${i}`) },
+  ]) {
+    assert.equal(normalizeRules(bad).ok, false, JSON.stringify(bad).slice(0, 120));
+  }
+  const max = normalizeRules({ followUpKeywords: Array.from({ length: 50 }, (_, i) => `W${i}`) });
+  assert.equal(max.ok, true, '50 Eintraege sind erlaubt');
+  if (max.ok) assert.equal(max.rules.followUpKeywords.length, 50);
+  // 60 Zeichen genau ist erlaubt.
+  assert.equal(normalizeRules({ followUpKeywords: ['a'.repeat(60)] }).ok, true);
 });
 
 test('maskManifestSecrets: Secret-Werte maskiert, ${param}-Platzhalter bleiben', () => {
@@ -265,11 +296,15 @@ test('validateManifest: ${cap}-Platzhalter wird mit Dummy-Slug validiert und ble
   // Regeln werden validiert.
   assert.equal(validateManifest({ ...tpl, rules: { write: 'ja' } }).ok, false);
   assert.equal(validateManifest({ ...tpl, rules: { write: true } }).ok, true);
+  assert.equal(validateManifest({ ...tpl, rules: { followUp: 'yes', followUpKeywords: ['liste'] } }).ok, true);
+  assert.equal(validateManifest({ ...tpl, rules: { followUp: 'manchmal' } }).ok, false);
+  assert.equal(validateManifest({ ...tpl, rules: { followUpKeywords: 'liste' } }).ok, false);
 });
 
 test('substituteManifest erhaelt ${cap}; requiredParams ignoriert cap; Art abgeleitet', () => {
   const applied = substituteManifest(TEMPLATE_MANIFEST as never, { host: 'neu' }, { keep: ['cap'] });
-  assert.equal(applied.functions?.[0]?.name, 'wetter_${cap}');
+  assert.equal(applied.functions?.[0]?.name, '${cap}');
+  assert.equal(applied.actions?.[0]?.name, '${cap}');
   assert.match(applied.functions?.[0]?.template ?? '', /api\.example\.org\/neu/);
   assert.throws(() => substituteManifest(TEMPLATE_MANIFEST as never, {}, { keep: ['cap'] }), /Platzhalter host/);
   assert.deepEqual(requiredParams(TEMPLATE_MANIFEST as never), ['host']);
@@ -447,7 +482,7 @@ test('Vorlagen-Update ersetzt die Zeile und laesst Faehigkeit + Items unberuehrt
     version: '1.1.0',
     name: 'Wetter-Vorlage neu',
     rules: { write: true, confirm: false, modes: ['llm'] },
-    functions: [{ name: 'wetter_${cap}', template: 'NEU' }],
+    functions: [{ name: '${cap}', template: 'NEU' }],
   };
   installPackage(updated as never, { source: 'registry', values: { host: 'h2' } });
   const tpl = getInstalledPackage('wetter-vorlage')!;

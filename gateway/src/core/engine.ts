@@ -9,6 +9,9 @@ import {
   getSetting,
   getSettingNum,
   listInstalledPackages,
+  getInstalledPackage,
+  parseCapabilityRules,
+  capabilityIdForItem,
   listMcpServers,
   isItemPackageActive,
   parseStoredManifest,
@@ -584,23 +587,71 @@ function followupMode(): FollowupMode {
   return 'no';
 }
 
+function keywordList(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+// Effektive Nachfrage-Einstellung: Faehigkeits-Regel vor globalem Schalter,
+// eigene Weiter-Woerter vor den globalen session_keywords (Fallback). Ohne
+// Faehigkeit oder ohne eigenen Wert gilt der globale Stand.
+function effectiveFollowupConfig(capabilityId: string | null): { mode: FollowupMode; keywords: string[] } {
+  const globalMode = followupMode();
+  const globalKeywords = keywordList(getSetting('session_keywords') ?? '');
+  if (!capabilityId) return { mode: globalMode, keywords: globalKeywords };
+  const pkg = getInstalledPackage(capabilityId);
+  const rules = pkg && pkg.kind === 'capability' ? parseCapabilityRules(pkg.rules) : null;
+  if (!rules) return { mode: globalMode, keywords: globalKeywords };
+  const mode = rules.followUp === 'inherit' ? globalMode : rules.followUp;
+  const keywords = rules.followUpKeywords.length > 0 ? rules.followUpKeywords : globalKeywords;
+  return { mode, keywords };
+}
+
+// Herkunft der Antwort: Route/actionId -> Vorgang bzw. aufgerufene Funktion ->
+// besitzende Faehigkeit (kind='capability'). Ohne eindeutige Zuordnung global.
+function originCapabilityId(route: string, actionId: number | undefined, trace: TraceEvent[]): string | null {
+  if (route === 'action') {
+    if (actionId === undefined) return null;
+    const action = getAction(actionId);
+    if (!action) return null;
+    const own = capabilityIdForItem('action', action.name);
+    if (own) return own;
+    return action.function_ref ? capabilityIdForItem('function', action.function_ref) : null;
+  }
+  if (route === 'agent') {
+    const owners = new Set<string>();
+    for (const event of trace) {
+      if (event.step !== 'tool.call') continue;
+      const detail = event.detail as { tool?: unknown } | undefined;
+      const tool = typeof detail?.tool === 'string' ? detail.tool : '';
+      if (!tool.startsWith('fn_') || tool === 'fn_find_entities' || tool === 'fn_get_entity') continue;
+      const owner = capabilityIdForItem('function', tool.slice(3));
+      if (owner) owners.add(owner);
+    }
+    return owners.size === 1 ? [...owners][0]! : null;
+  }
+  return null;
+}
+
 // Gemeinsame Nachbereitung aller Antwortpfade: SSML, Display und Session-
 // Fortsetzung. Der Bestaetigungspfad lief vorher an der session_followup-Logik
 // vorbei und verhielt sich damit anders als eine direkte Ausfuehrung (F-013).
 // session_keywords bleibt Uebergangs-Fallback im Modus llm, solange gesetzt.
-function finalizeResponse(query: VoiceQuery, response: AssistantResponse): AssistantResponse {
+function finalizeResponse(
+  query: VoiceQuery,
+  response: AssistantResponse,
+  capabilityId: string | null = null
+): AssistantResponse {
   let out = withDisplay(withSsmlBreaks(response));
   if (sessionIsChat(query.sessionId)) {
     out = { ...out, followUp: true, followupPrompt: 'Was möchtest du noch wissen?' };
   } else if (!out.followUp) {
-    const mode = followupMode();
+    const { mode, keywords } = effectiveFollowupConfig(capabilityId);
     let keepOpen = mode === 'yes';
     if (mode === 'llm') {
-      const kwList = (getSetting('session_keywords') ?? '')
-        .split(',')
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
-      const kwHit = kwList.some((k) => query.text.toLowerCase().includes(k));
+      const kwHit = keywords.some((k) => query.text.toLowerCase().includes(k));
       keepOpen = response.keepOpen === true || kwHit;
     }
     if (keepOpen) {
@@ -700,7 +751,7 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
       try {
         let response = await executeAction(action, { ...query, text: pending.text }, mcp, trace, helpAllow, true);
         rememberTurn(query.sessionId, query.text, response.speech);
-        response = finalizeResponse(query, response);
+        response = finalizeResponse(query, response, originCapabilityId('action', action.id, trace));
         return finishResult(query, trace, start, response, {
           route: 'action',
           actionId: action.id,
@@ -791,7 +842,7 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
     }
   }
 
-  response = finalizeResponse(query, response);
+  response = finalizeResponse(query, response, originCapabilityId(route, match?.action.id, trace));
   return finishResult(query, trace, start, response, {
     route,
     actionId: match?.action.id,

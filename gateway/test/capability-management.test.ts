@@ -103,21 +103,21 @@ const TEMPLATE = {
     modes: ['deterministic', 'hybrid'],
   },
   functions: [
-    { name: 'wetter_${cap}', description: 'Wetter', template: "{{ http('https://${host}/${cap}') }}" },
-    { name: 'extra_${cap}', description: 'Extra', template: 'Hilfe ${host}' },
+    { name: '${cap}', description: 'Wetter', template: "{{ http('https://${host}/${cap}') }}" },
+    { name: '${cap}_extra', description: 'Extra', template: 'Hilfe ${host}' },
   ],
   actions: [
     {
-      name: 'wetter_${cap}',
+      name: '${cap}',
       mode: 'deterministic',
-      function_ref: 'wetter_${cap}',
+      function_ref: '${cap}',
       trigger_phrases: ['wetter ${cap}'],
-      tools: ['fn_wetter_${cap}'],
+      tools: ['fn_${cap}'],
     },
   ],
-  httpConnections: [{ name: 'conn_${cap}', baseUrl: 'https://${host}', allowPrivate: false }],
-  indexes: [{ key: 'idx_${cap}', config: { tool: 't', args: {} } }],
-  allowTools: ['fn_wetter_${cap}'],
+  httpConnections: [{ name: '${cap}_conn', baseUrl: 'https://${host}', allowPrivate: false }],
+  indexes: [{ key: '${cap}_idx', config: { tool: 't', args: {} } }],
+  allowTools: ['fn_${cap}'],
 };
 
 const STATIC_TEMPLATE = {
@@ -127,16 +127,16 @@ const STATIC_TEMPLATE = {
   summary: 'S',
   description: 'D',
   rules: { write: false, confirm: true, ssml: false, askWhenUnsure: true, index: false, internet: false, shell: false, modes: ['llm'] },
-  functions: [{ name: 'f_${cap}', template: 'statisch' }],
+  functions: [{ name: '${cap}_f', template: 'statisch' }],
   actions: [
     {
-      name: 'a_${cap}',
+      name: '${cap}_a',
       mode: 'llm',
       trigger_phrases: ['statischer trigger'],
       tools: [],
     },
   ],
-  allowTools: ['fn_f_${cap}'],
+  allowTools: ['fn_${cap}_f'],
 };
 
 const TRIGGER_TEMPLATE = {
@@ -144,9 +144,9 @@ const TRIGGER_TEMPLATE = {
   id: 'trigger-vorlage',
   version: '1.0.0',
   name: 'Trigger',
-  functions: [{ name: 'trig_${cap}', template: 'x' }],
+  functions: [{ name: '${cap}_trig', template: 'x' }],
   actions: [
-    { name: 'trig_${cap}', mode: 'deterministic', trigger_phrases: ['Statischer, Trigger!'], tools: [] },
+    { name: '${cap}_trig', mode: 'deterministic', trigger_phrases: ['Statischer, Trigger!'], tools: [] },
   ],
   httpConnections: [],
   indexes: [],
@@ -237,14 +237,46 @@ test('validateCapabilityRules: Entscheidungstabelle (einschraenken, verbieten, D
   for (const bad of [{ write: 'ja' }, { write: 1 }, { unbekannt: true }, { modes: ['llm', 'x'] }]) {
     assert.equal(validateCapabilityRules(allTrue, bad).ok, false, JSON.stringify(bad));
   }
+  // Nachfrage-Regeln: Vorlage liefert Vorgabe, Faehigkeit waehlt frei (auch umstellen/leeren).
+  const followTemplate = { ...allTrue, followUp: 'yes', followUpKeywords: ['liste', 'aufgaben'] };
+  const followDefault = validateCapabilityRules(followTemplate, undefined);
+  assert.equal(followDefault.ok, true);
+  if (followDefault.ok) {
+    assert.equal(followDefault.rules.followUp, 'yes');
+    assert.deepEqual(followDefault.rules.followUpKeywords, ['liste', 'aufgaben']);
+  }
+  for (const followUp of ['inherit', 'yes', 'no', 'llm']) {
+    const res = validateCapabilityRules(followTemplate, { followUp });
+    assert.equal(res.ok, true, `${followUp} frei waehlbar`);
+    if (res.ok) assert.equal(res.rules.followUp, followUp);
+  }
+  const followNoTemplate = validateCapabilityRules(allFalse, { followUp: 'yes' });
+  assert.equal(followNoTemplate.ok, true, 'keine Sicherheitsgrenze: auch gegen Vorlage waehlbar');
+  if (followNoTemplate.ok) assert.equal(followNoTemplate.rules.followUp, 'yes');
+  const followKw = validateCapabilityRules(followTemplate, { followUpKeywords: [' Neu ', 'NEU', 'Mehr'] });
+  assert.equal(followKw.ok, true);
+  if (followKw.ok) assert.deepEqual(followKw.rules.followUpKeywords, ['neu', 'mehr']);
+  const followCleared = validateCapabilityRules(followTemplate, { followUpKeywords: [] });
+  assert.equal(followCleared.ok, true);
+  if (followCleared.ok) assert.deepEqual(followCleared.rules.followUpKeywords, []);
+  for (const bad of [
+    { followUp: 'manchmal' },
+    { followUp: true },
+    { followUpKeywords: 'liste' },
+    { followUpKeywords: [1] },
+    { followUpKeywords: ['x'.repeat(61)] },
+    { followUpKeywords: Array.from({ length: 51 }, (_, i) => `w${i}`) },
+  ]) {
+    assert.equal(validateCapabilityRules(followTemplate, bad).ok, false, JSON.stringify(bad).slice(0, 120));
+  }
 });
 
 test('checkCapabilityNames: exakt, aehnlich, unterscheidbar, Trigger-Gruppen, Schwelle 0.85', () => {
   assert.equal(SIMILARITY_THRESHOLD, 0.85);
   const existing = [
     { kind: 'capability' as const, value: 'Wetter Berlin', id: 'cap_wetter_berlin' },
-    { kind: 'action' as const, value: 'wetter_wetter_berlin', id: 'wetter_wetter_berlin' },
-    { kind: 'function' as const, value: 'wetter_wetter_berlin' },
+    { kind: 'action' as const, value: 'wetter_berlin', id: 'wetter_berlin' },
+    { kind: 'function' as const, value: 'wetter_berlin' },
     { kind: 'trigger' as const, value: 'wetter heute', owner: 'action:a1' },
     { kind: 'trigger' as const, value: 'statischer trigger', owner: 'action:a2' },
   ];
@@ -285,7 +317,7 @@ test('checkCapabilityNames: exakt, aehnlich, unterscheidbar, Trigger-Gruppen, Sc
   );
   assert.equal(exactTrigger.exact.length, 1);
   // Technische Namen werden je Tabelle verglichen (Funktion vs Vorgang nicht).
-  const cross = checkCapabilityNames([{ kind: 'function', value: 'wetter_wetter_berlin' }], existing);
+  const cross = checkCapabilityNames([{ kind: 'function', value: 'wetter_berlin' }], existing);
   assert.equal(cross.exact.length, 1);
 });
 
@@ -306,11 +338,11 @@ test('Vorschau schreibt nichts und meldet alle Artefakte/Regeln; Anlegen legt Fa
   assert.equal(pv.title, 'Wetter Berlin');
   assert.equal(pv.slug, 'wetter_berlin');
   assert.equal(pv.id, 'cap_wetter_berlin');
-  assert.deepEqual(pv.functions, ['wetter_wetter_berlin', 'extra_wetter_berlin']);
-  assert.deepEqual(pv.httpConnections, ['conn_wetter_berlin']);
-  assert.deepEqual(pv.indexes, ['idx_wetter_berlin']);
-  assert.deepEqual(pv.actions, [{ name: 'wetter_wetter_berlin', mode: 'deterministic', trigger_phrases: ['wetter wetter_berlin'] }]);
-  assert.deepEqual(pv.allowTools, ['fn_wetter_wetter_berlin']);
+  assert.deepEqual(pv.functions, ['wetter_berlin', 'wetter_berlin_extra']);
+  assert.deepEqual(pv.httpConnections, ['wetter_berlin_conn']);
+  assert.deepEqual(pv.indexes, ['wetter_berlin_idx']);
+  assert.deepEqual(pv.actions, [{ name: 'wetter_berlin', mode: 'deterministic', trigger_phrases: ['wetter wetter_berlin'] }]);
+  assert.deepEqual(pv.allowTools, ['fn_wetter_berlin']);
   assert.deepEqual(pv.similar, []);
   assert.equal(pv.confirmRequired, false);
   const rules = pv.rules as Record<string, unknown>;
@@ -325,7 +357,7 @@ test('Vorschau schreibt nichts und meldet alle Artefakte/Regeln; Anlegen legt Fa
   assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
   assert.equal((getDb().prepare('SELECT count(*) c FROM actions').get() as { c: number }).c, 0);
   assert.equal((getDb().prepare('SELECT count(*) c FROM http_connections').get() as { c: number }).c, 0);
-  assert.equal(getSetting('entity_index_idx_wetter_berlin'), undefined);
+  assert.equal(getSetting('entity_index_wetter_berlin_idx'), undefined);
   assert.equal(getSetting('agent_tools'), undefined);
 
   const created = await call('POST', '/admin/api/capabilities', body);
@@ -351,20 +383,20 @@ test('Vorschau schreibt nichts und meldet alle Artefakte/Regeln; Anlegen legt Fa
   assert.deepEqual(
     items.map((i) => `${i.kind}:${i.name}`).sort(),
     [
-      'action:wetter_wetter_berlin',
-      'allowTools:fn_wetter_wetter_berlin',
-      'function:extra_wetter_berlin',
-      'function:wetter_wetter_berlin',
-      'httpConnection:conn_wetter_berlin',
-      'index:entity_index_idx_wetter_berlin',
+      'action:wetter_berlin',
+      'allowTools:fn_wetter_berlin',
+      'function:wetter_berlin_extra',
+      'function:wetter_berlin',
+      'httpConnection:wetter_berlin_conn',
+      'index:entity_index_wetter_berlin_idx',
     ].sort()
   );
   const fn = getDb()
-    .prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_wetter_berlin'")
+    .prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_berlin'")
     .get() as { template: string };
   assert.match(fn.template, /api\.berlin\.example\/wetter_berlin/);
   const conn = getDb()
-    .prepare("SELECT base_url FROM http_connections WHERE name = 'conn_wetter_berlin'")
+    .prepare("SELECT base_url FROM http_connections WHERE name = 'wetter_berlin_conn'")
     .get() as { base_url: string };
   assert.equal(conn.base_url, 'https://api.berlin.example');
 
@@ -601,6 +633,38 @@ test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = 
     assert.equal(defRules.rules.internet, true);
     assert.equal(defRules.rules.askWhenUnsure, true);
     assert.deepEqual(defRules.rules.modes, ['deterministic', 'hybrid']);
+    assert.equal(defRules.rules.followUp, 'inherit');
+    assert.deepEqual(defRules.rules.followUpKeywords, []);
+  }
+  // Nachfrage-Regeln ueber die API: frei waehlbar, in Vorschau/Anlegen/PATCH gespeichert.
+  const followPreview = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: TEMPLATE.id,
+    title: 'Wetter Nachfrage',
+    rules: { followUp: 'yes', followUpKeywords: [' Liste ', 'mehr', 'MEHR'] },
+  });
+  assert.equal(followPreview.status, 200, followPreview.text);
+  const fp = followPreview.json as { rules: Record<string, unknown> };
+  assert.equal(fp.rules.followUp, 'yes');
+  assert.deepEqual(fp.rules.followUpKeywords, ['liste', 'mehr']);
+  const followOk = await call('POST', '/admin/api/capabilities', {
+    templateId: TEMPLATE.id,
+    title: 'Wetter Nachfrage',
+    rules: { followUp: 'llm', followUpKeywords: ['liste', 'mehr'] },
+  });
+  assert.equal(followOk.status, 200, followOk.text);
+  const followPatch = await call('PATCH', '/admin/api/capabilities/cap_wetter_nachfrage', {
+    rules: { followUp: 'no', followUpKeywords: [] },
+  });
+  assert.equal(followPatch.status, 200, followPatch.text);
+  const storedFollow = normalizeRules(JSON.parse(getInstalledPackage('cap_wetter_nachfrage')!.rules ?? '{}'));
+  assert.equal(storedFollow.ok, true);
+  if (storedFollow.ok) {
+    assert.equal(storedFollow.rules.followUp, 'no');
+    assert.deepEqual(storedFollow.rules.followUpKeywords, []);
+  }
+  for (const rules of [{ followUp: 'manchmal' }, { followUpKeywords: 'liste' }, { followUpKeywords: ['x'.repeat(61)] }]) {
+    const res = await call('PATCH', '/admin/api/capabilities/cap_wetter_nachfrage', { rules });
+    assert.equal(res.status, 400, JSON.stringify(rules));
   }
 });
 
@@ -629,7 +693,7 @@ test('ID-/Titel-Kollision -> 409 ohne Fremdschaden; exakter Titel normalisiert a
   assert.deepEqual(getInstalledPackage('cap_wetter_berlin'), beforeRow);
   assert.deepEqual(listPackageItems('cap_wetter_berlin'), beforeItems);
   assert.equal(
-    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'conn_wetter_berlin'").get() as { base_url: string }).base_url,
+    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'wetter_berlin_conn'").get() as { base_url: string }).base_url,
     'https://a.example'
   );
 });
@@ -637,18 +701,18 @@ test('ID-/Titel-Kollision -> 409 ohne Fremdschaden; exakter Titel normalisiert a
 test('Fremde Zeilen werden bei Anlage nie ueberschrieben oder geteilt (409)', async () => {
   installTemplate(STATIC_TEMPLATE, {});
   const db = getDb();
-  db.prepare("INSERT INTO tpl_functions (name, template) VALUES ('f_neu', 'LOKAL')").run();
-  db.prepare("INSERT INTO actions (name, mode, trigger_phrases, enabled) VALUES ('a_neu', 'llm', '[\"fremd\"]', 1)").run();
-  const before = db.prepare("SELECT * FROM tpl_functions WHERE name = 'f_neu'").get();
+  db.prepare("INSERT INTO tpl_functions (name, template) VALUES ('neu_f', 'LOKAL')").run();
+  db.prepare("INSERT INTO actions (name, mode, trigger_phrases, enabled) VALUES ('neu_a', 'llm', '[\"fremd\"]', 1)").run();
+  const before = db.prepare("SELECT * FROM tpl_functions WHERE name = 'neu_f'").get();
   const collision = await call('POST', '/admin/api/capabilities', {
     templateId: STATIC_TEMPLATE.id,
     title: 'Neu',
   });
   assert.equal(collision.status, 409, collision.text);
   const cj = collision.json as { collisions: string[] };
-  assert.ok(cj.collisions.some((c) => /function:f_neu/.test(c)));
-  assert.ok(cj.collisions.some((c) => /action:a_neu/.test(c)));
-  assert.deepEqual(db.prepare("SELECT * FROM tpl_functions WHERE name = 'f_neu'").get(), before);
+  assert.ok(cj.collisions.some((c) => /function:neu_f/.test(c)));
+  assert.ok(cj.collisions.some((c) => /action:neu_a/.test(c)));
+  assert.deepEqual(db.prepare("SELECT * FROM tpl_functions WHERE name = 'neu_f'").get(), before);
   assert.equal(getInstalledPackage('cap_neu'), undefined);
   assert.deepEqual(listPackageItems('cap_neu'), []);
   assert.equal(getSetting('agent_tools'), undefined);
@@ -681,7 +745,7 @@ test('Trigger-Kollision -> 409 ohne Fremdschaden', async () => {
   assert.ok((res.json as { exact: unknown[] }).exact.some((m) => (m as { kind: string }).kind === 'trigger'));
   assert.deepEqual(db.prepare("SELECT * FROM actions WHERE name = 'bestehend'").get(), before);
   assert.equal(getInstalledPackage('cap_neue_faehigkeit'), undefined);
-  assert.deepEqual(db.prepare("SELECT * FROM actions WHERE name = 'trig_neue_faehigkeit'").all(), []);
+  assert.deepEqual(db.prepare("SELECT * FROM actions WHERE name = 'neue_faehigkeit_trig'").all(), []);
 });
 
 test('Aehnlichkeit: Warnung + confirmSimilar; klar unterscheidbar ohne Warnung', async () => {
@@ -744,14 +808,14 @@ test('Aehnlichkeit: Warnung + confirmSimilar; klar unterscheidbar ohne Warnung',
   assert.equal(hamburg.status, 200, hamburg.text);
   // Unterschiedliche technische Namen, Berlin unveraendert.
   assert.ok(getInstalledPackage('cap_wetter_hamburg'));
-  assert.ok(getFunctionByName('wetter_wetter_hamburg'));
-  assert.ok(getFunctionByName('wetter_wetter_berlin'));
+  assert.ok(getFunctionByName('wetter_hamburg'));
+  assert.ok(getFunctionByName('wetter_berlin'));
   assert.equal(
-    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'conn_wetter_hamburg'").get() as { base_url: string }).base_url,
+    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'wetter_hamburg_conn'").get() as { base_url: string }).base_url,
     'https://hamburg.example'
   );
   assert.equal(
-    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'conn_wetter_berlin'").get() as { base_url: string }).base_url,
+    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'wetter_berlin_conn'").get() as { base_url: string }).base_url,
     'https://berlin.example'
   );
 });
@@ -768,7 +832,7 @@ test('Bearbeiten: Parameter, lokal geaendertes Item bleibt (kept), Umbenennen ha
   assert.equal(created.status, 200, created.text);
   const oldHash = getInstalledPackage('cap_wetter_berlin')!.manifest_hash;
   const installedAt = getInstalledPackage('cap_wetter_berlin')!.installed_at;
-  getDb().prepare("UPDATE tpl_functions SET template = 'LOKAL' WHERE name = 'wetter_wetter_berlin'").run();
+  getDb().prepare("UPDATE tpl_functions SET template = 'LOKAL' WHERE name = 'wetter_berlin'").run();
 
   const patched = await call('PATCH', '/admin/api/capabilities/cap_wetter_berlin', {
     params: { host: 'neu.example' },
@@ -783,17 +847,17 @@ test('Bearbeiten: Parameter, lokal geaendertes Item bleibt (kept), Umbenennen ha
   };
   assert.equal(pj.id, 'cap_wetter_berlin');
   assert.equal(pj.slug, 'wetter_berlin');
-  assert.ok(pj.report.kept.includes('function:wetter_wetter_berlin'));
-  assert.ok(pj.report.conflicts.includes('function:wetter_wetter_berlin'));
-  assert.ok(pj.report.updated.includes('httpConnection:conn_wetter_berlin'));
+  assert.ok(pj.report.kept.includes('function:wetter_berlin'));
+  assert.ok(pj.report.conflicts.includes('function:wetter_berlin'));
+  assert.ok(pj.report.updated.includes('httpConnection:wetter_berlin_conn'));
   assert.equal(pj.restartRequired, false);
   assert.notEqual(pj.manifestHash, oldHash);
   assert.equal(
-    (getDb().prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_wetter_berlin'").get() as { template: string }).template,
+    (getDb().prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_berlin'").get() as { template: string }).template,
     'LOKAL'
   );
   assert.equal(
-    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'conn_wetter_berlin'").get() as { base_url: string }).base_url,
+    (getDb().prepare("SELECT base_url FROM http_connections WHERE name = 'wetter_berlin_conn'").get() as { base_url: string }).base_url,
     'https://neu.example'
   );
   const row = getInstalledPackage('cap_wetter_berlin')!;
@@ -826,7 +890,7 @@ test('Bearbeiten: Parameter, lokal geaendertes Item bleibt (kept), Umbenennen ha
   assert.match(rowAfter.manifest ?? '', /"name":"Wetter Berlin Neu"/);
   assert.match(rowAfter.manifest ?? '', /\$\{cap\}/);
   assert.deepEqual(listPackageItems('cap_wetter_berlin').map((i) => `${i.kind}:${i.name}`).sort(), beforeItems);
-  assert.ok(getFunctionByName('wetter_wetter_berlin'));
+  assert.ok(getFunctionByName('wetter_berlin'));
 
   // Umbenennen auf exakt vorhandenen Namen -> 409; aehnlich -> confirmSimilar.
   await call('POST', '/admin/api/capabilities', {
@@ -874,8 +938,8 @@ test('Bearbeiten nutzt den gespeicherten Snapshot, nie ein Vorlagen-Update', asy
     version: '2.0.0',
     rules: { ...TEMPLATE.rules, write: true, ssml: true },
     functions: [
-      { name: 'wetter_${cap}', template: 'V2 ${host}' },
-      { name: 'extra_${cap}', template: 'V2 extra' },
+      { name: '${cap}', template: 'V2 ${host}' },
+      { name: '${cap}_extra', template: 'V2 extra' },
     ],
   };
   installPackage(updatedTemplate as never, {
@@ -890,12 +954,12 @@ test('Bearbeiten nutzt den gespeicherten Snapshot, nie ein Vorlagen-Update', asy
   });
   assert.equal(patched.status, 200, patched.text);
   const fn = getDb()
-    .prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_wetter_berlin'")
+    .prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_berlin'")
     .get() as { template: string };
   assert.match(fn.template, /v3\.example\/wetter_berlin/, 'v1-Snapshot mit neuen Parametern');
   assert.doesNotMatch(fn.template, /V2/);
   const extra = getDb()
-    .prepare("SELECT template FROM tpl_functions WHERE name = 'extra_wetter_berlin'")
+    .prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_berlin_extra'")
     .get() as { template: string };
   assert.equal(extra.template, 'Hilfe v3.example');
   assert.equal(getInstalledPackage('cap_wetter_berlin')!.version, '1.0.0');
@@ -923,9 +987,9 @@ test('Geheime Vorlagen-Parameter bleiben maskiert, werden nicht in Antworten ges
     params: [{ key: 'api_key', label: 'Key', type: 'password', secret: true, required: true }],
     rules: { write: false, confirm: true, ssml: false, askWhenUnsure: true, index: false, internet: true, shell: false, modes: ['deterministic'] },
     httpConnections: [
-      { name: 'conn_${cap}', baseUrl: 'https://api.example.org', headers: { 'X-Key': '${api_key}' } },
+      { name: '${cap}_conn', baseUrl: 'https://api.example.org', headers: { 'X-Key': '${api_key}' } },
     ],
-    functions: [{ name: 's_${cap}', template: 'x' }],
+    functions: [{ name: '${cap}_s', template: 'x' }],
     allowTools: [],
   };
   installTemplate(secretTemplate, { api_key: 'template-secret' });
@@ -948,7 +1012,7 @@ test('Geheime Vorlagen-Parameter bleiben maskiert, werden nicht in Antworten ges
   assert.equal(row.params, JSON.stringify({ api_key: '(gesetzt)' }));
   assert.match(row.manifest ?? '', /\$\{api_key\}/);
   const conn = getDb()
-    .prepare("SELECT headers FROM http_connections WHERE name = 'conn_secret_cap'")
+    .prepare("SELECT headers FROM http_connections WHERE name = 'secret_cap_conn'")
     .get() as { headers: string };
   assert.match(conn.headers, /cap-secret-123/);
 
@@ -957,7 +1021,7 @@ test('Geheime Vorlagen-Parameter bleiben maskiert, werden nicht in Antworten ges
   assert.equal(patched.status, 200, patched.text);
   assert.equal(patched.text.includes('cap-secret-123'), false);
   const connAfter = getDb()
-    .prepare("SELECT headers FROM http_connections WHERE name = 'conn_secret_cap'")
+    .prepare("SELECT headers FROM http_connections WHERE name = 'secret_cap_conn'")
     .get() as { headers: string };
   assert.equal(connAfter.headers, conn.headers);
   const list = await call('GET', '/admin/api/capabilities');
@@ -975,7 +1039,7 @@ test('Geheime Vorlagen-Parameter bleiben maskiert, werden nicht in Antworten ges
   assert.equal(emptySecret.status, 200, emptySecret.text);
   assert.equal(emptySecret.text.includes('cap-secret-123'), false);
   assert.equal(
-    (getDb().prepare("SELECT headers FROM http_connections WHERE name = 'conn_secret_cap'").get() as { headers: string }).headers,
+    (getDb().prepare("SELECT headers FROM http_connections WHERE name = 'secret_cap_conn'").get() as { headers: string }).headers,
     conn.headers
   );
   const extraSecret = await call('PATCH', '/admin/api/capabilities/cap_secret_cap', {
@@ -984,7 +1048,7 @@ test('Geheime Vorlagen-Parameter bleiben maskiert, werden nicht in Antworten ges
   assert.equal(extraSecret.status, 200, extraSecret.text);
   assert.equal(extraSecret.text.includes('neu-secret-456'), false);
   const connNew = getDb()
-    .prepare("SELECT headers FROM http_connections WHERE name = 'conn_secret_cap'")
+    .prepare("SELECT headers FROM http_connections WHERE name = 'secret_cap_conn'")
     .get() as { headers: string };
   assert.match(connNew.headers, /neu-secret-456/);
   assert.equal(getInstalledPackage('cap_secret_cap')!.params, JSON.stringify({ api_key: '(gesetzt)' }));
@@ -1000,16 +1064,16 @@ test('Deaktivieren sperrt Faehigkeits-Items zentral; Reaktivieren stellt sie wie
     params: { host: 'a.example' },
   });
   assert.equal(created.status, 200, created.text);
-  assert.ok(getFunctionByName('wetter_wetter_berlin'));
-  assert.ok(listActions(true).some((a) => a.name === 'wetter_wetter_berlin'));
-  assert.ok(listHttpConnections(true, false).some((c) => c.name === 'conn_wetter_berlin'));
+  assert.ok(getFunctionByName('wetter_berlin'));
+  assert.ok(listActions(true).some((a) => a.name === 'wetter_berlin'));
+  assert.ok(listHttpConnections(true, false).some((c) => c.name === 'wetter_berlin_conn'));
 
   const disable = await call('PATCH', '/admin/api/packages/cap_wetter_berlin/enabled', { enabled: false });
   assert.equal(disable.status, 200, disable.text);
-  assert.equal(getFunctionByName('wetter_wetter_berlin'), undefined);
-  assert.equal(listFunctions(true).some((f) => f.name === 'wetter_wetter_berlin'), false);
-  assert.equal(listActions(true).some((a) => a.name === 'wetter_wetter_berlin'), false);
-  assert.equal(listHttpConnections(true, false).some((c) => c.name === 'conn_wetter_berlin'), false);
+  assert.equal(getFunctionByName('wetter_berlin'), undefined);
+  assert.equal(listFunctions(true).some((f) => f.name === 'wetter_berlin'), false);
+  assert.equal(listActions(true).some((a) => a.name === 'wetter_berlin'), false);
+  assert.equal(listHttpConnections(true, false).some((c) => c.name === 'wetter_berlin_conn'), false);
   assert.equal((await call('GET', '/admin/api/capabilities')).json && true, true);
   const list = await call('GET', '/admin/api/capabilities');
   const cap = (list.json as { capabilities: Record<string, unknown>[] }).capabilities[0]!;
@@ -1017,8 +1081,8 @@ test('Deaktivieren sperrt Faehigkeits-Items zentral; Reaktivieren stellt sie wie
 
   const enable = await call('PATCH', '/admin/api/packages/cap_wetter_berlin/enabled', { enabled: true });
   assert.equal(enable.status, 200, enable.text);
-  assert.ok(getFunctionByName('wetter_wetter_berlin'));
-  assert.ok(listActions(true).some((a) => a.name === 'wetter_wetter_berlin'));
+  assert.ok(getFunctionByName('wetter_berlin'));
+  assert.ok(listActions(true).some((a) => a.name === 'wetter_berlin'));
 });
 
 test('Loeschen entfernt Faehigkeit, lokal geaenderte Items bleiben und werden gemeldet', async () => {
@@ -1028,20 +1092,20 @@ test('Loeschen entfernt Faehigkeit, lokal geaenderte Items bleiben und werden ge
     title: 'Wetter Berlin',
     params: { host: 'a.example' },
   });
-  getDb().prepare("UPDATE tpl_functions SET template = 'LOKAL' WHERE name = 'wetter_wetter_berlin'").run();
+  getDb().prepare("UPDATE tpl_functions SET template = 'LOKAL' WHERE name = 'wetter_berlin'").run();
   const del = await call('DELETE', '/admin/api/capabilities/cap_wetter_berlin');
   assert.equal(del.status, 200, del.text);
   const report = (del.json as { report: { removed: string[]; kept: string[] } }).report;
-  assert.ok(report.removed.includes('action:wetter_wetter_berlin'));
-  assert.ok(report.removed.includes('httpConnection:conn_wetter_berlin'));
-  assert.ok(report.kept.some((k) => k.startsWith('function:wetter_wetter_berlin')));
+  assert.ok(report.removed.includes('action:wetter_berlin'));
+  assert.ok(report.removed.includes('httpConnection:wetter_berlin_conn'));
+  assert.ok(report.kept.some((k) => k.startsWith('function:wetter_berlin')));
   assert.equal(getInstalledPackage('cap_wetter_berlin'), undefined);
   assert.deepEqual(listPackageItems('cap_wetter_berlin'), []);
   assert.equal(
-    (getDb().prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_wetter_berlin'").get() as { template: string }).template,
+    (getDb().prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_berlin'").get() as { template: string }).template,
     'LOKAL'
   );
-  assert.equal(getDb().prepare("SELECT 1 FROM actions WHERE name = 'wetter_wetter_berlin'").get(), undefined);
+  assert.equal(getDb().prepare("SELECT 1 FROM actions WHERE name = 'wetter_berlin'").get(), undefined);
 
   assert.equal((await call('DELETE', '/admin/api/capabilities/cap_fehlt')).status, 404);
   assert.equal((await call('DELETE', `/admin/api/capabilities/${TEMPLATE.id}`)).status, 409);
@@ -1052,7 +1116,9 @@ test('Konfigurationsansicht liefert die Regeln des Manifests (Vorlagen-Rahmen fu
   const tplCfg = await call('GET', `/admin/api/packages/${TEMPLATE.id}/config`);
   assert.equal(tplCfg.status, 200, tplCfg.text);
   const tplBody = tplCfg.json as { manifestRules: Record<string, unknown> };
-  assert.deepEqual(tplBody.manifestRules, TEMPLATE.rules);
+  const expectedRules = normalizeRules(TEMPLATE.rules);
+  assert.equal(expectedRules.ok, true);
+  assert.deepEqual(tplBody.manifestRules, expectedRules.ok ? expectedRules.rules : null);
 
   const created = await call('POST', '/admin/api/capabilities', {
     templateId: TEMPLATE.id,
@@ -1069,7 +1135,7 @@ test('Konfigurationsansicht liefert die Regeln des Manifests (Vorlagen-Rahmen fu
     manifest: Record<string, unknown>;
     templateVersion: string;
   };
-  assert.deepEqual(capBody.manifestRules, TEMPLATE.rules, 'Rahmen kommt vom gespeicherten Vorlagen-Snapshot');
+  assert.deepEqual(capBody.manifestRules, expectedRules.ok ? expectedRules.rules : null, 'Rahmen kommt vom gespeicherten Vorlagen-Snapshot');
   assert.equal(JSON.parse(capBody.rules).internet, false);
   assert.deepEqual(JSON.parse(capBody.rules).modes, ['hybrid']);
   assert.equal(capBody.templateVersion, TEMPLATE.version, 'Vorlagenversion fuer die Experten-Sicht');

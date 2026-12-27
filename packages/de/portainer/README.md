@@ -1,7 +1,7 @@
 # Portainer
 
 Liest Container, Stacks, Images und den Systemstatus direkt aus Portainer —
-ohne MCP-Sidecar. Das Paket legt die benannte HTTP-Verbindung `portainer` an;
+ohne MCP-Sidecar. Das Paket legt die benannte HTTP-Verbindung `${cap}_api` an;
 alle Funktionen sind lesend.
 
 ## Parameter
@@ -10,7 +10,7 @@ alle Funktionen sind lesend.
 |---|---|
 | `base_url` | Portainer-URL ohne `/api`, z. B. `http://192.168.10.3:9000` |
 | `api_key` | API-Key aus Portainer (My account → Access tokens) |
-| `endpoint_id` | Umgebungs-ID, meist `1` (siehe `portainer_endpoints`) |
+| `endpoint_id` | Umgebungs-ID, meist `1` (siehe `${cap}_endpoints`) |
 
 ## Sicherheit
 
@@ -25,15 +25,15 @@ alle Funktionen sind lesend.
 
 | Funktion | Inhalt |
 |---|---|
-| `portainer_system` | Version und Erreichbarkeit |
-| `portainer_endpoints` | Umgebungen mit Name, URL, Status |
-| `portainer_containers` | Container inkl. gestoppter |
-| `portainer_stacks` | Stacks mit Status |
-| `portainer_images` | Docker-Images |
-| `portainer_container_inspect` | Details zu einem Container (`id`) |
+| `${cap}_system` | Version und Erreichbarkeit |
+| `${cap}_endpoints` | Umgebungen mit Name, URL, Status |
+| `${cap}_containers` | Container inkl. gestoppter |
+| `${cap}_stacks` | Stacks mit Status |
+| `${cap}_images` | Docker-Images |
+| `${cap}_container_inspect` | Details zu einem Container (`id`) |
 
 ## Nach der Installation
 
-1. `portainer_endpoints` ausführen und die passende `endpoint_id` prüfen.
-2. `portainer_containers` oder `portainer_stacks` abfragen.
+1. `${cap}_endpoints` ausführen und die passende `endpoint_id` prüfen.
+2. `${cap}_containers` oder `${cap}_stacks` abfragen.
 3. Bei Bedarf die Parameter im Paket-Editor anpassen und neu installieren.

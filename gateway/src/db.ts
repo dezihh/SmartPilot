@@ -83,3 +83,4 @@ export {
   summarizeUsage,
   recentAgentTurns,
 } from './db/logs.js';
+export { parseCapabilityRules, capabilityIdForItem } from './db/capabilities.js';

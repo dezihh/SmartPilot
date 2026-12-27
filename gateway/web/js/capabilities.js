@@ -3,6 +3,9 @@
 import { $, api, esc } from './lib.js';
 import {
   DEFAULT_RULES,
+  FOLLOWUP_HELP,
+  FOLLOWUP_KEYWORDS_HELP,
+  FOLLOWUP_OPTIONS,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   capabilityPreviewModel,
@@ -12,6 +15,7 @@ import {
   filterCapabilities,
   guideHtml,
   paramForm,
+  parseFollowUpKeywords,
   previewCreateLines,
   ruleControls,
   ruleSummary,
@@ -72,6 +76,7 @@ function capabilityTileHtml(tile) {
       <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.title)}</strong>${attention}${deviation}</span>
       <span class="pkg-tile-summary">Vorlage: ${esc(tile.templateTitle)}</span>
       <span class="pkg-tile-meta"><span class="pkg-state${tile.enabled ? '' : ' pkg-state-disabled'}">${esc(tile.statusText)}</span></span>
+      ${tile.followUpLabel ? `<span class="cap-tile-hint">Nachfrage: ${esc(tile.followUpLabel)}</span>` : ''}
       ${hintLines}
     </span>
   </button>`;
@@ -143,13 +148,34 @@ function rulesFormHtml(templateRules, currentRules) {
         <label class="pkg-check"><input id="cap-shell-ack" type="checkbox"> Ich habe das Risiko verstanden und erlaube Kommando/Shell.</label>
       </div>`
     : '';
+  const followUpOptions = FOLLOWUP_OPTIONS.map(
+    (opt) =>
+      `<option value="${esc(opt.value)}"${controls.followUp.value === opt.value ? ' selected' : ''}>${esc(opt.label)}</option>`
+  ).join('');
   return `
     <div class="cap-rules">
       ${controls.switches.map(switchControlHtml).join('')}
     </div>
     ${shellWarn}
     <h4>Arbeitsweise</h4>
-    <div class="cap-rules">${controls.modes.map(modeControlHtml).join('')}</div>`;
+    <div class="cap-rules">${controls.modes.map(modeControlHtml).join('')}</div>
+    <h4>Nachfrage offen halten</h4>
+    <div class="field">
+      <div class="field-head">
+        <label for="cap-followup">Nachfrage offen halten</label>
+        <button type="button" class="help" data-help="${esc(FOLLOWUP_HELP)}" aria-label="Hilfe zu Nachfrage offen halten">?</button>
+      </div>
+      <select id="cap-followup" data-rule-followup>${followUpOptions}</select>
+      <div class="field-help">Standard = globaler Schalter aus den Basiseinstellungen; jede Option ist frei wählbar, die Vorlage liefert nur die Voreinstellung.</div>
+    </div>
+    <div class="field">
+      <div class="field-head">
+        <label for="cap-followup-keywords">Weiter-Wörter</label>
+        <button type="button" class="help" data-help="${esc(FOLLOWUP_KEYWORDS_HELP)}" aria-label="Hilfe zu Weiter-Wörter">?</button>
+      </div>
+      <input id="cap-followup-keywords" data-rule-followup-keywords type="text" value="${esc(controls.current.followUpKeywords.join(', '))}" placeholder="z. B. liste, noch mehr, weitere">
+      <div class="field-help">Komma-getrennt; leere Liste = globale Session-Keywords als Fallback.</div>
+    </div>`;
 }
 
 function collectParams(root) {
@@ -162,6 +188,10 @@ function collectRulesSelection(root) {
   const raw = {};
   for (const input of root.querySelectorAll('[data-rule]')) raw[input.dataset.rule] = input.checked === true;
   raw.modes = [...root.querySelectorAll('[data-rule-mode]')].filter((i) => i.checked === true).map((i) => i.dataset.ruleMode);
+  const followUp = root.querySelector('[data-rule-followup]');
+  if (followUp) raw.followUp = followUp.value;
+  const keywords = root.querySelector('[data-rule-followup-keywords]');
+  if (keywords) raw.followUpKeywords = parseFollowUpKeywords(keywords.value);
   return raw;
 }
 
@@ -274,7 +304,7 @@ async function openCreateForTemplate(templateId) {
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
     ${guideHtml(cfg.guide, { open: true })}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Du kannst nur enger einschränken.</p>
+    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; die Nachfrage-Einstellung ist frei wählbar.</p>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined)}</div>
     <div id="cap-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
@@ -433,7 +463,7 @@ async function openCapabilityDialog(id) {
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
     ${guideHtml(cfg.guide, { open: true })}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt den Rahmen fest. Du kannst nur enger einschränken.</p>
+    <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; die Nachfrage-Einstellung ist frei wählbar.</p>
     <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules)}</div>
     <div id="cap-edit-preview" class="pkg-dialog-section"></div>

@@ -12,7 +12,7 @@ Keine.
 
 ## Nach der Installation
 
-1. Im Funktionen-Editor die Funktion `strompreis` prüfen.
+1. Im Funktionen-Editor die Funktion `${cap}` prüfen.
 2. Testen: „Wie teuer ist der Strom gerade?" oder „Wann ist der Strom am billigsten?"
 3. Die Antwort nennt den aktuellen Börsenpreis sowie günstigsten und teuersten Slot der nächsten 24 Stunden in ct/kWh.
 

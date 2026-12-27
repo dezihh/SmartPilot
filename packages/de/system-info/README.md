@@ -1,7 +1,7 @@
 # System-Info (Shell) — ⚠️ gefährliche Aktion
 
-Legt zwei **Shell-Funktionen** an: `gateway_uptime` (Laufzeit in Tagen via
-`/proc/uptime`) und `cpu_type` (CPU-Modell via `/proc/cpuinfo`).
+Legt zwei **Shell-Funktionen** an: `${cap}_uptime` (Laufzeit in Tagen via
+`/proc/uptime`) und `${cap}_cpu_type` (CPU-Modell via `/proc/cpuinfo`).
 
 > **Antwortweg:** deterministisch — Funktion liefert den Messwert direkt.
 

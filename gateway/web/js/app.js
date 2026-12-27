@@ -80,7 +80,7 @@ const SETTINGS_FIELDS = [
     type: 'select',
     options: [['yes', 'Ja'], ['no', 'Nein'], ['llm', 'LLM entscheidet']],
     aliases: { '0': 'no', beides: 'llm', keyword: 'yes' },
-    help: '„Ja": Nach der Antwort bleibt das Mikro offen und es folgt „Was kann ich noch für Sie tun?". „Nein": keine automatische Nachfrage. „LLM entscheidet": das Modell meldet eine Rückfrage als sinnvoll (z. B. nach Berichten). Gesetzte Session-Keywords unter „Erweiterte Einstellungen" lösen im Modus „LLM entscheidet" weiterhin aus (Übergangslösung). In einer laufenden Chat-Session bleibt das Mikro ohnehin offen.',
+    help: 'Standard für Fähigkeiten, die nichts Eigenes setzen. „Ja": Nach der Antwort bleibt das Mikro offen und es folgt „Was kann ich noch für Sie tun?". „Nein": keine automatische Nachfrage. „LLM entscheidet": das Modell meldet eine Rückfrage als sinnvoll (z. B. nach Berichten) oder ein Weiter-Wort trifft (Fähigkeit oder Fallback in „Erweiterte Einstellungen"). Jede Fähigkeit kann unter „Fähigkeiten" eine eigene Nachfrage-Einstellung wählen. In einer laufenden Chat-Session bleibt das Mikro ohnehin offen.',
   },
   {
     key: 'memory_turns',
@@ -191,7 +191,7 @@ const SETTINGS_FIELDS = [
     type: 'textarea',
     span: true,
     rows: 3,
-    help: 'Komma-getrennte Liste (z. B. zusammenfassung, bericht, news). Enthält die gerade gestellte Frage eines dieser Wörter, bekommt DIESE Antwort ein Follow-up und das Mikro bleibt danach offen; die nächste Frage entscheidet erneut. Greift im Modus „LLM entscheidet" als Übergangs-Fallback — der Schalter dafür steht in den Basiseinstellungen im Feld „Nachfrage offen halten".',
+    help: 'Komma-getrennte Liste (z. B. zusammenfassung, bericht, news). Fallback für Fähigkeiten, die keine eigenen Weiter-Wörter setzen: Enthält die gerade gestellte Frage eines dieser Wörter, bekommt DIESE Antwort ein Follow-up und das Mikro bleibt danach offen; die nächste Frage entscheidet erneut. Greift im Modus „LLM entscheidet" (global oder Fähigkeit) — der Schalter dafür steht in den Basiseinstellungen im Feld „Nachfrage offen halten".',
   },
 ];
 

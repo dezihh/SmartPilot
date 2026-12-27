@@ -23,7 +23,7 @@ Todo-Werkzeuge.
 
 | Artefakt | Inhalt |
 |---|---|
-| Vorgang `Aufgabenliste` | LLM-Vorgang mit den Werkzeugen `ha_get_todo`, `ha_set_todo_item`, `ha_remove_todo_item` |
+| Vorgang `${cap}` | LLM-Vorgang mit den Werkzeugen `ha_get_todo`, `ha_set_todo_item`, `ha_remove_todo_item` |
 | `allowTools` | ergänzt die globale Allowlist (`agent_tools`) um dieselben drei Werkzeuge |
 
 Der Vorgang wird über Trigger-Phrasen wie „Einkaufsliste“, „was steht auf der

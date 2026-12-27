@@ -3,7 +3,7 @@
   "version": "1.0.4",
   "name": "Aufgabenliste (Home Assistant)",
   "summary": "Aufgaben- und Einkaufslisten aus Home Assistant lesen, ergänzen, abhaken und entfernen.",
-  "description": "Nutzt die Todo-Listen aus Home Assistant über den ha-mcp-Server (ha_get_todo, ha_set_todo_item, ha_remove_todo_item). Der Vorgang 'Aufgabenliste' liest offene und erledigte Punkte, legt neue an, hakt ab, benennt um und entfernt Einträge - immer auf einer ausdrücklich gewählten Liste. Das Paket legt keinen eigenen Server an; es erweitert die bestehende Home-Assistant-Anbindung um die Todo-Werkzeuge.",
+  "description": "Nutzt die Todo-Listen aus Home Assistant über den ha-mcp-Server (ha_get_todo, ha_set_todo_item, ha_remove_todo_item). Der Vorgang liest offene und erledigte Punkte, legt neue an, hakt ab, benennt um und entfernt Einträge - immer auf einer ausdrücklich gewählten Liste. Das Paket legt keinen eigenen Server an; es erweitert die bestehende Home-Assistant-Anbindung um die Todo-Werkzeuge.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -18,7 +18,7 @@
   ],
   "actions": [
     {
-      "name": "aufgabenliste_${cap}",
+      "name": "${cap}",
       "mode": "llm",
       "trigger_phrases": [
         "einkaufsliste",
@@ -84,6 +84,14 @@
     "shell": false,
     "modes": [
       "llm"
+    ],
+    "followUp": "yes",
+    "followUpKeywords": [
+      "aufgaben",
+      "liste",
+      "einkaufsliste",
+      "erledigt",
+      "offen"
     ]
   }
 }

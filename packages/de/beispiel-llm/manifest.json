@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "name": "Beispiel: LLM-Vorgang",
   "summary": "Beispiel-Rezept: ein reiner LLM-Vorgang (Allgemeinwissen, ohne Werkzeuge).",
-  "description": "Legt den Vorgang 'erklaeren' an: ein LLM-Vorgang ohne Funktion und ohne Werkzeuge, der Alltagsfragen knapp aus dem Allgemeinwissen beantwortet. Zeigt das Muster 'eigener System-Prompt statt Datenabruf' und dass ein Paket auch nur Vorgaenge mitbringen kann.",
+  "description": "Legt einen LLM-Vorgang ohne Funktion und ohne Werkzeuge an, der Alltagsfragen knapp aus dem Allgemeinwissen beantwortet. Zeigt das Muster 'eigener System-Prompt statt Datenabruf' und dass ein Paket auch nur Vorgaenge mitbringen kann.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -13,7 +13,7 @@
   "params": [],
   "actions": [
     {
-      "name": "erklaeren_${cap}",
+      "name": "${cap}",
       "mode": "llm",
       "trigger_phrases": [
         "erklaer mir",

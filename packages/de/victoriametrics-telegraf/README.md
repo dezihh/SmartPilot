@@ -19,7 +19,7 @@ Die Standardwerte sind Beispiele und müssen auf die eigene Instanz angepasst we
 ## Nach der Installation
 
 1. Testen: „Wie geht es dem Server?" oder „Wie voll ist die Platte?"
-2. Die Funktion `vm_host_status` liefert CPU, RAM, Disk `/` und Uptime; die Quelle wird als `[VictoriaMetrics]` ausgewiesen.
+2. Die Funktion `${cap}` liefert CPU, RAM, Disk `/` und Uptime; die Quelle wird als `[VictoriaMetrics]` ausgewiesen.
 3. Die PromQL-Abfragen sind URL-kodiert. Das ist Absicht: So bleibt die `http()`-URL ein statisches Literal und private LAN-URLs werden nicht vom SSRF-Schutz blockiert.
 
 Die Funktion ist bewusst auf **einen** Host und die Telegraf-Metriknamen zugeschnitten. Für weitere Hosts entweder ein zweites Paket/Install mit anderem `host` oder das Template im Editor erweitern.

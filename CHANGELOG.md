@@ -12,6 +12,26 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Nachfrage je Fähigkeit:** Regeln einer Vorlage/Fähigkeit kennen
+  `followUp` (`inherit`/`yes`/`no`/`llm`, Vorgabe `inherit` = globaler
+  Schalter) und `followUpKeywords` (Weiter-Wörter, max. 50 Einträge à 60
+  Zeichen, leer = globale `session_keywords` als Fallback). Beides ist in der
+  Fähigkeiten-Ansicht frei wählbar; die Engine ordnet Antworten über
+  Vorgang/Funktion der besitzenden Fähigkeit zu und nutzt sonst den globalen
+  Stand. Chat-Sessions bleiben unverändert offen.
+
+### Geändert
+
+- **Vorlagen-Namensbasis `${cap}`:** Alle elf Nicht-Treiber-Vorlagen nutzen
+  `${cap}` als Namensbasis (`${cap}` bzw. `${cap}_<teil>`) statt eines festen
+  Präfixes. Aus der Vorlage „open-meteo-wetter“ mit Titel „Wetter Berlin“
+  entsteht damit die Funktion `wetter_berlin` statt `wetter_wetter_berlin`;
+  Vorgänge, `allowTools`, `function_ref`- und HTTP-Verbindungs-Referenzen
+  wurden entsprechend umgestellt. Bestehende Fähigkeiten behalten ihre
+  gespeicherten Namen.
+
 ## [0.9.0] – 2026-12-27
 
 ### Hinzugefügt

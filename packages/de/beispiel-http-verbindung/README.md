@@ -1,23 +1,23 @@
 # Beispiel: HTTP mit Verbindung
 
 Zeigt, wie ein Paket eine **benannte HTTP-Verbindung** mitbringt und darüber
-GET- und POST-Aufrufe macht. Die Verbindung `jsonplaceholder` zeigt auf eine
+GET- und POST-Aufrufe macht. Die Verbindung `${cap}_api` zeigt auf eine
 öffentliche Demo-API; die Funktionen sind reine Beispiele.
 
 ## Was das Paket anlegt
 
-- HTTP-Verbindung `jsonplaceholder` (Base-URL `https://jsonplaceholder.typicode.com`)
-- Funktion `demo_posts` — GET `/posts?_limit=3`
-- Funktion `demo_neuer_post` — POST `/posts` mit `title` und `body`
+- HTTP-Verbindung `${cap}_api` (Base-URL `https://jsonplaceholder.typicode.com`)
+- Funktion `${cap}_posts` — GET `/posts?_limit=3`
+- Funktion `${cap}_neuer_post` — POST `/posts` mit `title` und `body`
 
 ## Muster
 
 ```jinja
 {# GET über die Verbindung #}
-{{ http('jsonplaceholder:/posts?_limit=3') }}
+{{ http('${cap}_api:/posts?_limit=3') }}
 
 {# POST mit JSON-Body #}
-{{ http.request('jsonplaceholder', '/posts', {
+{{ http.request('${cap}_api', '/posts', {
      method: 'POST',
      body: { title: args.title, body: args.body, userId: 1 }
    }) }}
@@ -30,7 +30,7 @@ API mit Key ansprechen, wird im Manifest `httpConnections` mit
 
 ## Nach der Installation
 
-1. `demo_posts` ausführen.
-2. `demo_neuer_post` mit Titel und Text ausführen.
+1. `${cap}_posts` ausführen.
+2. `${cap}_neuer_post` mit Titel und Text ausführen.
 3. Die Verbindung im Admin-Bereich unter „HTTP-Verbindungen“ ansehen
    (Header bleiben maskiert).

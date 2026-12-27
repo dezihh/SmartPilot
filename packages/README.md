@@ -23,21 +23,29 @@ Gateway prüft, dass Index-Eintrag und Manifest dieselbe Art haben.
 ### Vorlagen und der Platzhalter `${cap}`
 
 Mehrere Fähigkeiten dürfen aus derselben Vorlage entstehen. Damit technische
-Namen nicht kollidieren, tragen **alle Artefaktnamen und Querverweise** in
+Namen nicht kollidieren und sich nicht doppeln (Titel „Wetter Berlin“ →
+Slug `wetter_berlin`), tragen **alle Artefaktnamen und Querverweise** in
 einer Vorlage den Platzhalter `${cap}` (technischer Fähigkeits-Slug), den die
-spätere Fähigkeiten-Erzeugung ersetzt:
+spätere Fähigkeiten-Erzeugung ersetzt. `${cap}` ist immer die **Basis** des
+Namens, nie nur ein Anhang hinter einem festen Präfix:
 
-- Funktionsnamen (`wetter_${cap}`) und `allowTools` (`fn_wetter_${cap}`),
-- Vorgangsnamen, `function_ref`, `tools`/`tool_params`-Einträge für eigene
-  Funktionen,
-- `httpConnections`-Namen und Referenzen in `http('name:…')` bzw.
-  `http.request('name', …)`,
+- Funktionsnamen `${cap}` oder `${cap}_<teil>` (z. B. `wetter_berlin`,
+  `portainer_homelab_system`) und `allowTools` `fn_${cap}` bzw.
+  `fn_${cap}_<teil>`,
+- Vorgangsnamen `${cap}` bzw. `${cap}_<teil>`, `function_ref`, `tools`/
+  `tool_params`-Einträge für eigene Funktionen,
+- `httpConnections`-Namen `${cap}` bzw. `${cap}_<teil>` (z. B. `${cap}_api`)
+  und Referenzen in `http('name:…')` bzw. `http.request('name', …)`,
 - Index-Keys und `index.*`-Referenzen.
 
+Feste Präfixe wie `wetter_${cap}` sind zu vermeiden, wenn der Titel den
+Begriff schon enthält (`wetter_wetter_berlin`); ein Teilbegriff nach `${cap}`
+ist erlaubt, wenn er die Funktion innerhalb einer Vorlage unterscheidet.
 Vorlagen-Manifeste werden mit einem Dummy-Slug (`cap = demo`) validiert, weil
 `${cap}` sonst an den Namensregeln scheitert. Unabhängige Platzhalter wie
 `${param}` aus `params` bleiben davon unberührt. `${cap}` ist reserviert und
-darf nicht als Param-Key verwendet werden.
+darf nicht als Param-Key verwendet werden. Bestehende Fähigkeiten behalten
+ihre gespeicherten Namen (Snapshots werden nicht migriert).
 
 ### Regeln (`rules`)
 
@@ -54,6 +62,8 @@ Felder fallen auf sichere Defaults zurück:
 | `internet` | boolean | `false` | Internet/HTTP benutzen |
 | `shell` | boolean | `false` | Kommando/Shell erlauben |
 | `modes` | Array | `deterministic,llm,hybrid` | erlaubte Arbeitsweisen (nicht leer) |
+| `followUp` | `inherit` \| `yes` \| `no` \| `llm` | `inherit` | Nachfrage offen halten: `inherit` = globaler Schalter (`session_followup`), sonst Vorrang der Fähigkeit |
+| `followUpKeywords` | `string[]` | `[]` | Weiter-Wörter für den Modus `llm` (max. 50 Einträge, je max. 60 Zeichen, trim/lowercase); leer = globale `session_keywords` als Fallback |
 
 Vorlagen behalten die bestehende Gefahrenprüfung (`shell()`, stdio,
 `dangerousItems`, `httpConnections.allowPrivate`): die Bestätigung
@@ -94,14 +104,17 @@ werden mit HTTP 409 abgelehnt, ohne fremde Zeilen zu überschreiben oder zu
 teilen.
 
 **Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes, der
-Nutzer darf nur einschränken. `write`, `ssml`, `askWhenUnsure`, `index`,
-`internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
-umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
-`confirm` ist eine Schutzregel: aktivieren darf man sie immer, abschalten nur,
-wenn die Vorlage es nicht verlangt. Fehlende Angaben erben den
-Vorlagen-Default; unbekannte Felder oder falsche Typen ergeben HTTP 400.
-Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft, nicht gegen
-einen späteren Vorlagenstand.
+Nutzer darf Sicherheitsregeln nur einschränken. `write`, `ssml`,
+`askWhenUnsure`, `index`, `internet` und `shell` dürfen nur von `true` auf
+`false` gedreht werden (nicht umgekehrt); `modes` nur eine nicht-leere
+Teilmenge der Vorlagen-Modi sein. `confirm` ist eine Schutzregel: aktivieren
+darf man sie immer, abschalten nur, wenn die Vorlage es nicht verlangt.
+`followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
+Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung, die Fähigkeit
+darf jede Option bzw. eine eigene Wortliste (auch leer) setzen. Fehlende
+Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
+ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
+nicht gegen einen späteren Vorlagenstand.
 
 ### Treiber-Warnungen und `uses`
 

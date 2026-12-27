@@ -237,7 +237,7 @@ t('Platzhalter und params passen zusammen', () => {
   }
 });
 
-t('Vorlagen: keine Server, ${cap} in Artefaktnamen und gueltige rules', () => {
+t('Vorlagen: keine Server, ${cap} ist Namensbasis und gueltige rules', () => {
   const templates = ALL.filter((s) => derivePackageKind(s.manifest) === 'template');
   assert.ok(templates.length > 0, 'mindestens eine Vorlage erwartet');
   for (const s of templates) {
@@ -245,19 +245,31 @@ t('Vorlagen: keine Server, ${cap} in Artefaktnamen und gueltige rules', () => {
     assert.ok(s.manifest.rules, `${s.id}: Vorlage braucht rules-Vorgaben`);
     for (const f of s.manifest.functions ?? []) {
       assert.match(f.name, /\$\{cap\}/, `${s.id}: Funktionsname ohne ${'${cap}'}`);
+      assert.ok(f.name.startsWith('${cap}'), `${s.id}: Funktionsname muss mit ${'${cap}'} beginnen (${f.name})`);
     }
     for (const a of s.manifest.actions ?? []) {
       assert.match(a.name, /\$\{cap\}/, `${s.id}: Vorgangsname ohne ${'${cap}'}`);
-      if (a.function_ref) assert.match(a.function_ref, /\$\{cap\}/, `${s.id}: function_ref ohne ${'${cap}'}`);
+      assert.ok(a.name.startsWith('${cap}'), `${s.id}: Vorgangsname muss mit ${'${cap}'} beginnen (${a.name})`);
+      if (a.function_ref) {
+        assert.match(a.function_ref, /\$\{cap\}/, `${s.id}: function_ref ohne ${'${cap}'}`);
+        assert.ok(a.function_ref.startsWith('${cap}'), `${s.id}: function_ref muss mit ${'${cap}'} beginnen (${a.function_ref})`);
+      }
     }
     for (const c of s.manifest.httpConnections ?? []) {
       assert.match(c.name, /\$\{cap\}/, `${s.id}: httpConnection-Name ohne ${'${cap}'}`);
+      assert.ok(c.name.startsWith('${cap}'), `${s.id}: httpConnection-Name muss mit ${'${cap}'} beginnen (${c.name})`);
     }
     for (const ix of s.manifest.indexes ?? []) {
-      if (ix.key) assert.match(ix.key, /\$\{cap\}/, `${s.id}: Index-Key ohne ${'${cap}'}`);
+      if (ix.key) {
+        assert.match(ix.key, /\$\{cap\}/, `${s.id}: Index-Key ohne ${'${cap}'}`);
+        assert.ok(ix.key.startsWith('${cap}'), `${s.id}: Index-Key muss mit ${'${cap}'} beginnen (${ix.key})`);
+      }
     }
     for (const tool of s.manifest.allowTools ?? []) {
-      if (tool.startsWith('fn_')) assert.match(tool, /\$\{cap\}/, `${s.id}: allowTools-Funktion ohne ${'${cap}'}`);
+      if (tool.startsWith('fn_')) {
+        assert.match(tool, /\$\{cap\}/, `${s.id}: allowTools-Funktion ohne ${'${cap}'}`);
+        assert.ok(tool.startsWith('fn_${cap}'), `${s.id}: allowTools-Funktion muss mit fn_${'${cap}'} beginnen (${tool})`);
+      }
     }
     // Dummy-Validierung (cap = demo) muss das Manifest akzeptieren.
     const dummy = JSON.parse(JSON.stringify(s.manifest).split('${cap}').join('demo'));
@@ -265,6 +277,26 @@ t('Vorlagen: keine Server, ${cap} in Artefaktnamen und gueltige rules', () => {
   }
   for (const s of ALL.filter((x) => derivePackageKind(x.manifest) === 'driver')) {
     assert.ok((s.manifest.servers ?? []).length > 0, `${s.id}: Treiber braucht servers`);
+  }
+});
+
+t('Vorlagen: Beispiel-Slugs erzeugen keine doppelten Namen', () => {
+  const wetter = ALL.find((s) => s.id === 'open-meteo-wetter');
+  assert.ok(wetter, 'open-meteo-wetter fehlt');
+  const berlin = JSON.parse(JSON.stringify(wetter!.manifest).split('${cap}').join('wetter_berlin'));
+  const hamburg = JSON.parse(JSON.stringify(wetter!.manifest).split('${cap}').join('wetter_hamburg'));
+  assert.deepEqual((berlin.functions ?? []).map((f: { name: string }) => f.name), ['wetter_berlin']);
+  assert.deepEqual((hamburg.functions ?? []).map((f: { name: string }) => f.name), ['wetter_hamburg']);
+  const portainer = ALL.find((s) => s.id === 'portainer');
+  assert.ok(portainer, 'portainer fehlt');
+  const port = JSON.parse(JSON.stringify(portainer!.manifest).split('${cap}').join('portainer_homelab'));
+  for (const f of port.functions ?? []) {
+    assert.equal(f.name.includes('portainer_portainer'), false, f.name);
+    assert.ok(f.name.startsWith('portainer_homelab_'), f.name);
+  }
+  for (const c of port.httpConnections ?? []) {
+    assert.equal(c.name.includes('portainer_portainer'), false, c.name);
+    assert.equal(c.name.startsWith('portainer_homelab'), true, c.name);
   }
 });
 
