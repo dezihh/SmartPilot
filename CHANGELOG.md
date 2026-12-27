@@ -12,6 +12,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Home-Assistant-Paket (1.1.0): optionale Authentifizierung.** Neue
+  Parameter `ha_scheme` (`http`/`https`, Default `http`), `ha_path`
+  (MCP-Pfad, Default `mcp`, z. B. geheimer Pfad bei `ha-mcp-web`) und
+  `ha_token` (optionaler Bearer-Token, Secret, Default leer). Die
+  Standardwerte ergeben weiter `http://<host>:8086/mcp` ohne
+  `Authorization`-Header; README und `setupDocs` erklären die drei Wege.
+
 ### Geändert
 
 - **Experten-Sicht springt zum konkreten Eintrag:** „Im Expertenmenü

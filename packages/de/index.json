@@ -5,12 +5,12 @@
       "id": "home-assistant",
       "name": "Home Assistant Anbindung",
       "summary": "MCP-Server (ha-mcp), Entity-Index (alle HA-States) und Schalten-Kaskade.",
-      "version": "1.0.4",
+      "version": "1.1.0",
       "kind": "driver",
       "category": "driver",
       "minGatewayVersion": "0.1.0",
       "logo": "data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjMThCQ0YyIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+SG9tZSBBc3Npc3RhbnQ8L3RpdGxlPjxwYXRoIGQ9Ik0yMi45MzkgMTAuNjI3IDEzLjA2MS43NDlhMS41MDUgMS41MDUgMCAwIDAtMi4xMjEgMGwtOS44NzkgOS44NzhDLjQ3OCAxMS4yMSAwIDEyLjM2MyAwIDEzLjE4N3Y5YzAgLjgyNi42NzUgMS41IDEuNSAxLjVoOS4yMjdsLTQuMDYzLTQuMDYyYTIuMDM0IDIuMDM0IDAgMCAxLS42NjQuMTEzYy0xLjEzIDAtMi4wNS0uOTItMi4wNS0yLjA1cy45Mi0yLjA1IDIuMDUtMi4wNSAyLjA1LjkyIDIuMDUgMi4wNWMwIC4yMzMtLjA0MS40NTYtLjExMy42NjVsMy4xNjMgMy4xNjNWOS45MjhhMi4wNSAyLjA1IDAgMCAxLTEuMTUtMS44NGMwLTEuMTMuOTItMi4wNSAyLjA1LTIuMDVzMi4wNS45MiAyLjA1IDIuMDVhMi4wNSAyLjA1IDAgMCAxLTEuMTUgMS44NHY4LjEyN2wzLjE0Ni0zLjE0NkEyLjA1MSAyLjA1MSAwIDAgMSAxOCAxMi4yMzljMS4xMyAwIDIuMDUuOTIgMi4wNSAyLjA1cy0uOTIgMi4wNS0yLjA1IDIuMDVjLS4yNSAwLS40ODgtLjA0Ny0uNzA5LS4xM0wxMi45IDIwLjYwMnYzLjA4OGg5LjZjLjgyNSAwIDEuNS0uNjc1IDEuNS0xLjV2LTljMC0uODI1LS40NzctMS45NzctMS4wNjEtMi41NjF6Ii8+PC9zdmc+",
-      "sha256": "6aa81727a5cf93a805fe658bb631ba0d4235a5f86a88b5384afc878584f5abf9"
+      "sha256": "66566764c52e2a59da7705d0bf7ddcb97b470441de3de7c51f399bf0dba00dd9"
     },
     {
       "id": "music-assistant",

@@ -1,6 +1,6 @@
 {
   "id": "home-assistant",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "name": "Home Assistant Anbindung",
   "summary": "MCP-Server (ha-mcp), Entity-Index (alle HA-States) und Schalten-Kaskade.",
   "description": "Legt den Registry-Eintrag fuer den ha-mcp-Server (Streamable HTTP) an, konfiguriert den Entity-Index (Standard-Index liest alle HA-States als Pipe-Zeilen) und haekt die HA-Werkzeuge in der Agent-Tool-Allowlist an. Die Schalten-Kaskade (Name -> entity_id -> Service-Call) kommt als Agent-Inventory-Prompt mit.",
@@ -8,7 +8,7 @@
   "license": "MIT",
   "language": "de",
   "homepage": "https://github.com/dezihh/SmartPilot",
-  "requires": "Home Assistant erreichbar; ha-mcp als Container (ha-mcp-web, HTTP-Modus) oder als HA-MCP Custom Component. Das Home-Assistant-Long-Lived-Access-Token liegt nur in der Container-Env (mcp.env) - das Gateway-Feld Auth-Token bleibt leer.",
+  "requires": "Home Assistant erreichbar; ha-mcp als Container (ha-mcp-web, HTTP-Modus) oder als HA-MCP Custom Component. Optional: Bearer-Token (ha_token), geheimer Pfad (ha_path/MCP_SECRET_PATH) oder HTTPS (ha_scheme). Das Home-Assistant-Long-Lived-Access-Token bleibt in der Container-Env (mcp.env) und ist nicht der Gateway-Token.",
   "minGatewayVersion": "0.1.0",
   "params": [
     {
@@ -21,14 +21,35 @@
       "key": "ha_port",
       "label": "HA-MCP-Port",
       "default": "8086"
+    },
+    {
+      "key": "ha_scheme",
+      "label": "Protokoll",
+      "default": "http",
+      "help": "http oder https."
+    },
+    {
+      "key": "ha_path",
+      "label": "MCP-Pfad",
+      "default": "mcp",
+      "help": "Pfad des MCP-Endpunkts (z. B. geheimer Pfad bei ha-mcp-web)."
+    },
+    {
+      "key": "ha_token",
+      "label": "HA-MCP-Token (optional)",
+      "type": "password",
+      "secret": true,
+      "required": false,
+      "default": "",
+      "help": "Optionaler Bearer-Token für den HA-MCP-Server (z. B. ha_auth/OAuth). Leer = keine Authentifizierung."
     }
   ],
   "servers": [
     {
       "name": "Home Assistant MCP",
       "transport": "http",
-      "url": "http://${ha_host}:${ha_port}/mcp",
-      "auth_token": "",
+      "url": "${ha_scheme}://${ha_host}:${ha_port}/${ha_path}",
+      "auth_token": "${ha_token}",
       "inventory_prompt": "Schalten (Licht, Schalter, Rolladen, Klima): zuerst fn_find_entities mit dem Namen (liefert entity_id), dann ha_call_service mit passendem domain/service und dieser entity_id (z. B. light/turn_on, switch/turn_off, cover/set_cover_position mit data {position: 80}, climate/set_temperature mit data {temperature: 21}). Mehrdeutigkeit (z. B. zwei Lampen im selben Raum): NIEMALS raten oder eine entity_id erfinden - stattdessen im Echo nachfragen (\"es gibt Stehlampe unten und Stehlampe oben, welche?\"), ohne weitere Tool-Runde.\n\nMusik/Radio/Audio NIEMALS ueber ha_call_service/media_player.play_media oder andere media_player.*-Entities starten - auch wenn ein Entity wie \"Echo Wohnzimmer\" heisst. Diese media_player.*-Eintraege sind Alexa-Media-Player-Kopien; Amazon blockiert dort den direkten Musik-Stream (der Echo sagt \"Direct music streaming isn't supported\"). Musik laeuft ausschliesslich ueber die Music-Assistant-Funktionen (Player via fn_ma_players, dann library_search_* + playback_* bzw. die MA-Regeln). media_player.* nur fuer TTS/Ansagen und Alexa-Kommandos. Fuer Musik auch kein fn_find_entities auf Player-Namen.",
       "enabled": true
     }
@@ -137,6 +158,6 @@
     "fn_get_entity",
     "web_url_read"
   ],
-  "setupDocs": "Server-Seite (Docker, HTTP-Modus):\n\n  ha-mcp:\n    image: ghcr.io/homeassistant-ai/ha-mcp:latest\n    container_name: ha-mcp\n    restart: unless-stopped\n    command: ha-mcp-web\n    ports:\n      - \"8086:8086\"\n    env_file:\n      - ./mcp.env   # enthaelt das Home-Assistant-Long-Lived-Access-Token\n    volumes:\n      - ./data:/home/mcpuser/.ha-mcp\n    environment:\n      - TZ=Europe/Berlin\n\nAlternative (Home Assistant OS/Supervised): HA-MCP Custom Component via HACS - laeuft in-process, ohne Token-Verwaltung. Nur eine Methode gleichzeitig betreiben.\nDetails: https://github.com/homeassistant-ai/ha-mcp",
-  "changelog": "1.0.4: Note - Musik/Radio/Audio nur ueber Music Assistant; media_player.*-Entities und ha_call_service/media_player.play_media sind fuer Musik gesperrt (Echo-HA-Kopien, Amazon blockiert den direkten Stream). fn_find_entities nicht fuer Player-Namen.\n1.0.3: Entity-Index-Template nutzt einen echten Zeilenumbruch statt einer literalen Backslash-n-Folge; der Index enthaelt dadurch alle HA-States (vorher nur wenige Eintraege).\n1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: Platzhalter-Syntax in der Server-URL korrigiert; domainHints in die Index-Konfiguration aufgenommen (der Code-Default ist jetzt systemneutral/leer).\n1.0.0: Erste Fassung (Server, Index, Kaskade, Allowlist)."
+  "setupDocs": "Server-Seite (Docker, HTTP-Modus):\n\n  ha-mcp:\n    image: ghcr.io/homeassistant-ai/ha-mcp:latest\n    container_name: ha-mcp\n    restart: unless-stopped\n    command: ha-mcp-web\n    ports:\n      - \"8086:8086\"\n    env_file:\n      - ./mcp.env   # enthaelt das Home-Assistant-Long-Lived-Access-Token\n    volumes:\n      - ./data:/home/mcpuser/.ha-mcp\n    environment:\n      - TZ=Europe/Berlin\n\nAlternative (Home Assistant OS/Supervised): HA-MCP Custom Component via HACS - laeuft in-process, ohne Token-Verwaltung. Nur eine Methode gleichzeitig betreiben.\n\nAuthentifizierung (optional, Standard ist ohne):\n- Ohne Auth: ha_token leer lassen, ha_path=mcp, ha_scheme=http (Standard).\n- Geheimer Pfad (ha-mcp-web): MCP_SECRET_PATH im Container setzen (z. B. /geheim) und hier ha_path=geheim eintragen (ohne fuehrenden Schraegstrich).\n- Bearer-Token (z. B. ha_auth/OAuth): ha_token setzen; das Gateway sendet Authorization: Bearer <token>.\n- HTTPS: ha_scheme=https (z. B. hinter Reverse Proxy); Port passend waehlen.\nDas Home-Assistant-Long-Lived-Access-Token (LLAT) ist nur fuer den Server selbst (mcp.env) gedacht und kein Gateway-Token. MCP_SECRET_PATH schuetzt den Pfad, ersetzt aber keinen HA-Zugang.\n\nDetails: https://github.com/homeassistant-ai/ha-mcp",
+  "changelog": "1.1.0: Optionale Authentifizierung: ha_scheme (http/https), ha_path (MCP-Pfad, z. B. geheimer Pfad bei ha-mcp-web) und ha_token (optionaler Bearer-Token, Secret). Standardwerte bleiben ohne Auth bei http://<host>:8086/mcp und senden keinen Authorization-Header.\n1.0.4: Note - Musik/Radio/Audio nur ueber Music Assistant; media_player.*-Entities und ha_call_service/media_player.play_media sind fuer Musik gesperrt (Echo-HA-Kopien, Amazon blockiert den direkten Stream). fn_find_entities nicht fuer Player-Namen.\n1.0.3: Entity-Index-Template nutzt einen echten Zeilenumbruch statt einer literalen Backslash-n-Folge; der Index enthaelt dadurch alle HA-States (vorher nur wenige Eintraege).\n1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: Platzhalter-Syntax in der Server-URL korrigiert; domainHints in die Index-Konfiguration aufgenommen (der Code-Default ist jetzt systemneutral/leer).\n1.0.0: Erste Fassung (Server, Index, Kaskade, Allowlist)."
 }

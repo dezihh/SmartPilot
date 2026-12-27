@@ -182,6 +182,10 @@ test('Install: Upsert + Provenienz + agent_tools-Merge; Reinstall aktualisiert',
   const row = getDb().prepare("SELECT url, auth_token FROM mcp_servers WHERE name = 'Test MCP'").get() as { url: string; auth_token: string };
   assert.equal(row.url, 'http://10.0.0.5:8086/mcp');
   assert.equal(row.auth_token, 'tok');
+  // Index-Installationspfad: Konfiguration landet als Setting entity_index.
+  const indexSetting = getSetting('entity_index');
+  assert.ok(indexSetting, 'entity_index-Einstellung fehlt');
+  assert.equal((JSON.parse(indexSetting) as { tool?: string }).tool, 'x_tool');
   const fnRow = getDb().prepare("SELECT template FROM tpl_functions WHERE name = 'test_fn'").get() as { template: string };
   assert.equal(fnRow.template, 'Server 10.0.0.5 meldet sich.');
   // agent_tools: vereinigt, alte bleiben
