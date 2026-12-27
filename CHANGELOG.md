@@ -12,6 +12,8 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+## [0.11.1] – 2026-12-27
+
 ### Geändert
 
 - **Paket-Vorlagen (`packages/de/`):** Texte auf Rezept-Charakter umgestellt
@@ -1620,7 +1622,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/dezihh/SmartPilot/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dezihh/SmartPilot/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/dezihh/SmartPilot/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/dezihh/SmartPilot/compare/v0.10.0...v0.10.1
