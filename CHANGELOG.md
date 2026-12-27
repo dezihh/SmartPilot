@@ -12,6 +12,22 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **KI-Eignungsprüfung:** Expertenbereich „Erweiterte Einstellungen“ enthält
+  die Karte **KI-Eignung** mit Status, Modellname, Datum, Ergebnis je Aufgabe
+  und manuellem Button **KI-Test starten**. Der Test prüft das konfigurierte
+  Modell deterministisch mit fünf kleinen synthetischen Aufgaben (JSON-Schema
+  als Pflichtaufgabe, Parameter aus Satz, Vorlagenwahl, Nachfragen statt
+  Erfinden, Vorlagenausgabe); bestanden ist er bei Pflichtaufgabe plus
+  mindestens 4 von 5. Neue Admin-Routen `GET`/`POST /admin/api/llm/check`
+  liefern Status/Ergebnis ohne Secrets oder Endpoint-URL; fehlende
+  LLM-Konfiguration antwortet mit HTTP 422. Das Ergebnis wird als Setting
+  `llm_check_result` gespeichert und ist per Fingerprint (Modell, gehashte
+  Endpoint-URL, Prüfversion) gebunden; bei Abweichung gilt es als „veraltet“
+  und nie als bestanden. `llmCheckStatus()` steht künftigen KI-Funktionen als
+  serverseitige Freigabe bereit.
+
 ## [0.9.0] – 2026-12-27
 
 ### Hinzugefügt

@@ -73,6 +73,20 @@
           <button id="prompt-save" class="btn primary">Prompt speichern</button>
           <button id="prompt-restore" class="btn">Original (Installation)</button>
         </div>
+        <div class="card" id="llm-check-card">
+          <h2>KI-Eignung</h2>
+          <div class="field-help">Wird nur für KI-Funktionen benötigt – normale Funktionen arbeiten ohne KI.</div>
+          <div class="llm-check-status">
+            <strong id="llm-check-label">Nicht geprüft</strong>
+            <div id="llm-check-hint" class="field-help"></div>
+            <div id="llm-check-meta" class="test-meta"></div>
+          </div>
+          <ul id="llm-check-results" class="llm-check-results"></ul>
+          <div class="toolbar">
+            <button id="llm-check-run" class="btn primary">KI-Test starten</button>
+          </div>
+          <div id="llm-check-error" class="field-help hidden"></div>
+        </div>
       </section>
 
       <section id="tab-monitor" class="tab active">

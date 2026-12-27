@@ -51,6 +51,7 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Verbatim-Logs (`log_verbatim`) | `1` (Standard) speichert Frage/Antwort; `0` speichert nur Metadaten |
 | Log-Aufbewahrung (`log_retention_days`) | Standard 30 Tage (1–3650) |
 | Agent-Prompt-Karte | systemische Prompts (`agent_system`, `agent_inventory`) |
+| KI-Eignung | Status der KI-Eignungsprüfung; „KI-Test starten“ prüft das Modell mit kleinen Aufgaben. Wird nur für KI-Funktionen benötigt – normale Funktionen arbeiten ohne KI. Das Ergebnis ist an Modell, Endpoint und Prüfversion gebunden; bei Änderung ist es „veraltet“ und muss neu getestet werden |
 
 Ein separates kleines Tool-Modell ist eine spätere Optimierung. Zuerst sollte
 der gesamte Ablauf mit einem Modell zuverlässig funktionieren.

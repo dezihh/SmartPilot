@@ -9,6 +9,7 @@ import { renderIndexes, openIndexEditor, saveIndexUi, deleteIndexUi, previewInde
 import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, healthServer, deleteServer, setServerContext } from './servers.js';
 import { setExpertContext } from './expert.js';
 import { expertGroupOpenState } from './expert-view.js';
+import { llmStatusLabel, llmStatusHint, llmTaskRows, llmCheckMeta } from './llm-check-view.js';
 
 
 function applyBrand() {
@@ -28,6 +29,7 @@ async function loadBootstrap() {
     renderFunctions();
     renderIndexes();
     renderServers();
+    void loadLlmCheck();
     const version = state.bootstrap.version;
     if (typeof version === 'string' && version) $('app-version').textContent = `Version ${version}`;
   } catch (e) {
@@ -217,6 +219,7 @@ function renderSettings() {
     if (section === 'advanced') {
       for (const key of Object.keys(state.bootstrap.settings)) {
         if (key === 'entity_index' || key.startsWith('entity_index_')) continue;
+        if (key === 'llm_check_result') continue;
         if (!known.has(key)) form.append(buildSettingField({ key, label: key, type: 'text', help: '', section }));
       }
     }
@@ -733,8 +736,58 @@ async function saveSettingsSection(section) {
   await loadBootstrap();
 }
 
+function showLlmCheckError(message) {
+  const el = $('llm-check-error');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
+function renderLlmCheck(status) {
+  const label = $('llm-check-label');
+  if (!label) return;
+  label.textContent = llmStatusLabel(status?.status);
+  $('llm-check-hint').textContent = llmStatusHint(status?.status);
+  $('llm-check-meta').textContent = llmCheckMeta(status);
+  const list = $('llm-check-results');
+  list.innerHTML = '';
+  for (const row of llmTaskRows(status?.result)) {
+    const li = document.createElement('li');
+    li.textContent = `${row.passed ? '✓' : '✗'} ${row.label}${row.detail ? ` — ${row.detail}` : ''}`;
+    list.append(li);
+  }
+  const run = $('llm-check-run');
+  run.disabled = false;
+  run.textContent = 'KI-Test starten';
+}
+
+async function loadLlmCheck() {
+  if (!$('llm-check-label')) return;
+  try {
+    renderLlmCheck(await api('/llm/check'));
+  } catch (e) {
+    showLlmCheckError(`KI-Status konnte nicht geladen werden: ${e.message}`);
+  }
+}
+
+async function runLlmCheckUi() {
+  const run = $('llm-check-run');
+  if (!run || run.disabled) return;
+  showLlmCheckError('');
+  run.disabled = true;
+  run.textContent = 'Test läuft …';
+  try {
+    renderLlmCheck(await api('/llm/check', { method: 'POST', body: JSON.stringify({}) }));
+  } catch (e) {
+    run.disabled = false;
+    run.textContent = 'KI-Test starten';
+    showLlmCheckError(String(e?.data?.error ?? e?.message ?? 'KI-Test fehlgeschlagen'));
+  }
+}
+
 function init() {
   document.querySelectorAll('.sidebar nav a').forEach((a) => (a.onclick = () => showTab(a.dataset.tab)));
+  $('llm-check-run').onclick = runLlmCheckUi;
   $('token').value = token();
   $('token-save').onclick = () => {
     document.body.dataset.token = $('token').value;

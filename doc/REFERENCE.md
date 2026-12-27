@@ -11,7 +11,7 @@ der [Installation](INSTALLATION.md).
 | Fähigkeiten | aus Vorlagen angelegte Fähigkeiten verwalten |
 | Basiseinstellungen | Anwenderwerte: Assistenten-Name, Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis |
 | Paketmanagement | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
-| Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords und Agent-Prompts (das Modell steht in der `.env`) |
+| Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords, Agent-Prompts und KI-Eignung (das Modell steht in der `.env`) |
 | Vorgänge | Trigger und Antwortmodus konfigurieren |
 | Funktionen | wiederverwendbare Templates erstellen und testen |
 | Index-Quellen | gecachte Lesesichten konfigurieren |
@@ -141,6 +141,32 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
   das erneut geprüfte Draft nach Admin-Bestätigung und verwirft den Cache. Ohne
   `indexKey` landen die Werte im Standard-Index (`entity_index`), mit Key in
   `entity_index_<key>`.
+
+## KI-Eignungsprüfung (Admin-API)
+
+Prüft per manuellem Testlauf, ob das konfigurierte Modell einfache Aufgaben aus
+unseren Vorlagen/Fähigkeiten zuverlässig löst. Bewertet wird deterministisch im
+Gateway (kein Selbsturteil des Modells), mit kleinen synthetischen deutschen
+Beispielen; das Ergebnis enthält keine Secrets und keine Endpoint-URL im
+Klartext.
+
+- `GET /admin/api/llm/check` — Status und Ergebnis: `configured`, `status`
+  (`missing` = kein Modell/Endpoint, `unchecked`, `passed`, `failed`,
+  `stale`), aktueller Modellname, Prüfversion sowie `result` mit
+  `version`, `model`, `testedAt`, `passed`, `score` und `results`
+  (`id`, `passed`, `detail`).
+- `POST /admin/api/llm/check` — startet den Test (nur manuell): fünf Aufgaben
+  (JSON-Schema, Parameter aus Satz, Vorlagenwahl, Nachfragen statt Erfinden,
+  Vorlagenausgabe), sequenziell mit kleinem Token-Budget; Timeouts/Fehler je
+  Aufgabe zählen als Fehlschlag. **Bestanden = Pflichtaufgabe JSON-Schema
+  bestanden und mindestens 4 von 5 Aufgaben bestanden.** Ohne Modell/Endpoint
+  antwortet die Route mit HTTP 422 und führt keinen Testlauf aus.
+- Das Ergebnis liegt als Setting `llm_check_result` in der Datenbank
+  (`version`, `model`, `fingerprint`, `testedAt`, `passed`, `score`,
+  `results`). Der Fingerprint bindet das Ergebnis an Modellname, Endpoint
+  (nur gehashte URL) und Prüfversion; weicht davon etwas ab, ist der Status
+  **veraltet** (`stale`) und gilt nie als bestanden. Künftige KI-Funktionen
+  können `llmCheckStatus()` serverseitig als Freigabe nutzen.
 
 ## Paket-Konfiguration (Admin-API)
 

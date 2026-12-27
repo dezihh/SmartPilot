@@ -34,6 +34,7 @@ import { MASKED_SETTING } from '../db/settings.js';
 import { renderActionTemplate } from '../core/template.js';
 import { assistIndex, applyDraft, type IndexDraft } from '../core/indexAssistant.js';
 import { invalidateIndex } from '../core/entityIndex.js';
+import { llmCheckStatus, runLlmCheck, LlmNotConfiguredError } from '../core/llmCheck.js';
 import { getMcpContext } from '../mcp/registry.js';
 export const adminRoutes = Router();
 
@@ -228,6 +229,25 @@ adminRoutes.post('/admin/api/index/apply', requireAdminAuth, async (req, res) =>
     res.json(await applyDraft(draft as IndexDraft, indexKey));
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// KI-Eignungspruefung: Status/Ergebnis ohne Secrets; POST startet den Test
+// ausschliesslich manuell und speichert das Ergebnis (modell-/endpoint-gebunden).
+adminRoutes.get('/admin/api/llm/check', requireAdminAuth, (_req, res) => {
+  res.json(llmCheckStatus());
+});
+
+adminRoutes.post('/admin/api/llm/check', requireAdminAuth, async (_req, res) => {
+  try {
+    await runLlmCheck();
+    res.json(llmCheckStatus());
+  } catch (e) {
+    if (e instanceof LlmNotConfiguredError) {
+      res.status(422).json({ error: errMsg(e) });
+      return;
+    }
+    res.status(500).json({ error: 'KI-Test fehlgeschlagen' });
   }
 });
 
