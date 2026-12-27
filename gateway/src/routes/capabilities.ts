@@ -1,0 +1,498 @@
+// Faehigkeiten aus Vorlagen: Vorschau, Anlegen, Bearbeiten/Umbenennen,
+// Loeschen. Deaktivieren laeuft ueber die bestehende Paket-enabled-Route.
+import { Router } from 'express';
+import { requireAdminAuth } from '../auth.js';
+import { errMsg } from './helpers.js';
+import { getDb } from '../db.js';
+import {
+  PackageConflictError,
+  existingParams,
+  getInstalledPackage,
+  installPackage,
+  localCollisions,
+  parseStoredManifest,
+  uninstallPackage,
+  type InstalledPackageRow,
+} from '../db/packages.js';
+import { existingNameCandidates, listCapabilities, parseCapabilityRules } from '../db/capabilities.js';
+import {
+  paramValues,
+  substituteManifest,
+  substituteTemplateCap,
+  validateCapabilityRules,
+  validateManifest,
+  manifestDangerous,
+  manifestItems,
+  type PackageManifest,
+  type PackageRules,
+} from '../core/packages.js';
+import {
+  capabilityNameCandidates,
+  checkCapabilityNames,
+  slugifyCapabilityTitle,
+  type NameMatch,
+} from '../core/capabilities.js';
+import { invalidateMcpCache } from '../mcp/registry.js';
+import { invalidateIndex } from '../core/entityIndex.js';
+
+export const capabilitiesRoutes = Router();
+
+const KIND_LABEL: Record<NameMatch['kind'], string> = {
+  capability: 'Faehigkeit',
+  action: 'Vorgang',
+  function: 'Funktion',
+  trigger: 'Ausloeser',
+};
+
+function describeMatch(m: NameMatch): string {
+  const existing = `${KIND_LABEL[m.existingKind]} "${m.existingValue}"`;
+  const where = m.existingId ? ` (${m.existingId})` : '';
+  const score = m.score !== undefined ? ` - Aehnlichkeit ${m.score}` : '';
+  return `${KIND_LABEL[m.kind]} "${m.value}" ${m.score !== undefined ? 'aehnelt' : 'kollidiert mit'} ${existing}${where}${score}`;
+}
+
+function parseParamInput(
+  raw: unknown
+): { ok: true; value: Record<string, string> } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, value: {} };
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'params muss ein Objekt sein' };
+  }
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value === undefined) continue;
+    if (value === null) {
+      out[key] = '';
+      continue;
+    }
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+      return { ok: false, error: `params.${key} muss ein Text- oder Zahlenwert sein` };
+    }
+    out[key] = String(value);
+  }
+  return { ok: true, value: out };
+}
+
+function parseDecisions(
+  raw: unknown
+): { ok: true; value?: Record<string, 'take' | 'keep'> } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true };
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'decisions muss ein Objekt sein' };
+  }
+  const out: Record<string, 'take' | 'keep'> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value !== 'take' && value !== 'keep') {
+      return { ok: false, error: `decisions.${key} muss "take" oder "keep" sein` };
+    }
+    out[key] = value;
+  }
+  return { ok: true, value: out };
+}
+
+interface CreateEvaluation {
+  errors: string[];
+  conflicts: string[];
+  title: string;
+  slug: string;
+  id: string;
+  templateId: string;
+  templateVersion: string | null;
+  rules: PackageRules | null;
+  applied: PackageManifest | null;
+  withCap: PackageManifest | null;
+  snapshot: PackageManifest | null;
+  values: Record<string, string>;
+  exact: NameMatch[];
+  similar: NameMatch[];
+  dangerous: { dangerous: boolean; items: string[]; info: string[] };
+}
+
+function evaluateCreate(rawBody: unknown): CreateEvaluation {
+  const ev: CreateEvaluation = {
+    errors: [],
+    conflicts: [],
+    title: '',
+    slug: '',
+    id: '',
+    templateId: '',
+    templateVersion: null,
+    rules: null,
+    applied: null,
+    withCap: null,
+    snapshot: null,
+    values: {},
+    exact: [],
+    similar: [],
+    dangerous: { dangerous: false, items: [], info: [] },
+  };
+  const body =
+    rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : null;
+  if (!body) {
+    ev.errors.push('Body muss ein JSON-Objekt sein');
+    return ev;
+  }
+  if (typeof body.templateId !== 'string' || !body.templateId.trim()) {
+    ev.errors.push('templateId fehlt');
+  } else {
+    ev.templateId = body.templateId.trim();
+  }
+  if (typeof body.title !== 'string' || !body.title.trim()) {
+    ev.errors.push('title fehlt');
+  } else {
+    ev.title = body.title.trim();
+    const slugRes = slugifyCapabilityTitle(ev.title);
+    if (!slugRes.ok) {
+      ev.errors.push(...slugRes.errors);
+    } else {
+      ev.slug = slugRes.slug;
+      ev.id = `cap_${slugRes.slug}`;
+    }
+  }
+  const paramsRes = parseParamInput(body.params);
+  if (!paramsRes.ok) ev.errors.push(paramsRes.error);
+
+  let templateManifest: PackageManifest | null = null;
+  if (ev.templateId) {
+    const tpl = getInstalledPackage(ev.templateId);
+    if (!tpl) {
+      ev.errors.push(`Vorlage "${ev.templateId}" ist nicht installiert`);
+    } else if (tpl.kind !== 'template') {
+      ev.errors.push(`"${ev.templateId}" ist keine Vorlage (kind=${tpl.kind})`);
+    } else {
+      templateManifest = tpl.manifest ? parseStoredManifest(tpl.manifest) : null;
+      if (!templateManifest) {
+        ev.errors.push(`Manifest der Vorlage "${ev.templateId}" ist nicht lesbar`);
+      } else {
+        ev.templateVersion = tpl.version;
+      }
+    }
+  }
+  if (templateManifest) {
+    const rulesRes = validateCapabilityRules(templateManifest.rules, body.rules);
+    if (!rulesRes.ok) ev.errors.push(...rulesRes.errors);
+    else ev.rules = rulesRes.rules;
+  }
+  let values: Record<string, string> | null = null;
+  if (templateManifest && paramsRes.ok) {
+    const templateParams = existingParams(ev.templateId, templateManifest);
+    const merged: Record<string, string> = {};
+    for (const p of templateManifest.params ?? []) {
+      const provided = paramsRes.value[p.key];
+      const inherited = templateParams[p.key];
+      if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
+      else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
+    }
+    try {
+      values = paramValues(templateManifest, merged);
+    } catch (e) {
+      ev.errors.push(errMsg(e));
+    }
+  }
+  if (templateManifest && values && ev.rules && ev.slug && ev.id && ev.title) {
+    const snapshot: PackageManifest = { ...templateManifest, id: ev.id, name: ev.title };
+    const withCap: PackageManifest = { ...substituteTemplateCap(snapshot, ev.slug), id: ev.id, name: ev.title };
+    let applied: PackageManifest | null = null;
+    try {
+      const resolved = substituteManifest(withCap, values);
+      const valid = validateManifest(resolved);
+      if (!valid.ok) ev.errors.push(...valid.errors);
+      else applied = valid.manifest;
+    } catch (e) {
+      ev.errors.push(errMsg(e));
+    }
+    if (applied) {
+      ev.snapshot = snapshot;
+      ev.withCap = withCap;
+      ev.values = values;
+      ev.applied = applied;
+      ev.dangerous = manifestDangerous(applied);
+      const check = checkCapabilityNames(
+        capabilityNameCandidates(ev.title, applied, ev.id),
+        existingNameCandidates()
+      );
+      ev.exact = check.exact;
+      ev.similar = check.similar;
+      const idTaken =
+        getInstalledPackage(ev.id) !== undefined ||
+        getDb().prepare('SELECT 1 FROM package_items WHERE package_id = ?').get(ev.id) !== undefined;
+      if (idTaken) ev.conflicts.push(`ID "${ev.id}" ist bereits vergeben`);
+      for (const collision of localCollisions(applied, { capability: true })) {
+        ev.conflicts.push(`Kollision mit bestehendem Eintrag: ${collision}`);
+      }
+      for (const match of ev.exact) ev.conflicts.push(describeMatch(match));
+    }
+  }
+  return ev;
+}
+
+function previewPayload(ev: CreateEvaluation) {
+  const errors = [...ev.errors, ...ev.conflicts];
+  return {
+    ok: errors.length === 0,
+    errors,
+    validationErrors: ev.errors,
+    collisions: ev.conflicts,
+    title: ev.title || null,
+    slug: ev.slug || null,
+    id: ev.id || null,
+    templateId: ev.templateId || null,
+    templateVersion: ev.templateVersion,
+    rules: ev.rules,
+    functions: ev.applied?.functions?.map((f) => f.name) ?? [],
+    actions:
+      ev.applied?.actions?.map((a) => ({
+        name: a.name,
+        mode: a.mode,
+        trigger_phrases: a.trigger_phrases ?? [],
+      })) ?? [],
+    httpConnections: ev.applied?.httpConnections?.map((c) => c.name) ?? [],
+    indexes: ev.applied?.indexes?.map((ix) => ix.key || '(Standard)') ?? [],
+    allowTools: ev.applied?.allowTools ?? [],
+    items: ev.applied ? manifestItems(ev.applied) : [],
+    exact: ev.exact,
+    similar: ev.similar,
+    confirmRequired: ev.similar.length > 0,
+    dangerous: ev.dangerous.dangerous,
+    dangerousItems: ev.dangerous.items,
+    infoItems: ev.dangerous.info,
+  };
+}
+
+// Vorschau: alles berechnen, nichts schreiben.
+capabilitiesRoutes.post('/admin/api/capabilities/preview', requireAdminAuth, (req, res) => {
+  try {
+    res.json(previewPayload(evaluateCreate(req.body)));
+  } catch (e) {
+    res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// Anlegen aus einer installierten Vorlage.
+capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) => {
+  try {
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const ev = evaluateCreate(req.body);
+    if (ev.errors.length) {
+      return res.status(400).json({ error: ev.errors.join('; '), errors: ev.errors, similar: ev.similar });
+    }
+    if (ev.conflicts.length) {
+      return res.status(409).json({
+        error: ev.conflicts.join('; '),
+        collisions: ev.conflicts,
+        exact: ev.exact,
+        similar: ev.similar,
+      });
+    }
+    if (ev.similar.length && body.confirmSimilar !== true) {
+      return res.status(409).json({
+        error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+        needsConfirmation: true,
+        similar: ev.similar,
+      });
+    }
+    const report = installPackage(ev.withCap!, {
+      source: 'capability',
+      registryUrl: null,
+      values: ev.values,
+      capability: {
+        templateId: ev.templateId,
+        title: ev.title,
+        rules: ev.rules!,
+        snapshot: ev.snapshot!,
+      },
+      strict: true,
+    });
+    invalidateMcpCache();
+    invalidateIndex();
+    const row = getInstalledPackage(ev.id);
+    res.json({
+      id: ev.id,
+      slug: ev.slug,
+      title: ev.title,
+      template_id: ev.templateId,
+      kind: 'capability',
+      enabled: row?.enabled !== 0,
+      rules: ev.rules,
+      manifestHash: row?.manifest_hash ?? null,
+      report,
+      similar: ev.similar,
+    });
+  } catch (e) {
+    if (e instanceof PackageConflictError) return res.status(409).json({ error: errMsg(e) });
+    res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// Faehigkeiten + Vorlagen-Zustand auflisten.
+capabilitiesRoutes.get('/admin/api/capabilities', requireAdminAuth, (_req, res) => {
+  try {
+    res.json({ capabilities: listCapabilities() });
+  } catch (e) {
+    res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+function titleCheck(id: string, title: string) {
+  return checkCapabilityNames([{ kind: 'capability', value: title, id }], existingNameCandidates(id));
+}
+
+function loadCapability(rawId: unknown):
+  | { ok: true; id: string; pkg: InstalledPackageRow; snapshot: PackageManifest }
+  | { ok: false; status: number; error: string } {
+  const id = String(rawId ?? '');
+  const pkg = getInstalledPackage(id);
+  if (!pkg) return { ok: false, status: 404, error: `Faehigkeit "${id}" ist nicht installiert` };
+  if (pkg.kind !== 'capability') {
+    return { ok: false, status: 409, error: `"${id}" ist keine Faehigkeit (kind=${pkg.kind})` };
+  }
+  const snapshot = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
+  if (!snapshot) return { ok: false, status: 400, error: `Manifest der Faehigkeit "${id}" ist nicht lesbar` };
+  return { ok: true, id, pkg, snapshot };
+}
+
+// Bearbeiten: Parameter, Titel (Slug/ID bleibt) und Regeln. Nutzt immer den
+// gespeicherten Snapshot, nie die aktuelle Vorlage.
+capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, res) => {
+  try {
+    const loaded = loadCapability(req.params.id);
+    if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
+    const { id, pkg, snapshot } = loaded;
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : null;
+    if (!body) return res.status(400).json({ error: 'Body muss ein JSON-Objekt sein' });
+    if (
+      body.expectedManifestHash !== undefined &&
+      body.expectedManifestHash !== null &&
+      String(body.expectedManifestHash) !== (pkg.manifest_hash ?? '')
+    ) {
+      return res.status(409).json({
+        error: `Manifest-Hash weicht ab (erwartet ${String(body.expectedManifestHash)}, aktuell ${pkg.manifest_hash ?? ''})`,
+      });
+    }
+    const oldTitle = pkg.title ?? snapshot.name ?? id;
+    let title = oldTitle;
+    if (body.title !== undefined) {
+      if (typeof body.title !== 'string' || !body.title.trim()) {
+        return res.status(400).json({ error: 'title darf nicht leer sein' });
+      }
+      title = body.title.trim();
+    }
+    const slug = id.startsWith('cap_') ? id.slice('cap_'.length) : id;
+    let rules = parseCapabilityRules(pkg.rules);
+    if (body.rules !== undefined) {
+      const rulesRes = validateCapabilityRules(snapshot.rules, body.rules);
+      if (!rulesRes.ok) return res.status(400).json({ error: rulesRes.errors.join('; '), errors: rulesRes.errors });
+      rules = rulesRes.rules;
+    } else if (!rules) {
+      const fallback = validateCapabilityRules(snapshot.rules, undefined);
+      if (!fallback.ok) return res.status(400).json({ error: fallback.errors.join('; '), errors: fallback.errors });
+      rules = fallback.rules;
+    }
+    const paramsRes = parseParamInput(body.params);
+    if (!paramsRes.ok) return res.status(400).json({ error: paramsRes.error });
+    const decisionsRes = parseDecisions(body.decisions);
+    if (!decisionsRes.ok) return res.status(400).json({ error: decisionsRes.error });
+
+    const snapshotWithCap = substituteTemplateCap(snapshot, slug);
+    const currentParams = existingParams(id, snapshotWithCap);
+    const merged: Record<string, string> = {};
+    for (const p of snapshot.params ?? []) {
+      const provided = paramsRes.value[p.key];
+      const inherited = currentParams[p.key];
+      if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
+      else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
+    }
+    let values: Record<string, string>;
+    try {
+      values = paramValues(snapshot, merged);
+    } catch (e) {
+      return res.status(400).json({ error: errMsg(e) });
+    }
+    const updatedSnapshot: PackageManifest = { ...snapshot, id, name: title };
+    const withCap: PackageManifest = { ...substituteTemplateCap(updatedSnapshot, slug), id, name: title };
+    try {
+      const resolved = substituteManifest(withCap, values);
+      const valid = validateManifest(resolved);
+      if (!valid.ok) return res.status(400).json({ error: valid.errors.join('; '), errors: valid.errors });
+    } catch (e) {
+      return res.status(400).json({ error: errMsg(e) });
+    }
+
+    if (title !== oldTitle) {
+      const check = titleCheck(id, title);
+      if (check.exact.length) {
+        return res.status(409).json({
+          error: check.exact.map(describeMatch).join('; '),
+          exact: check.exact,
+          similar: check.similar,
+        });
+      }
+      if (check.similar.length && body.confirmSimilar !== true) {
+        return res.status(409).json({
+          error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+          needsConfirmation: true,
+          similar: check.similar,
+        });
+      }
+    }
+
+    const report = installPackage(withCap, {
+      source: pkg.source,
+      registryUrl: pkg.registry_url,
+      values,
+      dangerousAck: body.dangerousAck === true,
+      decisions: decisionsRes.value,
+      configOnly: true,
+      capability: {
+        templateId: pkg.template_id ?? snapshot.id,
+        title,
+        rules,
+        snapshot: updatedSnapshot,
+      },
+    });
+    invalidateMcpCache();
+    invalidateIndex();
+    const row = getInstalledPackage(id);
+    res.json({
+      id,
+      slug,
+      title,
+      template_id: pkg.template_id,
+      kind: 'capability',
+      enabled: row?.enabled !== 0,
+      rules,
+      manifestHash: row?.manifest_hash ?? null,
+      report,
+      restartRequired: report.restartRequired,
+      restartHint: report.restartRequired
+        ? 'Neustart des Gateways erforderlich, damit die stdio-Server-Aenderungen wirksam werden.'
+        : null,
+    });
+  } catch (e) {
+    if (e instanceof PackageConflictError) return res.status(409).json({ error: errMsg(e) });
+    res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// Loeschen einer Faehigkeit ueber die bestehende Uninstall-Mechanik
+// (lokal geaenderte Items bleiben erhalten und werden gemeldet).
+capabilitiesRoutes.delete('/admin/api/capabilities/:id', requireAdminAuth, (req, res) => {
+  try {
+    const loaded = loadCapability(req.params.id);
+    if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
+    const report = uninstallPackage(loaded.id);
+    invalidateMcpCache();
+    invalidateIndex();
+    res.json({ id: loaded.id, report });
+  } catch (e) {
+    res.status(400).json({ error: errMsg(e) });
+  }
+});

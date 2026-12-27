@@ -36,7 +36,7 @@ import {
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
-import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind } from '../core/packages.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, substituteTemplateCap } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -320,11 +320,18 @@ packagesRoutes.get('/admin/api/packages/:id/dependents', requireAdminAuth, (req,
   res.json({ id, ...packageDependents(id) });
 });
 
-// Installierte Pakete inkl. Items.
+// Installierte Pakete inkl. Items. ?kind=driver|template|capability filtert
+// nach Art (z. B. installierte Vorlagen fuer die Faehigkeiten-Auswahl).
 packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => {
+  const kindFilter = typeof req.query.kind === 'string' ? req.query.kind.trim() : '';
+  if (kindFilter && kindFilter !== 'driver' && kindFilter !== 'template' && kindFilter !== 'capability') {
+    return res.status(400).json({ error: 'kind muss driver, template oder capability sein' });
+  }
   // Manifest nicht in die Liste aufnehmen (Groesse); Name/Kategorie daraus
   // ableiten, damit die UI Klartext statt technischer IDs zeigt.
-  const installed = listInstalledPackages().map((row) => {
+  const installed = listInstalledPackages()
+    .filter((row) => !kindFilter || (row.kind ?? 'driver') === kindFilter)
+    .map((row) => {
     const { manifest, ...p } = row;
     const parsed = manifest ? parseStoredManifest(manifest) : null;
     return {
@@ -400,7 +407,11 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       manifest = await fetchManifest(id);
       manifestSource = 'registry';
     }
-    const values = existingParams(id, manifest);
+    // Faehigkeits-Snapshot traegt ${cap}; fuer die Parameter-Rueckgewinnung
+    // gegen die aufgeloesten Artefaktnamen ersetzen.
+    const valuesManifest =
+      pkg.kind === 'capability' ? substituteTemplateCap(manifest, id.startsWith('cap_') ? id.slice(4) : id) : manifest;
+    const values = existingParams(id, valuesManifest);
     // Secrets maskiert ausgeben; nicht-geheime Werte im Klartext.
     const safeValues: Record<string, string> = {};
     for (const p of manifest.params ?? []) {

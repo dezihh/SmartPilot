@@ -194,6 +194,80 @@ export function normalizeRules(
   return errors.length === 0 ? { ok: true, rules: out } : { ok: false, errors };
 }
 
+// Regeln einer Faehigkeit: Die Vorlage liefert Vorgaben/Erlaubtes, der Nutzer
+// darf innerhalb dieses Rahmens nur einschraenken. Fehlende Angaben erben den
+// Vorlagen-Default. Unbekannte Felder und falsche Typen sind Fehler.
+const CAPABILITY_RESTRICTABLE_RULES = ['write', 'ssml', 'askWhenUnsure', 'index', 'internet', 'shell'] as const;
+
+function cloneRules(rules: PackageRules): PackageRules {
+  return { ...rules, modes: [...rules.modes] };
+}
+
+export function validateCapabilityRules(
+  templateRaw: unknown,
+  requestedRaw: unknown
+): { ok: true; rules: PackageRules } | { ok: false; errors: string[] } {
+  const tplRes = normalizeRules(templateRaw);
+  if (!tplRes.ok) return { ok: false, errors: tplRes.errors.map((e) => `Vorlage: ${e}`) };
+  const template = tplRes.rules;
+  if (requestedRaw === undefined) return { ok: true, rules: cloneRules(template) };
+  if (requestedRaw === null || typeof requestedRaw !== 'object' || Array.isArray(requestedRaw)) {
+    return { ok: false, errors: ['rules muss ein Objekt sein'] };
+  }
+  const requested = requestedRaw as Record<string, unknown>;
+  const errors: string[] = [];
+  for (const key of Object.keys(requested)) {
+    if (key !== 'modes' && !RULE_BOOLEAN_KEYS.includes(key as (typeof RULE_BOOLEAN_KEYS)[number])) {
+      errors.push(`rules: unbekanntes Feld "${key}"`);
+    }
+  }
+  const out = cloneRules(template);
+  for (const key of RULE_BOOLEAN_KEYS) {
+    const value = requested[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'boolean') {
+      errors.push(`rules.${key} muss boolean sein`);
+      continue;
+    }
+    if (key === 'confirm') {
+      // Nachfragen ist eine Schutzregel: aktivieren darf man sie immer,
+      // abschalten nur wenn die Vorlage es nicht verlangt.
+      if (template.confirm && !value) {
+        errors.push('rules.confirm darf nicht deaktiviert werden (Vorlage verlangt Nachfragen)');
+      } else {
+        out.confirm = value;
+      }
+      continue;
+    }
+    if ((CAPABILITY_RESTRICTABLE_RULES as readonly string[]).includes(key)) {
+      if (!template[key] && value) {
+        errors.push(`rules.${key} darf nicht aktiviert werden (Vorlage erlaubt es nicht)`);
+      } else {
+        out[key] = value;
+      }
+    }
+  }
+  if (requested.modes !== undefined) {
+    const modes = requested.modes;
+    if (
+      !Array.isArray(modes) ||
+      modes.length === 0 ||
+      modes.some((mode) => typeof mode !== 'string' || !RULE_MODES.includes(mode as PackageRuleMode))
+    ) {
+      errors.push('rules.modes muss ein nicht-leeres Array aus deterministic, llm oder hybrid sein');
+    } else {
+      const unique = [...new Set(modes as PackageRuleMode[])];
+      const notAllowed = unique.filter((mode) => !template.modes.includes(mode));
+      if (notAllowed.length) {
+        errors.push(`rules.modes enthaelt von der Vorlage nicht erlaubte Modi: ${notAllowed.join(', ')}`);
+      } else {
+        out.modes = unique;
+      }
+    }
+  }
+  return errors.length === 0 ? { ok: true, rules: out } : { ok: false, errors };
+}
+
 const CAP_PLACEHOLDER_RE = /\$\{cap\}/g;
 const HAS_CAP_PLACEHOLDER = /\$\{cap\}/;
 
