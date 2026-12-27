@@ -23,7 +23,7 @@ mv env.example .env
 
 | Datei | Inhalt |
 |---|---|
-| `compose.yaml` | Startvorschrift mit festem Image-Tag der Version |
+| `compose.yaml` | Startvorschrift mit festem Image-Tag der Version (der Tag wird mit jedem Release auf die zugehörige Version gepflegt) |
 | `.env` | Laufzeit-Konfiguration (aus `env.example`) |
 
 Die Image-Version steht in der Compose, nicht in der `.env`. Ein Update ist
@@ -78,16 +78,15 @@ smartpilot/
 ### Beispieldaten beim Erststart
 
 Beim **ersten** Start — genauer: solange `data/` noch keine Datenbank enthält —
-legt das Gateway zwei Beispiel-Vorgänge an:
+installiert das Gateway die Beispiel-Vorlage **`open-meteo-wetter`**
+(Beispielstandort **Berlin**, Open-Meteo, ohne Zugangsdaten):
 
-| Vorgang | Quelle | Frage im Monitor |
-|---|---|---|
-| **Wetter** | Open-Meteo, Beispielstandort **Berlin** | „Wie ist das Wetter?" |
-| **Laufzeit** | Gateway-Prozess, ohne externen Dienst | „Wie lange läufst du schon?" |
-
-Beides braucht **keine** Zugangsdaten und keine weiteren Dienste. Die
-Funktionen stammen aus dem Image (`/app/seed`), nicht aus dem Netz; die
-Installation läuft über den normalen Paketpfad mit der Herkunft `seed`.
+Die Vorlage braucht **keine** Zugangsdaten und keine weiteren Dienste. Das
+Manifest stammt aus dem Image (`/app/seed`), nicht aus dem Netz; die
+Installation läuft über den normalen Paketpfad mit der Herkunft `seed`. Der
+Seed legt nur die **Vorlage** an, keine Funktionen oder Vorgänge — die
+Fähigkeit dazu entsteht im Tab **Fähigkeiten** („Neue Fähigkeit“ wählt die
+installierte Vorlage aus).
 
 **Abschalten:** in der `.env`
 
@@ -98,8 +97,8 @@ SEED_PROFILE=none
 Ohne Eintrag gilt `example`. Der Schalter wirkt **nur bei leerer Datenbank** —
 auf eine bestehende Installation hat er keinen Einfluss.
 
-**Loswerden, wenn schon geseedet wurde:** Tab **Paketmanagement** → die
-Einträge `open-meteo-wetter` und `seed-starter` deinstallieren. Alternativ
+**Loswerden, wenn schon geseedet wurde:** Tab **Paketmanagement** → den
+Eintrag `open-meteo-wetter` deinstallieren. Alternativ
 `data/` leeren und mit `SEED_PROFILE=none` neu starten (löscht alle Daten).
 
 **Marker:** Nach dem Seed steht `seed_profile` in den Einstellungen; ein

@@ -89,6 +89,7 @@ Diese Variablen liest der Gateway-Code beim Start:
 | `BASE_PATH` | nein | Pfad-Prefix nur für die Admin-UI (leer = `/admin`); z. B. `/smartpilot` |
 | `TRUST_PROXY` | nein | Express `trust proxy` (Hops, z. B. `1`, oder `loopback`); hinter dem Reverse-Proxy setzen, sonst gilt das Login-Rate-Limit für alle Clients gemeinsam |
 | `LLM_MODEL` | ja | Name des LLM-Modells |
+| `LLM_CHECK_ON_STARTUP` | nein | KI-Akzeptanztest beim Start steuern (leer = nur bei `NODE_ENV=production`, `0` = aus, `1` = auch in dev/test erzwingen); Details in der [Referenz](REFERENCE.md#ki-akzeptanztest-admin-api) |
 
 Weitere optionale Variablen (Keepalive, Grenzen, MCP) sind in der
 [Referenz](REFERENCE.md#laufzeitkonfiguration) aufgelistet. Betriebswerte wie

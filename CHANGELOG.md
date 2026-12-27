@@ -96,7 +96,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **`uses` in Vorlagen-Manifesten:** optionales
   `uses: [{ driver, tools?, indexes? }]` mit Validierung (nur Vorlagen);
   ergänzt den Live-Scan, der maßgeblich bleibt.
-- **Pakete-Seite zeigt Vorlagen (Oberfläche):** Der Tab „Wartung und Pakete“
+- **Pakete-Seite zeigt Vorlagen (Oberfläche):** Der Tab „Paketmanagement“
   führt Treiber **und** Vorlagen in „Installiert“/„Verfügbar“, jeweils mit
   Art-Chip („Treiber“/„Vorlage“), Suche und Art-Filter (Alle/Treiber/Vorlagen).
   Die Vorlagen-Kachel bietet „Fähigkeit erstellen“ (installiert) bzw.

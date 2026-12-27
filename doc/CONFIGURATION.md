@@ -228,6 +228,7 @@ im jeweiligen Editor (MCP-Server, Funktion, Index) angepasst.
 |---|---|---|
 | `.env` | Secrets und Start-Infrastruktur (vor dem Prozessstart fest) | `ADMIN_TOKEN`, `API_TOKEN`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `TRUST_PROXY`, `SEED_PROFILE` |
 | Basiseinstellungen (Admin-UI) | Anwenderwerte | `assistant_name`, `display_title`, `fuzzy_global`, `session_followup`, `memory_turns`, `memory_minutes` |
+| KI-Akzeptanztest | Karte in den Basiseinstellungen, kein Setting-Key (Ergebnis liegt intern als `llm_check_result` in der DB) | Modell/Endpoint/Prüfversion, Button „KI-Akzeptanztest starten“ |
 | Erweiterte Einstellungen (Admin-UI) | Betriebs-Tuning zur Laufzeit | `llm_max_tokens`, `llm_reasoning_effort`, `max_tool_iterations`, `tool_deadline_ms`, `agent_tools`, `agent_tool_limit`, `http_timeout_ms`, `http_body_cap`, `http_headers`, `http_private_allow`, `session_keywords` |
 | Paket-Parameter | Werte eines installierten Pakets | `host`, `token`, `port` (aus `manifest.params`) |
 | DB-Tabellen | Inhalte | Vorgänge, Funktionen, Prompts, MCP-Server, Logs |

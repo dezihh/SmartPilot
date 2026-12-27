@@ -144,7 +144,7 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
 
 ## KI-Akzeptanztest (Admin-API)
 
-Prüft per manuellem Testlauf, ob das konfigurierte Modell die Komfortfunktionen
+Prüft per Testlauf (manuell oder automatisch beim Start), ob das konfigurierte Modell die Komfortfunktionen
 (künftig KI-gestütztes Einrichten und Erstellen) zuverlässig beherrscht.
 Normale Funktionen bleiben ohne Test nutzbar. Bewertet wird deterministisch im
 Gateway (kein Selbsturteil des Modells), mit kleinen synthetischen deutschen
@@ -156,7 +156,7 @@ Klartext.
   `stale`), aktueller Modellname, Prüfversion sowie `result` mit
   `version`, `model`, `testedAt`, `passed`, `score` und `results`
   (`id`, `passed`, `detail`).
-- `POST /admin/api/llm/check` — startet den Test (nur manuell): fünf Aufgaben
+- `POST /admin/api/llm/check` — startet den Test manuell; fünf Aufgaben
   (JSON-Schema, Parameter aus Satz, Vorlagenwahl, Nachfragen statt Erfinden,
   Vorlagenausgabe), sequenziell mit kleinem Token-Budget; Timeouts/Fehler je
   Aufgabe zählen als Fehlschlag. **Bestanden = Pflichtaufgabe JSON-Schema
@@ -304,14 +304,18 @@ Klartext.
 | `LLM_MODEL` | – | Startmodell (Pflicht); Wechsel erfordert einen Neustart |
 | `TOOL_MODEL` | leer | eigenes Modell nur für Router-/Werkzeugrunden; leer = wie `LLM_MODEL` |
 | `LLM_KEEPALIVE_MS` | leer | Modell warm halten (Millisekunden); leer oder `0` = aus |
-| `LLM_CHECK_ON_STARTUP` | leer | KI-Akzeptanztest beim Start: leer = nur bei `NODE_ENV=production`, `0` = aus, `1` = auch in dev/test erzwingen |
+| `LLM_CHECK_ON_STARTUP` | leer | KI-Akzeptanztest beim Start: leer = nur bei `NODE_ENV=production`, `0`/`false`/`off`/`no` = aus, `1`/`true`/`on`/`yes` = auch in dev/test erzwingen |
 | `AGENT_CLARIFICATION_BUDGET` | `2` | Rückfragebudget |
 | `TRUST_PROXY` | leer | Express `trust proxy` (Hops, z. B. `1`, oder `loopback`); leer = aus |
 | `QUERY_MAX_CHARS` | `500` | max. Zeichen für `/api/query` (Kostenschutz) |
 | `QUERY_RATE_MAX` | `30` | max. `/api/query`-Anfragen pro Minute und Client |
 | `ADMIN_RATE_MAX` | `240` | max. Admin-Anfragen pro Minute und Client-IP für Admin-API **und** `/metrics` (eigene Buckets, auch fehlgeschlagene Tokens) |
 | `MCP_NPM_ALLOW_SCRIPTS` | leer | `1` = Lifecycle-Skripte beim Provisionieren erlauben; Standard aus |
-| `SEED_PROFILE` | `example` | Beispieldaten beim Erststart: `example` legt Wetter (Berlin) und den Vorgang „Laufzeit" an, `none` startet leer; wirkt nur, solange keine Datenbank existiert |
+| `MCP_INIT_TIMEOUT_MS` | `15000` | Zeitlimit für den stdio-MCP-Init (`initialize`/`tools/list`) |
+| `MCP_MODULES_DIR` | `<DB-Verzeichnis>/mcp_modules` | Ablage für provisionierte stdio-MCP-Artefakte (Default neben der DB, z. B. `./data/mcp_modules`) |
+| `PACKAGES_REGISTRY_URL` | `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages` | Basis-URL der Paket-Registry (Sprache wird angehängt; z. B. für Test-Branches) |
+| `SEED_DIR` | `/app/seed` | Verzeichnis der mitgelieferten Beispiel-Manifeste im Image |
+| `SEED_PROFILE` | `example` | Beispieldaten beim Erststart: `example` installiert die Vorlage `open-meteo-wetter` (Berlin; Fähigkeit entsteht im Tab „Fähigkeiten“), `none` startet leer; wirkt nur, solange keine Datenbank existiert |
 | `TZ` | `Europe/Berlin` | Zeitzone fuer `now.hour`/`now.date`/`now.time` im Template-Kontext |
 | `MCP_FAILURE_TTL_MS` | `30000` | Sperre nach fehlgeschlagenem MCP-Init (kein erneuter Versuch im Fenster) |
 | `ALEXA_SKILL_ID` | leer | erwartete Skill-ID; prüft den Header `X-Alexa-Skill-Id` der Lambda nur warnend (reine Log-Info, **keine** Sicherheitsgrenze) |
