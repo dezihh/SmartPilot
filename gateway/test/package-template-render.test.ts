@@ -1,0 +1,220 @@
+// Rendern der Fehler-/Grenzfaelle ausgelieferter Paket-Templates:
+// strompreis (CET/CEST + leerer Abruf), victoriametrics-telegraf (normal,
+// leer, partiell), autobahn (ok, null, leer, gemischt) und beispiel-http
+// (fehlendes pm2_5). Kein Netz: http() ist als Nunjucks-Funktion gestubbt
+// (gleiche Umgebung wie src/core/template.ts), Zeitstempel sind feste Fixtures.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import nunjucks from 'nunjucks';
+
+const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
+const SKIP_MANIFEST = (pkg: string): string | false => {
+  const file = resolve(ROOT, 'de', pkg, 'manifest.json');
+  return existsSync(file) ? false : `Paket ${pkg} fehlt unter ${ROOT} (PACKAGES_DIR setzen)`;
+};
+
+const env = new nunjucks.Environment(null, { autoescape: false });
+
+interface ManifestLike {
+  functions?: { name: string; template: string }[];
+}
+
+function templateOf(pkg: string, name: string): string {
+  const file = resolve(ROOT, 'de', pkg, 'manifest.json');
+  const raw = JSON.parse(readFileSync(file, 'utf8')) as ManifestLike;
+  const fn = raw.functions?.find((f) => f.name === name);
+  assert.ok(fn, `${pkg}: Funktion ${name} fehlt im Manifest`);
+  return fn.template;
+}
+
+function render(template: string, onHttp: (url: string) => unknown, args: Record<string, unknown> = {}): string {
+  const http = Object.assign((url: string): unknown => onHttp(url), { request: () => null });
+  return env
+    .renderString(template, {
+      http,
+      args,
+      now: { hour: 12, weekday: 'Mittwoch', date: '1.1.2026', time: '12:00' },
+    })
+    .trim();
+}
+
+// ---- strompreis ----
+
+function marketSlot(isoSeconds: number, marketprice: number): { start_timestamp: number; marketprice: number } {
+  return { start_timestamp: isoSeconds * 1000, marketprice };
+}
+
+test('strompreis: Sommerdatum (CEST, UTC+2) rechnet Slot-Zeiten lokal', { skip: SKIP_MANIFEST('strompreis') }, () => {
+  const tpl = templateOf('strompreis', '${cap}');
+  const fixture = {
+    data: [
+      marketSlot(1782900000, 105), // 10:00Z -> 12:00 CEST
+      marketSlot(1782903600, 55), // 11:00Z -> 13:00 CEST (min)
+      marketSlot(1782907200, 205), // 12:00Z -> 14:00 CEST (max)
+    ],
+  };
+  assert.equal(
+    render(tpl, () => fixture),
+    'Strompreis DE (aWATTar): aktuell 10,5 ct/kWh; günstigster Slot 13:00 Uhr mit 5,5 ct/kWh, teuerster Slot 14:00 Uhr mit 20,5 ct/kWh.',
+  );
+});
+
+test('strompreis: Winterdatum (CET, UTC+1) rechnet Slot-Zeiten lokal', { skip: SKIP_MANIFEST('strompreis') }, () => {
+  const tpl = templateOf('strompreis', '${cap}');
+  const fixture = {
+    data: [
+      marketSlot(1768471200, 85), // 10:00Z -> 11:00 CET
+      marketSlot(1768474800, 35), // 11:00Z -> 12:00 CET (min)
+      marketSlot(1768478400, 155), // 12:00Z -> 13:00 CET (max)
+    ],
+  };
+  assert.equal(
+    render(tpl, () => fixture),
+    'Strompreis DE (aWATTar): aktuell 8,5 ct/kWh; günstigster Slot 12:00 Uhr mit 3,5 ct/kWh, teuerster Slot 13:00 Uhr mit 15,5 ct/kWh.',
+  );
+});
+
+test('strompreis: leerer/fehlerhafter Abruf -> klare Meldung statt Exception', { skip: SKIP_MANIFEST('strompreis') }, () => {
+  const tpl = templateOf('strompreis', '${cap}');
+  const expected = 'Strompreis DE (aWATTar): der Preis ist gerade nicht abrufbar.';
+  for (const payload of [null, {}, { data: [] }, { data: [{}] }]) {
+    assert.equal(render(tpl, () => payload), expected, `payload=${JSON.stringify(payload)}`);
+  }
+});
+
+// ---- victoriametrics-telegraf ----
+
+function vmTemplate(): string {
+  return templateOf('victoriametrics-telegraf', '${cap}')
+    .replaceAll('${metrics_url}', 'http://vm:8428')
+    .replaceAll('${host}', 'hotel');
+}
+
+function vmMetric(value: string | null): unknown {
+  if (value === null) return { status: 'success', data: { result: [] } };
+  return { status: 'success', data: { result: [{ metric: {}, value: [0, value] }] } };
+}
+
+function vmHandler(values: { cpu?: string | null; ram?: string | null; disk?: string | null; up?: string | null }): (url: string) => unknown {
+  return (url) => {
+    if (url.includes('cpu_usage_user')) return values.cpu === undefined ? null : vmMetric(values.cpu);
+    if (url.includes('mem_used_percent')) return values.ram === undefined ? null : vmMetric(values.ram);
+    if (url.includes('disk_used_percent')) return values.disk === undefined ? null : vmMetric(values.disk);
+    if (url.includes('system_uptime')) return values.up === undefined ? null : vmMetric(values.up);
+    return null;
+  };
+}
+
+test('victoriametrics: alle Metriken vorhanden', { skip: SKIP_MANIFEST('victoriametrics-telegraf') }, () => {
+  const out = render(
+    vmTemplate(),
+    vmHandler({ cpu: '42.3', ram: '63.5', disk: '71.6', up: '216000' }),
+  );
+  assert.equal(out, '[VictoriaMetrics] hotel: CPU 42,3 %, RAM 63,5 %, Disk / 72 %, Uptime 2,5 Tage');
+});
+
+test('victoriametrics: leere/fehlerhafte Antworten -> keine Werte verfügbar', { skip: SKIP_MANIFEST('victoriametrics-telegraf') }, () => {
+  const tpl = vmTemplate();
+  const expected = '[VictoriaMetrics] hotel: keine Werte verfügbar.';
+  for (const handler of [() => null, () => ({ status: 'error', data: { result: [] } }), vmHandler({ cpu: null, ram: null, disk: null, up: null })]) {
+    assert.equal(render(tpl, handler), expected);
+  }
+});
+
+test('victoriametrics: partielle Antwort nennt nur vorhandene Werte', { skip: SKIP_MANIFEST('victoriametrics-telegraf') }, () => {
+  const out = render(vmTemplate(), vmHandler({ cpu: '42.3', ram: null, disk: null, up: '216000' }));
+  assert.equal(
+    out,
+    '[VictoriaMetrics] hotel: CPU 42,3 %, RAM nicht verfügbar, Disk / nicht verfügbar, Uptime 2,5 Tage',
+  );
+});
+
+// ---- autobahn ----
+
+const EMPTY_RW = { roadworks: [] };
+const EMPTY_W = { warning: [] };
+
+function autobahnHandler(overrides: Record<string, unknown> = {}): (url: string) => unknown {
+  return (url) => {
+    const road = /\/autobahn\/(A\d+)\//.exec(url)?.[1] ?? '';
+    const kind = url.endsWith('/roadworks') ? 'rw' : 'w';
+    const key = `${road}:${kind}`;
+    if (key in overrides) return overrides[key];
+    return kind === 'rw' ? EMPTY_RW : EMPTY_W;
+  };
+}
+
+const A1_ROADWORKS = {
+  roadworks: [
+    {
+      title: 'Sperrung A1',
+      subtitle: '',
+      future: false,
+      isBlocked: false,
+      coordinate: { lat: 53.5, long: 10.0 },
+    },
+  ],
+};
+
+test('autobahn: alle Abrufe ok mit Meldung', { skip: SKIP_MANIFEST('autobahn') }, () => {
+  const tpl = templateOf('autobahn', '${cap}');
+  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS }));
+  assert.equal(out, 'A1: Baustelle Sperrung A1');
+});
+
+test('autobahn: alle Abrufe leer -> frei', { skip: SKIP_MANIFEST('autobahn') }, () => {
+  const tpl = templateOf('autobahn', '${cap}');
+  assert.equal(
+    render(tpl, autobahnHandler()),
+    'Im Umland ist aktuell nichts gemeldet - alle Heimautobahnen frei.',
+  );
+});
+
+test('autobahn: fehlgeschlagene Abrufe (null) -> konnte nicht geprüft werden', { skip: SKIP_MANIFEST('autobahn') }, () => {
+  const tpl = templateOf('autobahn', '${cap}');
+  assert.equal(
+    render(tpl, () => null),
+    'Die Verkehrslage konnte für A1, A7, A20, A24, A25 nicht geprüft werden.',
+  );
+});
+
+test('autobahn: Teilerfolg mit Fehler -> Meldung plus nicht geprüft', { skip: SKIP_MANIFEST('autobahn') }, () => {
+  const tpl = templateOf('autobahn', '${cap}');
+  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS, 'A7:rw': null }));
+  assert.match(out, /A1: Baustelle Sperrung A1/);
+  assert.match(out, /Für A7 konnte die Verkehrslage nicht geprüft werden\./);
+  assert.equal(out.includes('frei'), false);
+});
+
+test('autobahn: args.road grenzt auch die Fehlermeldung ein', { skip: SKIP_MANIFEST('autobahn') }, () => {
+  const tpl = templateOf('autobahn', '${cap}');
+  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS, 'A7:rw': null }), { road: 'A7' });
+  assert.equal(out, 'Die Verkehrslage konnte für A7 nicht geprüft werden.');
+});
+
+// ---- beispiel-http ----
+
+test('beispiel-http: Luftqualitaet mit AQI und PM2,5', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
+  const tpl = templateOf('beispiel-http', '${cap}_luftqualitaet');
+  const out = render(tpl, () => ({ current: { european_aqi: 42, pm2_5: 12.3 } }));
+  assert.equal(out, 'Luftqualitaet (europaeischer AQI): 42; PM2,5: 12.3 µg/m³.');
+});
+
+test('beispiel-http: fehlendes pm2_5 erzeugt keine leere Einheit', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
+  const tpl = templateOf('beispiel-http', '${cap}_luftqualitaet');
+  for (const current of [{ european_aqi: 42 }, { european_aqi: 42, pm2_5: null }]) {
+    const out = render(tpl, () => ({ current }));
+    assert.equal(out, 'Luftqualitaet (europaeischer AQI): 42.');
+    assert.equal(out.includes('PM2,5'), false);
+    assert.equal(out.includes('µg/m³'), false);
+  }
+});
+
+test('beispiel-http: leerer/fehlerhafter Abruf -> Hinweis', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
+  const tpl = templateOf('beispiel-http', '${cap}_luftqualitaet');
+  for (const payload of [null, {}, { current: {} }]) {
+    assert.equal(render(tpl, () => payload), 'Die Luftqualitaet konnte ich gerade nicht ermitteln.');
+  }
+});
