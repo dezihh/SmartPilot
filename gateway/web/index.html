@@ -18,6 +18,7 @@
 <a data-tab="indexes">Index-Quellen</a>
           <a data-tab="mcp">Tool-Registry</a>
           <a data-tab="maintenance">Wartung und Pakete</a>
+          <a data-tab="capabilities">Fähigkeiten</a>
         <a data-tab="logs">Logs</a>
       </nav>
       <div class="sidebar-version" id="app-version"></div>
@@ -332,11 +333,14 @@
 
       <section id="tab-maintenance" class="tab">
         <div class="card">
-          <h2>Installationspakete</h2>
-          <div class="field-help">Installiere fertige Pakete aus der <a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener">Registry</a>. Klicke eine Kachel für Details, Konfiguration und Updates.</div>
+          <h2>Installationspakete und Vorlagen</h2>
+          <div class="field-help">Installiere fertige <strong>Treiber</strong> (verbinden SmartPilot mit einem System) und <strong>Vorlagen</strong> (Rezepte für Fähigkeiten) aus der <a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener">Registry</a>. Klicke eine Kachel für Details, Konfiguration und Updates. Fähigkeiten aus Vorlagen verwaltest du auf der Seite „Fähigkeiten“.</div>
           <div class="toolbar pkg-toolbar">
-            <input id="pkg-search" type="search" placeholder="Pakete durchsuchen …" aria-label="Pakete durchsuchen">
+            <input id="pkg-search" type="search" placeholder="Pakete und Vorlagen durchsuchen …" aria-label="Pakete und Vorlagen durchsuchen">
             <div class="pkg-toolbar-actions">
+              <button id="pkg-kind-all" class="chip pkg-filter-chip" type="button" data-pkg-kind="" aria-pressed="true" title="Alle Treiber und Vorlagen anzeigen">Alle</button>
+              <button id="pkg-kind-driver" class="chip pkg-filter-chip" type="button" data-pkg-kind="driver" aria-pressed="false" title="Nur Treiber anzeigen">Treiber</button>
+              <button id="pkg-kind-template" class="chip pkg-filter-chip" type="button" data-pkg-kind="template" aria-pressed="false" title="Nur Vorlagen anzeigen">Vorlagen</button>
               <button id="pkg-only-updates" class="chip pkg-filter-chip" type="button" aria-pressed="false" title="Nur Pakete mit verfügbarem Update anzeigen">Updates (0)</button>
               <button id="pkg-refresh" class="btn">Aktualisieren</button>
             </div>
@@ -377,6 +381,24 @@
           </details>
         </div>
       </section>
+
+      <section id="tab-capabilities" class="tab">
+        <div class="card">
+          <div class="toolbar">
+            <h2>Fähigkeiten</h2>
+            <button id="cap-new" class="btn primary">Neue Fähigkeit</button>
+          </div>
+          <div class="field-help">Eine Fähigkeit ist das, was SmartPilot tatsächlich tut — angelegt aus einer Vorlage der Seite „Wartung und Pakete“. Vorlagen-Updates ändern bestehende Fähigkeiten nicht.</div>
+          <div class="toolbar pkg-toolbar">
+            <input id="cap-search" type="search" placeholder="Fähigkeiten durchsuchen …" aria-label="Fähigkeiten durchsuchen">
+            <div class="pkg-toolbar-actions">
+              <button id="cap-refresh" class="btn">Aktualisieren</button>
+            </div>
+          </div>
+          <div id="cap-status" class="field-help"></div>
+          <div id="cap-grid" class="pkg-grid cap-grid"></div>
+        </div>
+      </section>
       <section id="tab-logs" class="tab">
         <div class="card">
           <div class="toolbar">
@@ -392,6 +414,13 @@
       </section>
     </main>
   </div>
+  <dialog id="cap-dialog" class="pkg-dialog" aria-labelledby="cap-dialog-title">
+    <div class="pkg-dialog-head">
+      <h3 id="cap-dialog-title"></h3>
+      <button id="cap-dialog-close" class="btn small" type="button">Schließen</button>
+    </div>
+    <div id="cap-dialog-body" class="pkg-dialog-body"></div>
+  </dialog>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -4,6 +4,11 @@ export const LOGO_MAX_LENGTH: number;
 export function tileStatusText(tile: Partial<PackageTile> | null | undefined): string;
 
 export type PackageState = 'update' | 'blocked' | 'current' | 'local' | 'unknown' | 'available';
+export type PackageKind = 'driver' | 'template';
+
+export const PACKAGE_KIND_LABELS: Record<PackageKind, string>;
+export function packageKindOf(raw: unknown): PackageKind;
+export function packageKindLabel(kind: unknown): string;
 
 export interface PackageTile {
   id: string;
@@ -11,6 +16,8 @@ export interface PackageTile {
   summary: string;
   version: string;
   registryVersion: string | null;
+  kind: PackageKind;
+  kindLabel: string;
   category: string | null;
   logo: string | null;
   initial: string;
@@ -81,7 +88,9 @@ export function derivePackageTiles(input?: {
   registryError?: string | null;
   gatewayVersion?: string;
 }): PackagesView;
-export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean }): PackageTile[];
+export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean; kind?: string }): PackageTile[];
+export function paramForm(manifest: { params?: unknown[] }, current?: Record<string, string>): string;
+export function guideHtml(guide: unknown, opts?: { open?: boolean }): string;
 export function dependentLines(info?: {
   stops?: { kind?: string; name?: string }[];
   shared?: { kind?: string; name?: string; packages?: string[] }[];
@@ -104,3 +113,130 @@ export function restartHint(required: unknown, npmServers?: unknown): string;
 export function diffPreview(diff: unknown): UpdatePreview;
 export function installPreview(input: unknown): UpdatePreview;
 export function updatePreview(payload: unknown): UpdatePreview;
+
+export type RuleMode = 'deterministic' | 'llm' | 'hybrid';
+
+export interface PackageRules {
+  write: boolean;
+  confirm: boolean;
+  ssml: boolean;
+  askWhenUnsure: boolean;
+  index: boolean;
+  internet: boolean;
+  shell: boolean;
+  modes: RuleMode[];
+}
+
+export interface RuleSwitchControl {
+  key: 'write' | 'confirm' | 'ssml' | 'askWhenUnsure' | 'index' | 'internet' | 'shell';
+  label: string;
+  help: string;
+  risky: boolean;
+  checked: boolean;
+  locked: boolean;
+  lockReason: string | null;
+}
+
+export interface RuleModeControl {
+  mode: RuleMode;
+  label: string;
+  checked: boolean;
+  locked: boolean;
+  lockReason: string | null;
+}
+
+export interface RuleControlsView {
+  template: PackageRules;
+  current: PackageRules;
+  switches: RuleSwitchControl[];
+  modes: RuleModeControl[];
+}
+
+export const RULE_MODES: RuleMode[];
+export const MODE_LABELS: Record<RuleMode, string>;
+export const DEFAULT_RULES: PackageRules;
+export const RULE_DEFS: { key: string; label: string; help: string; risky?: boolean }[];
+export function normalizeRuleInput(raw: unknown, base?: unknown): PackageRules;
+export function ruleControls(templateRaw?: unknown, currentRaw?: unknown): RuleControlsView;
+export function clampRulesToTemplate(templateRaw: unknown, selectionRaw: unknown): PackageRules;
+export function rulesSelectionError(templateRaw: unknown, selectionRaw: unknown): string | null;
+export function ruleSummary(rulesRaw?: unknown): string[];
+
+export interface CapabilityTile {
+  id: string;
+  title: string;
+  initial: string;
+  templateId: string | null;
+  templateTitle: string;
+  enabled: boolean;
+  statusText: string;
+  attention: boolean;
+  attentionLabel: string;
+  deviation: string | null;
+  hints: string[];
+  rules: PackageRules | null;
+  version: string;
+  installedAt: string | null;
+  items: { kind: string; name: string; hash?: string }[];
+}
+
+export interface NameMatch {
+  kind?: string;
+  value?: string;
+  existingKind?: string;
+  existingValue?: string;
+  existingId?: string;
+  score?: number;
+}
+
+export function describeNameMatch(match?: NameMatch | null): string;
+export function similarHints(similar: unknown): string[];
+export function deriveCapabilityTiles(input?: { capabilities?: Record<string, unknown>[] } | Record<string, unknown>[]): CapabilityTile[];
+export function filterCapabilities(tiles: CapabilityTile[] | null | undefined, opts?: { query?: string }): CapabilityTile[];
+
+export interface CapabilityPreviewModel {
+  ok: boolean;
+  errors: string[];
+  title: string | null;
+  slug: string | null;
+  functions: string[];
+  actions: { name: string; mode: string; modeLabel: string; triggers: string[] }[];
+  httpConnections: string[];
+  indexes: string[];
+  rules: PackageRules | null;
+  similar: string[];
+  needsConfirm: boolean;
+  dangerous: boolean;
+  dangerousItems: string[];
+  infoItems: string[];
+}
+
+export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
+export function previewCreateLines(model: Partial<CapabilityPreviewModel> | null | undefined): string[];
+export function confirmSimilarSatisfied(required: unknown, checked: unknown): boolean;
+export function buildCapabilityCreateBody(opts?: {
+  templateId?: unknown;
+  title?: unknown;
+  params?: Record<string, unknown>;
+  rules?: Partial<PackageRules>;
+  confirmSimilar?: unknown;
+}): Record<string, unknown>;
+export function buildCapabilityPatchBody(opts?: {
+  title?: unknown;
+  params?: Record<string, unknown>;
+  rules?: Partial<PackageRules>;
+  confirmSimilar?: unknown;
+  expectedManifestHash?: unknown;
+  dangerousAck?: unknown;
+}): Record<string, unknown>;
+
+export interface CapabilityEffectGroups {
+  warn: string[];
+  stays: string[];
+  hint: string[];
+}
+
+export function capabilityEffectLines(source: {
+  capabilities?: unknown;
+  effects?: { capabilities?: unknown } | null;
+} | null | undefined): CapabilityEffectGroups;

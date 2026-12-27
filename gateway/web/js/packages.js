@@ -1,20 +1,27 @@
 import { API, $, api, esc, cmpVersion } from './lib.js';
 import {
   buildInstallBody,
+  capabilityEffectLines,
   dangerAckRequired,
   dangerAckSatisfied,
   dependentLines,
   derivePackageTiles,
   filterPackageTiles,
+  guideHtml,
   newDangerItems,
+  packageKindOf,
+  paramForm,
   restartHint,
+  ruleSummary,
   tileStatusText,
   updateNotice,
   updatePreview,
 } from './packages-view.js';
+import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
+import { openCapabilityCreate } from './capabilities.js';
 import { state } from './state.js';
 
-export { cmpVersion };
+export { cmpVersion, paramForm, guideHtml };
 
 let testPackageHandler = () => {};
 let bootstrapRefreshHandler = async () => {};
@@ -31,15 +38,16 @@ let pkgState = {
   language: 'de',
   query: '',
   onlyUpdates: false,
+  kind: '',
   view: null,
   dialog: null,
 };
 
-const CATEGORY_LABELS = { driver: 'Treiber', function: 'Funktion', mixed: 'Gemischt' };
-function categoryChip(category) {
-  if (!category) return '';
-  const label = CATEGORY_LABELS[category] ?? category;
-  return `<span class="chip cat-${esc(category)}">${esc(label)}</span>`;
+// Art-Chip: trennt Treiber und Vorlagen, unabhaengig von der Kategorie.
+function kindChip(kind) {
+  const k = packageKindOf(kind);
+  const label = k === 'template' ? 'Vorlage' : 'Treiber';
+  return `<span class="chip kind-${esc(k)}">${esc(label)}</span>`;
 }
 
 const KIND_LABELS = {
@@ -72,29 +80,6 @@ export function diffValue(from, to) {
   return `<details><summary>${short(a)} → ${short(b)} (${a.length}/${b.length} Zeichen)</summary><pre class="pkg-docs">alt:  ${esc(a)}\n\nneu:  ${esc(b)}</pre></details>`;
 }
 
-// Ein Parameter = eine Grid-Zelle. Label, Eingabe und Hilfe muessen zusammen
-// bleiben, sonst legt das Formular-Grid sie als eigene Zellen nebeneinander
-// und die Hilfe steht beim falschen Feld. Lange Hilfetexte liegen wie in den
-// Einstellungen hinter einem "?"-Button (globaler Overlay-Handler in app.js).
-export function paramForm(manifest, current = {}) {
-  return (manifest.params ?? []).map((p) => {
-    const isSet = current[p.key] != null && current[p.key] !== '';
-    const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : 'text';
-    const placeholder = p.placeholder ?? p.default ?? '';
-    const required = p.required && !(type === 'password' && isSet) ? ' *' : '';
-    const help = p.help
-      ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="Hilfe zu ${esc(p.label)}">?</button>`
-      : '';
-    const head = `<div class="field-head"><label for="param-${esc(p.key)}">${esc(p.label)}${required}</label>${help}</div>`;
-    if (type === 'password') {
-      const ph = isSet ? '(gesetzt – leer lassen zum Behalten)' : placeholder;
-      return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
-    }
-    const val = isSet ? current[p.key] : (p.default ?? '');
-    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}"></div>`;
-  }).join('');
-}
-
 // ---- Kachelansicht ----
 
 function tileLogoHtml(tile) {
@@ -114,7 +99,7 @@ function tileHtml(tile) {
   return `<button type="button" class="pkg-tile${disabledClass}" data-pkg-open="${esc(tile.id)}" data-pkg-installed="${tile.installed ? '1' : '0'}" aria-label="${esc(`${tile.name} (v${tile.version}) — ${tileStatusText(tile)}`)}">
     ${tileLogoHtml(tile)}
     <span class="pkg-tile-body">
-      <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.name)}</strong> <span class="pkg-version">v${esc(tile.version)}</span>${categoryChip(tile.category)}</span>
+      <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.name)}</strong> <span class="pkg-version">v${esc(tile.version)}</span>${kindChip(tile.kind)}</span>
       <span class="pkg-tile-summary">${esc(tile.summary)}</span>
       <span class="pkg-tile-meta"><span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</span>
     </span>
@@ -156,19 +141,23 @@ function renderPackages() {
     filterBtn.textContent = `Updates (${view.updateCount})`;
     filterBtn.setAttribute('aria-pressed', String(pkgState.onlyUpdates));
   }
+  for (const btn of document.querySelectorAll?.('[data-pkg-kind]') ?? []) {
+    const kind = btn.dataset.pkgKind ?? '';
+    btn.setAttribute('aria-pressed', String((pkgState.kind || '') === kind));
+  }
   const status = $('pkg-registry-status');
   if (status) {
     status.textContent = view.registryError
       ? `Registry nicht erreichbar: ${view.registryError} — Update-Status unbekannt.`
       : '';
   }
-  const opts = { query: pkgState.query, onlyUpdates: pkgState.onlyUpdates };
+  const opts = { query: pkgState.query, onlyUpdates: pkgState.onlyUpdates, kind: pkgState.kind };
   const installed = filterPackageTiles(view.installed, opts);
   const available = filterPackageTiles(view.available, opts);
   renderGrid(
     $('pkg-installed'),
     installed,
-    view.installed.length ? 'Keine installierten Pakete für Suche/Filter.' : 'Noch keine Pakete installiert.',
+    view.installed.length ? 'Keine installierten Pakete oder Vorlagen für Suche/Filter.' : 'Noch keine Pakete oder Vorlagen installiert.',
   );
   renderGrid(
     $('pkg-available'),
@@ -176,8 +165,8 @@ function renderPackages() {
     view.registryError
       ? 'Registry nicht erreichbar — „Aktualisieren“ versucht es erneut.'
       : view.available.length
-        ? 'Keine verfügbaren Pakete für Suche/Filter.'
-        : 'Keine Pakete in der Registry.',
+        ? 'Keine verfügbaren Pakete oder Vorlagen für Suche/Filter.'
+        : 'Keine Pakete oder Vorlagen in der Registry.',
   );
 }
 
@@ -206,28 +195,15 @@ export async function loadMaintenance(force = false) {
 
 // ---- Detail-Dialog ----
 
+const PKG_DIALOG = { dialog: 'pkg-dialog', title: 'pkg-dialog-title', body: 'pkg-dialog-body' };
+
 function showDialog(titleText, bodyHtml) {
-  const dialog = $('pkg-dialog');
-  const title = $('pkg-dialog-title');
-  const body = $('pkg-dialog-body');
-  if (!dialog || !title || !body) return;
-  title.textContent = titleText;
-  body.innerHTML = bodyHtml;
-  if (typeof dialog.showModal === 'function') {
-    if (!dialog.open) dialog.showModal();
-  } else {
-    dialog.setAttribute('open', '');
-  }
+  openNativeDialog(PKG_DIALOG, titleText, bodyHtml);
 }
 
 function closeDialog() {
-  const dialog = $('pkg-dialog');
-  const body = $('pkg-dialog-body');
   pkgState.dialog = null;
-  if (!dialog) return;
-  if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-  else dialog.removeAttribute('open');
-  if (body) body.innerHTML = '';
+  closeNativeDialog(PKG_DIALOG);
 }
 
 function collectParams(root) {
@@ -273,12 +249,40 @@ function docsHtml(m) {
   return out.join('');
 }
 
-// Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
-// HTML-maskiert, damit Manifest-Texte kein Markup ausfuehren koennen.
-export function guideHtml(guide) {
-  const text = typeof guide === 'string' ? guide.trim() : '';
-  if (!text) return '';
-  return `<details class="pkg-guide"><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
+function effectListHtml(title, lines) {
+  if (!lines?.length) return '';
+  return `<h4>${esc(title)}</h4><ul class="pkg-items-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+}
+
+// Auswirkungen auf Faehigkeiten (warnen / bleibt nutzbar / Hinweis).
+function capabilityEffectsHtml(source) {
+  const groups = capabilityEffectLines(source);
+  return [
+    effectListHtml('Achtung — betroffene Fähigkeiten', groups.warn),
+    effectListHtml('Bleibt nutzbar', groups.stays),
+    effectListHtml('Hinweis zu Fähigkeiten', groups.hint),
+  ].join('');
+}
+
+function rulesLinesHtml(rules, heading) {
+  if (!rules) return '';
+  const lines = ruleSummary(rules);
+  return `<h4>${esc(heading)}</h4><ul class="pkg-items-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+}
+
+// Regeln des gespeicherten Manifests (Vorlagen-Vorgabe / Faehigkeits-Rahmen).
+function manifestRulesOf(source) {
+  if (source?.manifestRules && typeof source.manifestRules === 'object') return source.manifestRules;
+  if (source?.rules && typeof source.rules === 'object') return source.rules;
+  if (typeof source?.rules === 'string' && source.rules.trim()) {
+    try {
+      const parsed = JSON.parse(source.rules);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function dependentsHtml(info) {
@@ -337,9 +341,14 @@ function renderAvailableDialog(id, preview, offlineManifest) {
       }).join('')}</ul>
     </div>` : '';
   const params = m.params ?? [];
+  const isTemplate = packageKindOf(m.kind ?? tile?.kind) === 'template';
+  const templateHint = isTemplate
+    ? '<p class="field-help">Eine Vorlage legt noch nichts Funktionierendes an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus.</p>'
+    : '';
   const html = `
-    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${categoryChip(m.category)}<span class="pkg-state">${esc(blocked ? tileStatusText(tile) : 'verfügbar')}</span></div>
+    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${kindChip(m.kind ?? tile?.kind)}<span class="pkg-state">${esc(blocked ? tileStatusText(tile) : 'verfügbar')}</span></div>
     <p>${esc(m.description ?? m.summary ?? '')}</p>
+    ${templateHint}
     ${metaHtml(m)}
     ${m.requires ? `<p class="field-help"><strong>Benötigt:</strong> ${esc(m.requires)}</p>` : ''}
     <p class="field-help">Sicherheit: ${esc(securityText)}</p>
@@ -348,6 +357,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     ${collisionsHtml}
     ${readmeLinkHtml(id)}
     ${guideHtml(m.guide)}
+    ${isTemplate ? rulesLinesHtml(manifestRulesOf(m), 'Regeln der Vorlage (Vorgabe)') : ''}
     <h4>Enthält</h4>
     ${itemsListHtml(preview.items ?? [])}
     ${docsHtml(m)}
@@ -455,20 +465,29 @@ async function loadDiffSection(container, ctx) {
   const linesHtml = preview.lines.length
     ? `<ul class="pkg-preview-lines">${preview.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
     : '<div class="field-help">Keine inhaltlichen Änderungen — bereits auf Registry-Stand.</div>';
+  const isTemplate = packageKindOf(tile.kind ?? m.kind) === 'template';
+  const templateHint = isTemplate && mode === 'update'
+    ? '<p class="field-help">Vorlage aktualisieren ändert nur die Vorlage. Bestehende Fähigkeiten bleiben unverändert; die neue Vorlage wirkt erst bei neu angelegten Fähigkeiten.</p>'
+    : '';
+  const capabilityEffects = capabilityEffectsHtml(diff);
   container.innerHTML = `
-    <h4>${mode === 'update' ? `Update auf v${esc(target)} — Vorschau` : 'Neu installieren — Vorschau'}</h4>
+    <h4>${mode === 'update' ? `${isTemplate ? 'Vorlagen-Update' : 'Update'} auf v${esc(target)} — Vorschau` : 'Neu installieren — Vorschau'}</h4>
     <div class="diff-block">
       <h4>Änderungen${mode === 'update' ? `: v${esc(tile.version)} → v${esc(target)}` : ''} <span class="chip update">${preview.lines.length}</span></h4>
+      ${templateHint}
       ${linesHtml}
       ${preview.summary ? `<p class="field-help">${esc(preview.summary)}</p>` : ''}
       ${diffFieldDetailsHtml(diff)}
       ${preview.restartHint ? `<div class="error-text pkg-danger">⚠️ ${esc(preview.restartHint)}</div>` : ''}
     </div>
+    ${capabilityEffects ? `<div class="diff-block">${capabilityEffects}</div>` : ''}
     ${conflictHtml}
     ${dangerHtml}
     ${required ? `<label class="pkg-check"><input id="pkg-diff-ack" type="checkbox"> Ich habe die Gefahrenhinweise gelesen und bestätige die ${mode === 'update' ? 'Aktualisierung' : 'Neuinstallation'} ausdrücklich.</label>` : ''}
     <div class="pkg-dialog-actions">
-      <button id="pkg-diff-go" class="btn primary" type="button">${mode === 'update' ? `Update auf v${esc(target)} ausführen` : 'Neu installieren'}</button>
+      <button id="pkg-diff-go" class="btn primary" type="button">${mode === 'update'
+        ? (isTemplate ? `Vorlage auf v${esc(target)} aktualisieren` : `Update auf v${esc(target)} ausführen`)
+        : 'Neu installieren'}</button>
     </div>
     <div id="pkg-diff-status" class="field-help"></div>`;
   const ack = container.querySelector('#pkg-diff-ack');
@@ -523,14 +542,20 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   const description = m.description || tile.summary || '';
   const params = cfg?.params ?? m.params ?? [];
   const hasParams = params.length > 0;
+  const isTemplate = packageKindOf(tile.kind ?? row?.kind) === 'template';
+  const configHeading = isTemplate ? 'Parameter der Vorlage' : 'Konfiguration';
+  const configHelp = isTemplate
+    ? 'Neue Fähigkeiten übernehmen diese Werte, solange du sie beim Anlegen nicht änderst. Sie gelten nur für die Vorlage, nicht rückwirkend für bestehende Fähigkeiten.'
+    : '';
   const configHtml = cfg ? `
     <div class="pkg-dialog-section">
-      <h4>Konfiguration</h4>
+      <h4>${esc(configHeading)}</h4>
+      ${configHelp ? `<p class="field-help">${esc(configHelp)}</p>` : ''}
       <p class="field-help">${esc(id)} · Quelle: ${esc(cfg.source ?? row?.source ?? tile.source ?? '')}${cfg.manifestSource === 'registry' ? ' · Manifest aus der Registry geladen (kein lokales)' : ''}</p>
       ${cfg.dangerous ? '<div class="error-text pkg-danger">⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.</div>' : ''}
-      ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : '<p class="field-help">Dieses Paket hat keine konfigurierbaren Parameter.</p>'}
+      ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : `<p class="field-help">${isTemplate ? 'Diese Vorlage hat keine einstellbaren Werte.' : 'Dieses Paket hat keine konfigurierbaren Parameter.'}</p>`}
       ${cfg.dangerous ? '<label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> Gefährliche Änderung ausdrücklich bestätigen</label>' : ''}
-      <div class="pkg-dialog-actions">${hasParams ? '<button id="pkg-config-save" class="btn primary" type="button">Konfiguration speichern</button>' : ''}</div>
+      <div class="pkg-dialog-actions">${hasParams ? `<button id="pkg-config-save" class="btn primary" type="button">${isTemplate ? 'Vorlagen-Werte speichern' : 'Konfiguration speichern'}</button>` : ''}</div>
       <div id="pkg-config-status" class="field-help"></div>
     </div>` : `
     <div class="pkg-dialog-section">
@@ -540,17 +565,25 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   const testHtml = hasServer
     ? '<button id="pkg-dialog-test" class="btn" type="button" title="MCP-Verbindung des Pakets prüfen">Testen</button>'
     : '';
-  const testHintHtml = hasServer
+  const testHintHtml = hasServer || isTemplate
     ? ''
     : '<p class="field-help">Kein MCP-Server im Paket — Funktionen im Tab „Funktionen“ (Vorschau), Vorgänge im „Monitor“ prüfen.</p>';
   const canReinstall = !tile.updateAvailable && tile.state !== 'blocked';
   const reinstallHtml = canReinstall ? '<button id="pkg-dialog-reinstall" class="btn" type="button">Neu installieren</button>' : '';
+  const createCapHtml = isTemplate
+    ? '<button id="pkg-dialog-create-cap" class="btn primary" type="button">Fähigkeit erstellen</button>'
+    : '';
+  const templateHint = isTemplate
+    ? '<p class="field-help">Eine Vorlage legt nichts Funktionierendes an. Mit „Fähigkeit erstellen“ entsteht daraus eine Fähigkeit in der Anwender-Sicht.</p>'
+    : '';
+  const rulesHtml = isTemplate ? rulesLinesHtml(manifestRulesOf(cfg), 'Regeln der Vorlage (Vorgabe)') : '';
   const updateSection = tile.state === 'update'
-    ? '<div id="pkg-update-section" class="pkg-dialog-section"><h4>Update</h4><div class="field-help">Lade Update-Vorschau …</div></div>'
+    ? `<div id="pkg-update-section" class="pkg-dialog-section"><h4>${isTemplate ? 'Vorlage aktualisieren' : 'Update'}</h4><div class="field-help">Lade Update-Vorschau …</div></div>`
     : '';
   const html = `
-    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(tile.version)}</span>${categoryChip(tile.category)}<span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</div>
+    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(tile.version)}</span>${kindChip(tile.kind)}<span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</div>
     <p>${esc(description)}</p>
+    ${templateHint}
     ${tile.summary && description !== tile.summary ? `<p class="field-help">${esc(tile.summary)}</p>` : ''}
     ${metaHtml(m)}
     ${m.requires ? `<p class="field-help"><strong>Benötigt:</strong> ${esc(m.requires)}</p>` : ''}
@@ -559,9 +592,11 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${blockedHtml}
     ${readmeLinkHtml(id)}
     ${guideHtml(cfg?.guide ?? m.guide)}
-    <div class="pkg-dialog-actions">${testHtml}${reinstallHtml}<button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
+    ${rulesHtml}
+    <div class="pkg-dialog-actions">${createCapHtml}${testHtml}${reinstallHtml}<button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
     ${testHintHtml}
     <div id="pkg-toggle-section" class="hidden"></div>
+    <div id="pkg-remove-section" class="hidden"></div>
     <h4>Enthält</h4>
     ${itemsListHtml(items)}
     ${docsHtml(m)}
@@ -569,6 +604,12 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${updateSection}
     ${canReinstall ? '<div id="pkg-reinstall-section" class="pkg-dialog-section hidden"></div>' : ''}`;
   showDialog(tile.name, html);
+
+  const createCapBtn = body.querySelector('#pkg-dialog-create-cap');
+  if (createCapBtn) createCapBtn.onclick = () => {
+    closeDialog();
+    openCapabilityCreate(id);
+  };
 
   const testBtn = body.querySelector('#pkg-dialog-test');
   if (testBtn) testBtn.onclick = () => testPackageHandler(id);
@@ -601,8 +642,11 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     }
     section.innerHTML = `
       <div class="pkg-dialog-section pkg-toggle-warning">
-        <h4>Paket deaktivieren</h4>
-        <p class="field-help">Deaktivieren ist weich: Die Konfiguration bleibt erhalten und lässt sich mit einem Klick wieder aktivieren. Solange das Paket deaktiviert ist, stehen seine Tools, Funktionen, Vorgänge und Indizes dem Agenten nicht zur Verfügung; ein deaktivierter Trigger fällt gegebenenfalls an den Agenten durch. Entfernen löscht die Konfiguration dagegen endgültig (Backup-Rückweg).</p>
+        <h4>${isTemplate ? 'Vorlage deaktivieren' : 'Paket deaktivieren'}</h4>
+        <p class="field-help">${isTemplate
+          ? 'Deaktivieren ist weich: Die Vorlage bleibt installiert und lässt sich mit einem Klick wieder aktivieren. Bestehende Fähigkeiten bleiben nutzbar, weil sie ihren gespeicherten Stand verwenden.'
+          : 'Deaktivieren ist weich: Die Konfiguration bleibt erhalten und lässt sich mit einem Klick wieder aktivieren. Solange das Paket deaktiviert ist, stehen seine Tools, Funktionen, Vorgänge und Indizes dem Agenten nicht zur Verfügung; ein deaktivierter Trigger fällt gegebenenfalls an den Agenten durch. Entfernen löscht die Konfiguration dagegen endgültig (Backup-Rückweg).'}</p>
+        ${capabilityEffectsHtml(info)}
         ${dependentsHtml(info)}
         <label class="pkg-check"><input id="pkg-toggle-ack" type="checkbox"> Ich habe die Hinweise gelesen und will das Paket deaktivieren.</label>
         <div class="pkg-dialog-actions"><button id="pkg-toggle-go" class="btn danger" type="button" disabled>Deaktivieren bestätigen</button></div>
@@ -633,16 +677,52 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
 
   const removeBtn = body.querySelector('#pkg-dialog-remove');
   if (removeBtn) removeBtn.onclick = async () => {
-    if (!confirm(`Paket "${id}" entfernen? Nur unveränderte Zeilen werden gelöscht.`)) return;
+    const section = body.querySelector('#pkg-remove-section');
+    if (!section) return;
+    section.classList.remove('hidden');
+    section.innerHTML = '<div class="field-help">Lade Auswirkungen …</div>';
+    let info;
     try {
-      const r = await api(`/packages/${encodeURIComponent(id)}/uninstall`, { method: 'POST' });
-      const parts = [];
-      if (r.report?.removed?.length) parts.push('Entfernt: ' + r.report.removed.join(', '));
-      if (r.report?.kept?.length) parts.push('Behalten: ' + r.report.kept.join(', '));
-      alert(parts.join('\n') || 'Entfernt.');
-      closeDialog();
-      await refreshAfterChange();
-    } catch (e) { alert(e.message); }
+      info = await api(`/packages/${encodeURIComponent(id)}/dependents`);
+    } catch (e) {
+      info = null;
+      section.innerHTML = `<div class="error-text">Auswirkungen nicht ladbar: ${esc(e.message)}</div>`;
+      return;
+    }
+    section.innerHTML = `
+      <div class="pkg-dialog-section pkg-toggle-warning">
+        <h4>${isTemplate ? 'Vorlage entfernen' : 'Paket entfernen'}</h4>
+        <p class="field-help">Entfernen ist endgültig (Rückweg: Sicherung). Nur unveränderte Elemente werden gelöscht; lokal geänderte Elemente bleiben erhalten und werden danach gemeldet.${isTemplate ? ' Bestehende Fähigkeiten bleiben nutzbar, weil sie ihren gespeicherten Stand verwenden.' : ''}</p>
+        ${capabilityEffectsHtml(info)}
+        ${dependentsHtml(info)}
+        <label class="pkg-check"><input id="pkg-remove-ack" type="checkbox"> Ich habe die Hinweise gelesen und will ${isTemplate ? 'die Vorlage' : 'das Paket'} wirklich entfernen.</label>
+        <div class="pkg-dialog-actions"><button id="pkg-remove-go" class="btn danger" type="button" disabled>Entfernen bestätigen</button></div>
+        <div id="pkg-remove-status" class="field-help"></div>
+      </div>`;
+    const ack = section.querySelector('#pkg-remove-ack');
+    const go = section.querySelector('#pkg-remove-go');
+    const sync = () => { if (go) go.disabled = !(ack && ack.checked === true); };
+    ack?.addEventListener('change', sync);
+    sync();
+    if (go) go.onclick = async () => {
+      if (!(ack && ack.checked === true)) return;
+      const status = section.querySelector('#pkg-remove-status');
+      go.disabled = true;
+      try {
+        const r = await api(`/packages/${encodeURIComponent(id)}/uninstall`, { method: 'POST' });
+        const parts = [];
+        if (r.report?.removed?.length) parts.push('Entfernt: ' + r.report.removed.join(', '));
+        if (r.report?.kept?.length) parts.push('Behalten (lokal geändert): ' + r.report.kept.join(', '));
+        alert(parts.join('\n') || 'Entfernt.');
+        closeDialog();
+        await refreshAfterChange();
+      } catch (e) {
+        go.disabled = false;
+        sync();
+        if (status) status.textContent = e.message;
+        else alert(e.message);
+      }
+    };
   };
 
   const cfgSave = body.querySelector('#pkg-config-save');
@@ -710,6 +790,12 @@ const searchInput = $('pkg-search');
 if (searchInput) searchInput.oninput = () => { pkgState.query = searchInput.value ?? ''; renderPackages(); };
 const updateFilter = $('pkg-only-updates');
 if (updateFilter) updateFilter.onclick = () => { pkgState.onlyUpdates = !pkgState.onlyUpdates; renderPackages(); };
+for (const btn of document.querySelectorAll?.('[data-pkg-kind]') ?? []) {
+  btn.onclick = () => {
+    pkgState.kind = btn.dataset.pkgKind ?? '';
+    renderPackages();
+  };
+}
 const dialogClose = $('pkg-dialog-close');
 if (dialogClose) dialogClose.onclick = closeDialog;
 const dialogEl = $('pkg-dialog');

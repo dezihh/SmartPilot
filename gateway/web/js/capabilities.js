@@ -1,0 +1,537 @@
+// Faehigkeiten-Seite (Anwender-Sicht): anlegen aus einer installierten Vorlage,
+// bearbeiten, deaktivieren/aktivieren, "erledigt" bestaetigen und entfernen.
+import { $, api, esc } from './lib.js';
+import {
+  DEFAULT_RULES,
+  buildCapabilityCreateBody,
+  buildCapabilityPatchBody,
+  capabilityPreviewModel,
+  clampRulesToTemplate,
+  confirmSimilarSatisfied,
+  deriveCapabilityTiles,
+  filterCapabilities,
+  guideHtml,
+  paramForm,
+  previewCreateLines,
+  ruleControls,
+  ruleSummary,
+  rulesSelectionError,
+  similarHints,
+} from './packages-view.js';
+import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
+
+const CAP_DIALOG = { dialog: 'cap-dialog', title: 'cap-dialog-title', body: 'cap-dialog-body' };
+
+let capState = {
+  capabilities: [],
+  templates: [],
+  error: null,
+  query: '',
+  dialog: null,
+};
+
+function showCapDialog(titleText, bodyHtml) {
+  openNativeDialog(CAP_DIALOG, titleText, bodyHtml);
+}
+
+function closeCapDialog() {
+  capState.dialog = null;
+  closeNativeDialog(CAP_DIALOG);
+}
+
+// ---- Laden und Kacheln ----
+
+export async function loadCapabilities(force = false) {
+  try {
+    const data = await api('/capabilities');
+    capState.capabilities = Array.isArray(data.capabilities) ? data.capabilities : [];
+    const pk = await api(`/packages?kind=template${force ? '&force=1' : ''}`);
+    capState.templates = Array.isArray(pk.installed) ? pk.installed.filter((p) => p.kind === 'template') : [];
+    capState.error = null;
+  } catch (e) {
+    capState.error = e.message;
+  }
+  renderCapabilities();
+}
+
+function capabilityTileHtml(tile) {
+  const attention = tile.attention
+    ? `<span class="chip attention">${esc(tile.attentionLabel)}</span>`
+    : '';
+  const deviation = tile.deviation
+    ? `<span class="chip update">${esc(tile.deviation)}</span>`
+    : '';
+  const hintLines = tile.hints.length
+    ? tile.hints.map((h) => `<span class="cap-tile-hint">${esc(h)}</span>`).join('')
+    : '';
+  const stateClass = tile.enabled ? '' : ' pkg-tile-disabled';
+  return `<button type="button" class="pkg-tile${stateClass}" data-cap-open="${esc(tile.id)}" aria-label="${esc(`${tile.title} — ${tile.statusText}`)}">
+    <span class="pkg-logo pkg-logo-fallback" aria-hidden="true">${esc(tile.initial)}</span>
+    <span class="pkg-tile-body">
+      <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.title)}</strong>${attention}${deviation}</span>
+      <span class="pkg-tile-summary">Vorlage: ${esc(tile.templateTitle)}</span>
+      <span class="pkg-tile-meta"><span class="pkg-state${tile.enabled ? '' : ' pkg-state-disabled'}">${esc(tile.statusText)}</span></span>
+      ${hintLines}
+    </span>
+  </button>`;
+}
+
+function renderCapabilities() {
+  const grid = $('cap-grid');
+  const status = $('cap-status');
+  if (!grid) return;
+  if (status) status.textContent = capState.error ? `Fähigkeiten nicht ladbar: ${capState.error}` : '';
+  const tiles = deriveCapabilityTiles({ capabilities: capState.capabilities });
+  const shown = filterCapabilities(tiles, { query: capState.query });
+  if (!tiles.length) {
+    const base = 'Noch keine Fähigkeiten angelegt. Eine Fähigkeit entsteht aus einer Vorlage — lade eine Vorlage auf der Seite „Wartung und Pakete“ und erstelle hier daraus eine Fähigkeit.';
+    const extra = capState.templates.length === 0
+      ? ' Es ist noch keine Vorlage installiert.'
+      : '';
+    grid.innerHTML = `<div class="pkg-empty">${esc(base + extra)}</div>`;
+    return;
+  }
+  if (!shown.length) {
+    grid.innerHTML = '<div class="pkg-empty">Keine Fähigkeiten für die Suche gefunden.</div>';
+    return;
+  }
+  grid.innerHTML = shown.map(capabilityTileHtml).join('');
+  for (const btn of grid.querySelectorAll('[data-cap-open]')) {
+    btn.addEventListener('click', () => openCapabilityDialog(btn.dataset.capOpen));
+  }
+}
+
+function toPackagesTab() {
+  closeCapDialog();
+  const link = typeof document !== 'undefined' ? document.querySelector?.('.sidebar nav a[data-tab="maintenance"]') : null;
+  if (link && typeof link.click === 'function') link.click();
+}
+
+// ---- Regeln-Formular ----
+
+function switchControlHtml(control) {
+  const lockedAttr = control.locked ? ' disabled' : '';
+  const checkedAttr = control.checked ? ' checked' : '';
+  const lock = control.lockReason ? ` (gesperrt: ${control.lockReason})` : '';
+  return `<div class="cap-rule">
+    <label class="pkg-check"><input type="checkbox" data-rule="${esc(control.key)}"${checkedAttr}${lockedAttr}> ${esc(control.label)}</label>
+    <span class="field-help">${esc(`${control.help}${lock}`)}</span>
+  </div>`;
+}
+
+function modeControlHtml(control) {
+  const lockedAttr = control.locked ? ' disabled' : '';
+  const checkedAttr = control.checked ? ' checked' : '';
+  const lock = control.lockReason ? ` (${control.lockReason})` : '';
+  return `<label class="pkg-check"><input type="checkbox" data-rule-mode="${esc(control.mode)}"${checkedAttr}${lockedAttr}> ${esc(control.label)}${esc(lock)}</label>`;
+}
+
+function rulesFormHtml(templateRules, currentRules) {
+  const controls = ruleControls(templateRules, currentRules);
+  const shellAllowed = controls.switches.some((s) => s.key === 'shell' && !s.locked);
+  const shellOn = controls.switches.some((s) => s.key === 'shell' && s.checked);
+  const shellWarn = shellAllowed
+    ? `<div id="cap-shell-warning" class="error-text pkg-danger${shellOn ? '' : ' hidden'}">
+        ⚠️ Kommando/Shell ist eingeschaltet: SmartPilot darf die von der Vorlage erlaubten Befehle im Container ausführen — das kann Daten verändern. Einschalten nur mit Bestätigung.
+        <label class="pkg-check"><input id="cap-shell-ack" type="checkbox"> Ich habe das Risiko verstanden und erlaube Kommando/Shell.</label>
+      </div>`
+    : '';
+  return `
+    <div class="cap-rules">
+      ${controls.switches.map(switchControlHtml).join('')}
+    </div>
+    ${shellWarn}
+    <h4>Arbeitsweise</h4>
+    <div class="cap-rules">${controls.modes.map(modeControlHtml).join('')}</div>`;
+}
+
+function collectParams(root) {
+  const params = {};
+  for (const input of root.querySelectorAll('[data-param]')) params[input.dataset.param] = input.value;
+  return params;
+}
+
+function collectRulesSelection(root) {
+  const raw = {};
+  for (const input of root.querySelectorAll('[data-rule]')) raw[input.dataset.rule] = input.checked === true;
+  raw.modes = [...root.querySelectorAll('[data-rule-mode]')].filter((i) => i.checked === true).map((i) => i.dataset.ruleMode);
+  return raw;
+}
+
+function bindShellToggle(root) {
+  const box = root.querySelector('[data-rule="shell"]');
+  const warn = root.querySelector('#cap-shell-warning');
+  if (!box || !warn) return;
+  const sync = () => warn.classList.toggle('hidden', !box.checked);
+  box.addEventListener('change', sync);
+  sync();
+}
+
+function shellAckSatisfied(root, rules) {
+  if (!rules.shell) return true;
+  const ack = root.querySelector('#cap-shell-ack');
+  if (!ack) return true;
+  return ack.checked === true;
+}
+
+// Regeln des gespeicherten Manifests (Rahmen) aus der Konfigurationsansicht.
+function manifestRulesOfConfig(cfg) {
+  if (cfg?.manifestRules && typeof cfg.manifestRules === 'object') return cfg.manifestRules;
+  if (typeof cfg?.rules === 'string' && cfg.rules.trim()) {
+    try {
+      const parsed = JSON.parse(cfg.rules);
+      return parsed && typeof parsed === 'object' ? parsed : DEFAULT_RULES;
+    } catch {
+      return DEFAULT_RULES;
+    }
+  }
+  return cfg?.rules && typeof cfg.rules === 'object' ? cfg.rules : DEFAULT_RULES;
+}
+
+// ---- Neue Faehigkeit ----
+
+export function openCapabilityCreate(templateId = null) {
+  capState.dialog = { mode: 'create', templateId: templateId ?? null };
+  if (templateId) {
+    openCreateForTemplate(templateId);
+    return;
+  }
+  renderTemplateChooser();
+}
+
+function renderTemplateChooser() {
+  showCapDialog('Neue Fähigkeit — Vorlage wählen', '<div class="field-help">Lade Vorlagen …</div>');
+  const templates = capState.templates;
+  if (!templates.length) {
+    showCapDialog(
+      'Neue Fähigkeit',
+      `<p class="field-help">Vorlage zuerst auf der Pakete-Seite laden.</p>
+       <p class="field-help">Es ist noch keine Vorlage installiert. Lade eine Vorlage auf der Seite „Wartung und Pakete“ und komm danach hierher zurück.</p>
+       <div class="pkg-dialog-actions"><button id="cap-go-packages" class="btn primary" type="button">Zu den Paketen</button></div>`,
+    );
+    const go = $('cap-dialog-body')?.querySelector('#cap-go-packages');
+    if (go) go.onclick = toPackagesTab;
+    return;
+  }
+  const tiles = templates.map((tpl) => {
+    const name = tpl.title ?? tpl.name ?? tpl.id;
+    const initial = String(name).trim().charAt(0).toUpperCase() || '?';
+    const summary = tpl.summary ?? '';
+    return `<button type="button" class="pkg-tile" data-cap-template="${esc(tpl.id)}">
+      <span class="pkg-logo pkg-logo-fallback" aria-hidden="true">${esc(initial)}</span>
+      <span class="pkg-tile-body">
+        <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(name)}</strong> <span class="pkg-version">v${esc(tpl.version ?? '')}</span><span class="chip kind-template">Vorlage</span></span>
+        ${summary ? `<span class="pkg-tile-summary">${esc(summary)}</span>` : ''}
+      </span>
+    </button>`;
+  }).join('');
+  showCapDialog(
+    'Neue Fähigkeit — Vorlage wählen',
+    `<p class="field-help">Wähle eine installierte Vorlage. Fehlt eine Vorlage: zuerst auf der Seite „Wartung und Pakete“ laden.</p>
+     <div class="pkg-grid">${tiles}</div>`,
+  );
+  const body = $('cap-dialog-body');
+  if (!body) return;
+  for (const btn of body.querySelectorAll('[data-cap-template]')) {
+    btn.addEventListener('click', () => openCreateForTemplate(btn.dataset.capTemplate));
+  }
+}
+
+async function openCreateForTemplate(templateId) {
+  if (capState.dialog?.mode !== 'create' || capState.dialog?.templateId !== templateId) return;
+  showCapDialog('Neue Fähigkeit', '<div class="field-help">Lade Vorlage …</div>');
+  let cfg;
+  try {
+    cfg = await api(`/packages/${encodeURIComponent(templateId)}/config`);
+  } catch (e) {
+    showCapDialog('Neue Fähigkeit', `<div class="error-text">${esc(e.message)}</div>`);
+    return;
+  }
+  if (capState.dialog?.mode !== 'create' || capState.dialog?.templateId !== templateId) return;
+  const body = $('cap-dialog-body');
+  if (!body) return;
+  const tpl = capState.templates.find((t) => t.id === templateId);
+  const templateName = tpl?.title ?? tpl?.name ?? cfg.title ?? templateId;
+  const params = cfg.params ?? [];
+  const templateRules = manifestRulesOfConfig(cfg);
+  const html = `
+    <p class="field-help">Vorlage: <strong>${esc(templateName)}</strong> · v${esc(cfg.version ?? tpl?.version ?? '')}</p>
+    <div class="field">
+      <div class="field-head"><label for="cap-title">Titel</label></div>
+      <input id="cap-title" type="text" value="" placeholder="z. B. Wetter Berlin">
+      <div class="field-help">So heißt die Fähigkeit in der Übersicht. Der Titel wird einmal in einen festen Namen umgewandelt, der beim späteren Umbenennen bleibt.</div>
+    </div>
+    <h4>Fragen der Vorlage</h4>
+    ${params.length
+      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>`
+      : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
+    ${guideHtml(cfg.guide, { open: true })}
+    <h4>Regeln</h4>
+    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Du kannst nur enger einschränken.</p>
+    <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined)}</div>
+    <div id="cap-preview" class="pkg-dialog-section"></div>
+    <div class="pkg-dialog-actions">
+      <button id="cap-preview-go" class="btn" type="button">Vorschau</button>
+      <button id="cap-create-go" class="btn primary" type="button">Fähigkeit anlegen</button>
+    </div>
+    <div id="cap-create-status" class="field-help"></div>`;
+  showCapDialog(`Neue Fähigkeit aus „${templateName}“`, html);
+  bindShellToggle(body);
+  const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate);
+  body.querySelector('#cap-preview-go')?.addEventListener('click', handle(false));
+  body.querySelector('#cap-create-go')?.addEventListener('click', handle(true));
+}
+
+function renderPreviewPreview(el, model) {
+  if (!el) return;
+  const parts = [];
+  const errors = [...(model.errors ?? [])];
+  if (errors.length) {
+    parts.push(`<h4>Bitte prüfen</h4><ul class="pkg-items-list">${errors.map((e) => `<li class="error-text">${esc(e)}</li>`).join('')}</ul>`);
+  } else {
+    const lines = previewCreateLines(model);
+    parts.push(`<h4>Das entsteht</h4>${lines.length
+      ? `<ul class="pkg-items-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+      : '<p class="field-help">Es entstehen keine Funktionen oder Vorgänge.</p>'}`);
+  }
+  if ((model.similar ?? []).length) {
+    parts.push(`<h4 class="pkg-danger">Ähnliche Einträge</h4><ul class="pkg-items-list">${model.similar.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
+  }
+  if ((model.dangerousItems ?? []).length) {
+    parts.push(`<h4>Hinweis</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
+  }
+  if ((model.infoItems ?? []).length) {
+    parts.push(`<p class="field-help">${model.infoItems.map((s) => esc(s)).join(' · ')}</p>`);
+  }
+  parts.push(`<label class="pkg-check${model.needsConfirm && model.ok ? '' : ' hidden'}"><input id="cap-similar-ack" type="checkbox"> Namen sind sich ähnlich — ich möchte trotzdem anlegen.</label>`);
+  if (model.needsConfirm && !model.ok) {
+    parts.push('<p class="pkg-check field-help">Bestätigungshaken nicht nötig: Die Anlage ist so nicht möglich.</p>');
+  }
+  el.innerHTML = parts.join('');
+}
+
+function collectCreateForm(body, templateId, templateRules) {
+  const raw = collectRulesSelection(body);
+  const rulesError = rulesSelectionError(templateRules, raw);
+  if (rulesError) return { error: rulesError };
+  const rules = clampRulesToTemplate(templateRules, raw);
+  if (!shellAckSatisfied(body, rules)) return { error: 'Bitte das Risiko für Kommando/Shell bestätigen.' };
+  const title = String(body.querySelector('#cap-title')?.value ?? '');
+  if (!title.trim()) return { error: 'Bitte einen Titel angeben.' };
+  const ack = body.querySelector('#cap-similar-ack');
+  const payload = buildCapabilityCreateBody({
+    templateId,
+    title,
+    params: collectParams(body),
+    rules,
+    confirmSimilar: ack ? ack.checked === true : false,
+  });
+  return { payload, rules };
+}
+
+async function handleCreate(body, templateId, templateRules, doCreate) {
+  const previewEl = body.querySelector('#cap-preview');
+  const status = body.querySelector('#cap-create-status');
+  const collected = collectCreateForm(body, templateId, templateRules);
+  if (collected.error) {
+    if (status) status.textContent = collected.error;
+    return;
+  }
+  const payload = collected.payload;
+  const btn = body.querySelector(doCreate ? '#cap-create-go' : '#cap-preview-go');
+  if (btn) btn.disabled = true;
+  if (status) status.textContent = '';
+  try {
+    const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
+    const model = capabilityPreviewModel(preview);
+    renderPreviewPreview(previewEl, model);
+    if (!model.ok) {
+      if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
+      return;
+    }
+    if (!doCreate) return;
+    const ack = previewEl?.querySelector('#cap-similar-ack');
+    if (!confirmSimilarSatisfied(model.needsConfirm, ack ? ack.checked === true : false)) {
+      if (status) status.textContent = 'Es gibt ähnliche Einträge — bitte den Bestätigungshaken setzen und erneut anlegen.';
+      return;
+    }
+    const res = await api('/capabilities', { method: 'POST', body: payload });
+    alert(`Fähigkeit „${res?.title ?? payload.title}“ angelegt.`);
+    closeCapDialog();
+    await loadCapabilities();
+  } catch (e) {
+    const data = e?.data;
+    if (data && (data.similar || data.exact)) {
+      const model = capabilityPreviewModel({
+        ok: false,
+        errors: [data.error ?? e.message],
+        similar: data.similar,
+        confirmRequired: Boolean(data.similar?.length),
+      });
+      renderPreviewPreview(previewEl, model);
+    }
+    if (status) status.textContent = data?.error ?? e.message;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ---- Faehigkeit bearbeiten ----
+
+function rulesViewHtml(rules) {
+  const lines = ruleSummary(rules);
+  return `<ul class="pkg-items-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+}
+
+async function openCapabilityDialog(id) {
+  const cap = capState.capabilities.find((c) => c.id === id);
+  if (!cap) return;
+  capState.dialog = { mode: 'edit', id };
+  showCapDialog(cap.title ?? id, '<div class="field-help">Lade Fähigkeit …</div>');
+  let cfg;
+  try {
+    cfg = await api(`/packages/${encodeURIComponent(id)}/config`);
+  } catch (e) {
+    showCapDialog(cap.title ?? id, `<div class="error-text">${esc(e.message)}</div>`);
+    return;
+  }
+  if (capState.dialog?.mode !== 'edit' || capState.dialog?.id !== id) return;
+  const body = $('cap-dialog-body');
+  if (!body) return;
+  const enabled = cfg.enabled !== false;
+  const attention = cap.attention === true || cap.attention === 1 || String(cap.attention) === '1';
+  const params = cfg.params ?? [];
+  const templateRules = manifestRulesOfConfig(cfg);
+  const currentRules = cap.rules ?? DEFAULT_RULES;
+  const templateTitle = cap.template_title ?? cfg.template_id ?? 'ohne Vorlage';
+  const attentionHtml = attention
+    ? `<div class="error-text pkg-danger">Diese Fähigkeit bitte prüfen: Ein verwendeter Treiber wurde geändert oder deaktiviert.
+        <div class="pkg-dialog-actions"><button id="cap-ack" class="btn small" type="button">Erledigt</button></div>
+      </div>`
+    : '';
+  const html = `
+    <div class="pkg-dialog-meta">
+      <span class="pkg-state">${enabled ? 'Aktiv' : 'Deaktiviert'}</span>
+      <span class="chip kind-template">Vorlage: ${esc(templateTitle)}</span>
+    </div>
+    ${attentionHtml}
+    <div class="field">
+      <div class="field-head"><label for="cap-edit-title">Titel</label></div>
+      <input id="cap-edit-title" type="text" value="${esc(cap.title ?? cfg.title ?? id)}">
+      <div class="field-help">Umbenennen ändert nur den sichtbaren Titel; der feste Name bleibt unverändert.</div>
+    </div>
+    <h4>Fragen der Vorlage</h4>
+    ${params.length
+      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>`
+      : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
+    ${guideHtml(cfg.guide, { open: true })}
+    <h4>Regeln</h4>
+    <p class="field-help">Die Vorlage legt den Rahmen fest. Du kannst nur enger einschränken.</p>
+    <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>
+    <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules)}</div>
+    <div id="cap-edit-preview" class="pkg-dialog-section"></div>
+    <div class="pkg-dialog-actions">
+      <button id="cap-edit-save" class="btn primary" type="button">Speichern</button>
+      <button id="cap-edit-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button>
+      <button id="cap-edit-remove" class="btn danger" type="button">Entfernen</button>
+    </div>
+    <div id="cap-edit-status" class="field-help"></div>`;
+  showCapDialog(cap.title ?? id, html);
+  bindShellToggle(body);
+
+  body.querySelector('#cap-ack')?.addEventListener('click', async () => {
+    try {
+      await api(`/capabilities/${encodeURIComponent(id)}/ack`, { method: 'POST', body: {} });
+      closeCapDialog();
+      await loadCapabilities();
+    } catch (e) {
+      const status = body.querySelector('#cap-edit-status');
+      if (status) status.textContent = e.message;
+    }
+  });
+
+  body.querySelector('#cap-edit-save')?.addEventListener('click', async () => {
+    const status = body.querySelector('#cap-edit-status');
+    const raw = collectRulesSelection(body);
+    const rulesError = rulesSelectionError(templateRules, raw);
+    if (rulesError) { if (status) status.textContent = rulesError; return; }
+    const rules = clampRulesToTemplate(templateRules, raw);
+    if (!shellAckSatisfied(body, rules)) {
+      if (status) status.textContent = 'Bitte das Risiko für Kommando/Shell bestätigen.';
+      return;
+    }
+    const title = String(body.querySelector('#cap-edit-title')?.value ?? '');
+    if (!title.trim()) { if (status) status.textContent = 'Bitte einen Titel angeben.'; return; }
+    const ack = body.querySelector('#cap-similar-ack');
+    const saveBtn = body.querySelector('#cap-edit-save');
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const payload = buildCapabilityPatchBody({
+        title,
+        params: collectParams(body),
+        rules,
+        confirmSimilar: ack ? ack.checked === true : false,
+        dangerousAck: rules.shell === true,
+      });
+      await api(`/capabilities/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
+      alert('Fähigkeit gespeichert.');
+      closeCapDialog();
+      await loadCapabilities();
+    } catch (e) {
+      const data = e?.data;
+      const previewEl = body.querySelector('#cap-edit-preview');
+      if (previewEl && data && data.similar?.length) {
+        previewEl.innerHTML = `<h4 class="pkg-danger">Ähnliche Einträge</h4>
+          <ul class="pkg-items-list">${similarHints(data.similar).map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
+          <label class="pkg-check"><input id="cap-similar-ack" type="checkbox"> Namen sind sich ähnlich — ich möchte trotzdem so nennen.</label>`;
+      }
+      if (status) status.textContent = data?.error ?? e.message;
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  body.querySelector('#cap-edit-toggle')?.addEventListener('click', async () => {
+    const status = body.querySelector('#cap-edit-status');
+    const next = !enabled;
+    if (!next && !confirm(`Fähigkeit „${cap.title ?? id}“ deaktivieren? Sie bleibt gespeichert und wird vom Assistenten nicht mehr benutzt; Aktivieren ist ein Klick.`)) return;
+    try {
+      await api(`/packages/${encodeURIComponent(id)}/enabled`, { method: 'PATCH', body: { enabled: next } });
+      alert(next ? 'Fähigkeit wieder aktiviert.' : 'Fähigkeit deaktiviert. Sie bleibt gespeichert.');
+      closeCapDialog();
+      await loadCapabilities();
+    } catch (e) {
+      if (status) status.textContent = e.message;
+    }
+  });
+
+  body.querySelector('#cap-edit-remove')?.addEventListener('click', async () => {
+    const status = body.querySelector('#cap-edit-status');
+    const message = `Fähigkeit „${cap.title ?? id}“ endgültig entfernen?\n\nDie Vorlage bleibt installiert. Die Fähigkeit wird samt ihren Elementen gelöscht; der Rückweg ist die Sicherung. Lokal geänderte Elemente bleiben erhalten und werden danach gemeldet.`;
+    if (!confirm(message)) return;
+    try {
+      const r = await api(`/packages/${encodeURIComponent(id)}/uninstall`, { method: 'POST' });
+      const parts = [];
+      if (r.report?.removed?.length) parts.push('Entfernt: ' + r.report.removed.join(', '));
+      if (r.report?.kept?.length) parts.push('Lokal geändert, deshalb behalten: ' + r.report.kept.join(', '));
+      alert(parts.join('\n') || 'Fähigkeit entfernt.');
+      closeCapDialog();
+      await loadCapabilities();
+    } catch (e) {
+      if (status) status.textContent = e.message;
+    }
+  });
+}
+
+// ---- Verdrahtung ----
+
+const newBtn = $('cap-new');
+if (newBtn) newBtn.onclick = () => openCapabilityCreate();
+const refreshBtn = $('cap-refresh');
+if (refreshBtn) refreshBtn.onclick = () => loadCapabilities(true);
+const searchInput = $('cap-search');
+if (searchInput) searchInput.oninput = () => { capState.query = searchInput.value ?? ''; renderCapabilities(); };
+const dialogClose = $('cap-dialog-close');
+if (dialogClose) dialogClose.onclick = closeCapDialog;
+const dialogEl = $('cap-dialog');
+if (dialogEl) dialogEl.addEventListener?.('close', () => { capState.dialog = null; });

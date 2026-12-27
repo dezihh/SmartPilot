@@ -326,3 +326,15 @@ main a:visited { color: #7fb5f7; }
 
 /* Abstand unter erklaerenden Absaetzen (ersetzt Inline-Styles fuer CSP) */
 .field-help.mb-sm { margin-bottom: 0.6rem; }
+
+/* Art-Chips (Treiber/Vorlage) und Faehigkeiten-Seite */
+.chip.kind-driver { background: rgba(52, 152, 219, 0.18); color: #8ecaf5; }
+.chip.kind-template { background: rgba(46, 204, 113, 0.18); color: #7fe0a5; }
+.chip.attention { background: rgba(231, 76, 60, 0.2); color: #ff9c90; }
+.cap-grid { margin-top: 0.6rem; }
+.cap-tile-hint { color: var(--text-muted); font-size: 0.78rem; line-height: 1.3; }
+.cap-rules { display: grid; gap: 0.35rem; margin: 0.4rem 0; }
+.cap-rule { display: flex; flex-direction: column; gap: 0.1rem; }
+.cap-rule .pkg-check { margin: 0.2rem 0 0; }
+.cap-rule .field-help { font-size: 0.78rem; }
+.cap-rules-now { margin: 0.4rem 0 0.6rem; }

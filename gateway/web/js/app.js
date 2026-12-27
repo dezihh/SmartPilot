@@ -1,5 +1,6 @@
 import { $, api, esc, token, brandTitle } from './lib.js';
 import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
+import { loadCapabilities } from './capabilities.js';
 import { loadLogs } from './logs.js';
 import { initMonitor, testInMonitor, testPackage, sendTest } from './monitor.js';
 
@@ -35,12 +36,13 @@ async function loadBootstrap() {
 function showTab(name) {
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
-  const titles = { settings: 'Grundeinstellungen', monitor: 'Monitor / Test', actions: 'Vorgänge', functions: 'Funktionen', indexes: 'Index-Quellen', mcp: 'Tool-Registry', maintenance: 'Wartung und Pakete', logs: 'Logs' };
+  const titles = { settings: 'Grundeinstellungen', monitor: 'Monitor / Test', actions: 'Vorgänge', functions: 'Funktionen', indexes: 'Index-Quellen', mcp: 'Tool-Registry', maintenance: 'Wartung und Pakete', capabilities: 'Fähigkeiten', logs: 'Logs' };
   $('tab-title').textContent = titles[name] ?? '';
   // Sicht beim Wechsel immer frisch aus dem Backend laden - sonst sind
   // Aenderungen (z. B. durch Pakete) erst nach manuellem Browser-Reload sichtbar.
   if (name === 'logs') loadLogs();
   else if (name === 'maintenance') loadMaintenance();
+  else if (name === 'capabilities') loadCapabilities();
   else if (name !== 'monitor') loadBootstrap();
 }
 
