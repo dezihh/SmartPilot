@@ -34,7 +34,7 @@ export async function renderIndexes() {
   }
 }
 
-function openIndexEditor(key) {
+export function openIndexEditor(key) {
   const ix = indexesCache.find((x) => x.key === key) ?? null;
   const cfg = ix ? (parseIndexConfig(ix.config) ?? {}) : { tool: '', args: {}, ttlMs: 60000 };
   const { desc, ...rest } = cfg;

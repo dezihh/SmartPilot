@@ -59,6 +59,25 @@ body {
   border-left-color: var(--primary);
 }
 
+/* Seitenleiste: Anwenderbereich und Expertenmenue als sichtbare Gruppen */
+.sidebar nav .nav-group { margin-bottom: 0.9rem; }
+.sidebar nav .nav-group + .nav-group { border-top: 1px solid var(--border); padding-top: 0.55rem; }
+.sidebar nav .nav-group-title {
+  padding: 0.45rem 1.5rem 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8ecaf5;
+}
+.sidebar nav .nav-group-expert .nav-group-title {
+  color: #ffd45e;
+  background: rgba(241, 196, 15, 0.08);
+  border-left: 3px solid rgba(241, 196, 15, 0.55);
+  padding-top: 0.55rem;
+  padding-bottom: 0.45rem;
+}
+
 main { flex: 1; padding: 1.5rem 2rem; max-width: 1100px; }
 
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
@@ -293,6 +312,9 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-tile-disabled .pkg-logo { filter: grayscale(0.6); }
 .pkg-empty { color: var(--text-muted); font-size: 0.82rem; padding: 0.25rem 0; }
 .pkg-logo-fallback { color: var(--text); }
+.pkg-tile-cell { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.pkg-tile-cell > .pkg-tile { flex: 1 1 auto; }
+.pkg-tile-cell > .pkg-expert-btn { margin-top: 0; align-self: flex-end; }
 
 /* Detail-Dialog (natives <dialog>) */
 .pkg-dialog { width: min(760px, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0; margin: 1.5rem auto; overflow: hidden; }
@@ -338,3 +360,34 @@ main a:visited { color: #7fb5f7; }
 .cap-rule .pkg-check { margin: 0.2rem 0 0; }
 .cap-rule .field-help { font-size: 0.78rem; }
 .cap-rules-now { margin: 0.4rem 0 0.6rem; }
+
+/* Experten-Sicht: Manifest-JSON und Bausteine als Monospace-Text */
+.expert-dialog { width: min(900px, calc(100vw - 2rem)); }
+.expert-context { display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; margin: 0.35rem 0 0.5rem; }
+.expert-context-item { background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); border-radius: 0.35rem; padding: 0.2rem 0.5rem; font-size: 0.82rem; overflow-wrap: anywhere; }
+.expert-context-label { color: var(--text-muted); margin-right: 0.25rem; }
+.expert-section { border-top: 1px solid var(--border); margin-top: 0.9rem; padding-top: 0.6rem; }
+.expert-entry { border: 1px solid var(--border); border-radius: 0.45rem; padding: 0.65rem 0.75rem; margin-top: 0.6rem; background: rgba(255, 255, 255, 0.02); }
+.expert-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.expert-entry-head h5 { font-size: 0.92rem; font-weight: 600; }
+.expert-edit-btn { margin-top: 0; }
+.expert-block { margin-top: 0.55rem; }
+.expert-block h6 { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.2rem; }
+.expert-code { background: var(--bg); border: 1px solid var(--border); border-radius: 0.35rem; padding: 0.55rem 0.65rem; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.82rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; max-height: 360px; }
+
+/* Schmale Fenster/Tablet: fluides Grid fuer die Seitenleiste, kein Umbau der Seiten */
+@media (max-width: 760px) {
+  .layout { flex-direction: column; }
+  .sidebar { width: 100%; padding: 0.75rem 0; border-right: none; border-bottom: 1px solid var(--border); }
+  .brand { padding: 0 1rem 0.5rem; }
+  .sidebar nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.35rem 0.75rem; padding: 0 0.75rem; }
+  .sidebar nav .nav-group { margin: 0; }
+  .sidebar nav .nav-group + .nav-group { border-top: none; padding-top: 0; }
+  .sidebar nav .nav-group-title { padding: 0.35rem 0.5rem 0.15rem; }
+  .sidebar nav a { padding: 0.5rem 0.65rem; border-left-width: 0; border-bottom: 2px solid transparent; border-radius: 0.35rem; }
+  .sidebar nav a.active { border-bottom-color: var(--primary); }
+  .sidebar-version { padding: 0.5rem 1rem 0; }
+  main { padding: 1rem; max-width: none; }
+  header { flex-wrap: wrap; gap: 0.75rem; }
+  .pkg-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}

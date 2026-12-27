@@ -80,7 +80,24 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **Konfigurations-API:** `GET /admin/api/packages/:id/config` liefert
   zusätzlich `manifestRules` (Regeln des gespeicherten Manifests: bei
   Vorlagen die Vorgabe, bei Fähigkeiten der erlaubte Rahmen) für die
-  Anwender-Sicht.
+  Anwender-Sicht sowie `manifest` (Manifest-JSON read-only, Secrets maskiert)
+  und `templateVersion` (bei Fähigkeiten die Version der installierten
+  Vorlage, bei Vorlagen die eigene Version) für die Experten-Sicht.
+- **Expertenmenü und Experten-Sicht (Oberfläche):** Die Seitenleiste gliedert
+  sich in zwei sichtbare Gruppen: **Anwenderbereich** (Fähigkeiten, Wartung
+  und Pakete) und **Expertenmenü** (alle bisherigen technischen Tabs, keine
+  Funktion entfernt, Tab-IDs unverändert). Schmale Fenster nutzen ein
+  fluides Seitenleisten-Grid. Der kleine Knopf **„Experten“** an Kacheln
+  (nicht in den Kachel-Button verschachtelt) und **„Experten-Sicht“** in den
+  Detail-Dialogen von Vorlagen, Treibern und Fähigkeiten öffnen eine
+  Text-/Code-Ansicht: Kontext (Art, ID, Version/Vorlagenversion, Titel),
+  Manifest-JSON pretty-printed und read-only (Secrets maskiert) sowie die
+  enthaltenen Bausteine als Monospace-Text (Funktionen mit
+  Nunjucks-Template, Vorgänge mit Trigger/Modus/`function_ref`/System-Prompt/
+  Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen, MCP-Server,
+  Tool-Allowlist). **„Im Expertenmenü bearbeiten“** springt in den passenden
+  Tab und öffnet den vorhandenen Editor (Funktion, Vorgang, Index-Quelle,
+  MCP-Server); es gibt keinen neuen Schreibweg am Validator vorbei.
 
 ## [0.8.0] – 2026-12-27
 

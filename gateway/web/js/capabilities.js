@@ -19,6 +19,7 @@ import {
   similarHints,
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
+import { openExpert } from './expert.js';
 
 const CAP_DIALOG = { dialog: 'cap-dialog', title: 'cap-dialog-title', body: 'cap-dialog-body' };
 
@@ -65,7 +66,7 @@ function capabilityTileHtml(tile) {
     ? tile.hints.map((h) => `<span class="cap-tile-hint">${esc(h)}</span>`).join('')
     : '';
   const stateClass = tile.enabled ? '' : ' pkg-tile-disabled';
-  return `<button type="button" class="pkg-tile${stateClass}" data-cap-open="${esc(tile.id)}" aria-label="${esc(`${tile.title} — ${tile.statusText}`)}">
+  const tileBtn = `<button type="button" class="pkg-tile${stateClass}" data-cap-open="${esc(tile.id)}" aria-label="${esc(`${tile.title} — ${tile.statusText}`)}">
     <span class="pkg-logo pkg-logo-fallback" aria-hidden="true">${esc(tile.initial)}</span>
     <span class="pkg-tile-body">
       <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.title)}</strong>${attention}${deviation}</span>
@@ -74,6 +75,8 @@ function capabilityTileHtml(tile) {
       ${hintLines}
     </span>
   </button>`;
+  const expertBtn = `<button type="button" class="btn small pkg-expert-btn" data-cap-expert="${esc(tile.id)}" aria-label="${esc(`Experten-Sicht für ${tile.title}`)}">Experten</button>`;
+  return `<div class="pkg-tile-cell">${tileBtn}${expertBtn}</div>`;
 }
 
 function renderCapabilities() {
@@ -98,6 +101,10 @@ function renderCapabilities() {
   grid.innerHTML = shown.map(capabilityTileHtml).join('');
   for (const btn of grid.querySelectorAll('[data-cap-open]')) {
     btn.addEventListener('click', () => openCapabilityDialog(btn.dataset.capOpen));
+  }
+  for (const btn of grid.querySelectorAll('[data-cap-expert]')) {
+    const tile = shown.find((t) => t.id === btn.dataset.capExpert);
+    btn.addEventListener('click', () => openExpert(btn.dataset.capExpert, { items: tile?.items ?? [] }));
   }
 }
 
@@ -432,12 +439,17 @@ async function openCapabilityDialog(id) {
     <div id="cap-edit-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
       <button id="cap-edit-save" class="btn primary" type="button">Speichern</button>
+      <button id="cap-edit-expert" class="btn" type="button">Experten-Sicht</button>
       <button id="cap-edit-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button>
       <button id="cap-edit-remove" class="btn danger" type="button">Entfernen</button>
     </div>
     <div id="cap-edit-status" class="field-help"></div>`;
   showCapDialog(cap.title ?? id, html);
   bindShellToggle(body);
+
+  body.querySelector('#cap-edit-expert')?.addEventListener('click', () => {
+    openExpert(id, { items: cap.items ?? [] });
+  });
 
   body.querySelector('#cap-ack')?.addEventListener('click', async () => {
     try {

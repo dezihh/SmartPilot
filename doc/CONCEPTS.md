@@ -36,6 +36,33 @@ vor den betroffenen Fähigkeiten („Achtung, betroffen“ / „bleibt nutzbar�
 Hinweis). Die betroffenen Fähigkeiten tragen bis zur Bestätigung („erledigt“)
 das Kennzeichen „bitte prüfen“.
 
+## Sichten und Expertenmenü
+
+Die Oberfläche spricht den Nutzer in der **Anwender-Sicht** an: Formulare,
+Schalter und Fragen in Alltagssprache (Fähigkeiten, Pakete). Die
+**Experten-Sicht** ist die Text-/Code-Ebene: Manifest-JSON, Vorlagen-Template,
+JSON, Diffs und Tool-Listen.
+
+Die Seitenleiste ist in zwei sichtbare Gruppen geteilt:
+
+- **Anwenderbereich** – Fähigkeiten, Wartung und Pakete.
+- **Expertenmenü** – die bisherigen technischen Tabs (Grundeinstellungen,
+  Monitor / Test, Vorgänge, Funktionen, Index-Quellen, Tool-Registry, Logs).
+  Nichts davon ist versteckt; die Tab-IDs bleiben unverändert erreichbar.
+
+Die Experten-Sicht öffnet sich pro Objekt über **„Experten“** an der Kachel
+oder **„Experten-Sicht“** im Detail-Dialog einer Vorlage, eines Treibers oder
+einer Fähigkeit. Sie zeigt den Kontext (Art, ID, Version bzw. Vorlagenversion,
+Titel), das Manifest-JSON pretty-printed und **read-only** (Secrets maskiert)
+sowie die enthaltenen Bausteine als Monospace-Text: Funktionen mit
+Nunjucks-Template, Vorgänge mit Trigger-Phrasen, Modus, `function_ref`,
+System-Prompt und Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen,
+MCP-Server und Tool-Allowlist. „Im Expertenmenü bearbeiten“ springt in den
+passenden Tab und öffnet den vorhandenen Editor (Funktion, Vorgang,
+Index-Quelle, MCP-Server); einen eigenen Schreibweg an der Validierung vorbei
+gibt es nicht. Manifest-Änderungen laufen weiter über Vorlagen-Update/Import
+bzw. das Fähigkeiten-Formular.
+
 ## Werkzeug
 
 Die meisten Werkzeuge kommen von einem MCP-Server in der **Tool-Registry**.

@@ -19,6 +19,7 @@ import {
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
 import { openCapabilityCreate } from './capabilities.js';
+import { openExpert } from './expert.js';
 import { state } from './state.js';
 
 export { cmpVersion, paramForm, guideHtml };
@@ -96,7 +97,7 @@ function tileHtml(tile) {
   const disabled = tile.enabled === false;
   const stateClass = `${tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : ''}${disabled ? ' pkg-state-disabled' : ''}`;
   const disabledClass = disabled ? ' pkg-tile-disabled' : '';
-  return `<button type="button" class="pkg-tile${disabledClass}" data-pkg-open="${esc(tile.id)}" data-pkg-installed="${tile.installed ? '1' : '0'}" aria-label="${esc(`${tile.name} (v${tile.version}) — ${tileStatusText(tile)}`)}">
+  const tileBtn = `<button type="button" class="pkg-tile${disabledClass}" data-pkg-open="${esc(tile.id)}" data-pkg-installed="${tile.installed ? '1' : '0'}" aria-label="${esc(`${tile.name} (v${tile.version}) — ${tileStatusText(tile)}`)}">
     ${tileLogoHtml(tile)}
     <span class="pkg-tile-body">
       <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.name)}</strong> <span class="pkg-version">v${esc(tile.version)}</span>${kindChip(tile.kind)}</span>
@@ -104,6 +105,10 @@ function tileHtml(tile) {
       <span class="pkg-tile-meta"><span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</span>
     </span>
   </button>`;
+  const expertBtn = tile.installed
+    ? `<button type="button" class="btn small pkg-expert-btn" data-pkg-expert="${esc(tile.id)}" aria-label="${esc(`Experten-Sicht für ${tile.name}`)}">Experten</button>`
+    : '';
+  return `<div class="pkg-tile-cell">${tileBtn}${expertBtn}</div>`;
 }
 
 function bindLogoFallbacks(root) {
@@ -125,6 +130,12 @@ function renderGrid(el, tiles, emptyText) {
   bindLogoFallbacks(el);
   for (const btn of el.querySelectorAll('[data-pkg-open]')) {
     btn.addEventListener('click', () => openPackageDialog(btn.dataset.pkgOpen, btn.dataset.pkgInstalled === '1'));
+  }
+  for (const btn of el.querySelectorAll('[data-pkg-expert]')) {
+    btn.addEventListener('click', () => {
+      const tile = tiles.find((t) => t.id === btn.dataset.pkgExpert);
+      openExpert(btn.dataset.pkgExpert, { items: tile?.items ?? [] });
+    });
   }
 }
 
@@ -593,7 +604,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${readmeLinkHtml(id)}
     ${guideHtml(cfg?.guide ?? m.guide)}
     ${rulesHtml}
-    <div class="pkg-dialog-actions">${createCapHtml}${testHtml}${reinstallHtml}<button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
+    <div class="pkg-dialog-actions">${createCapHtml}${testHtml}${reinstallHtml}<button id="pkg-dialog-expert" class="btn" type="button">Experten-Sicht</button><button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
     ${testHintHtml}
     <div id="pkg-toggle-section" class="hidden"></div>
     <div id="pkg-remove-section" class="hidden"></div>
@@ -613,6 +624,9 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
 
   const testBtn = body.querySelector('#pkg-dialog-test');
   if (testBtn) testBtn.onclick = () => testPackageHandler(id);
+
+  const expertBtn = body.querySelector('#pkg-dialog-expert');
+  if (expertBtn) expertBtn.onclick = () => openExpert(id, { items });
 
   const toggleBtn = body.querySelector('#pkg-dialog-toggle');
   if (toggleBtn) toggleBtn.onclick = async () => {

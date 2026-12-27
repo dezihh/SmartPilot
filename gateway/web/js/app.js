@@ -5,8 +5,9 @@ import { loadLogs } from './logs.js';
 import { initMonitor, testInMonitor, testPackage, sendTest } from './monitor.js';
 
 import { state } from './state.js';
-import { renderIndexes, saveIndexUi, deleteIndexUi, previewIndex } from './indexes.js';
+import { renderIndexes, openIndexEditor, saveIndexUi, deleteIndexUi, previewIndex } from './indexes.js';
 import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, healthServer, deleteServer, setServerContext } from './servers.js';
+import { setExpertContext } from './expert.js';
 
 
 function applyBrand() {
@@ -561,6 +562,33 @@ function fillFunctionSelect(selected) {
   }
 }
 
+// Sprung aus der Experten-Sicht in den passenden Experten-Tab und Editor.
+async function openExpertTarget(target) {
+  if (!target) return;
+  const tab = String(target.tab ?? '');
+  const ref = target.ref;
+  // Offene Detail-Dialoge (Paket/Faehigkeit) schliessen, damit der Ziel-Tab
+  // nach dem Sprung sichtbar und bedienbar ist.
+  for (const dialogId of ['pkg-dialog', 'cap-dialog']) {
+    const dlg = $(dialogId);
+    if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
+  }
+  showTab(tab);
+  if (tab === 'functions') {
+    await loadBootstrap();
+    if (ref !== undefined && ref !== null && ref !== '') openFunctionEditor(Number(ref));
+  } else if (tab === 'actions') {
+    await loadBootstrap();
+    if (ref !== undefined && ref !== null && ref !== '') openActionEditor(Number(ref));
+  } else if (tab === 'indexes') {
+    await renderIndexes();
+    openIndexEditor(String(ref ?? ''));
+  } else if (tab === 'mcp') {
+    await loadBootstrap();
+    if (ref !== undefined && ref !== null && ref !== '') openServerEditor(Number(ref));
+  }
+}
+
 function openActionEditor(id) {
   const a = id ? state.bootstrap.actions.find((x) => x.id === id) : null;
   $('action-editor').classList.remove('hidden');
@@ -742,6 +770,7 @@ $('mcp-transport').onchange = () => toggleMcpTransportFields($('mcp-transport').
 }
 
 setServerContext({ reload: loadBootstrap });
+setExpertContext({ openTarget: openExpertTarget });
 init();
 initMonitor({ showTab, openFunctionEditor, previewFunction, getBootstrap: () => state.bootstrap, getPackageForTest });
 setTestPackageHandler(testPackage);
