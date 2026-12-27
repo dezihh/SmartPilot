@@ -315,7 +315,7 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
 - **`.env`** (Pflicht): `ADMIN_TOKEN`, `API_TOKEN`, `LLM_BASE_URL`,
   `LLM_API_KEY`, `LLM_MODEL`. **Optional**: `DB_PATH`, `PORT`, `TRUST_PROXY`,
   `TOOL_MODEL`, Rate-Limits, MCP- und Keepalive-Werte.
-- **DB-Settings** (Grundeinstellungen) tragen alle Betriebswerte — u. a.
+- **DB-Settings** (Basiseinstellungen/Erweiterte Einstellungen) tragen alle Betriebswerte — u. a.
   Token-Budget, Tool-Runden, Deadline, Fuzzy, Gedächtnis, Followup. Sie haben
   keine Umgebungsvariable; ein Parameter hat also immer genau eine Quelle.
 
@@ -336,7 +336,8 @@ Endpunkte/Rezepte stehen in [Praxisrezepte](RECIPES.md).
   Gedächtnis. Für Mehrbenutzer-Betrieb müsste `recentAgentTurns` auf
   `session_id` gefiltert werden; die „alt“-Markierung mildert Verwechslungen ab.
 - Steuerung über Settings `memory_turns`, `memory_minutes` und
-  `session_followup` (`llm`/`keyword`/`beides`). Der Chat-Modus
+  `session_followup` (`yes`/`no`/`llm`; Altwerte `0`→`no`, `beides`→`llm`,
+  `keyword`→`yes`; `session_keywords` bleibt Fallback im Modus `llm`). Der Chat-Modus
   („starte chat modus“ / „chat beenden“, Regex in der Engine) hält die Session
   offen.
 

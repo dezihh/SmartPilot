@@ -246,7 +246,7 @@ td.actions { text-align: right; white-space: nowrap; }
 
 .error-text { color: var(--danger); margin-top: 0.75rem; }
 
-/* Wartung und Pakete */
+/* Paketmanagement */
 .pkg-list { display: grid; gap: 8px; margin-top: 8px; }
 .pkg-list > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--border, #ddd); border-radius: 6px; padding: 8px 12px; }
 .pkg-version { color: var(--muted, #666); font-size: 0.85em; margin-left: 6px; }

@@ -30,7 +30,7 @@ export function setTestPackageHandler(fn) { testPackageHandler = fn; }
 export function setBootstrapRefreshHandler(fn) { bootstrapRefreshHandler = typeof fn === 'function' ? fn : async () => {}; }
 export function getPackageForTest(id) { return (pkgState.installed ?? []).find((x) => x.id === id) ?? null; }
 
-// ---- Wartung und Pakete ----
+// ---- Paketmanagement ----
 
 let pkgState = {
   installed: [],

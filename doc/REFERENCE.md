@@ -8,12 +8,14 @@ der [Installation](INSTALLATION.md).
 | Tab | Aufgabe |
 |---|---|
 | Monitor / Test | Anfrage ohne Alexa ausführen; Antwort bereinigt oder als Rohdaten, Trace nur per Schalter |
-| Grundeinstellungen | Laufzeitwerte, Darstellung und Agent-Vorgaben (das Modell steht in der `.env`) |
+| Fähigkeiten | aus Vorlagen angelegte Fähigkeiten verwalten |
+| Basiseinstellungen | Anwenderwerte: Assistenten-Name, Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis |
+| Paketmanagement | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
+| Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords und Agent-Prompts (das Modell steht in der `.env`) |
 | Vorgänge | Trigger und Antwortmodus konfigurieren |
 | Funktionen | wiederverwendbare Templates erstellen und testen |
 | Index-Quellen | gecachte Lesesichten konfigurieren |
 | Tool-Registry | MCP-Server verbinden und Werkzeuge abfragen |
-| Wartung und Pakete | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
 | Logs | Anfragen, Route, Laufzeit und Verbrauch prüfen |
 
 ## Funktionsfelder

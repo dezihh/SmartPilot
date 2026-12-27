@@ -8,7 +8,7 @@ hier.
 ## Pakete installieren
 
 Fertige Erweiterungen liegen als **Installationspakete** bereit (Tab
-**Wartung und Pakete**). Der Tab zeigt zwei Kachel-Bereiche: **„Installiert"**
+**Paketmanagement**). Der Tab zeigt zwei Kachel-Bereiche: **„Installiert"**
 und **„Verfügbar"**, oben Suche und der Filter **„Updates (n)"**. Ein Paket
 legt Registry-Einträge, Index-Quellen und/oder Funktionen an — teils mit
 Parameterformular (Host/Port/Token) und Vorschau. Die Registry wird aus
@@ -37,7 +37,7 @@ funktioniert auch ohne.
 
 Vorgehen:
 
-1. **Wartung und Pakete** → Kachel unter „Verfügbar" anklicken → Beschreibung,
+1. **Paketmanagement** → Kachel unter „Verfügbar" anklicken → Beschreibung,
    „Enthält", Sicherheits-/Gefahrenhinweise und Parameter prüfen. Ein Paket mit
    `shell()` verlangt eine ausdrückliche Bestätigung per Checkbox; bis dahin
    bleibt „Installieren" gesperrt.
@@ -72,7 +72,7 @@ deaktivierte Pakete beim Restore wieder als aktiv her.
 
 Die Pakete gliedern sich in **Treiber** (verbinden SmartPilot mit einem
 System) und **Vorlagen** (Rezepte für Fähigkeiten). Beide erscheinen im Tab
-**Wartung und Pakete** in den Bereichen „Installiert“/„Verfügbar“ und lassen
+**Paketmanagement** in den Bereichen „Installiert“/„Verfügbar“ und lassen
 sich über die Chips **Alle / Treiber / Vorlagen** filtern. Eine Vorlage
 aktualisierst du in ihrer Kachel („Vorlage auf v… aktualisieren“) — bestehende
 Fähigkeiten bleiben dabei unverändert, weil sie ihren gespeicherten Stand
@@ -80,8 +80,7 @@ behalten.
 
 Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
 
-1. **Neue Fähigkeit** → Vorlage wählen (fehlt eine: zuerst im Tab „Wartung
-   und Pakete“ laden).
+1. **Neue Fähigkeit** → Vorlage wählen (fehlt eine: zuerst im Tab „Paketmanagement“ laden).
 2. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), Fragen der Vorlage,
    **Regeln** als Schalter, **Arbeitsweise** (fest / KI / beides) und die
    Leitlinien der Vorlage. Die Vorlage legt fest, was erlaubt ist und was

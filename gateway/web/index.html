@@ -13,14 +13,15 @@
       <nav id="nav">
         <div class="nav-group nav-group-user">
           <div class="nav-group-title">Anwenderbereich</div>
-          <a data-tab="monitor">Monitor / Test</a>
+          <a data-tab="monitor" class="active">Monitor / Test</a>
           <a data-tab="capabilities">Fähigkeiten</a>
-          <a data-tab="maintenance">Wartung und Pakete</a>
+          <a data-tab="settings">Basiseinstellungen</a>
+          <a data-tab="maintenance">Paketmanagement</a>
         </div>
         <div class="nav-group nav-group-expert">
           <details id="nav-expert-group" class="nav-expert-details">
             <summary class="nav-group-title">Expertenmenü</summary>
-            <a data-tab="settings" class="active">Grundeinstellungen</a>
+            <a data-tab="settings-advanced">Erweiterte Einstellungen</a>
             <a data-tab="actions">Vorgänge</a>
             <a data-tab="functions">Funktionen</a>
             <a data-tab="indexes">Index-Quellen</a>
@@ -33,18 +34,26 @@
     </aside>
     <main>
       <header>
-        <h1 id="tab-title">Grundeinstellungen</h1>
+        <h1 id="tab-title">Monitor / Test</h1>
         <div class="token-box">
           <input id="token" type="password" placeholder="Admin-Token">
           <button id="token-save" class="btn">Speichern</button>
         </div>
       </header>
 
-      <section id="tab-settings" class="tab active">
+      <section id="tab-settings" class="tab">
         <div class="card">
-          <h2>Allgemein</h2>
-          <div id="settings-form" class="form-grid"></div>
-          <button id="settings-save" class="btn primary">Einstellungen speichern</button>
+          <h2>Basiseinstellungen</h2>
+          <div id="settings-form-basic" class="form-grid"></div>
+          <button id="settings-save-basic" class="btn primary">Einstellungen speichern</button>
+        </div>
+      </section>
+
+      <section id="tab-settings-advanced" class="tab">
+        <div class="card">
+          <h2>Erweiterte Einstellungen</h2>
+          <div id="settings-form-advanced" class="form-grid"></div>
+          <button id="settings-save-advanced" class="btn primary">Einstellungen speichern</button>
           <button id="settings-restore" class="btn danger">Defaults wiederherstellen</button>
         </div>
         <div class="card">
@@ -66,7 +75,7 @@
         </div>
       </section>
 
-      <section id="tab-monitor" class="tab">
+      <section id="tab-monitor" class="tab active">
         <div class="card">
           <h2>Query simulieren</h2>
           <div class="monitor-input">
@@ -124,7 +133,7 @@
           </div>
           <div class="field">
             <div class="field-head"><label>Fuzzy-Schwellwert (0–1)</label><button type="button" class="help" data-help="Wie ähnlich muss die Frage einer Trigger-Phrase sein? Höher = strenger. Leer = globaler Wert." aria-label="Hilfe zu Fuzzy-Schwellwert">?</button></div>
-            <div class="field-help hidden">0–1, höher = strenger (z. B. 0.95 = fast wörtlich). Leer lassen = globaler Schwellwert aus den Grundeinstellungen. Typisch: 0.8–0.9.</div>
+            <div class="field-help hidden">0–1, höher = strenger (z. B. 0.95 = fast wörtlich). Leer lassen = globaler Schwellwert aus den Basiseinstellungen („Ähnlichkeitserkennung“). Typisch: 0.8–0.9.</div>
             <input id="action-threshold" type="text">
           </div>
           <div class="field">
@@ -400,7 +409,7 @@
             <h2>Fähigkeiten</h2>
             <button id="cap-new" class="btn primary">Neue Fähigkeit</button>
           </div>
-          <div class="field-help">Eine Fähigkeit ist das, was SmartPilot tatsächlich tut — angelegt aus einer Vorlage der Seite „Wartung und Pakete“. Vorlagen-Updates ändern bestehende Fähigkeiten nicht.</div>
+          <div class="field-help">Eine Fähigkeit ist das, was SmartPilot tatsächlich tut — angelegt aus einer Vorlage der Seite „Paketmanagement“. Vorlagen-Updates ändern bestehende Fähigkeiten nicht.</div>
           <div class="toolbar pkg-toolbar">
             <input id="cap-search" type="search" placeholder="Fähigkeiten durchsuchen …" aria-label="Fähigkeiten durchsuchen">
             <div class="pkg-toolbar-actions">

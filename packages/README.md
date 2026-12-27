@@ -420,7 +420,7 @@ Import und Seed-Pakete ohne Logo liefern kein Feld — die UI faellt auf einen
 Initialen-Fallback zurueck.
 
 Ein Manifest laesst sich ohne Registry ueber den **Offline-Import** (Admin →
-„Wartung und Pakete") vorab pruefen und installieren — der praktische Weg,
+„Paketmanagement") vorab pruefen und installieren — der praktische Weg,
 ein neues Paket lokal zu testen.
 
 ## Manifest und Vertrauen

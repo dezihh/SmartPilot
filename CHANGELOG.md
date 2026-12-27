@@ -14,6 +14,20 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Getrennte Einstellungs-Tabs:** Die Admin-UI trennt **Basiseinstellungen**
+  im Anwenderbereich (Assistenten-Name, Anzeigename, Ähnlichkeitserkennung,
+  Nachfrage offen halten, Gesprächsgedächtnis) von **Erweiterte Einstellungen**
+  im Expertenmenü (Laufzeitwerte, Agent-Tools, HTTP-Grenzen, Debug-Logging,
+  Session-Keywords, Agent-Prompts); jeder Tab speichert seine Felder selbst.
+  Der Tab „Wartung und Pakete“ heißt jetzt **Paketmanagement** (Tab-ID
+  `maintenance` bleibt stabil). „Grundeinstellungen“ wird zu
+  „Basiseinstellungen“.
+- **Nachfrage offen halten mit drei Zuständen:** `session_followup` kennt
+  jetzt `yes` (Nachfrage immer offen), `no` (keine automatische Nachfrage)
+  und `llm` (Modell entscheidet per `keep_open`; Standard-Seed). Altwerte
+  werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes`.
+  `session_keywords` bleibt im Modus `llm` als Übergangs-Fallback erhalten.
+  Das Feld „Fuzzy-Trigger global“ heißt jetzt **Ähnlichkeitserkennung**.
 - **Fähigkeiten aus Vorlagen (Backend):** Admin-API zum Vorschauen
   (`POST /admin/api/capabilities/preview`), Anlegen
   (`POST /admin/api/capabilities`), Bearbeiten/Umbenennen

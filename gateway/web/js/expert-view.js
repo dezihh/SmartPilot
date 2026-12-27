@@ -3,11 +3,11 @@
 // Node testbar.
 
 export const SIDEBAR_GROUPS = [
-  { id: 'user', title: 'Anwenderbereich', tabs: ['monitor', 'capabilities', 'maintenance'] },
+  { id: 'user', title: 'Anwenderbereich', tabs: ['monitor', 'capabilities', 'settings', 'maintenance'] },
   {
     id: 'expert',
     title: 'Expertenmenü',
-    tabs: ['settings', 'actions', 'functions', 'indexes', 'mcp', 'logs'],
+    tabs: ['settings-advanced', 'actions', 'functions', 'indexes', 'mcp', 'logs'],
   },
 ];
 

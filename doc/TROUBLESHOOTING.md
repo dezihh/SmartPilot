@@ -130,7 +130,7 @@ In Docker liest `/proc/uptime` möglicherweise die Container- statt der
 Host-Laufzeit. Für Hostdaten ist eine ausdrücklich freigegebene externe Quelle
 nötig.
 
-## Wartung und Pakete
+## Paketmanagement
 
 ### Paketliste bleibt leer
 

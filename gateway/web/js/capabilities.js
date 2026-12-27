@@ -87,7 +87,7 @@ function renderCapabilities() {
   const tiles = deriveCapabilityTiles({ capabilities: capState.capabilities });
   const shown = filterCapabilities(tiles, { query: capState.query });
   if (!tiles.length) {
-    const base = 'Noch keine Fähigkeiten angelegt. Eine Fähigkeit entsteht aus einer Vorlage — lade eine Vorlage auf der Seite „Wartung und Pakete“ und erstelle hier daraus eine Fähigkeit.';
+    const base = 'Noch keine Fähigkeiten angelegt. Eine Fähigkeit entsteht aus einer Vorlage — lade eine Vorlage auf der Seite „Paketmanagement“ und erstelle hier daraus eine Fähigkeit.';
     const extra = capState.templates.length === 0
       ? ' Es ist noch keine Vorlage installiert.'
       : '';
@@ -213,7 +213,7 @@ function renderTemplateChooser() {
     showCapDialog(
       'Neue Fähigkeit',
       `<p class="field-help">Vorlage zuerst auf der Pakete-Seite laden.</p>
-       <p class="field-help">Es ist noch keine Vorlage installiert. Lade eine Vorlage auf der Seite „Wartung und Pakete“ und komm danach hierher zurück.</p>
+       <p class="field-help">Es ist noch keine Vorlage installiert. Lade eine Vorlage auf der Seite „Paketmanagement“ und komm danach hierher zurück.</p>
        <div class="pkg-dialog-actions"><button id="cap-go-packages" class="btn primary" type="button">Zu den Paketen</button></div>`,
     );
     const go = $('cap-dialog-body')?.querySelector('#cap-go-packages');
@@ -234,7 +234,7 @@ function renderTemplateChooser() {
   }).join('');
   showCapDialog(
     'Neue Fähigkeit — Vorlage wählen',
-    `<p class="field-help">Wähle eine installierte Vorlage. Fehlt eine Vorlage: zuerst auf der Seite „Wartung und Pakete“ laden.</p>
+    `<p class="field-help">Wähle eine installierte Vorlage. Fehlt eine Vorlage: zuerst auf der Seite „Paketmanagement“ laden.</p>
      <div class="pkg-grid">${tiles}</div>`,
   );
   const body = $('cap-dialog-body');

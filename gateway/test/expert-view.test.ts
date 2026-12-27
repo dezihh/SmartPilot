@@ -26,19 +26,26 @@ test('Seitenleiste: Anwenderbereich und Expertenmenue decken alle Tabs ab', () =
   for (const tab of tabs) {
     assert.ok(sidebarGroupOf(tab), `${tab} ist einer Gruppe zugeordnet`);
   }
-  assert.deepEqual(SIDEBAR_GROUPS.find((g) => g.id === 'user')?.tabs, ['monitor', 'capabilities', 'maintenance']);
+  assert.deepEqual(SIDEBAR_GROUPS.find((g) => g.id === 'user')?.tabs, ['monitor', 'capabilities', 'settings', 'maintenance']);
   assert.equal(sidebarGroupOf('monitor'), 'user');
   assert.equal(sidebarGroupOf('capabilities'), 'user');
+  assert.equal(sidebarGroupOf('settings'), 'user');
   assert.equal(sidebarGroupOf('maintenance'), 'user');
-  for (const expertTab of ['settings', 'actions', 'functions', 'indexes', 'mcp', 'logs']) {
+  for (const expertTab of ['settings-advanced', 'actions', 'functions', 'indexes', 'mcp', 'logs']) {
     assert.equal(sidebarGroupOf(expertTab), 'expert');
   }
   assert.equal(sidebarGroupOf('unbekannt'), null);
   assert.match(html, /Expertenmenü/);
   assert.match(html, /Anwenderbereich/);
+  assert.match(html, /Basiseinstellungen/);
+  assert.match(html, /Erweiterte Einstellungen/);
+  assert.match(html, /Paketmanagement/);
+  assert.doesNotMatch(html, /Wartung und Pakete/);
+  assert.doesNotMatch(html, /Grundeinstellungen/);
   const firstTab = html.match(/data-tab="([^"]+)"/);
   assert.equal(firstTab?.[1], 'monitor', 'Monitor / Test steht ganz oben');
-  assert.match(html, /<a data-tab="settings" class="active">/, 'Standard-Tab bleibt Grundeinstellungen');
+  assert.match(html, /<a data-tab="monitor" class="active">/, 'Standard-Tab ist Monitor / Test');
+  assert.match(html, /<section id="tab-monitor" class="tab active">/);
 });
 
 test('Expertenmenue: Default zu, Aufklappen bei aktivem Experten-Tab', () => {
@@ -50,7 +57,8 @@ test('Expertenmenue: Default zu, Aufklappen bei aktivem Experten-Tab', () => {
   assert.equal(expertGroupOpenState('monitor'), false);
   assert.equal(expertGroupOpenState('capabilities', false), false);
   assert.equal(expertGroupOpenState(undefined), false);
-  assert.equal(expertGroupOpenState('settings'), true);
+  assert.equal(expertGroupOpenState('settings', false), false, 'Basiseinstellungen sind Anwenderbereich');
+  assert.equal(expertGroupOpenState('settings-advanced'), true);
   assert.equal(expertGroupOpenState('actions', false), true);
   assert.equal(expertGroupOpenState('logs', false), true);
   assert.equal(expertGroupOpenState('monitor', true), true, 'manuelles Aufklappen bleibt erhalten');

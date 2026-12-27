@@ -15,8 +15,8 @@ Für die Einrichtung genügen vier Bausteine:
 
 Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
 Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
-Eine Vorlage legt nichts Funktionierendes an. Auf der Seite **Wartung und
-Pakete** werden Treiber und Vorlagen gemeinsam angezeigt (Art-Chip und
+Eine Vorlage legt nichts Funktionierendes an. Auf der Seite **Paketmanagement**
+werden Treiber und Vorlagen gemeinsam angezeigt (Art-Chip und
 Filter „Treiber“/„Vorlagen“); installierte Vorlagen lassen sich dort
 aktualisieren.
 
@@ -45,11 +45,13 @@ JSON, Diffs und Tool-Listen.
 
 Die Seitenleiste ist in zwei sichtbare Gruppen geteilt:
 
-- **Anwenderbereich** – Monitor / Test, Fähigkeiten, Wartung und Pakete.
-- **Expertenmenü** – die bisherigen technischen Tabs (Grundeinstellungen,
-  Vorgänge, Funktionen, Index-Quellen, Tool-Registry, Logs), standardmäßig
-  eingeklappt und bei Aktivierung eines Experten-Tabs automatisch aufgeklappt.
-  Nichts davon ist versteckt; die Tab-IDs bleiben unverändert erreichbar.
+- **Anwenderbereich** – Monitor / Test, Fähigkeiten, Basiseinstellungen,
+  Paketmanagement.
+- **Expertenmenü** – Erweiterte Einstellungen, Vorgänge, Funktionen,
+  Index-Quellen, Tool-Registry, Logs; standardmäßig eingeklappt und bei
+  Aktivierung eines Experten-Tabs automatisch aufgeklappt. Nichts davon ist
+  versteckt; die Tab-IDs bleiben stabil erreichbar (Paketmanagement unter
+  `maintenance`, Basiseinstellungen unter `settings`).
 
 Die Experten-Sicht öffnet sich pro Objekt über **„Experten“** an der Kachel
 oder **„Experten-Sicht“** im Detail-Dialog einer Vorlage, eines Treibers oder

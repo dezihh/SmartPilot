@@ -8,8 +8,10 @@ und Grenzen stehen in [Referenz](REFERENCE.md).
 ## Empfohlene Reihenfolge
 
 1. Admin-Token im Browser speichern.
-2. Grundeinstellungen (Assistentenname, Laufzeitwerte) prüfen.
-3. **Optional:** unter **Wartung und Pakete** fertige Pakete installieren — sie
+2. **Basiseinstellungen** (Assistentenname, Anzeigename, Nachfrage,
+   Gedächtnis) und bei Bedarf **Erweiterte Einstellungen** (Laufzeitwerte)
+   prüfen.
+3. **Optional:** unter **Paketmanagement** fertige Pakete installieren — sie
    legen Server, Index und Funktionen in einem Schritt an. Ohne Paket die
    Schritte 4–6 von Hand gehen.
 4. Systeme in der **Tool-Registry** verbinden.
@@ -19,22 +21,36 @@ und Grenzen stehen in [Referenz](REFERENCE.md).
 8. Den Gesamtweg unter **Monitor / Test** prüfen.
 9. Erst danach Alexa anbinden.
 
-## Grundeinstellungen
+## Basiseinstellungen und Erweiterte Einstellungen
 
 Beim ersten Start werden Standardwerte angelegt. Bestehende Datenbankwerte
-werden dabei nicht überschrieben.
+werden dabei nicht überschrieben. Jeder Tab hat ein eigenes **Speichern**;
+**Defaults wiederherstellen** (Tab „Erweiterte Einstellungen“) setzt alle
+Einstellungen außer der Index-Konfiguration zurück.
+
+### Basiseinstellungen (Anwenderbereich)
 
 | Einstellung | Empfehlung für den Einstieg |
 |---|---|
 | Assistentenname (`assistant_name`) | kurz und aussprechbar; Grundlage von Begrüßung und Identität |
-| Modell | nicht hier: `LLM_MODEL` steht in der `.env` (Wechsel = Neustart) |
-| Tool-Runden | Standard beibehalten |
-| Tool-Deadline | innerhalb des verfügbaren Antwortfensters halten |
-| Agent-Tool-Auswahl | nur tatsächlich benötigte Werkzeuge erlauben |
-| Paketsprache (`registry_language`) | Standard `de`; bestimmt die Sprache der Paket-Registry |
+| Anzeigename (`display_title`) | Name in Admin-UI und Echo-Show-Display |
+| Ähnlichkeitserkennung (`fuzzy_global`) | An: ungefähre Formulierungen werden erkannt; Aus: nur exakte Trigger-Phrasen |
+| Nachfrage offen halten (`session_followup`) | `yes` (immer offen), `no` (keine automatische Nachfrage), `llm` (Modell entscheidet per `keep_open`, Standard). Altwerte werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes` |
 | Gedächtnis (`memory_turns`, `memory_minutes`) | Standard beibehalten; `memory_scope=session` begrenzt den DB-Recall auf die eigene Sitzung (Mehrpersonenhaushalte) |
+
+### Erweiterte Einstellungen (Expertenmenü)
+
+| Einstellung | Empfehlung für den Einstieg |
+|---|---|
+| Modell | nicht hier: `LLM_MODEL` steht in der `.env` (Wechsel = Neustart) |
+| Tool-Runden (`max_tool_iterations`) | Standard beibehalten |
+| Tool-Deadline (`tool_deadline_ms`) | innerhalb des verfügbaren Antwortfensters halten |
+| Agent-Tool-Auswahl (`agent_tools`, `agent_tool_limit`) | nur tatsächlich benötigte Werkzeuge erlauben |
+| Paketsprache (`registry_language`) | Standard `de`; bestimmt die Sprache der Paket-Registry |
+| Session-Keywords (`session_keywords`) | Übergangs-Fallback im Modus `llm`: enthält die Frage ein Keyword, bleibt die Session offen (später in die Fähigkeiten verschoben) |
 | Verbatim-Logs (`log_verbatim`) | `1` (Standard) speichert Frage/Antwort; `0` speichert nur Metadaten |
 | Log-Aufbewahrung (`log_retention_days`) | Standard 30 Tage (1–3650) |
+| Agent-Prompt-Karte | systemische Prompts (`agent_system`, `agent_inventory`) |
 
 Ein separates kleines Tool-Modell ist eine spätere Optimierung. Zuerst sollte
 der gesamte Ablauf mit einem Modell zuverlässig funktionieren.
@@ -189,7 +205,7 @@ und ein ausreichend großes Ausgabe-Budget.
 
 ## Installierte Pakete
 
-Installierte Pakete zeigen ihre Parameter unter **Wartung und Pakete →
+Installierte Pakete zeigen ihre Parameter unter **Paketmanagement →
 installierte Paket-Kachel anklicken → Konfiguration**. Die Ansicht wird aus
 dem Manifest abgeleitet
 (`label`, `help`, `type`, `required`, `secret`) — es gibt keine
@@ -210,14 +226,15 @@ im jeweiligen Editor (MCP-Server, Funktion, Index) angepasst.
 | Ebene | Inhalt | Beispiele |
 |---|---|---|
 | `.env` | Secrets und Start-Infrastruktur (vor dem Prozessstart fest) | `ADMIN_TOKEN`, `API_TOKEN`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `TRUST_PROXY`, `SEED_PROFILE` |
-| Grundeinstellungen (Admin-UI) | Betriebs-Tuning zur Laufzeit | `llm_max_tokens`, `llm_reasoning_effort`, `max_tool_iterations`, `tool_deadline_ms`, `agent_tools`, `agent_tool_limit`, `http_timeout_ms`, `http_body_cap`, `http_headers`, `http_private_allow` |
+| Basiseinstellungen (Admin-UI) | Anwenderwerte | `assistant_name`, `display_title`, `fuzzy_global`, `session_followup`, `memory_turns`, `memory_minutes` |
+| Erweiterte Einstellungen (Admin-UI) | Betriebs-Tuning zur Laufzeit | `llm_max_tokens`, `llm_reasoning_effort`, `max_tool_iterations`, `tool_deadline_ms`, `agent_tools`, `agent_tool_limit`, `http_timeout_ms`, `http_body_cap`, `http_headers`, `http_private_allow`, `session_keywords` |
 | Paket-Parameter | Werte eines installierten Pakets | `host`, `token`, `port` (aus `manifest.params`) |
 | DB-Tabellen | Inhalte | Vorgänge, Funktionen, Prompts, MCP-Server, Logs |
 
 **Ein Parameter hat genau eine Quelle.** Startwerte (Tokens, Ports, Pfade,
 LLM-Endpunkt, Modell) stehen ausschließlich in der `.env`; Betriebswerte
 (Token-Budget, Tool-Runden, Deadline, HTTP-Grenzen, Gedächtnis) ausschließlich
-in den Grundeinstellungen der Admin-UI, mit einem Default im Code. Für
+in den Einstellungen (Basiseinstellungen/Erweiterte Einstellungen) der Admin-UI, mit einem Default im Code. Für
 Betriebswerte gibt es bewusst keine Umgebungsvariable: eine Änderung dort wäre
 sonst wirkungslos, sobald das Feld einmal in der UI gespeichert wurde.
 
