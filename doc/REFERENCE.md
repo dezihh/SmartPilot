@@ -245,11 +245,18 @@ Klartext.
   (`warn` = warnen, `stays_usable` = bleibt nutzbar, `hint` = Hinweis) und
   Klartext „was ändert sich". Nach einem erfolgreichen Treiber-Update wird bei
   betroffenen aktiven Fähigkeiten `attention = 1` gesetzt; `dangerousAck` und
-  `decisions` gelten unverändert. `dryRun` schreibt nichts (auch kein
-  `attention`).
+  `decisions` gelten für Treiber/Updates unverändert. Ein reiner
+  Vorlagen-Install (und eine Vorlagen-Konfiguration) verlangt **kein**
+  `dangerousAck`: Die Vorlage speichert nur ihr Manifest und legt keine
+  Artefakte an. `dryRun` schreibt nichts (auch kein `attention`).
+- `GET /admin/api/packages/manifest/:id` und `POST
+  /admin/api/packages/preview` — Manifest-Vorschau mit Items und Kollisionen
+  sowie `dangerous`, `dangerousItems`, `infoItems` und `installAckRequired`
+  (bei Vorlagen `false`, bei gefährlichen Treibern `true`).
 - `POST /admin/api/packages/:id/diff` — Vorschau mit `params` (optional);
   Status `new`, `changed`, `unchanged`, `conflict`, `removed`, `restored`.
-  Enthält wie `install` das Feld `effects` für Treiber/Vorlagen.
+  Enthält wie `install` das Feld `effects` für Treiber/Vorlagen sowie
+  `dangerous`, `dangerousItems`, `infoItems` und `installAckRequired`.
 - `GET /admin/api/packages/:id/dependents` — Abhängigkeiten vor
   Deaktivieren/Entfernen: `stops`, `shared`, `dependents` (wie bisher) plus
   `capabilities` (je Fähigkeit `id`, `title`, `enabled`, `category`,
@@ -270,12 +277,14 @@ Klartext.
   `manifestSource`: `stored` oder `registry`).
 - `PATCH /admin/api/packages/:id/config` — `{ "params": { … },
   "dangerousAck": true }`. Ändert nur Parameter (`configOnly`); leere Werte
-  behalten den bisherigen Stand. Ein Ack ist nötig, sobald sich der Inhalt
-  eines gefährlichen Feldes ändert — Ausnahme: reiner Wertwechsel eines
-  Secret-Parameters, der exakt als `${param}` in einer `env`-Variable mit
-  Namen auf `KEY`/`TOKEN`/`PASSWORD`/`SECRET` steht (Details:
-  [`packages/README.md`](../packages/README.md)). Ohne erforderliches Ack
-  antwortet die Route mit HTTP 400 und `code: dangerous_ack`.
+  behalten den bisherigen Stand. Bei Treibern ist ein Ack nötig, sobald sich
+  der Inhalt eines gefährlichen Feldes ändert — Ausnahme: reiner Wertwechsel
+  eines Secret-Parameters, der exakt als `${param}` in einer `env`-Variable
+  mit Namen auf `KEY`/`TOKEN`/`PASSWORD`/`SECRET` steht (Details:
+  [`packages/README.md`](../packages/README.md)). Eine Vorlage speichert nur
+  ihr Manifest und verlangt kein Ack; ihre Bestätigung erfolgt erst beim
+  Anlegen/Ändern einer Fähigkeit. Ohne erforderliches Ack antwortet die Route
+  mit HTTP 400 und `code: dangerous_ack`.
 - `PATCH /admin/api/packages/:id/enabled` — `{ "enabled": boolean }`.
   Deaktiviert oder aktiviert ein installiertes Paket; 404 bei unbekannter ID,
   400 bei ungültigem Body. Gesperrte Artefakte werden sofort aus MCP-Cache und

@@ -38,9 +38,12 @@ funktioniert auch ohne.
 Vorgehen:
 
 1. **Paketmanagement** → Kachel unter „Verfügbar" anklicken → Beschreibung,
-   „Enthält", Sicherheits-/Gefahrenhinweise und Parameter prüfen. Ein Paket mit
-   `shell()` verlangt eine ausdrückliche Bestätigung per Checkbox; bis dahin
-   bleibt „Installieren" gesperrt.
+   „Enthält", Sicherheits-/Gefahrenhinweise und Parameter prüfen. Ein **Treiber**
+   mit `shell()`/stdio verlangt eine ausdrückliche Bestätigung per Checkbox;
+   bis dahin bleibt „Installieren" gesperrt. Eine **Vorlage** (z. B.
+   `system-info`, `shell-command`) wird ohne Installationsbestätigung
+   installiert; die Bestätigung mit vollständiger Befehlsanzeige erfolgt erst
+   beim Anlegen einer Fähigkeit.
 2. Die Gegenseiten-Schritte aus `packages/de/<id>/README.md` ausführen.
 3. Betroffene Artefakte prüfen: **Tool-Registry** → **Tools abfragen**,
    **Index-Quellen** → Probe, **Funktionen** → **Ausführen**.

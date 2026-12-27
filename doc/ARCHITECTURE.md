@@ -317,7 +317,9 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
 ## Installationspakete (`packages/`, `core/packages.ts`, `db/packages.ts`)
 
 - **Zweck**: fertige, generische Rezepte (MCP-Server + Index + Funktionen +
-  Allowlist) statt Handarbeit. Quelle: das Repo selbst über
+  Allowlist) statt Handarbeit. Treiber verbinden ein System; Vorlagen sind
+  Rezepte (z. B. `system-info`, `shell-command`) und legen erst beim Anlegen
+  einer Fähigkeit ihre Artefakte an. Quelle: das Repo selbst über
   `raw.githubusercontent.com/.../packages/<lang>/<id>/` (Setting
   `registry_language`, Default `de`), alternativ **Offline-Import**.
 - **Manifest** (`manifest.json`): `id`/`version` (semver), Anzeige- und
@@ -331,13 +333,18 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
   (`GET`/`PATCH /admin/api/packages/:id/config`, `configOnly`) arbeitet damit
   ohne Registry-Zugriff und ändert nur Parameter — Version, Quelle,
   `registry_url` und `installed_at` bleiben.
-- **Sicherheit/Vorschau**: `shell()`-Templates gelten als **gefährlich** und
-  verlangen eine Bestätigung (`dangerousAck`); `http()` als Info. Installation
+- **Sicherheit/Vorschau**: `shell()`-Templates gelten als **gefährlich**;
+  `http()` als Info. **Treiber** verlangen bei Install/Update eine
+  Bestätigung (`dangerousAck`); **Vorlagen** werden ohne Installations-Ack
+  installiert (nur Hinweis in der UI), ihre Bestätigung erfolgt beim Anlegen
+  und Ändern einer Fähigkeit (siehe unten). Vorschau/Diff liefern
+  `installAckRequired` artabhängig (`false` für Vorlagen). Installation
   ist Dry-Run-fähig, Upsert mit Konflikt-Entscheidungen pro Element
   (`know`-Abgleich über `content_hash`), Deinstallation, JSON-Backup/Restore
-  (inkl. persistiertem Manifest). Ein `configOnly`-Speichern verlangt erneut
-  ein Ack, sobald sich der Inhalt eines gefährlichen Feldes ändert
-  (`dangerSignature`), nicht erst bei geänderter Anzahl der Gefahrenpunkte.
+  (inkl. persistiertem Manifest). Ein `configOnly`-Speichern bei Treibern
+  verlangt erneut ein Ack, sobald sich der Inhalt eines gefährlichen Feldes
+  ändert (`dangerSignature`), nicht erst bei geänderter Anzahl der
+  Gefahrenpunkte; Vorlagen speichern auch hier nur das Manifest ohne Ack.
   Ausnahme in der Signatur: Steht ein Secret-Parameter exakt als `${param}`
   in einer `env`-Variable, deren Name auf `KEY`, `TOKEN`, `PASSWORD` oder
   `SECRET` endet, zählt der Platzhalter statt des Rohwerts — ein reiner

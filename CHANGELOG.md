@@ -48,18 +48,32 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Vererben), den Fähigkeiten-Ack (`dangerousAck`/`dangerous_ack`,
   `commands`/`changes`) und die Shell-Ausführung (reduzierte Umgebung,
   Timeout/Cap, keine Sandbox, Klartext in DB/Trace).
-- **Paket `system-info` (1.0.3):** Uptime-Beschreibung präzisiert —
-  `/proc/uptime` liefert die System-/Host-Uptime des Kernels, im Container
-  nicht zwingend die Gateway-Laufzeit. Frage/Antwort in Manifest und README
-  angepasst; die Rezept-Tabelle in `doc/RECIPES.md` nennt die aktuellen
-  `${cap}`-Namen; README-Hinweis zu Trace und fehlenden Nutzerargumenten
-  klargestellt.
+- **Vorlagen-Install ohne Gefahren-Ack:** `installPackage` verlangt für reine
+  Vorlagen (`kind=template`, Install und Konfig/Update) kein `dangerousAck`
+  mehr; Vorlagen speichern nur ihr Manifest, legen keine Funktionen/Items an
+  und speichern keine `command`-Werte. Die Vorschau-/Diff-API liefert
+  `installAckRequired` artabhängig (`false` für Vorlagen) und die
+  Paketdialoge zeigen bei Vorlagen nur einen unverbindlichen Hinweis statt
+  Checkbox/gesperrtem Install-Button. Treiber-Install/Update sowie
+  Fähigkeiten-Anlegen und Befehlsänderungen bleiben ack-pflichtig.
+- **Paket `system-info` (1.0.4, übernimmt 1.0.3 aus `fix/template-review`):**
+  Texte auf Rezept-Charakter umgestellt (Vorlage legt erst beim Anlegen einer
+  Fähigkeit Funktionen an; Bestätigung beim Anlegen der Fähigkeit, nicht beim
+  Installieren der Vorlage), `setupDocs` nennt die daraus angelegten
+  Funktionen. Enthält die Uptime-Präzisierung (System-/Host-Uptime des
+  Kernels, im Container nicht zwingend die Gateway-Laufzeit), die
+  CPU-Fehlermeldungs-Korrektur und die Render-Tests aus 1.0.3; die
+  Rezept-Tabelle in `doc/RECIPES.md` nennt die aktuellen `${cap}`-Namen;
+  README-Hinweis zu Trace und fehlenden Nutzerargumenten klargestellt.
+- **Paket `shell-command` (1.0.1):** Zusammenfassung, Beschreibung und README
+  auf Rezept-Charakter geschärft (Vorlage wird ohne Bestätigung installiert;
+  Bestätigung beim Anlegen und Ändern der Fähigkeit).
 
 ### Behoben
 
-- **Paket `system-info` (1.0.3):** Grammatik der CPU-Fehlermeldung korrigiert;
-  leere oder unerwartete Ausgabe wird sauber abgefangen; Render-Tests für beide
-  Vorlagen ergänzt.
+- **Paket `system-info` (in 1.0.4 enthalten):** Grammatik der CPU-Fehlermeldung
+  korrigiert; leere oder unerwartete Ausgabe wird sauber abgefangen;
+  Render-Tests für beide Vorlagen ergänzt.
 
 ## [0.10.2] – 2026-12-27
 
