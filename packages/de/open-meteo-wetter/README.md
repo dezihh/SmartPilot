@@ -1,6 +1,6 @@
 # Wetter (Open-Meteo)
 
-Legt die Funktion **`wetter`** an: aktuelles Wetter und 3-Tage-Vorhersage aus
+Legt die Funktion **`${cap}`** an (technischer Name aus dem Fähigkeits-Titel): aktuelles Wetter und 3-Tage-Vorhersage aus
 der [Open-Meteo](https://open-meteo.com)-Forecast-API (DWD-ICON-Modell,
 Wettercodes als sprechbare Texte, Temperaturen mit Komma).
 
@@ -27,6 +27,6 @@ Internetzugang zu `api.open-meteo.com`.
 
 ## Nach der Installation
 
-1. Tab **Funktionen** → `wetter` → **Ausführen** (Test).
+1. Tab **Funktionen** → `${cap}` → **Ausführen** (Test).
 2. Vorgänge anlegen? „Wetter heute" als Trigger → Modus `deterministic`,
-    Funktion `wetter` (siehe [Praxisrezepte](../../../doc/RECIPES.md)).
+    Funktion `${cap}` (siehe [Praxisrezepte](../../../doc/RECIPES.md)).

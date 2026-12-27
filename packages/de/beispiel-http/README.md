@@ -2,9 +2,9 @@
 
 Legt zwei Beispiel-Funktionen an:
 
-- **`meine_ip`** — öffentliche IP-Adresse über [ifconfig.me](https://ifconfig.me)
+- **`${cap}_meine_ip`** — öffentliche IP-Adresse über [ifconfig.me](https://ifconfig.me)
   (`all.json`), deterministisch formuliert.
-- **`luftqualitaet`** — europäischer AQI und PM2,5 über die
+- **`${cap}_luftqualitaet`** — europäischer AQI und PM2,5 über die
   [Open-Meteo-Luftqualitäts-API](https://open-meteo.com/en/docs/air-quality-api),
   hybrid: die Rohwerte kommen aus der Funktion, die Einordnung macht das LLM.
 
@@ -25,8 +25,8 @@ Funktionen-Editor anpassen.
 
 ## Nach der Installation
 
-Das Paket legt die Funktionen `meine_ip` und `luftqualitaet` sowie die
-Vorgänge `meine_ip` (Modus `deterministic`) und `luftqualitaet` (Modus
+Das Paket legt die Funktionen `${cap}_meine_ip` und `${cap}_luftqualitaet` sowie die
+Vorgänge `${cap}_meine_ip` (Modus `deterministic`) und `${cap}_luftqualitaet` (Modus
 `hybrid`) an.
 
 1. Deterministik testen: „wie ist meine ip".

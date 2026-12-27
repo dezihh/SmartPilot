@@ -3,7 +3,7 @@
   "version": "1.0.2",
   "name": "System-Info (Shell)",
   "summary": "Gateway-Uptime und CPU-Typ via shell() - als gefaehrliche Aktion markiert.",
-  "description": "Legt zwei Shell-Funktionen an: gateway_uptime (Laufzeit des Gateway-Containers in Tagen via /proc/uptime) und cpu_type (CPU-Modell via /proc/cpuinfo). Beide laufen im Gateway-Container, Timeout 5 s, Ausgabe-Cap 4000 Zeichen. GEFAEHRLICHE AKTION: shell()-Templates fuehren Befehle im Gateway-Container aus - daher Bestaetigung beim Install.",
+  "description": "Legt zwei Shell-Funktionen an: Gateway-Laufzeit (in Tagen via /proc/uptime) und CPU-Typ (Modell via /proc/cpuinfo). Beide laufen im Gateway-Container, Timeout 5 s, Ausgabe-Cap 4000 Zeichen. GEFAEHRLICHE AKTION: shell()-Templates fuehren Befehle im Gateway-Container aus - daher Bestaetigung beim Install.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -13,37 +13,37 @@
   "params": [],
   "functions": [
     {
-      "name": "gateway_uptime_${cap}",
+      "name": "${cap}_uptime",
       "description": "Laufzeit des Gateway-Containers in Tagen via shell (/proc/uptime) mit Jinja-Berechnung (int/round).",
       "template": "Das Gateway läuft seit {{(shell('cat /proc/uptime | cut -d . -f1') | int / 86400) | round(1)}} Tagen.",
       "parameters": {
         "type": "object",
         "properties": {}
       },
-      "inventory_prompt": "Gateway-Laufzeit (Status): fn_gateway_uptime_${cap} (fertiger Satz, /proc/uptime).",
+      "inventory_prompt": "Gateway-Laufzeit (Status): fn_${cap}_uptime (fertiger Satz, /proc/uptime).",
       "budget": 1,
       "sideEffect": "read"
     },
     {
-      "name": "cpu_type_${cap}",
+      "name": "${cap}_cpu_type",
       "description": "CPU-Typ des Gateway-Hosts via shell (/proc/cpuinfo).",
       "template": "{%- set line = shell('grep \"model name\" /proc/cpuinfo | head -1') -%}{%- if line -%}Die CPU ist{{line.split(':')[1] | trim}}.{%- else -%}Die CPU-Typ ist mir unbekannt.{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {}
       },
-      "inventory_prompt": "CPU-/Systemtyp des Gateway-Hosts: fn_cpu_type_${cap} (fertiger Satz, /proc/cpuinfo).",
+      "inventory_prompt": "CPU-/Systemtyp des Gateway-Hosts: fn_${cap}_cpu_type (fertiger Satz, /proc/cpuinfo).",
       "budget": 1,
       "sideEffect": "read"
     }
   ],
   "allowTools": [
-    "fn_gateway_uptime_${cap}",
-    "fn_cpu_type_${cap}"
+    "fn_${cap}_uptime",
+    "fn_${cap}_cpu_type"
   ],
   "setupDocs": "Keine Gegenseite noetig - die Funktionen lesen lokale Dateien (/proc) im Gateway-Container.",
   "changelog": "1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: inventory_prompt ergaenzt - die Faehigkeiten erscheinen jetzt im Nachschlagewerk (Hilfe/Agent).\n1.0.0: Erste Fassung (gateway_uptime, cpu_type).",
-  "guide": "Leitlinien für die spätere KI:\n- Laufzeit und CPU-Typ des Gateway-Containers mit gateway_uptime und cpu_type beantworten.\n- Nur die tatsächlich abgefragten Systemwerte nennen; keine Diagnosen oder Aktionen daraus ableiten.\n- Sicherheitshinweis: Die Funktionen nutzen shell() im Gateway-Container (nur lesende /proc-Abfragen); Änderungen an den Templates nur bewusst und mit Bestätigung.\n- Bei unerwarteter Ausgabe ehrlich sagen, dass der Wert nicht ermittelt werden konnte.",
+  "guide": "Leitlinien für die spätere KI:\n- Laufzeit und CPU-Typ des Gateway-Containers mit den beiden System-Funktionen beantworten.\n- Nur die tatsächlich abgefragten Systemwerte nennen; keine Diagnosen oder Aktionen daraus ableiten.\n- Sicherheitshinweis: Die Funktionen nutzen shell() im Gateway-Container (nur lesende /proc-Abfragen); Änderungen an den Templates nur bewusst und mit Bestätigung.\n- Bei unerwarteter Ausgabe ehrlich sagen, dass der Wert nicht ermittelt werden konnte.",
   "rules": {
     "write": false,
     "confirm": true,

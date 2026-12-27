@@ -112,17 +112,17 @@ const TEMPLATE_MANIFEST = {
   description: 'D',
   params: [{ key: 'host', label: 'Host', default: 'h1' }],
   rules: { write: false, internet: true, modes: ['deterministic', 'hybrid'] },
-  functions: [{ name: 'wetter_${cap}', template: "{{ http('https://api.example.org/${host}') }}" }],
+  functions: [{ name: '${cap}', template: "{{ http('https://api.example.org/${host}') }}" }],
   actions: [
     {
-      name: 'wetter_${cap}',
+      name: '${cap}',
       mode: 'deterministic',
-      function_ref: 'wetter_${cap}',
+      function_ref: '${cap}',
       trigger_phrases: ['wetter'],
       tools: [],
     },
   ],
-  allowTools: ['fn_wetter_${cap}'],
+  allowTools: ['fn_${cap}'],
 };
 
 const DRIVER_MANIFEST = {
@@ -303,7 +303,8 @@ test('validateManifest: ${cap}-Platzhalter wird mit Dummy-Slug validiert und ble
 
 test('substituteManifest erhaelt ${cap}; requiredParams ignoriert cap; Art abgeleitet', () => {
   const applied = substituteManifest(TEMPLATE_MANIFEST as never, { host: 'neu' }, { keep: ['cap'] });
-  assert.equal(applied.functions?.[0]?.name, 'wetter_${cap}');
+  assert.equal(applied.functions?.[0]?.name, '${cap}');
+  assert.equal(applied.actions?.[0]?.name, '${cap}');
   assert.match(applied.functions?.[0]?.template ?? '', /api\.example\.org\/neu/);
   assert.throws(() => substituteManifest(TEMPLATE_MANIFEST as never, {}, { keep: ['cap'] }), /Platzhalter host/);
   assert.deepEqual(requiredParams(TEMPLATE_MANIFEST as never), ['host']);
@@ -481,7 +482,7 @@ test('Vorlagen-Update ersetzt die Zeile und laesst Faehigkeit + Items unberuehrt
     version: '1.1.0',
     name: 'Wetter-Vorlage neu',
     rules: { write: true, confirm: false, modes: ['llm'] },
-    functions: [{ name: 'wetter_${cap}', template: 'NEU' }],
+    functions: [{ name: '${cap}', template: 'NEU' }],
   };
   installPackage(updated as never, { source: 'registry', values: { host: 'h2' } });
   const tpl = getInstalledPackage('wetter-vorlage')!;

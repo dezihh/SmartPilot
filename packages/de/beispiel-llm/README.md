@@ -6,15 +6,15 @@ Vorgangs-Klasse abdeckt — und dass ein Paket auch nur Vorgänge mitbringen kan
 
 ## Enthält
 
-- Vorgang `erklaeren` (Modus `llm`, ohne Werkzeuge): beantwortet
+- Vorgang `${cap}` (Modus `llm`, ohne Werkzeuge): beantwortet
   Alltagsfragen knapp aus dem Allgemeinwissen.
 
 ## Nach der Installation
 
-Das Paket legt nur den Vorgang `erklaeren` an (keine Funktion, keine Tools).
+Das Paket legt nur den Vorgang `${cap}` an (keine Funktion, keine Tools).
 
 1. Testen: „erklär mir, warum ist der himmel blau".
-2. Anpassen: Tab **Vorgänge** → `erklaeren` → System-Prompt ändern.
+2. Anpassen: Tab **Vorgänge** → `${cap}` → System-Prompt ändern.
 3. Erweitern: weitere Trigger ergänzen oder im Vorgang `tools` eintragen,
    damit das LLM Werkzeuge nutzen darf.
 

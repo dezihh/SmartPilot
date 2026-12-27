@@ -3,7 +3,7 @@
   "version": "1.0.1",
   "name": "Portainer",
   "summary": "Container, Stacks, Images und Systemstatus direkt aus Portainer lesen.",
-  "description": "Nutzt die Portainer-REST-API direkt (ohne MCP-Sidecar). Das Paket legt die benannte HTTP-Verbindung 'portainer' mit URL und API-Key an; alle Funktionen lesen nur. Die Verbindung darf ausdruecklich ins private Netz, weil Portainer typischerweise im LAN laeuft.",
+  "description": "Nutzt die Portainer-REST-API direkt (ohne MCP-Sidecar). Das Paket legt eine benannte HTTP-Verbindung mit URL und API-Key an; alle Funktionen lesen nur. Die Verbindung darf ausdruecklich ins private Netz, weil Portainer typischerweise im LAN laeuft.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -32,12 +32,12 @@
       "key": "endpoint_id",
       "label": "Endpoint-ID",
       "default": "1",
-      "help": "Lokale Umgebung, meist 1. Die verfuegbaren IDs zeigt portainer_endpoints."
+      "help": "Lokale Umgebung, meist 1. Die verfuegbaren IDs zeigt die Endpoint-Funktion."
     }
   ],
   "httpConnections": [
     {
-      "name": "portainer_${cap}",
+      "name": "${cap}_api",
       "baseUrl": "${base_url}",
       "headers": {
         "X-API-Key": "${api_key}"
@@ -47,88 +47,88 @@
     }
   ],
   "allowTools": [
-    "fn_portainer_system_${cap}",
-    "fn_portainer_endpoints_${cap}",
-    "fn_portainer_containers_${cap}",
-    "fn_portainer_stacks_${cap}",
-    "fn_portainer_images_${cap}",
-    "fn_portainer_container_inspect_${cap}"
+    "fn_${cap}_system",
+    "fn_${cap}_endpoints",
+    "fn_${cap}_containers",
+    "fn_${cap}_stacks",
+    "fn_${cap}_images",
+    "fn_${cap}_container_inspect"
   ],
   "functions": [
     {
-      "name": "portainer_system_${cap}",
+      "name": "${cap}_system",
       "description": "Portainer-Systemstatus (Version, Instanz-ID) direkt vom Server.",
-      "template": "{%- set d = http('portainer_${cap}:/api/system/status') -%}\n{%- if d and d.Version -%}Portainer {{ d.Version }}{% if d.InstanceID %} (Instanz {{ d.InstanceID }}){% endif %}.{%- else -%}Portainer ist nicht erreichbar.{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/system/status') -%}\n{%- if d and d.Version -%}Portainer {{ d.Version }}{% if d.InstanceID %} (Instanz {{ d.InstanceID }}){% endif %}.{%- else -%}Portainer ist nicht erreichbar.{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {}
       },
       "budget": 1,
-      "inventory_prompt": "Portainer-Systemstatus: fn_portainer_system_${cap} (Version und Erreichbarkeit).",
+      "inventory_prompt": "Portainer-Systemstatus: fn_${cap}_system (Version und Erreichbarkeit).",
       "sideEffect": "read"
     },
     {
-      "name": "portainer_endpoints_${cap}",
+      "name": "${cap}_endpoints",
       "description": "Portainer-Umgebungen (Endpunkte) mit Name, URL und Status.",
-      "template": "{%- set d = http('portainer_${cap}:/api/endpoints') -%}\n{%- if d and d.length -%}{%- for e in d -%}#{{ e.Id }}: {{ e.Name }} ({{ e.URL }}, {{ 'online' if e.Status == 1 else 'offline' }}){% if not loop.last %}; {% endif %}{%- endfor -%}{%- else -%}Keine Endpunkte gefunden.{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints') -%}\n{%- if d and d.length -%}{%- for e in d -%}#{{ e.Id }}: {{ e.Name }} ({{ e.URL }}, {{ 'online' if e.Status == 1 else 'offline' }}){% if not loop.last %}; {% endif %}{%- endfor -%}{%- else -%}Keine Endpunkte gefunden.{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {}
       },
       "budget": 1,
-      "inventory_prompt": "Portainer-Endpunkte: fn_portainer_endpoints_${cap} (Name, URL, Status; liefert die Endpoint-IDs).",
+      "inventory_prompt": "Portainer-Endpunkte: fn_${cap}_endpoints (Name, URL, Status; liefert die Endpoint-IDs).",
       "sideEffect": "read"
     },
     {
-      "name": "portainer_containers_${cap}",
+      "name": "${cap}_containers",
       "description": "Container auf der gewaehlten Portainer-Umgebung, auch gestoppte.",
-      "template": "{%- set d = http('portainer_${cap}:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/json?all=1') -%}\n{%- if d and d.length -%}{%- for c in d -%}{{ (c.Names[0] or c.Id) | replace('/', '') }} ({{ c.State }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}Keine Container auf Endpoint {{ args.endpoint or ${endpoint_id} }} gefunden (oder Umgebung nicht erreichbar).{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/json?all=1') -%}\n{%- if d and d.length -%}{%- for c in d -%}{{ (c.Names[0] or c.Id) | replace('/', '') }} ({{ c.State }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}Keine Container auf Endpoint {{ args.endpoint or ${endpoint_id} }} gefunden (oder Umgebung nicht erreichbar).{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {
           "endpoint": {
             "type": "number",
-            "description": "Portainer-Endpoint-ID (siehe portainer_endpoints); leer = konfigurierte ID"
+            "description": "Portainer-Endpoint-ID (siehe Endpoint-Funktion); leer = konfigurierte ID"
           }
         }
       },
       "budget": 1,
-      "inventory_prompt": "Portainer-Container: fn_portainer_containers_${cap} (Name und State, auch gestoppte; optional endpoint-ID aus fn_portainer_endpoints_${cap}).",
+      "inventory_prompt": "Portainer-Container: fn_${cap}_containers (Name und State, auch gestoppte; optional endpoint-ID aus fn_${cap}_endpoints).",
       "sideEffect": "read"
     },
     {
-      "name": "portainer_stacks_${cap}",
+      "name": "${cap}_stacks",
       "description": "Portainer-Stacks mit Name und Status.",
-      "template": "{%- set d = http('portainer_${cap}:/api/stacks') -%}\n{%- if d and d.length -%}{%- for s in d -%}{{ s.Name }} ({{ s.Status }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}Keine Stacks gefunden.{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/stacks') -%}\n{%- if d and d.length -%}{%- for s in d -%}{{ s.Name }} ({{ s.Status }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}Keine Stacks gefunden.{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {}
       },
       "budget": 1,
-      "inventory_prompt": "Portainer-Stacks: fn_portainer_stacks_${cap} (Name und Status).",
+      "inventory_prompt": "Portainer-Stacks: fn_${cap}_stacks (Name und Status).",
       "sideEffect": "read"
     },
     {
-      "name": "portainer_images_${cap}",
+      "name": "${cap}_images",
       "description": "Docker-Images auf der gewaehlten Portainer-Umgebung.",
-      "template": "{%- set d = http('portainer_${cap}:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/images/json') -%}\n{%- if d and d.length -%}{%- for i in d -%}{{ i.RepoTags[0] if i.RepoTags else i.Id }}{% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}Keine Images auf Endpoint {{ args.endpoint or ${endpoint_id} }} gefunden (oder Umgebung nicht erreichbar).{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/images/json') -%}\n{%- if d and d.length -%}{%- for i in d -%}{{ i.RepoTags[0] if i.RepoTags else i.Id }}{% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}Keine Images auf Endpoint {{ args.endpoint or ${endpoint_id} }} gefunden (oder Umgebung nicht erreichbar).{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {
           "endpoint": {
             "type": "number",
-            "description": "Portainer-Endpoint-ID (siehe portainer_endpoints); leer = konfigurierte ID"
+            "description": "Portainer-Endpoint-ID (siehe Endpoint-Funktion); leer = konfigurierte ID"
           }
         }
       },
       "budget": 1,
-      "inventory_prompt": "Portainer-Images: fn_portainer_images_${cap} (Repo-Tags; optional endpoint-ID aus fn_portainer_endpoints_${cap}).",
+      "inventory_prompt": "Portainer-Images: fn_${cap}_images (Repo-Tags; optional endpoint-ID aus fn_${cap}_endpoints).",
       "sideEffect": "read"
     },
     {
-      "name": "portainer_container_inspect_${cap}",
+      "name": "${cap}_container_inspect",
       "description": "Details zu einem Container (ID oder Name) auf der gewaehlten Umgebung.",
-      "template": "{%- set d = http('portainer_${cap}:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/' ~ (args.id | urlencode) ~ '/json') -%}\n{%- if d and d.Id -%}Container {{ d.Name }}: Status {{ d.State.Status }}, Image {{ d.Config.Image }} (Endpoint {{ args.endpoint or ${endpoint_id} }}).{%- else -%}Container auf Endpoint {{ args.endpoint or ${endpoint_id} }} nicht gefunden (oder Umgebung nicht erreichbar).{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/' ~ (args.id | urlencode) ~ '/json') -%}\n{%- if d and d.Id -%}Container {{ d.Name }}: Status {{ d.State.Status }}, Image {{ d.Config.Image }} (Endpoint {{ args.endpoint or ${endpoint_id} }}).{%- else -%}Container auf Endpoint {{ args.endpoint or ${endpoint_id} }} nicht gefunden (oder Umgebung nicht erreichbar).{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {
@@ -138,7 +138,7 @@
           },
           "endpoint": {
             "type": "number",
-            "description": "Portainer-Endpoint-ID (siehe portainer_endpoints); leer = konfigurierte ID"
+            "description": "Portainer-Endpoint-ID (siehe Endpoint-Funktion); leer = konfigurierte ID"
           }
         },
         "required": [
@@ -146,7 +146,7 @@
         ]
       },
       "budget": 1,
-      "inventory_prompt": "Container-Details: fn_portainer_container_inspect_${cap} mit id (ID oder Name); optional endpoint-ID aus fn_portainer_endpoints_${cap}.",
+      "inventory_prompt": "Container-Details: fn_${cap}_container_inspect mit id (ID oder Name); optional endpoint-ID aus fn_${cap}_endpoints.",
       "sideEffect": "read"
     }
   ],

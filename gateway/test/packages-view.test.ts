@@ -781,8 +781,8 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
     errors: [],
     title: 'Wetter Berlin',
     slug: 'wetter_berlin',
-    functions: ['wetter_wetter_berlin'],
-    actions: [{ name: 'wetter_wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'] }],
+    functions: ['wetter_berlin'],
+    actions: [{ name: 'wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'] }],
     httpConnections: ['conn_wetter_berlin'],
     indexes: ['idx_wetter_berlin'],
     rules: { ...ALL_FALSE_RULES },
@@ -797,8 +797,8 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
   assert.match(model.similar[0]!, /sehr ähnlich/);
   assert.deepEqual(model.dangerousItems, ['shell()']);
   assert.deepEqual(previewCreateLines(model), [
-    'Funktion „wetter_wetter_berlin“',
-    'Vorgang „wetter_wetter_berlin“ (Arbeitsweise: beides) — Auslöser: „wetter berlin“',
+    'Funktion „wetter_berlin“',
+    'Vorgang „wetter_berlin“ (Arbeitsweise: beides) — Auslöser: „wetter berlin“',
     'Verbindung „conn_wetter_berlin“',
     'Nachschlageliste „idx_wetter_berlin“',
   ]);

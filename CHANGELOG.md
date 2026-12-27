@@ -22,6 +22,16 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Vorgang/Funktion der besitzenden Fähigkeit zu und nutzt sonst den globalen
   Stand. Chat-Sessions bleiben unverändert offen.
 
+### Geändert
+
+- **Vorlagen-Namensbasis `${cap}`:** Alle elf Nicht-Treiber-Vorlagen nutzen
+  `${cap}` als Namensbasis (`${cap}` bzw. `${cap}_<teil>`) statt eines festen
+  Präfixes. Aus der Vorlage „open-meteo-wetter“ mit Titel „Wetter Berlin“
+  entsteht damit die Funktion `wetter_berlin` statt `wetter_wetter_berlin`;
+  Vorgänge, `allowTools`, `function_ref`- und HTTP-Verbindungs-Referenzen
+  wurden entsprechend umgestellt. Bestehende Fähigkeiten behalten ihre
+  gespeicherten Namen.
+
 ## [0.9.0] – 2026-12-27
 
 ### Hinzugefügt

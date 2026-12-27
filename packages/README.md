@@ -23,21 +23,29 @@ Gateway prüft, dass Index-Eintrag und Manifest dieselbe Art haben.
 ### Vorlagen und der Platzhalter `${cap}`
 
 Mehrere Fähigkeiten dürfen aus derselben Vorlage entstehen. Damit technische
-Namen nicht kollidieren, tragen **alle Artefaktnamen und Querverweise** in
+Namen nicht kollidieren und sich nicht doppeln (Titel „Wetter Berlin“ →
+Slug `wetter_berlin`), tragen **alle Artefaktnamen und Querverweise** in
 einer Vorlage den Platzhalter `${cap}` (technischer Fähigkeits-Slug), den die
-spätere Fähigkeiten-Erzeugung ersetzt:
+spätere Fähigkeiten-Erzeugung ersetzt. `${cap}` ist immer die **Basis** des
+Namens, nie nur ein Anhang hinter einem festen Präfix:
 
-- Funktionsnamen (`wetter_${cap}`) und `allowTools` (`fn_wetter_${cap}`),
-- Vorgangsnamen, `function_ref`, `tools`/`tool_params`-Einträge für eigene
-  Funktionen,
-- `httpConnections`-Namen und Referenzen in `http('name:…')` bzw.
-  `http.request('name', …)`,
+- Funktionsnamen `${cap}` oder `${cap}_<teil>` (z. B. `wetter_berlin`,
+  `portainer_homelab_system`) und `allowTools` `fn_${cap}` bzw.
+  `fn_${cap}_<teil>`,
+- Vorgangsnamen `${cap}` bzw. `${cap}_<teil>`, `function_ref`, `tools`/
+  `tool_params`-Einträge für eigene Funktionen,
+- `httpConnections`-Namen `${cap}` bzw. `${cap}_<teil>` (z. B. `${cap}_api`)
+  und Referenzen in `http('name:…')` bzw. `http.request('name', …)`,
 - Index-Keys und `index.*`-Referenzen.
 
+Feste Präfixe wie `wetter_${cap}` sind zu vermeiden, wenn der Titel den
+Begriff schon enthält (`wetter_wetter_berlin`); ein Teilbegriff nach `${cap}`
+ist erlaubt, wenn er die Funktion innerhalb einer Vorlage unterscheidet.
 Vorlagen-Manifeste werden mit einem Dummy-Slug (`cap = demo`) validiert, weil
 `${cap}` sonst an den Namensregeln scheitert. Unabhängige Platzhalter wie
 `${param}` aus `params` bleiben davon unberührt. `${cap}` ist reserviert und
-darf nicht als Param-Key verwendet werden.
+darf nicht als Param-Key verwendet werden. Bestehende Fähigkeiten behalten
+ihre gespeicherten Namen (Snapshots werden nicht migriert).
 
 ### Regeln (`rules`)
 
