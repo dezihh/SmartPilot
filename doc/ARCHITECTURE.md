@@ -64,8 +64,8 @@ Adapter.
 Gateway-Module unter `gateway/src/`:
 
 - `server.ts`, `config.ts`, `auth.ts`, `rateLimit.ts`, `version.ts`, `types.ts`
-- `routes/{query,admin,mcp,packages}.ts`
-- `core/{engine,router,template,extract,response,session,tools,inventory,indexTools,entityIndex,indexAssistant,packages,httpCache,normalize,usage}.ts`
+- `routes/{query,admin,mcp,packages,capabilities,httpConnections}.ts`
+- `core/{engine,router,template,extract,response,session,tools,inventory,indexTools,entityIndex,indexAssistant,packages,httpCache,normalize,usage,llmCheck}.ts`
 - `llm/client.ts`, `mcp/{client,stdio,registry}.ts`
 - `db/schema.ts` + `db/{actions,functions,mcpServers,settings,logs,packages}.ts`
 - `web/` — Admin-UI (Vanilla JS)
@@ -134,6 +134,15 @@ EngineResult { response, route, actionId?, score?, durationMs, trace }
   Laufzeit (`tool.param_blocked`).
 - **Agent-Antwortformat**: JSON `{ "needs_clarification", "speech", "keep_open" }`
   (`parseAgentAnswer`, toleriert Text-Reste und filtet Leaks).
+- **KI-Akzeptanztest** (`core/llmCheck.ts`): deterministische Prüfung des
+  konfigurierten Modells mit fünf synthetischen Aufgaben; bewertet wird im
+  Gateway, nicht durch das Modell. Das Ergebnis liegt als Setting
+  `llm_check_result` (inkl. Fingerprint aus Modell, gehashter Endpoint-URL und
+  Prüfversion; kein Zeitablauf). Beim Start stößt `startLlmCheckOnStartup()`
+  den Test im Hintergrund an: automatisch nur bei `NODE_ENV=production`
+  (Docker-Image), gesteuert über `LLM_CHECK_ON_STARTUP` (`0`/`false`/`off`/`no`
+  = aus, `1`/`true`/`on`/`yes` = auch in dev/test erzwingen). Status/Ergebnis:
+  `GET /admin/api/llm/check`, manueller Lauf: `POST /admin/api/llm/check`.
 
 ## MCP-Schicht (`mcp/`)
 
@@ -266,8 +275,9 @@ Schema in `db/schema.ts` (Init + idempotente Migrationen inline):
 | `actions` | Vorgänge: `mode` (deterministic/llm/hybrid), Trigger, `system_prompt`, `function_ref` + `function_args`, `tools`, Flags |
 | `tpl_functions` | Funktions-Registry: `template`, Parameter-Schema, `budget`, `inventory_prompt`, `side_effect` |
 | `prompts` | `agent_system`, `agent_inventory` |
-| `settings` | Laufzeit-Einstellungen (u. a. `assistant_name`, `fuzzy_global`, `session_followup`, `memory_turns`/`memory_minutes`, `agent_tools`, `entity_index*`, `registry_language`) |
-| `packages` / `package_items` | Provenienz installierter Pakete (Version, Quelle, `manifest` als persistiertes, aufgelöstes Manifest, Hashes der angelegten Artefakte) |
+| `settings` | Laufzeit-Einstellungen (u. a. `assistant_name`, `fuzzy_global`, `session_followup`, `memory_turns`/`memory_minutes`, `agent_tools`, `entity_index*`, `registry_language`, `llm_check_result`) |
+| `packages` / `package_items` | Provenienz installierter Pakete (Version, Quelle, `manifest` als persistiertes, aufgelöstes Manifest, Hashes der angelegten Artefakte; seit Migration 12 `enabled`; seit Migration 13 `kind`/`template_id`/`title`/`rules`/`attention` für Treiber/Vorlage/Fähigkeit) |
+| `http_connections` | benannte HTTP-Verbindungen (Name, `base_url`, maskierte Header, `allow_private`, `timeout_ms`, `enabled`; Migration 11) |
 | `logs` | Request-Log (Route, Latenz, Trace, Token-Usage) |
 
 Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
@@ -277,7 +287,9 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
 - Routen unter `/admin/api/*` (alle mit `requireAdminAuth`): `bootstrap`,
   `settings` (+ `restore-defaults`), `actions`, `functions` (+ `preview`),
   `indexes` (+ `index/assist`, `index/apply`), `mcp-servers` (+ `health`),
-  `tools`, `prompts`, `logs`, `usage`, `packages/*` (+ `backup`/`restore`).
+  `tools`, `prompts`, `logs`, `usage`, `llm/check` (Status und manueller
+  KI-Akzeptanztest), `packages/*` (+ `backup`/`restore`), `capabilities/*`
+  (+ `preview`, `:id/ack`), `http-connections` (+ `:id`).
 - Statische Admin-UI (`web/`) hinter Session-Auth; Admin-Zugriff bedeutet
   bewusst weitreichende Kontrolle (Templates mit `shell`, stdio-MCP).
 
@@ -314,7 +326,7 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
   angebunden werden. Home Assistant, Music Assistant usw. kommen als Paket.
 - **`.env`** (Pflicht): `ADMIN_TOKEN`, `API_TOKEN`, `LLM_BASE_URL`,
   `LLM_API_KEY`, `LLM_MODEL`. **Optional**: `DB_PATH`, `PORT`, `TRUST_PROXY`,
-  `TOOL_MODEL`, Rate-Limits, MCP- und Keepalive-Werte.
+  `TOOL_MODEL`, `LLM_CHECK_ON_STARTUP`, Rate-Limits, MCP- und Keepalive-Werte.
 - **DB-Settings** (Basiseinstellungen/Erweiterte Einstellungen) tragen alle Betriebswerte — u. a.
   Token-Budget, Tool-Runden, Deadline, Fuzzy, Gedächtnis, Followup. Sie haben
   keine Umgebungsvariable; ein Parameter hat also immer genau eine Quelle.

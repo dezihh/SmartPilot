@@ -37,6 +37,7 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Ähnlichkeitserkennung (`fuzzy_global`) | An: ungefähre Formulierungen werden erkannt; Aus: nur exakte Trigger-Phrasen |
 | Nachfrage offen halten (`session_followup`) | `yes` (immer offen), `no` (keine automatische Nachfrage), `llm` (Modell entscheidet per `keep_open`, Standard). Gilt als Default für Fähigkeiten, die nichts Eigenes setzen (`followUp: inherit`). Altwerte werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes` |
 | Gedächtnis (`memory_turns`, `memory_minutes`) | Standard beibehalten; `memory_scope=session` begrenzt den DB-Recall auf die eigene Sitzung (Mehrpersonenhaushalte) |
+| KI-Akzeptanztest | Status der Prüfung für Komfortfunktionen (künftig KI-gestütztes Einrichten und Erstellen); normale Funktionen bleiben ohne Test nutzbar. Im produktiven Betrieb wird beim Start automatisch im Hintergrund geprüft, „KI-Akzeptanztest starten“ ist jederzeit manuell möglich (im Dev-/Testbetrieb nur manuell, außer `LLM_CHECK_ON_STARTUP=1` erzwingt ihn; `LLM_CHECK_ON_STARTUP=0` schaltet den Auto-Lauf ab). Das Ergebnis ist an Modell, Endpoint und Prüfversion gebunden und wird bei Änderung „veraltet“; einen Zeitablauf gibt es nicht |
 
 ### Erweiterte Einstellungen (Expertenmenü)
 
@@ -227,6 +228,7 @@ im jeweiligen Editor (MCP-Server, Funktion, Index) angepasst.
 |---|---|---|
 | `.env` | Secrets und Start-Infrastruktur (vor dem Prozessstart fest) | `ADMIN_TOKEN`, `API_TOKEN`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `TRUST_PROXY`, `SEED_PROFILE` |
 | Basiseinstellungen (Admin-UI) | Anwenderwerte | `assistant_name`, `display_title`, `fuzzy_global`, `session_followup`, `memory_turns`, `memory_minutes` |
+| KI-Akzeptanztest | Karte in den Basiseinstellungen, kein Setting-Key (Ergebnis liegt intern als `llm_check_result` in der DB) | Modell/Endpoint/Prüfversion, Button „KI-Akzeptanztest starten“ |
 | Erweiterte Einstellungen (Admin-UI) | Betriebs-Tuning zur Laufzeit | `llm_max_tokens`, `llm_reasoning_effort`, `max_tool_iterations`, `tool_deadline_ms`, `agent_tools`, `agent_tool_limit`, `http_timeout_ms`, `http_body_cap`, `http_headers`, `http_private_allow`, `session_keywords` |
 | Paket-Parameter | Werte eines installierten Pakets | `host`, `token`, `port` (aus `manifest.params`) |
 | DB-Tabellen | Inhalte | Vorgänge, Funktionen, Prompts, MCP-Server, Logs |

@@ -31,9 +31,10 @@ liegen danach nur `compose.yaml`, `.env` und `data/`.
 
 1. `http://<host>:3000/admin` öffnen, Login mit `ADMIN_TOKEN`.
 2. Tab **Monitor / Test**: erste Frage stellen.
-3. Beim Erststart sind **Wetter (Berlin)** und **Laufzeit** schon eingerichtet —
-   ohne weitere Zugangsdaten. `SEED_PROFILE=none` startet leer (wirkt nur,
-   solange keine Datenbank existiert).
+3. Beim Erststart ist die **Vorlage `open-meteo-wetter`** (Beispielstandort
+   Berlin) schon installiert — ohne weitere Zugangsdaten. Die Fähigkeit dazu
+   legst du im Tab **Fähigkeiten** an. `SEED_PROFILE=none` startet leer (wirkt
+   nur, solange keine Datenbank existiert).
 
 - **Update:** neue `compose.yaml` aus dem Release laden, `pull`, `up -d`.
 - **Anpassung** (anderer Port, anderes Image): `compose.override.yaml` daneben.
@@ -73,8 +74,7 @@ Aufbereitet wird mit Jinja-Templates (Nunjucks) — ohne Programmieren.
 
 | Frage | Was passiert |
 |---|---|
-| „Wie ist das Wetter?" | Open-Meteo, fester Ablauf, ohne LLM |
-| „Wie lange läufst du schon?" | Laufzeit des Gateways, ohne externe Quelle |
+| „Wie ist das Wetter?" | Open-Meteo, fester Ablauf, ohne LLM (Fähigkeit aus der Vorlage `open-meteo-wetter`) |
 | „Wie ist der Strompreis?" | Börsen-API, LLM formuliert den Satz |
 | „Hausstatus" | Home Assistant, sofern als Paket angebunden |
 
@@ -114,9 +114,15 @@ der OneShot-Modus (eine Frage, eine Antwort); „starte Chat-Modus" hält die
 Session für Folgefragen offen.
 
 Neue Fähigkeiten kommen als **Installationspakete** — Tab „Paketmanagement",
-Kachel wählen, Parameter eintragen, fertig. Ein Paket legt Server, Index, Funktionen und
-Vorgänge in einem Schritt an. Eigene Pakete:
+Kachel wählen, Parameter eintragen, fertig. **Treiber-Pakete** legen Server,
+Index-Quellen und Funktionen oder Vorgänge in einem Schritt an; **Vorlagen**
+sind Baupläne, aus denen du im Tab „Fähigkeiten" eine Fähigkeit mit eigenen
+Parametern und Regeln anlegst. Eigene Pakete:
 [packages/README.md](packages/README.md).
+
+In den **Basiseinstellungen** prüft der **KI-Akzeptanztest** das konfigurierte
+Modell deterministisch für künftige Komfortfunktionen (im produktiven Betrieb
+automatisch beim Start); normale Funktionen bleiben ohne Test nutzbar.
 
 ## Sicherheit
 

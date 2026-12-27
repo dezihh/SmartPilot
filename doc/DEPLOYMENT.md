@@ -216,7 +216,7 @@ derzeit nur für `de-DE` hinterlegt.
    bleibt der Endpoint unverändert (kein hartcodierter Fallback).
 3. `sync-model.yml` – Interaction Models aller Locales in den development-Stage.
 4. `ext-check.yml` – Verifikation (TLS, `/api/query`, öffentliche Sperren).
-5. Abnahme – Simulator- und Echo-Test (siehe [Alexa anbinden](ALEXA.md#6-testen)).
+5. Abnahme – Simulator- und Echo-Test (siehe [Alexa anbinden](ALEXA.md#5-testen)).
 
 Alle SMAPI-Schritte arbeiten im `development`-Stage. Ein Live-Release ist ein
 separater Schritt (Console oder `deploy-alexa.yml` auf `master`).
@@ -284,6 +284,10 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
     static_configs:
       - targets: ['127.0.0.1:8331']
   ```
+
+  Der Host-Port im Beispiel (`8331`) stammt nur aus einem abweichenden
+  Override-Mapping; ohne Override veröffentlicht die Compose das Gateway auf
+  dem Standard-Host-Port `3000` (`127.0.0.1:3000`).
 
 ## Sicherheit
 

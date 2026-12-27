@@ -25,6 +25,24 @@ Das ist beabsichtigt: Ein Parameter fließt in `shell()`, `command`, `args`
 oder `env`, und sein Wert hat sich geändert. Erst nach ausdrücklicher
 Bestätigung wird gespeichert.
 
+## KI-Akzeptanztest
+
+### Status ist unklar oder „veraltet“
+
+Die Karte **KI-Akzeptanztest** (Tab **Basiseinstellungen**) zeigt einen von fünf
+Zuständen: `missing` („Kein Modell konfiguriert“ — `LLM_MODEL`/`LLM_BASE_URL`
+fehlen), `unchecked` (noch nicht geprüft), `passed`, `failed` oder `stale`
+(„Veraltet“). „Veraltet“ bedeutet: Modellname, Endpoint oder Prüfversion
+(Fingerprint) haben sich seit dem letzten Lauf geändert — ein Zeitablauf
+existiert nicht. Dann einfach **KI-Akzeptanztest starten**.
+
+Im produktiven Betrieb (`NODE_ENV=production`) startet der Test beim Start
+automatisch im Hintergrund; in dev/test nur auf Knopfdruck oder mit
+`LLM_CHECK_ON_STARTUP=1` (`0` schaltet den Auto-Lauf ab). Zur Diagnose im
+Gateway-Log: `llm_check_started`, `llm_check_result` (passed/score/detail) und
+`llm_check_skipped` mit Grund; Logs enthalten keine Secrets und keine
+Endpoint-URL.
+
 ## Tool-Registry
 
 ### „Tools abfragen“ liefert nichts

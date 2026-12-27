@@ -14,6 +14,29 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **KI-Akzeptanztest:** Die Karte **KI-Akzeptanztest** steht im Tab
+  **Basiseinstellungen** (Anwenderbereich) unterhalb der Einstellungsfelder.
+  Sie zeigt Status mit Symbol und Text (✓ Bestanden, ✗ Nicht bestanden,
+  Nicht geprüft, Veraltet, Kein Modell konfiguriert), Modellname,
+  „geprüft am …“, Ergebnis je Aufgabe und den Button
+  **KI-Akzeptanztest starten**; eine `?`-Hilfe erklärt die Komfortfunktionen.
+  Im produktiven Betrieb (`NODE_ENV=production`) startet der Test beim
+  Anwendungsstart automatisch im Hintergrund, sofern ein Modell konfiguriert
+  ist; im Dev-/Testbetrieb bleibt er manuell, `LLM_CHECK_ON_STARTUP=0` schaltet
+  den Auto-Lauf ab und `LLM_CHECK_ON_STARTUP=1` erzwingt ihn auch in dev/test.
+  Start, Ergebnis (passed/detail) und Skip-Grund werden ohne Secrets geloggt. Der Test prüft das konfigurierte Modell deterministisch
+  mit fünf kleinen synthetischen Aufgaben (JSON-Schema als Pflichtaufgabe,
+  Parameter aus Satz, Vorlagenwahl, Nachfragen statt Erfinden,
+  Vorlagenausgabe); bestanden ist er bei Pflichtaufgabe plus mindestens 4 von
+  5. Das Ergebnis ist per Fingerprint (Modell, gehashte Endpoint-URL,
+  Prüfversion) gebunden; bei Abweichung oder fehlender Konfiguration gilt es
+  als „veraltet“ bzw. „kein Modell konfiguriert“ und nie als bestanden – einen
+  Zeitablauf gibt es nicht. Normale Funktionen bleiben ohne Test nutzbar.
+  Neue Admin-Routen `GET`/`POST /admin/api/llm/check` liefern Status/Ergebnis
+  ohne Secrets oder Endpoint-URL; fehlende LLM-Konfiguration antwortet mit
+  HTTP 422. Das Ergebnis wird als Setting `llm_check_result` gespeichert.
+  `llmCheckStatus()` steht künftigen KI-Funktionen als serverseitige Freigabe
+  bereit.
 - **Nachfrage je Fähigkeit:** Regeln einer Vorlage/Fähigkeit kennen
   `followUp` (`inherit`/`yes`/`no`/`llm`, Vorgabe `inherit` = globaler
   Schalter) und `followUpKeywords` (Weiter-Wörter, max. 50 Einträge à 60
@@ -90,7 +113,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **`uses` in Vorlagen-Manifesten:** optionales
   `uses: [{ driver, tools?, indexes? }]` mit Validierung (nur Vorlagen);
   ergänzt den Live-Scan, der maßgeblich bleibt.
-- **Pakete-Seite zeigt Vorlagen (Oberfläche):** Der Tab „Wartung und Pakete“
+- **Pakete-Seite zeigt Vorlagen (Oberfläche):** Der Tab „Paketmanagement“
   führt Treiber **und** Vorlagen in „Installiert“/„Verfügbar“, jeweils mit
   Art-Chip („Treiber“/„Vorlage“), Suche und Art-Filter (Alle/Treiber/Vorlagen).
   Die Vorlagen-Kachel bietet „Fähigkeit erstellen“ (installiert) bzw.
@@ -127,7 +150,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   aus). Beide Schalter wirken ohne Neuladen.
 - **Expertenmenü und Experten-Sicht (Oberfläche):** Die Seitenleiste gliedert
   sich in zwei sichtbare Gruppen: **Anwenderbereich** (Monitor / Test,
-  Fähigkeiten, Wartung und Pakete) und **Expertenmenü** (alle bisherigen
+  Fähigkeiten, Paketmanagement) und **Expertenmenü** (alle bisherigen
   technischen Tabs, standardmäßig eingeklappt, bei aktivem Experten-Tab
   automatisch aufgeklappt; keine Funktion entfernt, Tab-IDs unverändert). Schmale Fenster nutzen ein
   fluides Seitenleisten-Grid. Der kleine Knopf **„Experten“** an Kacheln

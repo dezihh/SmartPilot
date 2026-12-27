@@ -6,6 +6,7 @@ import { stopAllClients } from './mcp/registry.js';
 import { provisionMcpServers, npmInstallRunner, npmPruneRunner } from './mcp/provision.js';
 import { chatCompletion } from './llm/client.js';
 import { createApp } from './app.js';
+import { startLlmCheckOnStartup } from './core/llmCheck.js';
 import { log, logError, setLogLevel } from './core/logger.js';
 
 // Log-Level vor allem anderen setzen, damit auch die Startmeldungen passen.
@@ -41,6 +42,13 @@ try {
 const server = createApp().listen(config.port, () => {
   log.info(`SmartPilot Gateway auf Port ${config.port}`, { log_level: config.logLevel });
 });
+
+// KI-Akzeptanztest beim Start im Hintergrund anstossen (nicht blockierend).
+// Standardmaessig nur im produktiven Betrieb (NODE_ENV=production, im
+// Runtime-Image gesetzt) und nur mit konfiguriertem Modell; im Dev-Start
+// (npm run dev) bleibt der Test manuell. Details/Schalter siehe
+// llmCheckStartupDecision() und startLlmCheckOnStartup().
+startLlmCheckOnStartup();
 
 // Docker/Compose beendet den Container mit SIGTERM. Ohne Handler blieben
 // stdio-Kindprozesse am Leben und die SQLite-WAL unaufgeraeumt.

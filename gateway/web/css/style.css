@@ -226,6 +226,11 @@ td.actions { text-align: right; white-space: nowrap; }
 }
 
 .test-meta { color: var(--text-muted); font-size: 0.82rem; margin-top: 0.5rem; }
+.llm-status { font-size: 1rem; }
+.llm-status-ok { color: var(--success); }
+.llm-status-error { color: var(--danger); }
+.llm-status-warn { color: #f1c40f; }
+.llm-status-neutral { color: var(--text-muted); }
 .badge {
   display: inline-block;
   padding: 0.1rem 0.5rem;
