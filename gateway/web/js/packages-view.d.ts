@@ -90,6 +90,14 @@ export function derivePackageTiles(input?: {
 }): PackagesView;
 export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean; kind?: string }): PackageTile[];
 export function paramForm(manifest: { params?: unknown[] }, current?: Record<string, string>): string;
+export function isCapabilityOnlyParam(param: unknown): boolean;
+export function templateParamList(params: unknown): unknown[];
+export function commandRiskHtml(opts?: {
+  commands?: { name?: unknown; command?: unknown }[] | unknown;
+  reasons?: unknown;
+  changes?: { name?: unknown; from?: unknown; to?: unknown }[] | unknown;
+  ackId?: unknown;
+}): string;
 export function guideHtml(guide: unknown, opts?: { open?: boolean }): string;
 export function dependentLines(info?: {
   stops?: { kind?: string; name?: string }[];
@@ -232,6 +240,7 @@ export interface CapabilityPreviewModel {
   dangerous: boolean;
   dangerousItems: string[];
   infoItems: string[];
+  commands: { name: string; command: string }[];
 }
 
 export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
@@ -243,6 +252,7 @@ export function buildCapabilityCreateBody(opts?: {
   params?: Record<string, unknown>;
   rules?: Partial<PackageRules>;
   confirmSimilar?: unknown;
+  dangerousAck?: unknown;
 }): Record<string, unknown>;
 export function buildCapabilityPatchBody(opts?: {
   title?: unknown;

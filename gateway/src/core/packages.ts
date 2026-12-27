@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 import type { SideEffect } from '../types.js';
 import { isPrivateHost, isSensitiveHost } from './ssrf.js';
-import { encodeShellCommand } from './shell.js';
+import { encodeShellCommand, decodeShellCommand } from './shell.js';
+import { extractLiterals } from './extract.js';
 
 // Registry-Integritaet: index.json fuehrt je Paket Version und SHA-256 der
 // Manifest-Datei. Das Gateway laedt Manifeste vom selben Branch - ein
@@ -47,6 +48,11 @@ export interface PackageParam {
    * einzeilig und hoechstens COMMAND_PARAM_MAX_LENGTH Zeichen.
    */
   type?: 'text' | 'password' | 'number' | 'command';
+  /**
+   * "capability": nur Parameter einer Faehigkeit. Wird beim Vorlagen-Install
+   * nicht abgefragt/gespeichert und nicht an Faehigkeiten vererbt.
+   */
+  scope?: 'capability';
 }
 
 // Laengengrenze fuer type:"command"-Parameter (einzeiliger Shell-Befehl).
@@ -68,6 +74,18 @@ export function validateCommandValue(value: unknown): string | null {
 // und landen ohne Token-Freigabe nicht im Klartext-Backup.
 export function isSecretParam(p: Pick<PackageParam, 'secret' | 'type'>): boolean {
   return p.secret === true || p.type === 'password';
+}
+
+// Parameter, die zur Faehigkeit gehoeren und nicht an der Vorlage haengen
+// (z. B. freie Shell-Befehle). `type: "command"` ist immer faehigkeitsbezogen.
+export function isCapabilityOnlyParam(p: Pick<PackageParam, 'scope' | 'type'>): boolean {
+  return p.scope === 'capability' || p.type === 'command';
+}
+
+// Beim Vorlagen-Install bleiben Platzhalter faehigkeitsbezogener Parameter
+// unersetzt im gespeicherten Manifest stehen (wie ${cap}).
+export function templateKeepKeys(m: PackageManifest): string[] {
+  return ['cap', ...(m.params ?? []).filter((p) => isCapabilityOnlyParam(p)).map((p) => p.key)];
 }
 
 export interface PackageServer {
@@ -572,6 +590,59 @@ export function manifestDangerous(m: PackageManifest): { dangerous: boolean; ite
   return { dangerous: items.length > 0, items, info };
 }
 
+export interface ShellCommandInfo {
+  name: string;
+  command: string;
+}
+
+// Vollstaendige Shell-Befehle eines aufgeloesten Manifests (fuer die
+// Gefahren-Bestaetigung in der UI). Kodiert gespeicherte command-Parameter
+// werden vor der Anzeige wieder dekodiert.
+export function shellCommandsOf(m: PackageManifest): ShellCommandInfo[] {
+  const out: ShellCommandInfo[] = [];
+  for (const f of m.functions ?? []) {
+    for (const cmd of extractLiterals(f.template).shells) {
+      out.push({ name: f.name, command: decodeShellCommand(cmd) });
+    }
+  }
+  for (const a of m.actions ?? []) {
+    if (!a.template) continue;
+    for (const cmd of extractLiterals(a.template).shells) {
+      out.push({ name: a.name, command: decodeShellCommand(cmd) });
+    }
+  }
+  return out;
+}
+
+export interface ShellCommandChange {
+  name: string;
+  from: string;
+  to: string;
+}
+
+// Aenderungen an Shell-Befehlen zwischen zwei aufgeloesten Manifesten
+// (alt -> neu), fuer die Anzeige im Bestaetigungsdialog.
+export function shellCommandChanges(oldM: PackageManifest, newM: PackageManifest): ShellCommandChange[] {
+  const toMap = (m: PackageManifest): Map<string, string> => {
+    const map = new Map<string, string>();
+    for (const item of shellCommandsOf(m)) {
+      const prev = map.get(item.name);
+      map.set(item.name, prev ? `${prev}; ${item.command}` : item.command);
+    }
+    return map;
+  };
+  const oldMap = toMap(oldM);
+  const newMap = toMap(newM);
+  const names = [...new Set([...newMap.keys(), ...oldMap.keys()])];
+  const out: ShellCommandChange[] = [];
+  for (const name of names) {
+    const from = oldMap.get(name) ?? '';
+    const to = newMap.get(name) ?? '';
+    if (from !== to) out.push({ name, from, to });
+  }
+  return out;
+}
+
 const EXACT_PARAM_PLACEHOLDER_RE = /^\$\{([a-z0-9_]+)\}$/;
 const ENV_SECRET_NAME_RE = /(?:KEY|TOKEN|PASSWORD|SECRET)$/i;
 
@@ -777,6 +848,9 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
         if (p?.type === 'command') {
           if (p.default !== undefined) errors.push(`param "${p.key}": command-Parameter darf kein default haben`);
           if (p.secret === true) errors.push(`param "${p.key}": command-Parameter darf nicht secret sein`);
+        }
+        if (p?.scope !== undefined && p.scope !== 'capability') {
+          errors.push(`param "${p.key}": scope muss capability sein`);
         }
         if (p?.help !== undefined && typeof p.help !== 'string') errors.push(`param "${p.key}": help muss ein String sein`);
       }

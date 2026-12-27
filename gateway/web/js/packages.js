@@ -17,6 +17,7 @@ import {
   paramForm,
   restartHint,
   ruleSummary,
+  templateParamList,
   tileStatusText,
   updateNotice,
   updatePreview,
@@ -355,8 +356,8 @@ function renderAvailableDialog(id, preview, offlineManifest) {
           </select></li>`;
       }).join('')}</ul>
     </div>` : '';
-  const params = m.params ?? [];
   const isTemplate = packageKindOf(m.kind ?? tile?.kind) === 'template';
+  const params = isTemplate ? templateParamList(m.params ?? []) : (m.params ?? []);
   const templateHint = isTemplate
     ? '<p class="field-help">Eine Vorlage legt noch nichts Funktionierendes an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus.</p>'
     : '';
@@ -555,9 +556,10 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
       ? `<p class="field-help pkg-state-unknown">${esc(tileStatusText(tile))}</p>`
       : '';
   const description = m.description || tile.summary || '';
-  const params = cfg?.params ?? m.params ?? [];
-  const hasParams = params.length > 0;
   const isTemplate = packageKindOf(tile.kind ?? row?.kind) === 'template';
+  const rawParams = cfg?.params ?? m.params ?? [];
+  const params = isTemplate ? templateParamList(rawParams) : rawParams;
+  const hasParams = params.length > 0;
   const configHeading = isTemplate ? 'Parameter der Vorlage' : 'Konfiguration';
   const configHelp = isTemplate
     ? 'Neue Fähigkeiten übernehmen diese Werte, solange du sie beim Anlegen nicht änderst. Sie gelten nur für die Vorlage, nicht rückwirkend für bestehende Fähigkeiten.'

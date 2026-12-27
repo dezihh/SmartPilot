@@ -39,7 +39,7 @@ import {
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { packageEffects } from '../db/packageEffects.js';
-import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets } from '../core/packages.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -50,7 +50,10 @@ function manifestView(m: PackageManifest) {
   return {
     id: m.id, version: m.version, name: m.name, title: m.name, kind: derivePackageKind(m),
     summary: m.summary,
-    description: m.description, requires: m.requires, setupDocs: m.setupDocs, params: m.params ?? [],
+    description: m.description, requires: m.requires, setupDocs: m.setupDocs,
+    // Faehigkeitsbezogene Parameter werden erst beim Anlegen einer Faehigkeit
+    // abgefragt, nicht beim Vorlagen-Install.
+    params: derivePackageKind(m) === 'template' ? (m.params ?? []).filter((p) => !isCapabilityOnlyParam(p)) : (m.params ?? []),
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
     minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo, guide: m.guide,
     rules: m.rules, uses: m.uses,
@@ -264,8 +267,11 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
     // wirft weiterhin "erforderlich".
     const provided = body.params ?? {};
     const current = existingParams(manifest.id, manifest);
+    const activeParams = kind === 'template'
+      ? (manifest.params ?? []).filter((p) => !isCapabilityOnlyParam(p))
+      : (manifest.params ?? []);
     const merged: Record<string, string> = {};
-    for (const p of manifest.params ?? []) {
+    for (const p of activeParams) {
       const v = provided[p.key];
       const keep = current[p.key];
       if (v == null || String(v).trim() === '') {
@@ -274,7 +280,7 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
         merged[p.key] = String(v);
       }
     }
-    const values = paramValues(manifest, merged);
+    const values = paramValues({ ...manifest, params: activeParams }, merged);
     const effects = packageEffects(manifest.id, { mode: 'update', candidate: { manifest, values } });
     const report = installPackage(manifest, {
       source: body.manifest ? 'import' : 'registry',
@@ -446,6 +452,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
     // Secrets maskiert ausgeben; nicht-geheime Werte im Klartext.
     const safeValues: Record<string, string> = {};
     for (const p of manifest.params ?? []) {
+      if (pkg.kind === 'template' && isCapabilityOnlyParam(p)) continue;
       const v = values[p.key];
       safeValues[p.key] = isSecretParam(p) ? (v ? '(gesetzt)' : '') : (v ?? '');
     }
@@ -505,8 +512,11 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
     const body = req.body as { params?: Record<string, string>; dangerousAck?: boolean };
     const provided = body.params ?? {};
     const current = existingParams(id, manifest);
+    const activeParams = pkg.kind === 'template'
+      ? (manifest.params ?? []).filter((p) => !isCapabilityOnlyParam(p))
+      : (manifest.params ?? []);
     const merged: Record<string, string> = {};
-    for (const p of manifest.params ?? []) {
+    for (const p of activeParams) {
       const v = provided[p.key];
       const keep = current[p.key];
       if (v == null || String(v).trim() === '') {
@@ -515,7 +525,7 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
         merged[p.key] = String(v);
       }
     }
-    const values = paramValues(manifest, merged);
+    const values = paramValues({ ...manifest, params: activeParams }, merged);
     const report = installPackage(manifest, {
       source: pkg.source,
       registryUrl: pkg.registry_url,

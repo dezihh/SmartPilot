@@ -15,6 +15,8 @@ import {
   isSecretParam,
   derivePackageKind,
   substituteTemplateCap,
+  templateKeepKeys,
+  isCapabilityOnlyParam,
   type PackageKind,
   type PackageRules,
 } from '../core/packages.js';
@@ -23,7 +25,6 @@ import { listActions } from './actions.js';
 import { isPrivateHost } from '../core/ssrf.js';
 import { hashContent, actionContentNew, serverContentNew, normalizeHeaders, type ActionHashRow, type ServerHashRow } from './itemHash.js';
 
-const TEMPLATE_CAP_KEY = 'cap';
 
 export interface InstalledPackageRow {
   id: string;
@@ -880,7 +881,7 @@ export function installPackage(
   const applied = substituteManifest(
     m,
     opts.values ?? {},
-    kind === 'template' ? { keep: [TEMPLATE_CAP_KEY] } : {}
+    kind === 'template' ? { keep: templateKeepKeys(m) } : {}
   );
   if (opts.strict) {
     const idTaken =
@@ -911,16 +912,16 @@ export function installPackage(
       previous = substituteManifest(prevWithCap, existingParams(m.id, prevWithCap));
     } else if (prev) {
       previousRaw = prev;
-      previous = substituteManifest(prev, existingParams(m.id, prev), kind === 'template' ? { keep: [TEMPLATE_CAP_KEY] } : {});
+      previous = substituteManifest(prev, existingParams(m.id, prev), kind === 'template' ? { keep: templateKeepKeys(prev) } : {});
     }
     dangerChanged =
       !previous ||
       dangerSignature(previous, previousRaw ?? undefined) !== dangerSignature(applied, m);
   }
-  // Die Vorlagen-Bestaetigung (dangerousAck) deckt die Anlage einer Faehigkeit
-  // ab; beim Bearbeiten gilt die configOnly-Regel fuer geaenderte Gefahren.
+  // Beim Anlegen ist eine Gefahren-Bestaetigung immer noetig; beim Bearbeiten
+  // (configOnly) nur, wenn sich die gefaehrlichen Felder inhaltlich aendern.
   const needsDangerAck =
-    danger.dangerous && !opts.dangerousAck && (capabilityMode ? Boolean(opts.configOnly) && dangerChanged : !opts.configOnly || dangerChanged);
+    danger.dangerous && !opts.dangerousAck && (!opts.configOnly || dangerChanged);
   if (needsDangerAck) {
     throw new DangerAckRequiredError();
   }
@@ -944,7 +945,10 @@ export function installPackage(
   }
   const savedParams = (): Record<string, string> => {
     const safe: Record<string, string> = {};
-    for (const p of m.params ?? []) safe[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
+    for (const p of m.params ?? []) {
+      if (kind === 'template' && isCapabilityOnlyParam(p)) continue;
+      safe[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
+    }
     return safe;
   };
   if (kind === 'template') {

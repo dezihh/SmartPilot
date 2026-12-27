@@ -5,6 +5,7 @@ import { requireAdminAuth } from '../auth.js';
 import { errMsg } from './helpers.js';
 import { getDb } from '../db.js';
 import {
+  DangerAckRequiredError,
   PackageConflictError,
   existingParams,
   getInstalledPackage,
@@ -24,8 +25,12 @@ import {
   validateManifest,
   manifestDangerous,
   manifestItems,
+  isCapabilityOnlyParam,
+  shellCommandsOf,
+  shellCommandChanges,
   type PackageManifest,
   type PackageRules,
+  type ShellCommandChange,
 } from '../core/packages.js';
 import {
   capabilityNameCandidates,
@@ -182,6 +187,10 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
     const merged: Record<string, string> = {};
     for (const p of templateManifest.params ?? []) {
       const provided = paramsRes.value[p.key];
+      if (isCapabilityOnlyParam(p)) {
+        if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
+        continue;
+      }
       const inherited = templateParams[p.key];
       if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
       else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
@@ -259,6 +268,27 @@ function previewPayload(ev: CreateEvaluation) {
     dangerous: ev.dangerous.dangerous,
     dangerousItems: ev.dangerous.items,
     infoItems: ev.dangerous.info,
+    commands: ev.applied ? shellCommandsOf(ev.applied) : [],
+  };
+}
+
+// Strukturierte Antwort bei fehlender Gefahren-Bestaetigung (HTTP 400,
+// code dangerous_ack). Enthaelt den vollstaendigen Befehl und bei Aenderungen
+// alt -> neu, damit die UI die Warnung anzeigen kann.
+function dangerAckPayload(
+  error: string,
+  applied: PackageManifest,
+  changes?: ShellCommandChange[]
+): Record<string, unknown> {
+  const danger = manifestDangerous(applied);
+  return {
+    error,
+    code: 'dangerous_ack',
+    dangerous: true,
+    dangerousItems: danger.items,
+    infoItems: danger.info,
+    commands: shellCommandsOf(applied),
+    ...(changes ? { changes } : {}),
   };
 }
 
@@ -297,18 +327,32 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
         similar: ev.similar,
       });
     }
-    const report = installPackage(ev.withCap!, {
-      source: 'capability',
-      registryUrl: null,
-      values: ev.values,
-      capability: {
-        templateId: ev.templateId,
-        title: ev.title,
-        rules: ev.rules!,
-        snapshot: ev.snapshot!,
-      },
-      strict: true,
-    });
+    let report;
+    try {
+      report = installPackage(ev.withCap!, {
+        source: 'capability',
+        registryUrl: null,
+        values: ev.values,
+        dangerousAck: body.dangerousAck === true,
+        capability: {
+          templateId: ev.templateId,
+          title: ev.title,
+          rules: ev.rules!,
+          snapshot: ev.snapshot!,
+        },
+        strict: true,
+      });
+    } catch (e) {
+      if (e instanceof DangerAckRequiredError) {
+        return res.status(400).json(
+          dangerAckPayload(
+            'Shell-Befehl im Gateway-Container: Bestaetigung erforderlich (dangerous_ack)',
+            ev.applied!
+          )
+        );
+      }
+      throw e;
+    }
     invalidateMcpCache();
     invalidateIndex();
     const row = getInstalledPackage(ev.id);
@@ -419,13 +463,22 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     }
     const updatedSnapshot: PackageManifest = { ...snapshot, id, name: title };
     const withCap: PackageManifest = { ...substituteTemplateCap(updatedSnapshot, slug), id, name: title };
+    let applied: PackageManifest;
     try {
       const resolved = substituteManifest(withCap, values);
       const valid = validateManifest(resolved);
       if (!valid.ok) return res.status(400).json({ error: valid.errors.join('; '), errors: valid.errors });
+      applied = valid.manifest;
     } catch (e) {
       return res.status(400).json({ error: errMsg(e) });
     }
+    let previousApplied: PackageManifest | null = null;
+    try {
+      previousApplied = substituteManifest(snapshotWithCap, currentParams);
+    } catch {
+      previousApplied = null;
+    }
+    const changes = previousApplied ? shellCommandChanges(previousApplied, applied) : [];
 
     if (title !== oldTitle) {
       const check = titleCheck(id, title);
@@ -445,20 +498,34 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       }
     }
 
-    const report = installPackage(withCap, {
-      source: pkg.source,
-      registryUrl: pkg.registry_url,
-      values,
-      dangerousAck: body.dangerousAck === true,
-      decisions: decisionsRes.value,
-      configOnly: true,
-      capability: {
-        templateId: pkg.template_id ?? snapshot.id,
-        title,
-        rules,
-        snapshot: updatedSnapshot,
-      },
-    });
+    let report;
+    try {
+      report = installPackage(withCap, {
+        source: pkg.source,
+        registryUrl: pkg.registry_url,
+        values,
+        dangerousAck: body.dangerousAck === true,
+        decisions: decisionsRes.value,
+        configOnly: true,
+        capability: {
+          templateId: pkg.template_id ?? snapshot.id,
+          title,
+          rules,
+          snapshot: updatedSnapshot,
+        },
+      });
+    } catch (e) {
+      if (e instanceof DangerAckRequiredError) {
+        return res.status(400).json(
+          dangerAckPayload(
+            'Shell-Befehl geaendert: Bestaetigung erforderlich (dangerous_ack)',
+            applied,
+            changes
+          )
+        );
+      }
+      throw e;
+    }
     // Eine bearbeitete Faehigkeit gilt als gesichtet: Hinweismarkierung aus.
     setPackageAttention(id, false);
     invalidateMcpCache();
