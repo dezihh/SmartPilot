@@ -12,6 +12,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Geändert
+
+- **Experten-Sicht springt zum konkreten Eintrag:** „Im Expertenmenü
+  bearbeiten“ scrollt den passenden Editor in den Blick, fokussiert das erste
+  Feld und hebt ihn kurz hervor. Der Sprung ist als Deep-Link teilbar
+  (`#tab=…&ref=…`, Standard-Index mit leerem `ref=`); fehlende oder gelöschte
+  Einträge öffnen kein leeres „Neu“-Formular, sondern zeigen einen Hinweis und
+  entfernen die Ref aus der URL.
+
 ## [0.10.1] – 2026-12-27
 
 ### Geändert

@@ -391,6 +391,15 @@ main a:visited { color: #7fb5f7; }
 .expert-block { margin-top: 0.55rem; }
 .expert-block h6 { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.2rem; }
 .expert-code { background: var(--bg); border: 1px solid var(--border); border-radius: 0.35rem; padding: 0.55rem 0.65rem; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.82rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; max-height: 360px; }
+/* Experten-Sprung: Ziel-Editor kurz hervorheben */
+.expert-target-highlight { animation: expert-target-flash 1.5s ease-out; }
+@keyframes expert-target-flash {
+  0% { box-shadow: 0 0 0 2px rgba(127, 181, 247, 0.75); }
+  100% { box-shadow: 0 0 0 2px rgba(127, 181, 247, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .expert-target-highlight { animation: none; outline: 2px solid rgba(127, 181, 247, 0.75); outline-offset: 2px; }
+}
 
 /* Schmale Fenster/Tablet: fluides Grid fuer die Seitenleiste, kein Umbau der Seiten */
 @media (max-width: 760px) {

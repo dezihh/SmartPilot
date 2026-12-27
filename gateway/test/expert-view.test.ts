@@ -14,7 +14,10 @@ import {
   expertItemsList,
   expertKindLabel,
   expertSections,
+  expertTargetExists,
+  formatExpertHash,
   formatManifestJson,
+  parseExpertHash,
   sidebarGroupOf,
 } from '../web/js/expert-view.js';
 
@@ -264,4 +267,105 @@ test('Weitere Bausteine und Grenzfaelle: Server, Header, leere Eingaben', () => 
   assert.deepEqual(empty.items, []);
   const broken = expertSections({ manifest: { functions: 'nope', actions: null, indexes: 5, allowTools: {} } });
   assert.deepEqual(broken.sections, []);
+});
+
+test('Deep-Link: Hash parsen und serialisieren je Ziel-Tab', () => {
+  assert.deepEqual(parseExpertHash('#tab=functions&ref=7'), { tab: 'functions', ref: 7 });
+  assert.deepEqual(parseExpertHash('#tab=actions&ref=3'), { tab: 'actions', ref: 3 });
+  assert.deepEqual(parseExpertHash('#tab=mcp&ref=9'), { tab: 'mcp', ref: 9 });
+  assert.deepEqual(parseExpertHash('#tab=indexes&ref=idx_berlin'), { tab: 'indexes', ref: 'idx_berlin' });
+  assert.deepEqual(parseExpertHash('#tab=indexes&ref='), { tab: 'indexes', ref: '' }, 'leerer Ref = Standard-Index');
+  assert.deepEqual(parseExpertHash('#tab=functions'), { tab: 'functions', ref: null });
+
+  assert.equal(formatExpertHash({ tab: 'functions', ref: 7 }), '#tab=functions&ref=7');
+  assert.equal(formatExpertHash({ tab: 'actions', ref: 3 }), '#tab=actions&ref=3');
+  assert.equal(formatExpertHash({ tab: 'mcp', ref: 9 }), '#tab=mcp&ref=9');
+  assert.equal(formatExpertHash({ tab: 'indexes', ref: 'idx_berlin' }), '#tab=indexes&ref=idx_berlin');
+  assert.equal(formatExpertHash({ tab: 'indexes', ref: '' }), '#tab=indexes&ref=');
+  assert.equal(formatExpertHash({ tab: 'functions', ref: null }), '#tab=functions');
+  assert.equal(formatExpertHash({ tab: 'functions' }), '#tab=functions');
+
+  for (const target of [
+    { tab: 'functions', ref: 7 },
+    { tab: 'actions', ref: 3 },
+    { tab: 'mcp', ref: 9 },
+    { tab: 'indexes', ref: 'idx_berlin' },
+    { tab: 'indexes', ref: '' },
+  ]) {
+    assert.deepEqual(parseExpertHash(formatExpertHash(target)), target, 'Roundtrip');
+  }
+});
+
+test('Deep-Link: unbekannter Tab und ungueltige oder fehlende Ref', () => {
+  assert.equal(parseExpertHash('#tab=unbekannt&ref=1'), null);
+  assert.equal(parseExpertHash('#tab=settings'), null);
+  assert.equal(parseExpertHash('#foo=bar'), null);
+  assert.equal(parseExpertHash(''), null);
+  assert.equal(parseExpertHash(undefined), null);
+  assert.equal(parseExpertHash('#'), null);
+
+  for (const ref of ['abc', '-1', '0', '1.5', '']) {
+    assert.deepEqual(parseExpertHash(`#tab=functions&ref=${ref}`), { tab: 'functions', ref: null }, `Ref ${ref}`);
+  }
+  assert.deepEqual(parseExpertHash('#tab=mcp'), { tab: 'mcp', ref: null }, 'fehlende Ref');
+  assert.equal(formatExpertHash({ tab: 'unbekannt', ref: 1 }), '');
+  assert.equal(formatExpertHash(null), '');
+});
+
+test('Deep-Link: Ziel-Validierung gegen Live-Daten inkl. Nicht-gefunden-Fall', () => {
+  const data = {
+    functions: [{ id: 7, name: 'wetter_berlin' }],
+    actions: [{ id: 3, name: 'wetter' }],
+    servers: [{ id: 9, name: 'mqtt' }],
+    indexes: [{ key: '' }, { key: 'idx_berlin' }],
+  };
+  assert.equal(expertTargetExists({ tab: 'functions', ref: 7 }, data), true);
+  assert.equal(expertTargetExists({ tab: 'actions', ref: 3 }, data), true);
+  assert.equal(expertTargetExists({ tab: 'mcp', ref: 9 }, data), true);
+  assert.equal(expertTargetExists({ tab: 'indexes', ref: 'idx_berlin' }, data), true);
+  assert.equal(expertTargetExists({ tab: 'indexes', ref: '' }, data), true, 'Standard-Index existiert');
+
+  assert.equal(expertTargetExists({ tab: 'functions', ref: 8 }, data), false, 'Funktion fehlt');
+  assert.equal(expertTargetExists({ tab: 'actions', ref: 99 }, data), false, 'Vorgang fehlt');
+  assert.equal(expertTargetExists({ tab: 'mcp', ref: 1 }, data), false, 'Server fehlt');
+  assert.equal(expertTargetExists({ tab: 'indexes', ref: 'weg' }, data), false, 'Index fehlt');
+  assert.equal(expertTargetExists({ tab: 'indexes', ref: '' }, { indexes: [] }), false, 'Standard-Index fehlt');
+  assert.equal(expertTargetExists({ tab: 'functions', ref: null }, data), false, 'fehlende Ref');
+  assert.equal(expertTargetExists({ tab: 'unbekannt', ref: 1 }, data), false);
+  assert.equal(expertTargetExists(null, data), false);
+  assert.equal(expertTargetExists({ tab: 'functions', ref: 7 }, undefined), false);
+});
+
+test('Experten-Sprung: App validiert, scrollt, fokussiert und hebt hervor', () => {
+  const app = readFileSync(join(process.cwd(), 'web', 'js', 'app.js'), 'utf8');
+  const html = readFileSync(join(process.cwd(), 'web', 'index.html'), 'utf8');
+  const css = readFileSync(join(process.cwd(), 'web', 'css', 'style.css'), 'utf8');
+  const start = app.indexOf('async function openExpertTarget');
+  assert.ok(start >= 0, 'openExpertTarget fehlt');
+  const body = app.slice(start, app.indexOf('async function applyInitialHash', start));
+  assert.match(body, /await showTab\(tab, \{ reload: opts\.reload !== false \}\)/, 'kein doppeltes Bootstrap');
+  assert.match(body, /expertTargetExists\(/, 'Validierung gegen Live-Daten');
+  const guard = body.indexOf('if (!exists)');
+  assert.ok(guard >= 0, 'Nicht-gefunden-Zweig fehlt');
+  assert.ok(guard < body.indexOf('revealExpertEditor(editorId)'), 'kein Sprung bei fehlender Ref');
+  assert.match(body.slice(guard), /showExpertTargetHint\(/);
+  assert.match(body.slice(guard), /formatExpertHash\(\{ tab, ref: null \}\)/);
+  assert.match(body.slice(guard), /classList\.add\('hidden'\)/, 'kein leeres Neu-Formular');
+  assert.match(body, /revealExpertEditor\(editorId\)/);
+  assert.match(app, /function revealExpertEditor\(/);
+  const revealStart = app.indexOf('function revealExpertEditor');
+  const reveal = app.slice(revealStart, app.indexOf('async function openExpertTarget', revealStart));
+  assert.match(reveal, /scrollIntoView\(\{ block: 'start' \}\)/);
+  assert.match(reveal, /focus\(\{ preventScroll: true \}\)/);
+  assert.match(reveal, /classList\.add\('expert-target-highlight'\)/);
+  assert.match(reveal, /setTimeout\(/, 'Hervorhebung wird entfernt');
+  assert.match(html, /id="expert-target-hint"[^>]*role="status"/);
+  assert.match(css, /\.expert-target-highlight/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(app, /parseExpertHash\(window\.location\.hash\)/);
+  assert.match(app, /window\.history\.replaceState\(/, 'Hash wird per replaceState gesetzt');
+  assert.match(app, /await loadBootstrap\(\);\s*await applyInitialHash\(\);/);
+  const showStart = app.indexOf('function showTab');
+  const show = app.slice(showStart, app.indexOf('const SETTINGS_FIELDS', showStart));
+  assert.match(show, /replaceHash\(`#tab=\$\{name\}`\)/, 'manueller Tab-Wechsel entfernt alte Ref');
 });
