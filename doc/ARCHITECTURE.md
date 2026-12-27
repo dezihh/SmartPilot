@@ -169,9 +169,27 @@ Rendern aus:
   greift (Kaskade)
 - `http(url, ttlMs?)` — generischer GET (Timeout + Größen-Cap; **dynamische**
   URLs mit SSRF-Schutz gegen private Netze; TTL-Cache)
-- `shell(command)` — Admin-only, Timeout 5 s + Output-Cap
+- `shell(command)` — Admin-only, läuft im Gateway-Container ohne Sandbox mit
+  **reduzierter Umgebung** (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL=C.UTF-8`,
+  `TMPDIR=/tmp`; `process.env` wird nicht geerbt), Timeout 5 s + Output-Cap
+  4000 Zeichen; Befehl und Fehler stehen im Klartext im Trace
+  (`template.shell`/`template.shell.error`). `shell()` ist nur in den Paketen
+  `system-info` und `shell-command` vertraglich erlaubt.
 - `fn(name)` — Einbettung anderer Funktionen (Tiefe ≤ 3, Zyklus-Erkennung)
 - `args`, `now` — Argumente bzw. Gateway-Zeit
+
+**`command`-Parameter und Kodierung:** Ein Manifest-Parameter `type:
+"command"` (einzeilig, max. 2000 Zeichen, kein `default`/`secret`) darf nur
+als einziges Argument von `shell('${key}')` in einem Funktions-Template
+stehen. Beim Parameter-Einsetzen (`substituteManifest`) wird sein Wert
+base64-kodiert als String-Literal `spcmd64:<base64>` ins Template geschrieben,
+damit Quotes, Backslashes und Template-Syntax den Quelltext nicht verlassen;
+der Preheat dekodiert `decodeShellCommand` vor `runShell` und die
+Gefahrenanzeige (`shellCommandsOf`) wiederum für die Anzeige. Parameter mit
+`scope: "capability"` oder `type: "command"` bleiben beim Vorlagen-Install
+unaufgelöst im gespeicherten Manifest stehen (`templateKeepKeys`), werden
+nicht abgefragt/gespeichert und erst beim Anlegen/Bearbeiten einer Fähigkeit
+erhoben.
 
 Rückgabe: `AssistantResponse`. Erkennt der Renderer `<speak>…</speak>` oder
 ein `{"speech": …}`-Objekt, setzt er `ssml: true` bzw. übernimmt Display-Daten
@@ -291,7 +309,10 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
   KI-Akzeptanztest), `packages/*` (+ `backup`/`restore`), `capabilities/*`
   (+ `preview`, `:id/ack`), `http-connections` (+ `:id`).
 - Statische Admin-UI (`web/`) hinter Session-Auth; Admin-Zugriff bedeutet
-  bewusst weitreichende Kontrolle (Templates mit `shell`, stdio-MCP).
+  bewusst weitreichende Kontrolle (Templates mit `shell`, stdio-MCP). Die
+  Fähigkeiten-UI zeigt Shell-Befehle vollständig (HTML-maskiert) und bei
+  Änderungen alt → neu mit Bestätigungs-Checkbox; manuelle Shell-Funktionen im
+  Funktionen-Tab bleiben Expertenweg ohne Fähigkeits-Ack.
 
 ## Installationspakete (`packages/`, `core/packages.ts`, `db/packages.ts`)
 
@@ -322,6 +343,16 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
   `SECRET` endet, zählt der Platzhalter statt des Rohwerts — ein reiner
   Wertwechsel ändert die Signatur nicht
   ([`packages/README.md`](../packages/README.md)).
+- **Fähigkeiten-Anlegen/-Ändern**: `POST /admin/api/capabilities` verlangt bei
+  gefährlichem aufgelöstem Manifest (z. B. `shell()`/`command`) immer
+  `dangerousAck: true`, sonst HTTP 400 `code: dangerous_ack` mit `commands`
+  (`[{ name, command }]`, dekodiert), `dangerousItems` und `infoItems` und
+  ohne Schreibwirkung. `PATCH /admin/api/capabilities/:id` vergleicht die
+  `dangerSignature` des gespeicherten Snapshots mit dem neuen Stand
+  (`shellCommandChanges`) und verlangt ein Ack nur bei inhaltlicher
+  Gefahrenänderung (z. B. neuer Befehl); die Ablehnung nennt `changes`
+  (`[{ name, from, to }]`). Titel-, Beschreibungs- oder Regeländerungen ohne
+  Befehlswechsel brauchen kein neues Command-Ack.
 
 ## Externe Dienste und Konfiguration
 

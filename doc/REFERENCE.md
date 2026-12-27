@@ -43,10 +43,48 @@ Argumentierte Funktionen sollten erforderliche Felder in `required` nennen.
 | `mcp.call(tool, args, opts?)` | MCP-Werkzeug aufrufen (optional mit Ersatz-Tool) | exakter Toolname und gültiges Schema |
 | `http(url, ttlMs?)` | HTTP GET, JSON automatisch parsen; Header aus `http_headers` | 5 s, 100 KB Body-Limit |
 | `http.request(name, path, opts?)` | HTTP über benannte Verbindung (GET/POST/PUT/PATCH/DELETE, JSON-Body) | 5 s, 100 KB Body-Limit |
-| `shell(command)` | Befehl in Gateway-Laufzeit | 5 s, 4000 Zeichen |
+| `shell(command)` | Befehl in Gateway-Laufzeit, keine Sandbox | 5 s, 4000 Zeichen |
 | `fn(name)` | Funktion einbetten | Tiefe 3, Zyklusschutz |
 | `args` | Funktionsargumente | Schema für Agentennutzung nötig |
 | `now` | Stunde, Wochentag, Datum, Zeit | Gateway-Zeitzone |
+
+**Shell-Ausführung (`shell()`):** Der Befehl läuft im Gateway-Container ohne
+Sandbox und mit **reduzierter Umgebung** (`PATH`, `HOME=/tmp`,
+`LANG=C.UTF-8`, `LC_ALL=C.UTF-8`, `TMPDIR=/tmp` — `process.env` des Gateways
+wird nicht geerbt). Es gibt **Timeout 5 s** und einen **Output-Cap von 4000
+Zeichen**; Fehler liefern `null`. Dateien im Container bleiben lesbar und
+veränderbar, eine Read-only-Zusage gibt es nicht. Der Befehl steht im
+Klartext in der Datenbank und im Trace (`template.shell` bzw.
+`template.shell.error`); dort keine Secrets eintragen.
+
+## Manifest-Parameter (`params`)
+
+| Feld | Bedeutung |
+|---|---|
+| `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
+| `type` | `text`, `password`, `number` oder `command`; `password`/`secret: true` gelten als Secret |
+| `scope` | optional; `capability` = gehört zur Fähigkeit, nicht zur Vorlage (gilt immer auch für `type: "command"`) |
+| `required`, `default`, `placeholder`, `secret`, `help` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung, Hilfetext |
+
+- **`type: "command"`** ist ein einzeiliger Shell-Befehl: nicht leer, ohne
+  Zeilenumbrüche (`\r`/`\n`), maximal **2000 Zeichen**; kein `default` und
+  nicht `secret`. Er darf genau einmal als **einziges Argument** von
+  `shell('${key}')` (oder mit doppelten Anführungszeichen) in einem
+  Funktions-Template vorkommen; Name, URL, Header, MCP-Argumente,
+  `inventory_prompt`, Aktionen, Präfix/Suffix oder Mehrfachverwendung werden
+  abgelehnt.
+- **Sicherheitsmaßnahme Kodierung:** Beim Einsetzen ins Template wird der
+  Wert base64-codiert als String-Literal `spcmd64:<base64>` geschrieben und
+  erst bei der Ausführung (Template-Preheat) wieder dekodiert. Quotes,
+  Backslashes und Template-Syntax (`{{ }}`, `{% %}`, `{# #}`) können den
+  Template-Quelltext dadurch nicht verlassen oder von der statischen
+  Extraktion als Code gelesen werden. Gefahren-/Vorschau-Antworten
+  (`commands`, `changes`) zeigen den dekodierten Befehl.
+- **`scope: "capability"`** (und jeder `command`-Parameter): gehört zur
+  Fähigkeit. Beim Vorlagen-Install und in der Vorlagen-Konfiguration wird er
+  weder abgefragt noch gespeichert noch an Fähigkeiten vererbt; der
+  Platzhalter bleibt im Vorlagen-Snapshot stehen (wie `${cap}`) und wird erst
+  beim Anlegen/Bearbeiten einer Fähigkeit erhoben.
 
 `web_url_read` ist kein Template-Baustein, sondern ein MCP-Werkzeug des
 SearXNG-stdio-Servers (`mcp-searxng`); es existiert nur, wenn dieser Server
@@ -257,13 +295,18 @@ Klartext.
   `cap_<slug>`-ID, substituiert `${cap}` und Parameter, validiert das Manifest,
   Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`, `rules`,
   `functions`, `actions`, `httpConnections`, `indexes`, `allowTools`, `items`,
-  `exact`, `similar`, `confirmRequired`, `dangerous`/`dangerousItems`. Schreibt
-  nichts.
+  `exact`, `similar`, `confirmRequired`, `dangerous`/`dangerousItems`,
+  `infoItems` und `commands` (`[{ name, command }]`, dekodierte Shell-Befehle).
+  Schreibt nichts.
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
   `title`, `rules`, Items über den Install-Mechanismus). Body zusätzlich
-  `confirmSimilar: true` für sehr ähnliche Namen. HTTP 400 bei ungültigen
-  Eingaben/Regeln, HTTP 409 bei ID-/Namens-/Trigger-Kollision oder
+  `confirmSimilar: true` für sehr ähnliche Namen und `dangerousAck: true`.
+  Enthält das aufgelöste Manifest Gefahren (z. B. `shell()`), lehnt der Server
+  ohne `dangerousAck: true` mit HTTP 400 und `code: "dangerous_ack"` ab, ohne
+  etwas anzulegen; die Antwort enthält `dangerousItems`, `infoItems` und
+  `commands` (`[{ name, command }]` mit vollständigem Befehl). HTTP 400 bei
+  ungültigen Eingaben/Regeln, HTTP 409 bei ID-/Namens-/Trigger-Kollision oder
   unbestätigter Ähnlichkeit; Kollisionen überschreiben oder teilen keine
   fremden Zeilen.
 - `GET /admin/api/capabilities` — Fähigkeiten mit `id`, `title`,
@@ -278,7 +321,12 @@ Klartext.
   `expectedManifestHash` → 409), Titel (Slug/ID/technische Namen bleiben) und
   Regeln. Verwendet immer den gespeicherten Snapshot, nie die aktuelle
   Vorlage; Antwort enthält `report` (`kept`/`updated`/…), `manifestHash`,
-  `restartRequired`/`restartHint`, `attention: 0`.
+  `restartRequired`/`restartHint`, `attention: 0`. Ein neues `dangerousAck:
+  true` ist nur nötig, wenn sich der Gefahreninhalt ändert (z. B. der
+  Shell-Befehl); sonst antwortet der Server mit HTTP 400 und `code:
+  "dangerous_ack"` sowie `commands`, `dangerousItems`, `infoItems` und
+  `changes` (`[{ name, from, to }]`, alt → neu). Titel-, Beschreibungs- oder
+  Regeländerungen ohne Befehlswechsel brauchen kein neues Command-Ack.
 - `POST /admin/api/capabilities/:id/ack` — „erledigt": setzt `attention = 0`
   einer Fähigkeit (404 unbekannt, 409 wenn keine Fähigkeit); Antwort
   `{ "id", "attention": 0 }`. Auch jedes erfolgreiche `PATCH` setzt

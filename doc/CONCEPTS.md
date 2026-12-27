@@ -134,6 +134,38 @@ einen Fehler, ohne einen Request zu senden. Die Trace-Schritte zeigen je
 MCP-Schritt Werkzeug und Fehler; ist ein MCP-Werkzeug fehlgeschlagen,
 erscheint ein Warnbanner.
 
+## Shell-Funktionen und eigener Befehl
+
+`shell(...)` führt Befehle im **Gateway-Container** aus — ohne Sandbox, mit
+reduzierter Umgebung (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL`, `TMPDIR=/tmp`),
+Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
+Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
+Read-only-Zusage. Die festen Systemabfragen (Uptime, CPU-Typ) bleiben in der
+eigenen Vorlage **`system-info`** („System-Info (Shell)`) und sind von freien
+Befehlen getrennt.
+
+Die Vorlage **`shell-command`** („Eigener Shell-Befehl“) legt pro Fähigkeit
+genau **einen** frei wählbaren Befehl an (`${cap}_run`, `sideEffect: write`,
+Regeln `shell`/`write`). Beschreibung und Befehl sind fähigkeitsbezogene
+Parameter (`scope: "capability"`/`type: "command"`): Die Vorlage wird ohne sie
+installiert und vererbt sie nicht. Der Befehl ist einzeilig, max. 2000
+Zeichen, wird base64-kodiert (`spcmd64:`) ins Template geschrieben und erst
+bei der Ausführung dekodiert (keine Quotes-/Template-Ausbrüche); keine Secrets
+oder Tokens hineinschreiben.
+
+**Nur Admins, nie aus Modell- oder Sprachargumenten:** Beliebig gewählte
+Befehle entstehen ausschließlich über die Fähigkeits-Konfiguration
+(anlegen/ändern mit vollständiger Anzeige und Bestätigung `dangerousAck`;
+sonst HTTP 400 `dangerous_ack`, bei Änderungen mit alt → neu). Die Funktion
+hat ein leeres Argument-Schema; das LLM und gesprochene Eingaben können
+keinen Befehl einschleusen, sondern nur die festgelegte Fähigkeit aufrufen.
+Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug. Die
+spätere KI-Unterstützung (Phase 4) füllt höchstens dieses Befehl-Feld mit
+derselben Vorschau, demselben Ack und Testlauf — kein eigener Schreibweg.
+Manuelle Shell-Funktionen im Tab **Funktionen** bleiben der Expertenweg: Sie
+unterliegen denselben Laufzeitgrenzen, aber **nicht** den Fähigkeitsregeln
+oder dem Anlege-/Änderungs-Ack.
+
 ## Antwort und Display
 
 Der Gateway-Core liefert einen neutralen Antwortvertrag:

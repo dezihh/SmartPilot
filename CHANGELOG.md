@@ -42,6 +42,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **`shell()` läuft mit minimaler Umgebung:** `exec` erbt `process.env` nicht
   mehr; gesetzt sind nur `PATH`, `HOME`, `LANG`/`LC_ALL` (`C.UTF-8`) und
   `TMPDIR`.
+- **Doku zum Shell-Befehl:** `doc/REFERENCE.md`, `doc/CONCEPTS.md`,
+  `doc/ARCHITECTURE.md` und `packages/README.md` beschreiben die
+  `command`/`scope`-Parameter (Wertregeln, `spcmd64:`-Kodierung, kein
+  Vererben), den Fähigkeiten-Ack (`dangerousAck`/`dangerous_ack`,
+  `commands`/`changes`) und die Shell-Ausführung (reduzierte Umgebung,
+  Timeout/Cap, keine Sandbox, Klartext in DB/Trace).
 
 ## [0.10.2] – 2026-12-27
 

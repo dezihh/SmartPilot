@@ -77,21 +77,26 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
 
 1. **Vorschau** (`POST /admin/api/capabilities/preview`) berechnet Titel, Slug,
    technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, Artefakte
-   und Namensprüfung — ohne zu schreiben.
+   und Namensprüfung — ohne zu schreiben. Die Antwort enthält `dangerous`,
+   `dangerousItems`, `infoItems` und `commands` (`[{ name, command }]`, der
+   vollständige dekodierte Befehl).
 2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
    params, rules?, confirmSimilar?, dangerousAck? }` legt die Paket-Zeile (`kind=capability`,
    `id=cap_<slug>`, `template_id`, `title`, `rules`) sowie die Artefakte über
    den bestehenden Install-Mechanismus an; Eigentümer ist die Fähigkeit.
    Enthält das aufgelöste Manifest Gefahren (z. B. `shell()`), lehnt der
    Server ohne `dangerousAck: true` mit HTTP 400 und `code: "dangerous_ack"`
-   ab (Antwort mit vollständigem Befehl/`commands` und `dangerousItems`).
+   ab, ohne etwas anzulegen; die Antwort enthält `commands` (`[{ name,
+   command }]`), `dangerousItems` und `infoItems`.
 3. **Bearbeiten** (`PATCH /admin/api/capabilities/:id`) ändert Parameter,
    Titel (Slug/ID bleiben unverändert) und Regeln. Es wird immer der beim
    Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates werden nie
    automatisch übernommen; lokal geänderte Items bleiben erhalten und stehen
    als `kept` im Bericht. Ein neues `dangerousAck` verlangt die Route nur,
    wenn sich der Gefahreninhalt ändert (z. B. der Befehl); die Ablehnung nennt
-   `changes` (alt → neu).
+   `changes` (`[{ name, from, to }]`, alt → neu) sowie `commands`,
+   `dangerousItems` und `infoItems`. Titel, Beschreibung oder Regeln ohne
+   Befehlswechsel brauchen kein neues Command-Ack.
 4. **Löschen** (`DELETE /admin/api/capabilities/:id`) nutzt die bestehende
    Uninstall-Mechanik (lokal geänderte Items bleiben und werden gemeldet).
 5. **Deaktivieren** läuft über `PATCH /admin/api/packages/:id/enabled`
@@ -120,6 +125,37 @@ darf jede Option bzw. eine eigene Wortliste (auch leer) setzen. Fehlende
 Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
 ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
 nicht gegen einen späteren Vorlagenstand.
+
+### Vorlage `shell-command` („Eigener Shell-Befehl“)
+
+Die Vorlage legt pro Fähigkeit genau **einen** frei wählbaren Shell-Befehl
+als `${cap}_run` an (`sideEffect: write`, Regeln `write`/`shell`, Modi
+`deterministic`+`hybrid`, `minGatewayVersion: 0.11.0`). Beschreibung und
+Befehl sind fähigkeitsbezogene Parameter (`scope: "capability"`/`type:
+"command"`): Beim Install der Vorlage werden sie weder abgefragt noch
+gespeichert noch an Fähigkeiten vererbt; der Befehl gehört immer zu genau
+einer Fähigkeit (zweiter Befehl = weitere Fähigkeit mit eigenem Titel/Slug).
+
+- **Befehlswert:** einzeilig, nicht leer, max. 2000 Zeichen, kein `default`
+  und nicht `secret`; nur als einziges Argument von `shell('${command}')` in
+  einem Funktions-Template erlaubt. Beim Einsetzen ins Template wird der Wert
+  base64-kodiert (`spcmd64:<base64>`) geschrieben und erst bei der Ausführung
+  dekodiert, damit Quotes, Backslashes und Template-Syntax den Quelltext
+  nicht ausbrechen.
+- **Bestätigung:** Anlegen zeigt den vollständigen Befehl und verlangt
+  `dangerousAck: true` (sonst HTTP 400 `dangerous_ack`, nichts wird
+  angelegt); die Antwort nennt `commands`, `dangerousItems` und `infoItems`.
+  Ändern zeigt alt → neu (`changes`) und verlangt ein neues Ack nur bei
+  geändertem Befehl; Titel-, Beschreibungs- oder Regeländerungen allein
+  brauchen keins.
+- **Sicherheitshinweise:** Der Befehl läuft **ohne Sandbox** im
+  **Gateway-Container**, mit reduzierter Umgebung (`PATH`, `HOME=/tmp`,
+  `LANG`/`LC_ALL=C.UTF-8`, `TMPDIR=/tmp`), Timeout 5 s und Output-Cap 4000
+  Zeichen. Es gibt **keine Read-only-Zusage**; Dateien im Container bleiben
+  lesbar und veränderbar. **Keine Secrets, Tokens oder Passwörter in den
+  Befehl schreiben** — er wird im Klartext in der Datenbank, im Manifest und
+  im Trace gespeichert. Manuelle Shell-Funktionen im Tab **Funktionen** bleiben
+  Expertenweg ohne Fähigkeitsregeln oder Anlege-/Änderungs-Ack.
 
 ### Treiber-Warnungen und `uses`
 
@@ -204,7 +240,7 @@ Jeder Parameter kann die Darstellung steuern:
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `help` | Hilfetext unter dem Feld (optional) |
-| `type` | `text`, `password`, `number` oder `command` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl nur für `shell('${param}')` in Funktions-Templates, kein `default`/`secret`) |
+| `type` | `text`, `password`, `number` oder `command` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl, max. 2000 Zeichen, nur als einziges Argument von `shell('${param}')` in Funktions-Templates, kein `default`/`secret`, wird base64-kodiert (`spcmd64:`) ins Template geschrieben) |
 | `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"`) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
 
