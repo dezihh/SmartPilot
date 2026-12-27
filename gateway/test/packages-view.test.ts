@@ -14,6 +14,7 @@ import {
   capabilityEffectLines,
   capabilityPreviewModel,
   clampRulesToTemplate,
+  commandRiskHtml,
   configDangerHtml,
   configSaveControl,
   confirmSimilarSatisfied,
@@ -32,6 +33,7 @@ import {
   guideHtml,
   initialFor,
   installPreview,
+  isCapabilityOnlyParam,
   isDangerAckRejection,
   isLogoDataUri,
   localDeviationCount,
@@ -48,6 +50,7 @@ import {
   ruleSummary,
   rulesSelectionError,
   similarHints,
+  templateParamList,
   tileStatusText,
   updateNotice,
   updatePreview,
@@ -944,4 +947,60 @@ test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () =
 test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () => {
   const html = paramForm({ params: [{ key: 'host', label: 'Host', default: 'a.example' }] }, {});
   assert.match(html, /value="a\.example"/);
+});
+
+
+// ---- Shell-Befehl: Warnbox, Parameter-Scope, Create-Ack ----
+
+test('commandRiskHtml: vollstaendiger Befehl, alt -> neu, alles HTML-maskiert', () => {
+  const html = commandRiskHtml({
+    commands: [{ name: 'cmd_run', command: `echo "<b>&'"` }],
+    reasons: ['Funktion "cmd_run" nutzt shell()'],
+  });
+  assert.match(html, /<code>echo &quot;&lt;b&gt;&amp;&#39;&quot;<\/code>/);
+  assert.match(html, /id="cap-danger-ack"/);
+  assert.match(html, /shell\(\)/);
+  assert.equal(html.includes('<b>'), false);
+
+  const changed = commandRiskHtml({
+    changes: [{ name: 'cmd_run', from: 'df -h', to: 'df -h -P' }],
+    ackId: 'cap-command-ack',
+  });
+  assert.match(changed, /<code>df -h<\/code> → <code>df -h -P<\/code>/);
+  assert.match(changed, /id="cap-command-ack"/);
+  assert.equal(changed.includes('alt'), false);
+});
+
+test('Parameter-Scope: capability-only Parameter werden fuer Vorlagen gefiltert', () => {
+  assert.equal(isCapabilityOnlyParam({ key: 'command', type: 'command' }), true);
+  assert.equal(isCapabilityOnlyParam({ key: 'description', type: 'text', scope: 'capability' }), true);
+  assert.equal(isCapabilityOnlyParam({ key: 'host', type: 'text' }), false);
+  assert.equal(isCapabilityOnlyParam(null), false);
+  const list = templateParamList([
+    { key: 'host' },
+    { key: 'description', scope: 'capability' },
+    { key: 'command', type: 'command' },
+  ]) as { key?: string }[];
+  assert.deepEqual(list.map((p) => p.key ?? ''), ['host']);
+});
+
+test('capabilityPreviewModel: commands werden abgebildet; Create-Body dangerousAck nur explizit', () => {
+  const model = capabilityPreviewModel({
+    ok: true,
+    dangerous: true,
+    dangerousItems: ['nutzt shell()'],
+    commands: [{ name: 'speicher_run', command: 'df -h' }],
+  });
+  assert.equal(model.dangerous, true);
+  assert.deepEqual(model.commands, [{ name: 'speicher_run', command: 'df -h' }]);
+  assert.deepEqual(capabilityPreviewModel({ ok: true }).commands, []);
+
+  assert.deepEqual(
+    buildCapabilityCreateBody({ templateId: 't', title: 'X', params: { command: 'df -h' }, dangerousAck: true }),
+    { templateId: 't', title: 'X', params: { command: 'df -h' }, dangerousAck: true }
+  );
+  assert.deepEqual(
+    buildCapabilityCreateBody({ templateId: 't', title: 'X', dangerousAck: 'ja' }),
+    { templateId: 't', title: 'X', params: {} }
+  );
 });
