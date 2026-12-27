@@ -257,6 +257,7 @@ test('Migration 10: Action-Hash-Rebase ohne Scheinkonflikt, echte Aenderung blei
   closeDb();
   initDb(p);
   assert.equal(getSchemaVersion(), TARGET);
-  assert.deepEqual(conflictItems('act'), ['action:lokal'], 'nur echte Aenderung bleibt Konflikt');
+  // Migration 13 uebernimmt das serverlose Paket als Faehigkeit cap_act.
+  assert.deepEqual(conflictItems('cap_act'), ['action:lokal'], 'nur echte Aenderung bleibt Konflikt');
   closeDb();
 });

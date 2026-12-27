@@ -618,30 +618,37 @@ function applyPackageKinds(db: Database.Database): void {
   const packageCols = (db.prepare('PRAGMA table_info(packages)').all() as { name: string }[]).map((c) => c.name);
   if (!packageCols.includes('manifest')) return;
   const itemTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'package_items'").get();
+  const hasServerItem = itemTable
+    ? (id: string): boolean =>
+        Boolean(db.prepare("SELECT 1 FROM package_items WHERE package_id = ? AND kind = 'server'").get(id))
+    : (): boolean => false;
   const rows = db.prepare('SELECT id, manifest FROM packages ORDER BY id').all() as {
     id: string;
     manifest: string | null;
   }[];
   for (const row of rows) {
-    if (row.manifest == null) continue; // ohne Manifest: Treiber-Default behalten
     let parsed: { name?: unknown; servers?: unknown } | null = null;
-    try {
-      const value = JSON.parse(row.manifest) as unknown;
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        parsed = value as { name?: unknown; servers?: unknown };
+    if (row.manifest != null) {
+      try {
+        const value = JSON.parse(row.manifest) as unknown;
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          parsed = value as { name?: unknown; servers?: unknown };
+        }
+      } catch {
+        parsed = null;
       }
-    } catch {
-      parsed = null;
     }
-    if (!parsed) continue; // unlesbares Manifest: Treiber-Default behalten
-    const servers = Array.isArray(parsed.servers) ? parsed.servers : [];
-    if (servers.length > 0) continue; // Treiber bleibt unveraendert
+    // Altbestand ohne (lesbares) Manifest: anhand der installierten Artefakte
+    // entscheiden. Nur Pakete mit MCP-Server-Item bleiben Treiber; reine
+    // Funktions-/Konfig-Pakete werden Faehigkeiten.
+    const isDriver = parsed ? Array.isArray(parsed.servers) && parsed.servers.length > 0 : hasServerItem(row.id);
+    if (isDriver) continue;
     const targetId = `cap_${row.id}`;
     const collision =
       db.prepare('SELECT 1 FROM packages WHERE id = ?').get(targetId) ??
       (itemTable ? db.prepare('SELECT 1 FROM package_items WHERE package_id = ?').get(targetId) : undefined);
     if (collision) continue; // Ziel schon belegt: ueberspringen, nicht ueberschreiben
-    const title = typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : row.id;
+    const title = parsed && typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : row.id;
     db.prepare(
       "UPDATE packages SET id = ?, kind = 'capability', template_id = ?, title = ?, rules = '{}' WHERE id = ?"
     ).run(targetId, row.id, title, row.id);

@@ -291,6 +291,18 @@ test('Migration 13: billige Uebernahme, Kollisionsschutz, Defaults', () => {
   );
   raw.prepare("INSERT INTO packages (id, version, source, manifest, enabled) VALUES ('ohne-name', '1.0.0', 'seed', ?, 1)").run('{}');
   raw.prepare("INSERT INTO packages (id, version, source, manifest, enabled) VALUES ('alt', '1.0.0', 'registry', NULL, 1)").run();
+  raw.prepare("INSERT INTO packages (id, version, source, manifest, enabled) VALUES ('alt-treiber', '1.0.0', 'registry', NULL, 1)").run();
+  raw.prepare("INSERT INTO packages (id, version, source, manifest, enabled) VALUES ('leer', '1.0.0', 'registry', ?, 1)").run(
+    JSON.stringify({ name: 'Leer', servers: [] })
+  );
+  raw.prepare("INSERT INTO packages (id, version, source, manifest, enabled) VALUES ('gemischt', '1.0.0', 'registry', ?, 1)").run(
+    JSON.stringify({
+      name: 'Gemischt',
+      category: 'mixed',
+      servers: [{ name: 'G', transport: 'http', url: 'https://x' }],
+      functions: [{ name: 'g_fn', template: 'x' }],
+    })
+  );
   raw.prepare("INSERT INTO packages (id, version, source, manifest, enabled) VALUES ('koll', '1.0.0', 'import', ?, 1)").run(
     JSON.stringify({ name: 'Kollision', functions: [] })
   );
@@ -299,6 +311,9 @@ test('Migration 13: billige Uebernahme, Kollisionsschutz, Defaults', () => {
   );
   raw.prepare(
     "INSERT INTO package_items (package_id, kind, name, row_id, content_hash) VALUES ('wetter', 'function', 'wetter_fn', 7, 'hash-w')"
+  ).run();
+  raw.prepare(
+    "INSERT INTO package_items (package_id, kind, name, row_id, content_hash) VALUES ('alt-treiber', 'server', 'Alt Srv', 1, 'hash-alt')"
   ).run();
   raw.prepare(
     "INSERT INTO package_items (package_id, kind, name, row_id, content_hash) VALUES ('koll', 'function', 'koll_fn', 1, 'hash-k')"
@@ -350,8 +365,33 @@ test('Migration 13: billige Uebernahme, Kollisionsschutz, Defaults', () => {
     'hash-keep'
   );
 
-  // Ohne Manifest bleibt die Zeile Treiber-Default.
-  assert.equal((raw.prepare("SELECT kind FROM packages WHERE id = 'alt'").get() as { kind: string }).kind, 'driver');
+  // Ohne Manifest: Artefakt-Fallback - ohne Server-Item Faehigkeit, mit Server-Item Treiber.
+  const alt = raw.prepare("SELECT id, kind, template_id, title FROM packages WHERE id = 'cap_alt'").get() as Record<string, unknown>;
+  assert.ok(alt, 'cap_alt angelegt');
+  assert.equal(alt.kind, 'capability');
+  assert.equal(alt.template_id, 'alt');
+  assert.equal(alt.title, 'alt');
+  assert.equal((raw.prepare("SELECT count(*) c FROM packages WHERE id = 'alt'").get() as { c: number }).c, 0);
+  const altDriver = raw.prepare("SELECT id, kind, template_id FROM packages WHERE id = 'alt-treiber'").get() as Record<string, unknown>;
+  assert.ok(altDriver, 'alt-treiber bleibt');
+  assert.equal(altDriver.kind, 'driver');
+  assert.equal(altDriver.template_id, null);
+  assert.equal(
+    (raw.prepare("SELECT package_id FROM package_items WHERE name = 'Alt Srv'").get() as { package_id: string }).package_id,
+    'alt-treiber'
+  );
+
+  // servers: [] ist kein Treiber -> Faehigkeit.
+  const leer = raw.prepare("SELECT id, kind, template_id, title FROM packages WHERE id = 'cap_leer'").get() as Record<string, unknown>;
+  assert.ok(leer, 'cap_leer angelegt');
+  assert.equal(leer.kind, 'capability');
+  assert.equal(leer.template_id, 'leer');
+  assert.equal(leer.title, 'Leer');
+
+  // category: mixed mit Server bleibt Treiber.
+  const gemischt = raw.prepare("SELECT kind, template_id FROM packages WHERE id = 'gemischt'").get() as Record<string, unknown>;
+  assert.equal(gemischt.kind, 'driver');
+  assert.equal(gemischt.template_id, null);
   raw.close();
 });
 
