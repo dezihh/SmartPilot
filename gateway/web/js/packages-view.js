@@ -473,6 +473,18 @@ export function updatePreview(payload) {
 
 export const RULE_MODES = ['deterministic', 'llm', 'hybrid'];
 export const MODE_LABELS = { deterministic: 'fest', llm: 'KI', hybrid: 'beides' };
+export const FOLLOWUP_MODES = ['inherit', 'yes', 'no', 'llm'];
+export const FOLLOWUP_LABELS = {
+  inherit: 'Standard (global)',
+  yes: 'Ja',
+  no: 'Nein',
+  llm: 'Modell entscheidet',
+};
+export const FOLLOWUP_OPTIONS = FOLLOWUP_MODES.map((value) => ({ value, label: FOLLOWUP_LABELS[value] ?? value }));
+export const FOLLOWUP_HELP =
+  'Ob SmartPilot nach dieser Antwort nachfragt. „Standard (global)“ nutzt die Einstellung in den Basiseinstellungen; „Ja“ hält immer offen, „Nein“ nie, „Modell entscheidet“ öffnet bei der Rückfrage des Modells oder bei einem Weiter-Wort.';
+export const FOLLOWUP_KEYWORDS_HELP =
+  'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.';
 export const DEFAULT_RULES = {
   write: false,
   confirm: true,
@@ -482,6 +494,8 @@ export const DEFAULT_RULES = {
   internet: false,
   shell: false,
   modes: ['deterministic', 'llm', 'hybrid'],
+  followUp: 'inherit',
+  followUpKeywords: [],
 };
 
 export const RULE_DEFS = [
@@ -498,15 +512,39 @@ function rulesObject(raw) {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
 }
 
+// Komma-getrennte Eingabe (UI) oder String-Liste (API) -> normalisierte Liste:
+// trimmen, klein schreiben, leere verwerfen, Duplikate entfernen.
+export function parseFollowUpKeywords(raw) {
+  const parts = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+  const out = [];
+  for (const part of parts) {
+    if (typeof part !== 'string') continue;
+    const word = part.trim().toLowerCase();
+    if (word && !out.includes(word)) out.push(word);
+  }
+  return out;
+}
+
+export function normalizeFollowUpKeywords(raw) {
+  if (Array.isArray(raw) || typeof raw === 'string') return parseFollowUpKeywords(raw);
+  return [];
+}
+
 function rulesBases(raw) {
   const base = rulesObject(raw);
-  const out = { ...DEFAULT_RULES, modes: [...DEFAULT_RULES.modes] };
+  const out = { ...DEFAULT_RULES, modes: [...DEFAULT_RULES.modes], followUpKeywords: [] };
   for (const def of RULE_DEFS) {
     if (typeof base[def.key] === 'boolean') out[def.key] = base[def.key];
   }
   if (Array.isArray(base.modes)) {
     const picked = RULE_MODES.filter((m) => base.modes.includes(m));
     if (picked.length) out.modes = picked;
+  }
+  if (typeof base.followUp === 'string' && FOLLOWUP_MODES.includes(base.followUp)) {
+    out.followUp = base.followUp;
+  }
+  if (Array.isArray(base.followUpKeywords)) {
+    out.followUpKeywords = parseFollowUpKeywords(base.followUpKeywords);
   }
   return out;
 }
@@ -516,7 +554,7 @@ function rulesBases(raw) {
 export function normalizeRuleInput(raw, base) {
   const fallback = base === undefined ? rulesBases(undefined) : normalizeRuleInput(base);
   const source = rulesObject(raw);
-  const out = { ...fallback, modes: [...fallback.modes] };
+  const out = { ...fallback, modes: [...fallback.modes], followUpKeywords: [...fallback.followUpKeywords] };
   for (const def of RULE_DEFS) {
     if (typeof source[def.key] === 'boolean') out[def.key] = source[def.key];
   }
@@ -524,7 +562,19 @@ export function normalizeRuleInput(raw, base) {
     const picked = RULE_MODES.filter((m) => source.modes.includes(m) && fallback.modes.includes(m));
     if (picked.length) out.modes = picked;
   }
+  if (typeof source.followUp === 'string' && FOLLOWUP_MODES.includes(source.followUp)) {
+    out.followUp = source.followUp;
+  }
+  if (Array.isArray(source.followUpKeywords)) {
+    out.followUpKeywords = parseFollowUpKeywords(source.followUpKeywords);
+  }
   return out;
+}
+
+// Kurz-Label fuer die Uebersicht ("Standard (global)" / "Ja" / ...).
+export function followUpLabel(rulesRaw) {
+  const r = normalizeRuleInput(rulesRaw);
+  return FOLLOWUP_LABELS[r.followUp] ?? FOLLOWUP_LABELS.inherit;
 }
 
 // Schalter und Arbeitsweisen, die der Nutzer innerhalb des Vorlagen-Rahmens
@@ -571,16 +621,22 @@ export function ruleControls(templateRaw, currentRaw) {
         : onlyMode ? 'Die Vorlage erlaubt nur diese Arbeitsweise.' : null,
     };
   });
-  return { template, current, switches, modes };
+  const followUp = {
+    value: current.followUp,
+    templateValue: template.followUp,
+    options: FOLLOWUP_OPTIONS.map((o) => ({ ...o })),
+  };
+  return { template, current, switches, modes, followUp };
 }
 
 // Auswahl auf den Vorlagen-Rahmen begrenzen: Was die Vorlage nicht erlaubt,
 // bleibt aus; verlangtes Nachfragen bleibt an; Arbeitsweisen nur aus der
-// erlaubten Menge.
+// erlaubten Menge. Nachfrage-Modus und Weiter-Woerter sind frei waehlbar
+// (Vorgabe aus der Vorlage, sofern nichts gewaehlt wurde).
 export function clampRulesToTemplate(templateRaw, selectionRaw) {
   const template = normalizeRuleInput(templateRaw);
   const sel = rulesObject(selectionRaw);
-  const out = { ...template, modes: [...template.modes] };
+  const out = { ...template, modes: [...template.modes], followUpKeywords: [...template.followUpKeywords] };
   for (const def of RULE_DEFS) {
     if (def.key === 'confirm') {
       out.confirm = template.confirm ? true : sel.confirm === true;
@@ -592,6 +648,12 @@ export function clampRulesToTemplate(templateRaw, selectionRaw) {
   if (Array.isArray(sel.modes)) {
     const picked = RULE_MODES.filter((m) => sel.modes.includes(m) && template.modes.includes(m));
     if (picked.length) out.modes = picked;
+  }
+  out.followUp = typeof sel.followUp === 'string' && FOLLOWUP_MODES.includes(sel.followUp)
+    ? sel.followUp
+    : template.followUp;
+  if (sel.followUpKeywords !== undefined) {
+    out.followUpKeywords = normalizeFollowUpKeywords(sel.followUpKeywords);
   }
   return out;
 }
@@ -617,6 +679,8 @@ export function ruleSummary(rulesRaw) {
   if (r.internet) out.push('Internet benutzen');
   if (r.shell) out.push('Kommando/Shell erlauben');
   out.push(`Arbeitsweise: ${r.modes.map((m) => MODE_LABELS[m] ?? m).join(' / ')}`);
+  out.push(`Nachfrage offen halten: ${FOLLOWUP_LABELS[r.followUp] ?? r.followUp}`);
+  if (r.followUpKeywords.length) out.push(`Weiter-Wörter: ${r.followUpKeywords.join(', ')}`);
   return out;
 }
 
@@ -671,6 +735,7 @@ export function deriveCapabilityTiles(input = {}) {
         : cap.template_id && !templateInstalled ? 'Vorlage fehlt' : null,
       hints,
       rules: cap.rules ?? null,
+      followUpLabel: cap.rules ? followUpLabel(cap.rules) : null,
       version: cap.version ?? '',
       installedAt: cap.installed_at ?? null,
       items: Array.isArray(cap.items) ? cap.items : [],
@@ -755,19 +820,24 @@ export function buildCapabilityCreateBody(opts = {}) {
     params: cleanParams(opts.params),
   };
   if (opts.rules && typeof opts.rules === 'object') {
-    body.rules = { ...opts.rules, modes: [...(opts.rules.modes ?? [])] };
+    body.rules = copyRules(opts.rules);
   }
   if (opts.confirmSimilar === true) body.confirmSimilar = true;
   return body;
+}
+
+function copyRules(rules) {
+  const copy = { ...rules };
+  if (Array.isArray(rules.modes)) copy.modes = [...rules.modes];
+  if (Array.isArray(rules.followUpKeywords)) copy.followUpKeywords = [...rules.followUpKeywords];
+  return copy;
 }
 
 export function buildCapabilityPatchBody(opts = {}) {
   const body = {};
   if (opts.title !== undefined) body.title = String(opts.title ?? '').trim();
   if (opts.params !== undefined) body.params = cleanParams(opts.params);
-  if (opts.rules && typeof opts.rules === 'object') {
-    body.rules = { ...opts.rules, modes: [...(opts.rules.modes ?? [])] };
-  }
+  if (opts.rules && typeof opts.rules === 'object') body.rules = copyRules(opts.rules);
   if (opts.confirmSimilar === true) body.confirmSimilar = true;
   if (opts.expectedManifestHash) body.expectedManifestHash = String(opts.expectedManifestHash);
   if (opts.dangerousAck === true) body.dangerousAck = true;

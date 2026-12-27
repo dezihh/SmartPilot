@@ -134,6 +134,11 @@ export interface PackageUse {
 export type PackageKind = 'driver' | 'template' | 'capability';
 
 export type PackageRuleMode = 'deterministic' | 'llm' | 'hybrid';
+export type PackageFollowUp = 'inherit' | 'yes' | 'no' | 'llm';
+
+export const FOLLOWUP_CHOICES: readonly PackageFollowUp[] = ['inherit', 'yes', 'no', 'llm'];
+export const MAX_FOLLOWUP_KEYWORDS = 50;
+export const MAX_FOLLOWUP_KEYWORD_LENGTH = 60;
 
 /**
  * Regeln einer Vorlage/Faehigkeit: Vorlage liefert Vorgaben, Faehigkeit
@@ -156,6 +161,10 @@ export interface PackageRules {
   shell: boolean;
   /** Erlaubte Arbeitsweisen der Faehigkeit. */
   modes: PackageRuleMode[];
+  /** Nachfrage offen halten: inherit = globaler Schalter, sonst Vorrang. */
+  followUp: PackageFollowUp;
+  /** Weiter-Woerter fuer den Modus llm (leer = globale Keywords). */
+  followUpKeywords: string[];
 }
 
 export const DEFAULT_PACKAGE_RULES: PackageRules = {
@@ -167,27 +176,66 @@ export const DEFAULT_PACKAGE_RULES: PackageRules = {
   internet: false,
   shell: false,
   modes: ['deterministic', 'llm', 'hybrid'],
+  followUp: 'inherit',
+  followUpKeywords: [],
 };
 
 const RULE_BOOLEAN_KEYS = ['write', 'confirm', 'ssml', 'askWhenUnsure', 'index', 'internet', 'shell'] as const;
 const RULE_MODES: readonly PackageRuleMode[] = ['deterministic', 'llm', 'hybrid'];
 
+function normalizeFollowUpKeywords(
+  raw: unknown
+): { ok: true; value: string[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw)) return { ok: false, error: 'rules.followUpKeywords muss ein Array aus Strings sein' };
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry !== 'string') return { ok: false, error: 'rules.followUpKeywords muss ein Array aus Strings sein' };
+    const word = entry.trim().toLowerCase();
+    if (!word) continue;
+    if (word.length > MAX_FOLLOWUP_KEYWORD_LENGTH) {
+      return {
+        ok: false,
+        error: `rules.followUpKeywords: Eintrag laenger als ${MAX_FOLLOWUP_KEYWORD_LENGTH} Zeichen`,
+      };
+    }
+    if (seen.has(word)) continue;
+    seen.add(word);
+    out.push(word);
+    if (out.length > MAX_FOLLOWUP_KEYWORDS) {
+      return { ok: false, error: `rules.followUpKeywords: hoechstens ${MAX_FOLLOWUP_KEYWORDS} Eintraege` };
+    }
+  }
+  return { ok: true, value: out };
+}
+
+function defaultRules(): PackageRules {
+  return { ...DEFAULT_PACKAGE_RULES, modes: [...DEFAULT_PACKAGE_RULES.modes], followUpKeywords: [] };
+}
+
+function isRuleKey(key: string): boolean {
+  return (
+    key === 'modes' ||
+    key === 'followUp' ||
+    key === 'followUpKeywords' ||
+    RULE_BOOLEAN_KEYS.includes(key as (typeof RULE_BOOLEAN_KEYS)[number])
+  );
+}
+
 /** Prueft Regeln und fuellt fehlende Felder mit sicheren Defaults auf. */
 export function normalizeRules(
   raw: unknown
 ): { ok: true; rules: PackageRules } | { ok: false; errors: string[] } {
-  if (raw === undefined) return { ok: true, rules: { ...DEFAULT_PACKAGE_RULES, modes: [...DEFAULT_PACKAGE_RULES.modes] } };
+  if (raw === undefined) return { ok: true, rules: defaultRules() };
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, errors: ['rules muss ein Objekt sein'] };
   }
   const obj = raw as Record<string, unknown>;
   const errors: string[] = [];
   for (const key of Object.keys(obj)) {
-    if (key !== 'modes' && !RULE_BOOLEAN_KEYS.includes(key as (typeof RULE_BOOLEAN_KEYS)[number])) {
-      errors.push(`rules: unbekanntes Feld "${key}"`);
-    }
+    if (!isRuleKey(key)) errors.push(`rules: unbekanntes Feld "${key}"`);
   }
-  const out: PackageRules = { ...DEFAULT_PACKAGE_RULES, modes: [...DEFAULT_PACKAGE_RULES.modes] };
+  const out = defaultRules();
   for (const key of RULE_BOOLEAN_KEYS) {
     if (obj[key] === undefined) continue;
     if (typeof obj[key] !== 'boolean') errors.push(`rules.${key} muss boolean sein`);
@@ -205,6 +253,18 @@ export function normalizeRules(
       out.modes = modes as PackageRuleMode[];
     }
   }
+  if (obj.followUp !== undefined) {
+    if (typeof obj.followUp !== 'string' || !FOLLOWUP_CHOICES.includes(obj.followUp as PackageFollowUp)) {
+      errors.push('rules.followUp muss inherit, yes, no oder llm sein');
+    } else {
+      out.followUp = obj.followUp as PackageFollowUp;
+    }
+  }
+  if (obj.followUpKeywords !== undefined) {
+    const kw = normalizeFollowUpKeywords(obj.followUpKeywords);
+    if (!kw.ok) errors.push(kw.error);
+    else out.followUpKeywords = kw.value;
+  }
   return errors.length === 0 ? { ok: true, rules: out } : { ok: false, errors };
 }
 
@@ -214,7 +274,7 @@ export function normalizeRules(
 const CAPABILITY_RESTRICTABLE_RULES = ['write', 'ssml', 'askWhenUnsure', 'index', 'internet', 'shell'] as const;
 
 function cloneRules(rules: PackageRules): PackageRules {
-  return { ...rules, modes: [...rules.modes] };
+  return { ...rules, modes: [...rules.modes], followUpKeywords: [...rules.followUpKeywords] };
 }
 
 export function validateCapabilityRules(
@@ -231,7 +291,7 @@ export function validateCapabilityRules(
   const requested = requestedRaw as Record<string, unknown>;
   const errors: string[] = [];
   for (const key of Object.keys(requested)) {
-    if (key !== 'modes' && !RULE_BOOLEAN_KEYS.includes(key as (typeof RULE_BOOLEAN_KEYS)[number])) {
+    if (!isRuleKey(key)) {
       errors.push(`rules: unbekanntes Feld "${key}"`);
     }
   }
@@ -260,6 +320,23 @@ export function validateCapabilityRules(
         out[key] = value;
       }
     }
+  }
+  // Nachfrage offen halten und die Weiter-Woerter sind frei waehlbar (keine
+  // Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung.
+  if (requested.followUp !== undefined) {
+    if (
+      typeof requested.followUp !== 'string' ||
+      !FOLLOWUP_CHOICES.includes(requested.followUp as PackageFollowUp)
+    ) {
+      errors.push('rules.followUp muss inherit, yes, no oder llm sein');
+    } else {
+      out.followUp = requested.followUp as PackageFollowUp;
+    }
+  }
+  if (requested.followUpKeywords !== undefined) {
+    const kw = normalizeFollowUpKeywords(requested.followUpKeywords);
+    if (!kw.ok) errors.push(kw.error);
+    else out.followUpKeywords = kw.value;
   }
   if (requested.modes !== undefined) {
     const modes = requested.modes;

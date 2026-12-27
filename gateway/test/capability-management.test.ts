@@ -237,6 +237,38 @@ test('validateCapabilityRules: Entscheidungstabelle (einschraenken, verbieten, D
   for (const bad of [{ write: 'ja' }, { write: 1 }, { unbekannt: true }, { modes: ['llm', 'x'] }]) {
     assert.equal(validateCapabilityRules(allTrue, bad).ok, false, JSON.stringify(bad));
   }
+  // Nachfrage-Regeln: Vorlage liefert Vorgabe, Faehigkeit waehlt frei (auch umstellen/leeren).
+  const followTemplate = { ...allTrue, followUp: 'yes', followUpKeywords: ['liste', 'aufgaben'] };
+  const followDefault = validateCapabilityRules(followTemplate, undefined);
+  assert.equal(followDefault.ok, true);
+  if (followDefault.ok) {
+    assert.equal(followDefault.rules.followUp, 'yes');
+    assert.deepEqual(followDefault.rules.followUpKeywords, ['liste', 'aufgaben']);
+  }
+  for (const followUp of ['inherit', 'yes', 'no', 'llm']) {
+    const res = validateCapabilityRules(followTemplate, { followUp });
+    assert.equal(res.ok, true, `${followUp} frei waehlbar`);
+    if (res.ok) assert.equal(res.rules.followUp, followUp);
+  }
+  const followNoTemplate = validateCapabilityRules(allFalse, { followUp: 'yes' });
+  assert.equal(followNoTemplate.ok, true, 'keine Sicherheitsgrenze: auch gegen Vorlage waehlbar');
+  if (followNoTemplate.ok) assert.equal(followNoTemplate.rules.followUp, 'yes');
+  const followKw = validateCapabilityRules(followTemplate, { followUpKeywords: [' Neu ', 'NEU', 'Mehr'] });
+  assert.equal(followKw.ok, true);
+  if (followKw.ok) assert.deepEqual(followKw.rules.followUpKeywords, ['neu', 'mehr']);
+  const followCleared = validateCapabilityRules(followTemplate, { followUpKeywords: [] });
+  assert.equal(followCleared.ok, true);
+  if (followCleared.ok) assert.deepEqual(followCleared.rules.followUpKeywords, []);
+  for (const bad of [
+    { followUp: 'manchmal' },
+    { followUp: true },
+    { followUpKeywords: 'liste' },
+    { followUpKeywords: [1] },
+    { followUpKeywords: ['x'.repeat(61)] },
+    { followUpKeywords: Array.from({ length: 51 }, (_, i) => `w${i}`) },
+  ]) {
+    assert.equal(validateCapabilityRules(followTemplate, bad).ok, false, JSON.stringify(bad).slice(0, 120));
+  }
 });
 
 test('checkCapabilityNames: exakt, aehnlich, unterscheidbar, Trigger-Gruppen, Schwelle 0.85', () => {
@@ -601,6 +633,38 @@ test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = 
     assert.equal(defRules.rules.internet, true);
     assert.equal(defRules.rules.askWhenUnsure, true);
     assert.deepEqual(defRules.rules.modes, ['deterministic', 'hybrid']);
+    assert.equal(defRules.rules.followUp, 'inherit');
+    assert.deepEqual(defRules.rules.followUpKeywords, []);
+  }
+  // Nachfrage-Regeln ueber die API: frei waehlbar, in Vorschau/Anlegen/PATCH gespeichert.
+  const followPreview = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: TEMPLATE.id,
+    title: 'Wetter Nachfrage',
+    rules: { followUp: 'yes', followUpKeywords: [' Liste ', 'mehr', 'MEHR'] },
+  });
+  assert.equal(followPreview.status, 200, followPreview.text);
+  const fp = followPreview.json as { rules: Record<string, unknown> };
+  assert.equal(fp.rules.followUp, 'yes');
+  assert.deepEqual(fp.rules.followUpKeywords, ['liste', 'mehr']);
+  const followOk = await call('POST', '/admin/api/capabilities', {
+    templateId: TEMPLATE.id,
+    title: 'Wetter Nachfrage',
+    rules: { followUp: 'llm', followUpKeywords: ['liste', 'mehr'] },
+  });
+  assert.equal(followOk.status, 200, followOk.text);
+  const followPatch = await call('PATCH', '/admin/api/capabilities/cap_wetter_nachfrage', {
+    rules: { followUp: 'no', followUpKeywords: [] },
+  });
+  assert.equal(followPatch.status, 200, followPatch.text);
+  const storedFollow = normalizeRules(JSON.parse(getInstalledPackage('cap_wetter_nachfrage')!.rules ?? '{}'));
+  assert.equal(storedFollow.ok, true);
+  if (storedFollow.ok) {
+    assert.equal(storedFollow.rules.followUp, 'no');
+    assert.deepEqual(storedFollow.rules.followUpKeywords, []);
+  }
+  for (const rules of [{ followUp: 'manchmal' }, { followUpKeywords: 'liste' }, { followUpKeywords: ['x'.repeat(61)] }]) {
+    const res = await call('PATCH', '/admin/api/capabilities/cap_wetter_nachfrage', { rules });
+    assert.equal(res.status, 400, JSON.stringify(rules));
   }
 });
 
@@ -1052,7 +1116,9 @@ test('Konfigurationsansicht liefert die Regeln des Manifests (Vorlagen-Rahmen fu
   const tplCfg = await call('GET', `/admin/api/packages/${TEMPLATE.id}/config`);
   assert.equal(tplCfg.status, 200, tplCfg.text);
   const tplBody = tplCfg.json as { manifestRules: Record<string, unknown> };
-  assert.deepEqual(tplBody.manifestRules, TEMPLATE.rules);
+  const expectedRules = normalizeRules(TEMPLATE.rules);
+  assert.equal(expectedRules.ok, true);
+  assert.deepEqual(tplBody.manifestRules, expectedRules.ok ? expectedRules.rules : null);
 
   const created = await call('POST', '/admin/api/capabilities', {
     templateId: TEMPLATE.id,
@@ -1069,7 +1135,7 @@ test('Konfigurationsansicht liefert die Regeln des Manifests (Vorlagen-Rahmen fu
     manifest: Record<string, unknown>;
     templateVersion: string;
   };
-  assert.deepEqual(capBody.manifestRules, TEMPLATE.rules, 'Rahmen kommt vom gespeicherten Vorlagen-Snapshot');
+  assert.deepEqual(capBody.manifestRules, expectedRules.ok ? expectedRules.rules : null, 'Rahmen kommt vom gespeicherten Vorlagen-Snapshot');
   assert.equal(JSON.parse(capBody.rules).internet, false);
   assert.deepEqual(JSON.parse(capBody.rules).modes, ['hybrid']);
   assert.equal(capBody.templateVersion, TEMPLATE.version, 'Vorlagenversion fuer die Experten-Sicht');

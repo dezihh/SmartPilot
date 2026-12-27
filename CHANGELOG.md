@@ -12,6 +12,16 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Nachfrage je Fähigkeit:** Regeln einer Vorlage/Fähigkeit kennen
+  `followUp` (`inherit`/`yes`/`no`/`llm`, Vorgabe `inherit` = globaler
+  Schalter) und `followUpKeywords` (Weiter-Wörter, max. 50 Einträge à 60
+  Zeichen, leer = globale `session_keywords` als Fallback). Beides ist in der
+  Fähigkeiten-Ansicht frei wählbar; die Engine ordnet Antworten über
+  Vorgang/Funktion der besitzenden Fähigkeit zu und nutzt sonst den globalen
+  Stand. Chat-Sessions bleiben unverändert offen.
+
 ## [0.9.0] – 2026-12-27
 
 ### Hinzugefügt

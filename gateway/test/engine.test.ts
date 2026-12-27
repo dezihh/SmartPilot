@@ -449,6 +449,255 @@ test('session_followup llm: keep_open im JSON haelt Session offen', async () => 
   }
 });
 
+// ---- Nachfrage je Faehigkeit: Entscheidungstabelle ----
+
+function removeCapFollowupFixtures(): void {
+  const db = getDb();
+  db.prepare("DELETE FROM package_items WHERE package_id GLOB 'capfu_*'").run();
+  db.prepare("DELETE FROM packages WHERE id GLOB 'capfu_*'").run();
+  db.prepare("DELETE FROM actions WHERE name GLOB 'capfuact_*'").run();
+  db.prepare("DELETE FROM tpl_functions WHERE name GLOB 'capfufn_*'").run();
+}
+
+function addCapabilityRow(id: string, rules: unknown): void {
+  getDb()
+    .prepare(
+      `INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, enabled, kind, template_id, title, rules)
+       VALUES (?, '1.0.0', 'capability', NULL, '{}', '{}', 'h', 1, 'capability', 'tpl-followup', ?, ?)`
+    )
+    .run(id, id, JSON.stringify(rules));
+}
+
+function addCapabilityFunction(capId: string, fnName: string): void {
+  createFunction({
+    name: fnName,
+    description: 'Followup-Testfunktion',
+    template: 'OK',
+    parameters: null,
+    budget: null,
+    inventory_prompt: null,
+    enabled: 1,
+    side_effect: 'read',
+  });
+  getDb()
+    .prepare("INSERT INTO package_items (package_id, kind, name, row_id, content_hash) VALUES (?, 'function', ?, NULL, 'h')")
+    .run(capId, fnName);
+}
+
+function addCapabilityAction(capId: string, actionName: string, trigger: string, fnName: string, ownActionItem = true): void {
+  createAction({
+    name: actionName,
+    mode: 'deterministic',
+    trigger_phrases: JSON.stringify([trigger]),
+    fuzzy_threshold: 0.85,
+    system_prompt: null,
+    template: null,
+    function_ref: fnName,
+    function_args: '{}',
+    tools: '[]',
+    enabled: 1,
+    side_effect: 'read',
+    confirm: 0,
+  });
+  if (ownActionItem) {
+    getDb()
+      .prepare("INSERT INTO package_items (package_id, kind, name, row_id, content_hash) VALUES (?, 'action', ?, NULL, 'h')")
+      .run(capId, actionName);
+  }
+}
+
+async function askViaCapabilityFunction(
+  fnName: string,
+  queryText: string,
+  sessionId: string,
+  keepOpen: boolean
+): Promise<Awaited<ReturnType<typeof processQuery>>> {
+  llmCalls = 0;
+  llmScript = [
+    toolCalls([{ name: `fn_${fnName}`, args: '{}' }]),
+    content(JSON.stringify({ speech: 'Antwort aus der Faehigkeit.', keep_open: keepOpen })),
+  ];
+  return q(queryText, sessionId);
+}
+
+test('Faehigkeits-FollowUp: Entscheidungstabelle (inherit/yes/no/llm x global x keepOpen)', async () => {
+  const capVariants: { key: string; rules: () => unknown }[] = [
+    { key: 'missing', rules: () => ({ write: false }) },
+    { key: 'inherit', rules: () => ({ followUp: 'inherit' }) },
+    { key: 'yes', rules: () => ({ followUp: 'yes' }) },
+    { key: 'no', rules: () => ({ followUp: 'no' }) },
+    { key: 'llm', rules: () => ({ followUp: 'llm' }) },
+  ];
+  const globalModes = ['yes', 'no', 'llm'];
+  let caseNo = 0;
+  try {
+    deleteSetting('session_keywords');
+    for (const variant of capVariants) {
+      for (const globalMode of globalModes) {
+        const capId = `capfu_table_${variant.key}_${globalMode}`;
+        const fnName = `capfufn_table_${variant.key}_${globalMode}`;
+        addCapabilityRow(capId, variant.rules());
+        addCapabilityFunction(capId, fnName);
+        setSetting('session_followup', globalMode);
+        for (const keepOpen of [false, true]) {
+          caseNo++;
+          const expectedMode =
+            variant.key === 'missing' || variant.key === 'inherit'
+              ? globalMode
+              : variant.key;
+          const expected =
+            expectedMode === 'yes' ? true : expectedMode === 'no' ? false : keepOpen;
+          const r = await askViaCapabilityFunction(
+            fnName,
+            'zxqv tabellentest frage',
+            `fu-cap-${caseNo}`,
+            keepOpen
+          );
+          assert.equal(r.route, 'agent', `Fall ${caseNo}: Route`);
+          assert.equal(
+            r.response.followUp === true,
+            expected,
+            `Fall ${caseNo}: ${variant.key} x global ${globalMode} x keepOpen ${keepOpen}`
+          );
+          assert.equal(
+            r.response.followupPrompt,
+            expected ? 'Was kann ich noch für Sie tun?' : undefined,
+            `Fall ${caseNo}: Prompt`
+          );
+        }
+      }
+    }
+  } finally {
+    deleteSetting('session_followup');
+    deleteSetting('session_keywords');
+    removeCapFollowupFixtures();
+  }
+});
+
+test('Faehigkeits-FollowUp: Weiter-Woerter der Faehigkeit schlagen die globalen (Fallback)', async () => {
+  try {
+    setSetting('session_keywords', 'globalwort');
+    // Faehigkeit mit eigenen Weiter-Woertern: globalwort zaehlt nicht mehr.
+    addCapabilityRow('capfu_kw_own', { followUp: 'llm', followUpKeywords: ['eigenwort'] });
+    addCapabilityFunction('capfu_kw_own', 'capfufn_kw_own');
+    setSetting('session_followup', 'no');
+    const ownHit = await askViaCapabilityFunction('capfufn_kw_own', 'zxqv frage mit eigenwort', 'fu-kw-1', false);
+    assert.equal(ownHit.response.followUp, true, 'eigenes Weiter-Wort trifft');
+    const globalIgnored = await askViaCapabilityFunction('capfufn_kw_own', 'zxqv frage mit globalwort', 'fu-kw-2', false);
+    assert.ok(!globalIgnored.response.followUp, 'globales Wort gilt nicht, wenn Faehigkeit eigene setzt');
+    const ownKeepOpen = await askViaCapabilityFunction('capfufn_kw_own', 'zxqv frage ohne stichwort', 'fu-kw-3', true);
+    assert.equal(ownKeepOpen.response.followUp, true, 'keep_open haelt im Modus llm offen');
+
+    // Faehigkeit ohne eigene Weiter-Woerter: globale session_keywords als Fallback.
+    addCapabilityRow('capfu_kw_fallback', { followUp: 'llm', followUpKeywords: [] });
+    addCapabilityFunction('capfu_kw_fallback', 'capfufn_kw_fallback');
+    const fallbackHit = await askViaCapabilityFunction('capfufn_kw_fallback', 'zxqv frage mit globalwort', 'fu-kw-4', false);
+    assert.equal(fallbackHit.response.followUp, true, 'globaler Fallback trifft');
+    const fallbackMiss = await askViaCapabilityFunction('capfufn_kw_fallback', 'zxqv frage mit eigenwort', 'fu-kw-5', false);
+    assert.ok(!fallbackMiss.response.followUp, 'ohne Treffer bleibt zu');
+
+    // inherit + global llm: globale Keywords greifen.
+    addCapabilityRow('capfu_kw_inherit', { followUp: 'inherit' });
+    addCapabilityFunction('capfu_kw_inherit', 'capfufn_kw_inherit');
+    setSetting('session_followup', 'llm');
+    const inheritHit = await askViaCapabilityFunction('capfufn_kw_inherit', 'zxqv frage mit globalwort', 'fu-kw-6', false);
+    assert.equal(inheritHit.response.followUp, true, 'inherit nutzt globalen Modus + globale Keywords');
+
+    // yes/no ignorieren Keywords und keep_open.
+    addCapabilityRow('capfu_kw_yes', { followUp: 'yes', followUpKeywords: ['eigenwort'] });
+    addCapabilityFunction('capfu_kw_yes', 'capfufn_kw_yes');
+    setSetting('session_followup', 'no');
+    const yesNoKw = await askViaCapabilityFunction('capfufn_kw_yes', 'zxqv frage ohne stichwort', 'fu-kw-7', false);
+    assert.equal(yesNoKw.response.followUp, true, 'yes haelt immer offen');
+    addCapabilityRow('capfu_kw_no', { followUp: 'no', followUpKeywords: ['eigenwort'] });
+    addCapabilityFunction('capfu_kw_no', 'capfufn_kw_no');
+    setSetting('session_followup', 'yes');
+    const noWithKw = await askViaCapabilityFunction('capfufn_kw_no', 'zxqv frage mit eigenwort', 'fu-kw-8', true);
+    assert.ok(!noWithKw.response.followUp, 'no schliesst trotz keep_open und Keyword');
+  } finally {
+    deleteSetting('session_followup');
+    deleteSetting('session_keywords');
+    removeCapFollowupFixtures();
+  }
+});
+
+test('Faehigkeits-FollowUp: Aktionsroute ueber actionId/function_ref, Chat-Session bleibt offen', async () => {
+  try {
+    deleteSetting('session_keywords');
+    // Aktionsroute: Vorgang gehoert zur Faehigkeit.
+    addCapabilityRow('capfu_action_yes', { followUp: 'yes' });
+    addCapabilityFunction('capfu_action_yes', 'capfufn_action_yes');
+    addCapabilityAction('capfu_action_yes', 'capfuact_yes', 'capfu aktionsbefehl eins', 'capfufn_action_yes');
+    setSetting('session_followup', 'no');
+    const yesAction = await q('capfu aktionsbefehl eins', 'fu-act-1');
+    assert.equal(yesAction.route, 'action');
+    assert.equal(yesAction.response.followUp, true, 'Faehigkeit yes schlaegt global no');
+
+    addCapabilityRow('capfu_action_no', { followUp: 'no' });
+    addCapabilityFunction('capfu_action_no', 'capfufn_action_no');
+    addCapabilityAction('capfu_action_no', 'capfuact_no', 'capfu aktionsbefehl zwei', 'capfufn_action_no');
+    setSetting('session_followup', 'yes');
+    const noAction = await q('capfu aktionsbefehl zwei', 'fu-act-2');
+    assert.equal(noAction.route, 'action');
+    assert.ok(!noAction.response.followUp, 'Faehigkeit no schlaegt global yes');
+
+    // Fallback ueber function_ref, wenn nur die Funktion der Faehigkeit zugeordnet ist.
+    addCapabilityRow('capfu_action_fnref', { followUp: 'yes' });
+    addCapabilityFunction('capfu_action_fnref', 'capfufn_action_fnref');
+    addCapabilityAction(
+      'capfu_action_fnref',
+      'capfuact_fnref',
+      'capfu aktionsbefehl drei',
+      'capfufn_action_fnref',
+      false
+    );
+    setSetting('session_followup', 'no');
+    const fnRefAction = await q('capfu aktionsbefehl drei', 'fu-act-3');
+    assert.equal(fnRefAction.route, 'action');
+    assert.equal(fnRefAction.response.followUp, true, 'Herkunft ueber function_ref');
+
+    // Zwei Faehigkeiten in einer Agent-Antwort -> mehrdeutig -> globaler Fallback.
+    addCapabilityRow('capfu_multi_a', { followUp: 'no' });
+    addCapabilityFunction('capfu_multi_a', 'capfufn_multi_a');
+    addCapabilityRow('capfu_multi_b', { followUp: 'no' });
+    addCapabilityFunction('capfu_multi_b', 'capfufn_multi_b');
+    setSetting('session_followup', 'yes');
+    llmCalls = 0;
+    llmScript = [
+      toolCalls([
+        { name: 'fn_capfufn_multi_a', args: '{}' },
+        { name: 'fn_capfufn_multi_b', args: '{}' },
+      ]),
+      content(JSON.stringify({ speech: 'Beide.', keep_open: false })),
+    ];
+    const multi = await q('zxqv mehrdeutige frage', 'fu-multi');
+    assert.equal(multi.route, 'agent');
+    assert.equal(multi.response.followUp, true, 'mehrdeutige Herkunft nutzt global yes');
+
+    // Chat-Session bleibt in allen Kombinationen offen (auch Faehigkeit no).
+    let chatCase = 0;
+    for (const capMode of ['inherit', 'yes', 'no', 'llm']) {
+      const capId = `capfu_chat_${capMode}`;
+      const fnName = `capfufn_chat_${capMode}`;
+      addCapabilityRow(capId, { followUp: capMode });
+      addCapabilityFunction(capId, fnName);
+      for (const globalMode of ['yes', 'no', 'llm']) {
+        chatCase++;
+        const sid = `fu-cap-chat-${chatCase}`;
+        setSetting('session_followup', globalMode);
+        await q('chat-modus an', sid);
+        const r = await askViaCapabilityFunction(fnName, 'zxqv frage im chat', sid, false);
+        assert.equal(r.response.followUp, true, `Chat ${capMode} x ${globalMode}`);
+        assert.equal(r.response.followupPrompt, 'Was möchtest du noch wissen?');
+      }
+    }
+  } finally {
+    deleteSetting('session_followup');
+    deleteSetting('session_keywords');
+    removeCapFollowupFixtures();
+  }
+});
+
 test('Chat-Session bleibt in jedem Nachfrage-Modus offen', async () => {
   for (const [idx, mode] of ['yes', 'no', 'llm'].entries()) {
     const sid = `fu-chat-${idx}`;

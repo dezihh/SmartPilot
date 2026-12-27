@@ -54,6 +54,8 @@ Felder fallen auf sichere Defaults zurück:
 | `internet` | boolean | `false` | Internet/HTTP benutzen |
 | `shell` | boolean | `false` | Kommando/Shell erlauben |
 | `modes` | Array | `deterministic,llm,hybrid` | erlaubte Arbeitsweisen (nicht leer) |
+| `followUp` | `inherit` \| `yes` \| `no` \| `llm` | `inherit` | Nachfrage offen halten: `inherit` = globaler Schalter (`session_followup`), sonst Vorrang der Fähigkeit |
+| `followUpKeywords` | `string[]` | `[]` | Weiter-Wörter für den Modus `llm` (max. 50 Einträge, je max. 60 Zeichen, trim/lowercase); leer = globale `session_keywords` als Fallback |
 
 Vorlagen behalten die bestehende Gefahrenprüfung (`shell()`, stdio,
 `dangerousItems`, `httpConnections.allowPrivate`): die Bestätigung
@@ -94,14 +96,17 @@ werden mit HTTP 409 abgelehnt, ohne fremde Zeilen zu überschreiben oder zu
 teilen.
 
 **Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes, der
-Nutzer darf nur einschränken. `write`, `ssml`, `askWhenUnsure`, `index`,
-`internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
-umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
-`confirm` ist eine Schutzregel: aktivieren darf man sie immer, abschalten nur,
-wenn die Vorlage es nicht verlangt. Fehlende Angaben erben den
-Vorlagen-Default; unbekannte Felder oder falsche Typen ergeben HTTP 400.
-Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft, nicht gegen
-einen späteren Vorlagenstand.
+Nutzer darf Sicherheitsregeln nur einschränken. `write`, `ssml`,
+`askWhenUnsure`, `index`, `internet` und `shell` dürfen nur von `true` auf
+`false` gedreht werden (nicht umgekehrt); `modes` nur eine nicht-leere
+Teilmenge der Vorlagen-Modi sein. `confirm` ist eine Schutzregel: aktivieren
+darf man sie immer, abschalten nur, wenn die Vorlage es nicht verlangt.
+`followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
+Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung, die Fähigkeit
+darf jede Option bzw. eine eigene Wortliste (auch leer) setzen. Fehlende
+Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
+ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
+nicht gegen einen späteren Vorlagenstand.
 
 ### Treiber-Warnungen und `uses`
 

@@ -21,6 +21,20 @@ export function parseCapabilityRules(raw: string | null): PackageRules | null {
   return res.ok ? res.rules : null;
 }
 
+// Besitzende Faehigkeit eines Vorgangs/einer Funktion (package_items ->
+// packages.kind='capability'). Mehrdeutig oder fremd -> null (globaler Fallback).
+export function capabilityIdForItem(kind: 'action' | 'function', name: string): string | null {
+  const rows = getDb()
+    .prepare(
+      `SELECT DISTINCT p.id AS id FROM package_items pi
+       JOIN packages p ON p.id = pi.package_id
+       WHERE p.kind = 'capability' AND pi.kind = ? AND pi.name = ?
+       ORDER BY p.id`
+    )
+    .all(kind, name) as { id: string }[];
+  return rows.length === 1 ? rows[0]!.id : null;
+}
+
 // Alle vorhandenen Faehigkeits-Titel, Vorgangs-/Funktionsnamen und Trigger.
 // Beim Bearbeiten wird die eigene Faehigkeit ausgenommen (kein Selbstvergleich).
 export function existingNameCandidates(excludeCapabilityId?: string): NameCandidate[] {

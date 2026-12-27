@@ -35,7 +35,7 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Assistentenname (`assistant_name`) | kurz und aussprechbar; Grundlage von Begrüßung und Identität |
 | Anzeigename (`display_title`) | Name in Admin-UI und Echo-Show-Display |
 | Ähnlichkeitserkennung (`fuzzy_global`) | An: ungefähre Formulierungen werden erkannt; Aus: nur exakte Trigger-Phrasen |
-| Nachfrage offen halten (`session_followup`) | `yes` (immer offen), `no` (keine automatische Nachfrage), `llm` (Modell entscheidet per `keep_open`, Standard). Altwerte werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes` |
+| Nachfrage offen halten (`session_followup`) | `yes` (immer offen), `no` (keine automatische Nachfrage), `llm` (Modell entscheidet per `keep_open`, Standard). Gilt als Default für Fähigkeiten, die nichts Eigenes setzen (`followUp: inherit`). Altwerte werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes` |
 | Gedächtnis (`memory_turns`, `memory_minutes`) | Standard beibehalten; `memory_scope=session` begrenzt den DB-Recall auf die eigene Sitzung (Mehrpersonenhaushalte) |
 
 ### Erweiterte Einstellungen (Expertenmenü)
@@ -47,7 +47,7 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Tool-Deadline (`tool_deadline_ms`) | innerhalb des verfügbaren Antwortfensters halten |
 | Agent-Tool-Auswahl (`agent_tools`, `agent_tool_limit`) | nur tatsächlich benötigte Werkzeuge erlauben |
 | Paketsprache (`registry_language`) | Standard `de`; bestimmt die Sprache der Paket-Registry |
-| Session-Keywords (`session_keywords`) | Übergangs-Fallback im Modus `llm`: enthält die Frage ein Keyword, bleibt die Session offen (später in die Fähigkeiten verschoben) |
+| Session-Keywords (`session_keywords`) | Fallback im Modus `llm`: enthält die Frage ein Keyword, bleibt die Session offen. Gilt nur für Fähigkeiten ohne eigene Weiter-Wörter (`followUpKeywords`), z. B. im freien Agenten oder bei Fähigkeiten ohne eigene Liste |
 | Verbatim-Logs (`log_verbatim`) | `1` (Standard) speichert Frage/Antwort; `0` speichert nur Metadaten |
 | Log-Aufbewahrung (`log_retention_days`) | Standard 30 Tage (1–3650) |
 | Agent-Prompt-Karte | systemische Prompts (`agent_system`, `agent_inventory`) |

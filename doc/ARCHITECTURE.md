@@ -337,7 +337,11 @@ Endpunkte/Rezepte stehen in [Praxisrezepte](RECIPES.md).
   `session_id` gefiltert werden; die „alt“-Markierung mildert Verwechslungen ab.
 - Steuerung über Settings `memory_turns`, `memory_minutes` und
   `session_followup` (`yes`/`no`/`llm`; Altwerte `0`→`no`, `beides`→`llm`,
-  `keyword`→`yes`; `session_keywords` bleibt Fallback im Modus `llm`). Der Chat-Modus
+  `keyword`→`yes`; `session_keywords` bleibt Fallback im Modus `llm`).
+  Fähigkeiten können mit `rules.followUp` (`inherit`/`yes`/`no`/`llm`) und
+  `rules.followUpKeywords` eigene Werte setzen; die Engine ordnet die Antwort
+  über Route/`actionId` bzw. aufgerufene Funktionen der besitzenden Fähigkeit
+  zu und fällt sonst auf die globalen Werte zurück. Der Chat-Modus
   („starte chat modus“ / „chat beenden“, Regex in der Engine) hält die Session
   offen.
 

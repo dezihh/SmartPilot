@@ -169,6 +169,8 @@ test('normalizeRules: Defaults, Teilwerte, ungueltige Felder', () => {
   assert.equal(partial.rules.write, true);
   assert.equal(partial.rules.confirm, true, 'fehlende Felder bleiben sicher');
   assert.deepEqual(partial.rules.modes, ['llm']);
+  assert.equal(partial.rules.followUp, 'inherit', 'Default: globaler Schalter');
+  assert.deepEqual(partial.rules.followUpKeywords, []);
 
   for (const bad of [
     null,
@@ -180,10 +182,39 @@ test('normalizeRules: Defaults, Teilwerte, ungueltige Felder', () => {
     { modes: [] },
     { modes: ['llm', 'frei'] },
     { modes: 'llm' },
+    { followUp: 'immer' },
+    { followUp: true },
   ]) {
     const res = normalizeRules(bad);
     assert.equal(res.ok, false, `ungueltig: ${JSON.stringify(bad)}`);
   }
+});
+
+test('normalizeRules: followUp und followUpKeywords (Grenzen, Normalisierung)', () => {
+  for (const value of ['inherit', 'yes', 'no', 'llm']) {
+    const res = normalizeRules({ followUp: value });
+    assert.equal(res.ok, true, value);
+    if (res.ok) assert.equal(res.rules.followUp, value);
+  }
+  const kw = normalizeRules({ followUpKeywords: ['  Temperatur ', 'temperatur', '', 'NEWS'] });
+  assert.equal(kw.ok, true);
+  if (kw.ok) assert.deepEqual(kw.rules.followUpKeywords, ['temperatur', 'news']);
+  // Leere Liste erlaubt; Strings/Objekte nicht.
+  for (const bad of [
+    { followUpKeywords: 'temperatur' },
+    { followUpKeywords: 'temperatur, news' },
+    { followUpKeywords: null },
+    { followUpKeywords: [1] },
+    { followUpKeywords: ['a'.repeat(61)] },
+    { followUpKeywords: Array.from({ length: 51 }, (_, i) => `w${i}`) },
+  ]) {
+    assert.equal(normalizeRules(bad).ok, false, JSON.stringify(bad).slice(0, 120));
+  }
+  const max = normalizeRules({ followUpKeywords: Array.from({ length: 50 }, (_, i) => `W${i}`) });
+  assert.equal(max.ok, true, '50 Eintraege sind erlaubt');
+  if (max.ok) assert.equal(max.rules.followUpKeywords.length, 50);
+  // 60 Zeichen genau ist erlaubt.
+  assert.equal(normalizeRules({ followUpKeywords: ['a'.repeat(60)] }).ok, true);
 });
 
 test('maskManifestSecrets: Secret-Werte maskiert, ${param}-Platzhalter bleiben', () => {
@@ -265,6 +296,9 @@ test('validateManifest: ${cap}-Platzhalter wird mit Dummy-Slug validiert und ble
   // Regeln werden validiert.
   assert.equal(validateManifest({ ...tpl, rules: { write: 'ja' } }).ok, false);
   assert.equal(validateManifest({ ...tpl, rules: { write: true } }).ok, true);
+  assert.equal(validateManifest({ ...tpl, rules: { followUp: 'yes', followUpKeywords: ['liste'] } }).ok, true);
+  assert.equal(validateManifest({ ...tpl, rules: { followUp: 'manchmal' } }).ok, false);
+  assert.equal(validateManifest({ ...tpl, rules: { followUpKeywords: 'liste' } }).ok, false);
 });
 
 test('substituteManifest erhaelt ${cap}; requiredParams ignoriert cap; Art abgeleitet', () => {
