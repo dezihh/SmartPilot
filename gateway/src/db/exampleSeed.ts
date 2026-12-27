@@ -1,7 +1,7 @@
 // Beispieldaten fuer den Erststart ("Soforterlebnis").
 //
 // Ablauf: Der Server ruft seedExample() direkt nach initDb(). Ist die
-// Datenbank neu und SEED_PROFILE nicht abgeschaltet, wird das Beispielpaket
+// Datenbank neu und SEED_PROFILE nicht abgeschaltet, wird die Beispiel-Vorlage
 // aus dem Image installiert und ein Marker gesetzt. Ein zweiter Start findet
 // den Marker und tut nichts.
 //
@@ -12,7 +12,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, DEFAULT_SEED_PROFILE } from '../config.js';
-import { parseManifest, type PackageManifest } from '../core/packages.js';
+import { parseManifest } from '../core/packages.js';
 import { log, logError } from '../core/logger.js';
 import { installPackage } from './packages.js';
 import { getSetting, setSetting } from './settings.js';
@@ -28,53 +28,6 @@ const EXAMPLE_VALUES = {
   latitude: '52.5200',
   longitude: '13.4050',
   timezone: 'Europe/Berlin',
-};
-
-// Beispiel-Vorgaenge: Wetter (nutzt die Funktion des mitgelieferten Pakets)
-// und Laufzeit (eigene Funktion ohne externen Dienst).
-const starterManifest: PackageManifest = {
-  id: 'seed-starter',
-  version: '1.0.0',
-  name: 'Beispiel-Vorgaenge',
-  summary: 'Wetter und Laufzeit fuer das Soforterlebnis.',
-  description:
-    'Zwei Vorgaenge ohne Zugangsdaten: aktuelles Wetter (Open-Meteo, Beispielstandort Berlin) und die Laufzeit des Gateways seit dem Start des Containers.',
-  author: 'dezihh',
-  license: 'MIT',
-  language: 'de',
-  category: 'function',
-  functions: [
-    {
-      name: 'laufzeit',
-      description: 'Laufzeit des Gateways in Tagen, Stunden und Minuten. Keine Argumente.',
-      inventory_prompt: 'Laufzeit: wie lange das Gateway schon laeuft (Prozess-Start, keine Systemzeit)',
-      template: [
-        '{%- set s = uptime -%}',
-        '{%- set d = (s / 86400) | int -%}',
-        '{%- set h = ((s % 86400) / 3600) | int -%}',
-        '{%- set m = ((s % 3600) / 60) | int -%}',
-        'Das Gateway läuft seit {% if d > 0 %}{{ d }} Tagen, {% endif %}{{ h }} Stunden und {{ m }} Minuten.',
-      ].join('\n'),
-    },
-  ],
-  actions: [
-    {
-      name: 'Wetter',
-      mode: 'deterministic',
-      trigger_phrases: ['wetter', 'wie ist das wetter', 'wetterbericht', 'regnet es', 'temperatur'],
-      function_ref: 'wetter',
-      enabled: true,
-      side_effect: 'read',
-    },
-    {
-      name: 'Laufzeit',
-      mode: 'deterministic',
-      trigger_phrases: ['laufzeit', 'uptime', 'wie lange läufst du', 'wie lange laeuft das gateway'],
-      function_ref: 'laufzeit',
-      enabled: true,
-      side_effect: 'read',
-    },
-  ],
 };
 
 /** Verzeichnis der mitgelieferten Beispielpakete (im Image /app/seed). */
@@ -109,8 +62,9 @@ export function seedExample(): void {
   }
 
   try {
+    // open-meteo-wetter ist eine Vorlage: die Installation legt nur die
+    // Vorlagen-Zeile an (keine Funktionen/Vorgaenge).
     installPackage(parsed.manifest, { source: 'seed', values: EXAMPLE_VALUES });
-    installPackage(starterManifest, { source: 'seed' });
   } catch (e) {
     logError('seed: Beispieldaten nicht angelegt', e);
     return;

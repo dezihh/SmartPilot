@@ -23,7 +23,16 @@ export async function api(path, options = {}) {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`${res.status}: ${text.slice(0, 200)}`);
+    const err = new Error(`${res.status}: ${text.slice(0, 200)}`);
+    // Status und geparsten Fehler-Body mitgeben, damit die UI z. B. die
+    // Aehnlichkeitsliste (needsConfirmation) anzeigen kann.
+    err.status = res.status;
+    try {
+      err.data = JSON.parse(text);
+    } catch {
+      err.data = null;
+    }
+    throw err;
   }
   return res.json();
 }

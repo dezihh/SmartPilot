@@ -6,6 +6,153 @@ Die Sammlung wird gepflegt und wächst durch Beiträge — eigene generische
 Pakete können per Issue oder Pull Request ins Repository kommen (siehe
 unten).
 
+## Treiber, Vorlagen und Fähigkeiten
+
+Die Registry unterscheidet drei Arten, die in der Tabelle `packages` über die
+Spalte `kind` geführt werden:
+
+| Art | `kind` | Bedeutung |
+|---|---|---|
+| **Treiber** | `driver` | Verbindet SmartPilot mit einem fremden System (MCP-Server, z. B. Home Assistant, MQTT, Websuche). Enthält `servers`; Installation und Update legen Artefakte an bzw. aktualisieren sie wie bisher. |
+| **Vorlage** | `template` | Rezept aus dem Repo (Fragen, Beispieltext, Regeln, Leitlinien). Enthält bewusst **keine `servers`** und legt bei Installation/Update nur die Paket-Zeile an — keine Funktionen, Vorgänge, Verbindungen oder Indizes. Vorlagen werden zentral aktualisiert. |
+| **Fähigkeit** | `capability` | Wird aus einer Vorlage angelegt und speichert ihre Auswahl (Titel, Regeln, Parameter, eigene `package_items`). Vorlagen-Updates lassen bestehende Fähigkeiten unberührt. Fähigkeiten sind nicht über die Registry-Install/Update-Routen änderbar. |
+
+Der Registry-Index führt je Eintrag `kind` (`driver` oder `template`); das
+Gateway prüft, dass Index-Eintrag und Manifest dieselbe Art haben.
+
+### Vorlagen und der Platzhalter `${cap}`
+
+Mehrere Fähigkeiten dürfen aus derselben Vorlage entstehen. Damit technische
+Namen nicht kollidieren, tragen **alle Artefaktnamen und Querverweise** in
+einer Vorlage den Platzhalter `${cap}` (technischer Fähigkeits-Slug), den die
+spätere Fähigkeiten-Erzeugung ersetzt:
+
+- Funktionsnamen (`wetter_${cap}`) und `allowTools` (`fn_wetter_${cap}`),
+- Vorgangsnamen, `function_ref`, `tools`/`tool_params`-Einträge für eigene
+  Funktionen,
+- `httpConnections`-Namen und Referenzen in `http('name:…')` bzw.
+  `http.request('name', …)`,
+- Index-Keys und `index.*`-Referenzen.
+
+Vorlagen-Manifeste werden mit einem Dummy-Slug (`cap = demo`) validiert, weil
+`${cap}` sonst an den Namensregeln scheitert. Unabhängige Platzhalter wie
+`${param}` aus `params` bleiben davon unberührt. `${cap}` ist reserviert und
+darf nicht als Param-Key verwendet werden.
+
+### Regeln (`rules`)
+
+Vorlagen liefern Regel-Vorgaben, Fähigkeiten speichern die Auswahl. Fehlende
+Felder fallen auf sichere Defaults zurück:
+
+| Feld | Typ | Default | Bedeutung |
+|---|---|---|---|
+| `write` | boolean | `false` | darf schalten/verändern (nur lesen = `false`) |
+| `confirm` | boolean | `true` | vor dem Schalten/Ändern nachfragen |
+| `ssml` | boolean | `false` | Sprachausgabe mit Betonung (SSML) |
+| `askWhenUnsure` | boolean | `true` | bei Unsicherheit nachfragen |
+| `index` | boolean | `false` | Geräte-/Entity-Index benutzen |
+| `internet` | boolean | `false` | Internet/HTTP benutzen |
+| `shell` | boolean | `false` | Kommando/Shell erlauben |
+| `modes` | Array | `deterministic,llm,hybrid` | erlaubte Arbeitsweisen (nicht leer) |
+
+Vorlagen behalten die bestehende Gefahrenprüfung (`shell()`, stdio,
+`dangerousItems`, `httpConnections.allowPrivate`): die Bestätigung
+(`dangerousAck`) wird beim Install der Vorlage verlangt, weil ihre Artefakte
+Grundlage späterer Fähigkeiten sind. Ein Update einer Vorlage legt weiterhin
+keine Artefakte an und berührt keine bestehenden Fähigkeiten.
+
+### Fähigkeiten aus Vorlagen
+
+Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template`):
+
+1. **Vorschau** (`POST /admin/api/capabilities/preview`) berechnet Titel, Slug,
+   technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, Artefakte
+   und Namensprüfung — ohne zu schreiben.
+2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
+   params, rules?, confirmSimilar? }` legt die Paket-Zeile (`kind=capability`,
+   `id=cap_<slug>`, `template_id`, `title`, `rules`) sowie die Artefakte über
+   den bestehenden Install-Mechanismus an; Eigentümer ist die Fähigkeit.
+3. **Bearbeiten** (`PATCH /admin/api/capabilities/:id`) ändert Parameter,
+   Titel (Slug/ID bleiben unverändert) und Regeln. Es wird immer der beim
+   Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates werden nie
+   automatisch übernommen; lokal geänderte Items bleiben erhalten und stehen
+   als `kept` im Bericht.
+4. **Löschen** (`DELETE /admin/api/capabilities/:id`) nutzt die bestehende
+   Uninstall-Mechanik (lokal geänderte Items bleiben und werden gemeldet).
+5. **Deaktivieren** läuft über `PATCH /admin/api/packages/:id/enabled`
+   (`{ enabled: false }`); die bestehende Paket-Sperre greift für
+   Fähigkeits-IDs. `GET /admin/api/capabilities` listet Fähigkeiten inkl.
+   Regeln, Zustand und Vorlagenstand; installierte Vorlagen liefert
+   `GET /admin/api/packages?kind=template`.
+
+Der **Slug** wird aus dem Titel gebildet: Umlaute ausgeschrieben (`ä`→`ae`,
+`ö`→`oe`, `ü`→`ue`, `ß`→`ss`), Akzente entfernt, ASCII-Kleinbuchstaben,
+alles außer `[a-z0-9]` wird zu `_` (mehrfache Trennzeichen zusammengefasst,
+Rand-Trenner entfernt). Er ist stabil: Umbenennen ändert weder ID noch
+technische Namen. Kollisionen von ID, technischen Namen oder Auslösesätzen
+werden mit HTTP 409 abgelehnt, ohne fremde Zeilen zu überschreiben oder zu
+teilen.
+
+**Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes, der
+Nutzer darf nur einschränken. `write`, `ssml`, `askWhenUnsure`, `index`,
+`internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
+umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
+`confirm` ist eine Schutzregel: aktivieren darf man sie immer, abschalten nur,
+wenn die Vorlage es nicht verlangt. Fehlende Angaben erben den
+Vorlagen-Default; unbekannte Felder oder falsche Typen ergeben HTTP 400.
+Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft, nicht gegen
+einen späteren Vorlagenstand.
+
+### Treiber-Warnungen und `uses`
+
+Ändert oder deaktiviert man einen Treiber, ermittelt das Gateway live (Scan
+der Datenbank), welche **Fähigkeiten** und sonstigen Elemente seine Bausteine
+nutzen. Erfasst werden alle Referenzpfade: `function_ref` in Vorgängen,
+`tools`/`allowTools` (MCP-Tools und `fn_*`), `mcp.call` in Vorgangs- **und**
+Funktions-Templates, HTTP-Verbindungsnamen (`http('name:…')` und
+`http.request('name', …)`), Index-Keys (`index.*`), feste Tool-Namen in
+`function_args`/`tool_params` sowie das optionale Manifest-Feld `uses`.
+Trigger-Phrasen allein begründen keine Treiber-Abhängigkeit.
+
+Je Fähigkeit gibt es eine Ergebnis-Kategorie:
+
+| Kategorie | Bedeutung |
+|---|---|
+| **warnen** | Fähigkeit ist aktiv und keine andere aktive Quelle nutzt denselben Treiber-Baustein. |
+| **bleibt nutzbar** | Baustein ist mit einem anderen aktiven Besitzer geteilt (Fähigkeit bleibt nutzbar). |
+| **Hinweis** | Fähigkeit ist deaktiviert; sie wird nur informativ aufgeführt. |
+
+Ohne Referenz erscheint die Fähigkeit nicht. Bei einer Änderung am
+MCP-Server-Eintrag eines Treibers werden alle Nutzer dieses Treibers als
+betroffen gemeldet (Tool-Namen stehen nicht im Manifest und müssen nach dem
+Update live geprüft werden; Item-Diff, Version und Changelog erklären die
+Änderung). Nach einem erfolgreichen Treiber-Update wird bei betroffenen
+aktiven Fähigkeiten `attention` gesetzt; `POST
+/admin/api/capabilities/:id/ack` oder Bearbeiten (`PATCH`) setzt es wieder
+zurück.
+
+Optional darf eine Vorlage ihre Treiber-Abhängigkeiten deklarieren (der
+Live-Scan bleibt maßgeblich):
+
+```json
+"uses": [{ "driver": "home-assistant", "tools": ["ha_get_todo"], "indexes": [""] }]
+```
+
+`driver` ist die Treiber-ID (Pflicht), `tools` MCP-Tool-Namen, `indexes`
+Index-Keys (`""` = Standard-Index). Das Feld ist nur für Vorlagen erlaubt;
+unbekannte Felder oder falsche Typen werden abgelehnt.
+
+**Namens- und Ähnlichkeitsprüfung:** Verglichen werden Fähigkeits-Titel
+(gegen andere Fähigkeiten und Vorgänge), Vorgangsnamen, Funktionsnamen und
+Auslöse-Sätze (Trigger) mit der bestehenden Router-Normalisierung und
+Bigramm-Ähnlichkeit (`normalize`/`similarity`, Schwelle 0,85). Exakt gleiche
+Namen nach Normalisierung (Groß/Klein, Leerraum, Satzzeichen) werden
+abgelehnt; sehr ähnliche Namen liefern eine Warnung mit Liste und die Anlage
+braucht `confirmSimilar: true`. Klar unterscheidbare Namen mit gleichem
+Anfang (z. B. „Wetter Berlin“ und „Wetter Hamburg“) laufen ohne Warnung
+durch. Innerhalb desselben Vorgangs dürfen ähnliche Auslöse-Sätze stehen;
+beim Bearbeiten wird die eigene Fähigkeit nicht mit sich selbst verglichen.
+
 ## Der Gedanke dahinter
 
 Eine Funktion von Hand anzulegen ist schwer zu erklären. Ein fertiges,
@@ -102,13 +249,15 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `author`, `license`, `homepage` | empfohlen | Herkunft und Lizenz (Vertrauensmodell) |
 | `language` | optional | Sprachkuerzel, Default `de` |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
+| `rules` | optional | Regel-Vorgaben der Vorlage (`write`, `confirm`, `ssml`, `askWhenUnsure`, `index`, `internet`, `shell`, `modes`); fehlende Felder → sichere Defaults |
+| `uses` | optional | Treiber-Abhängigkeiten einer Vorlage: `[{ driver, tools?, indexes? }]`; validiert, ergänzt den Live-Scan (siehe unten) |
 | `requires`, `setupDocs` | optional | benoetigte Gegenseite / Einrichtungshinweise |
 | `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**; steht im Registry-Index, damit die Paketliste zu alte Gateways vorab markieren kann) |
 | `logo` | optional | Paket-Logo als Data-URI (`data:image/svg+xml;base64,…` oder `data:image/png;base64,…`), max. 16.384 Zeichen; wird fuer den Index aus `logo.svg`/`logo.png` erzeugt |
 | `changelog` | empfohlen | Versionshistorie und Upgrade-Hinweise |
 | `guide` | optional | Rezept-Leitlinien für die spätere KI (Entscheidungen, Fragen, Standardannahmen, Sicherheits-/Nutzungshinweise), String mit max. 4000 Zeichen; **nur UI-Anzeige**, fließt nicht in Agent-Prompt oder Inventory ein |
 | `params` | optional | Eingabefelder (Werte ersetzen `${key}` im Manifest) |
-| `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte |
+| `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte; `servers` nur bei Treibern (ohne `servers` = Vorlage) |
 | `httpConnections` | optional | benannte HTTP-Verbindungen (Base-URL, Header, LAN-Freigabe) |
 | `allowTools` | optional | Agent-Tool-Allowlist (wird vereinigt) |
 | `dangerousItems` | optional | explizite Gefahrenhinweise (String-Array, z. B. destruktive MCP-Tools); verlangen wie `shell()`/stdio die Installationsbestaetigung |
@@ -204,6 +353,16 @@ Verstoesse im Klartext:
   Nicht-Strings werden abgelehnt.
 - `guide`: optionaler String, max. 4000 Zeichen; falscher Typ oder zu lang
   wird abgelehnt.
+- `rules`: optionales Objekt mit den oben genannten Schaltern (boolean) und
+  `modes` als nicht-leerem Array aus `deterministic`, `llm`, `hybrid`;
+  unbekannte Felder und falsche Typen werden abgelehnt.
+- `uses`: nur bei Vorlagen (Manifeste mit `servers` dürfen es nicht führen);
+  Array aus Objekten mit `driver` (Pflicht, `a-z0-9_-`), optional `tools`
+  (Array aus Tool-Namen) und `indexes` (Array aus Index-Keys `a-z0-9_`, leer =
+  Standard); unbekannte Felder und falsche Typen werden abgelehnt.
+- `${cap}`: Platzhalter für den Fähigkeits-Slug in Vorlagen; Validierung mit
+  Dummy `demo`. Treiber/Manifeste mit `servers` dürfen ihn nicht führen.
+  Param-Key `cap` ist reserviert.
 
 ## Leitlinien (`guide`)
 
@@ -236,8 +395,11 @@ Im Detail-Dialog eines installierten Pakets lässt sich ein Paket
   deaktivierter Trigger kann gegebenenfalls an den Agenten durchfallen.
 - Vor dem Deaktivieren zeigt die UI eine Warnung mit den abhängigen Elementen
   (was gesperrt wird, was geteilt aktiv bleibt, welche eigenen Vorgänge
-  Funktionen/Tools referenzieren). Die Bestätigung erfolgt ausdrücklich per
-  Checkbox.
+  Funktionen/Tools referenzieren) und den betroffenen Fähigkeiten inklusive
+  Kategorie (warnen, bleibt nutzbar, Hinweis) und „was ändert sich". Die
+  Bestätigung erfolgt ausdrücklich per Checkbox. Beim Deaktivieren wird bei
+  betroffenen aktiven Fähigkeiten `attention` gesetzt; beim Entfernen bleibt es
+  unverändert (Rückweg: Sicherung).
 - **Entfernen ist hart:** Die Paket-Konfiguration und unveränderte Zeilen
   werden gelöscht; den Rückweg bildet die Sicherung (`Backup/Restore`).
 - **Ältere Gateways:** Stände ohne Paket-Deaktivierung kennen das Feld
@@ -258,7 +420,7 @@ Import und Seed-Pakete ohne Logo liefern kein Feld — die UI faellt auf einen
 Initialen-Fallback zurueck.
 
 Ein Manifest laesst sich ohne Registry ueber den **Offline-Import** (Admin →
-„Wartung und Pakete") vorab pruefen und installieren — der praktische Weg,
+„Paketmanagement") vorab pruefen und installieren — der praktische Weg,
 ein neues Paket lokal zu testen.
 
 ## Manifest und Vertrauen

@@ -3,22 +3,42 @@
 // Logo-Fallback und die Update-Vorschau-Helfer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { RuleMode } from '../web/js/packages-view.js';
 import {
+  buildCapabilityCreateBody,
+  buildCapabilityPatchBody,
   buildInstallBody,
+  capabilityEffectLines,
+  capabilityPreviewModel,
+  clampRulesToTemplate,
+  confirmSimilarSatisfied,
   dangerAckRequired,
   dangerAckSatisfied,
   dependentLines,
+  deriveCapabilityTiles,
   derivePackageState,
   derivePackageTiles,
+  describeNameMatch,
   diffPreview,
   defaultConflictDecisions,
+  filterCapabilities,
   filterPackageTiles,
+  guideHtml,
   initialFor,
   installPreview,
   isLogoDataUri,
   localDeviationCount,
   newDangerItems,
+  normalizeRuleInput,
+  packageKindOf,
+  packageKindLabel,
+  paramForm,
+  previewCreateLines,
   restartHint,
+  ruleControls,
+  ruleSummary,
+  rulesSelectionError,
+  similarHints,
   tileStatusText,
   updateNotice,
   updatePreview,
@@ -436,4 +456,318 @@ test('updatePreview erkennt Diff- und Install-Antwort und leeres Ergebnis', () =
   assert.equal(report.summary, '');
   assert.equal(report.restartHint, '');
   assert.equal(report.restartRequired, false);
+});
+
+// ---- Vorlagen auf der Pakete-Seite (Art, Filter, Treiber-Wirkung) ----
+
+test('Art: Treiber und Vorlagen werden gekennzeichnet, Faehigkeiten sind keine Paket-Kacheln', () => {
+  const view = derivePackageTiles({
+    installed: [
+      { ...INSTALLED, id: 'ha', kind: 'driver' },
+      { ...INSTALLED, id: 'wetter-vorlage', kind: 'template', name: 'Wetter-Vorlage' },
+      { ...INSTALLED, id: 'cap_wetter_berlin', kind: 'capability', title: 'Wetter Berlin' },
+    ],
+    registry: [
+      { id: 'ha', version: '1.0.0', name: 'HA', kind: 'driver' },
+      { id: 'neu-tpl', version: '1.0.0', name: 'Neue Vorlage', kind: 'template' },
+    ],
+    gatewayVersion: '0.6.4',
+  });
+  assert.deepEqual(view.installed.map((t) => t.id), ['ha', 'wetter-vorlage'], 'Faehigkeit nicht als Paket');
+  const tpl = view.installed[1]!;
+  assert.equal(tpl.kind, 'template');
+  assert.equal(tpl.kindLabel, 'Vorlage');
+  assert.equal(view.installed[0]!.kind, 'driver');
+  assert.equal(view.installed[0]!.kindLabel, 'Treiber');
+  assert.equal(view.available[0]!.kind, 'template');
+  assert.equal(view.available[0]!.kindLabel, 'Vorlage');
+  assert.equal(packageKindOf('template'), 'template');
+  assert.equal(packageKindOf(undefined), 'driver');
+  assert.equal(packageKindOf('capability'), 'driver');
+  assert.equal(packageKindLabel('template'), 'Vorlage');
+  assert.equal(packageKindLabel('irgendwas'), 'Treiber');
+});
+
+test('Filter: Art (Treiber/Vorlagen) und Suche nach der Art', () => {
+  const view = derivePackageTiles({
+    installed: [
+      { ...INSTALLED, id: 'ha', kind: 'driver', name: 'Home Assistant' },
+      { ...INSTALLED, id: 'wetter', kind: 'template', name: 'Wetter-Vorlage', summary: 'Wetter abfragen' },
+    ],
+    registry: [
+      { id: 'ha', version: '1.0.0', name: 'Home Assistant', kind: 'driver' },
+      { id: 'wetter', version: '1.0.0', name: 'Wetter-Vorlage', kind: 'template' },
+      { id: 'portainer', version: '1.0.0', name: 'Portainer', kind: 'template' },
+    ],
+    gatewayVersion: '0.6.4',
+  });
+  const all = [...view.installed, ...view.available];
+  assert.deepEqual(filterPackageTiles(all, { kind: 'template' }).map((t) => t.id), ['wetter', 'portainer']);
+  assert.deepEqual(filterPackageTiles(all, { kind: 'driver' }).map((t) => t.id), ['ha']);
+  assert.equal(filterPackageTiles(all, { kind: 'capability' }).length, all.length, 'unbekannter Filter zaehlt nicht');
+  assert.deepEqual(filterPackageTiles(all, { kind: 'template', query: 'wetter' }).map((t) => t.id), ['wetter']);
+  assert.deepEqual(filterPackageTiles(all, { query: 'vorlage' }).map((t) => t.id), ['wetter', 'portainer'], 'Suche trifft auch die Art');
+  assert.deepEqual(filterPackageTiles(all, { query: 'treiber' }).map((t) => t.id), ['ha']);
+});
+
+test('capabilityEffectLines: warnen / bleibt nutzbar / Hinweis mit Aenderungen und Grund', () => {
+  const lines = capabilityEffectLines({
+    capabilities: [
+      { id: 'cap_a', title: 'Wetter Berlin', category: 'warn', changes: ['Tool "ha_get_state" geändert'], reason: 'Server geändert' },
+      { id: 'cap_b', title: 'Licht', category: 'stays_usable', changes: ['Tool "ha_call" geändert', 'Tool "ha_call" geändert'] },
+      { id: 'cap_c', title: 'Alt', category: 'hint', changes: [] },
+    ],
+  });
+  assert.deepEqual(lines.warn, ['„Wetter Berlin“: Tool "ha_get_state" geändert · Server geändert']);
+  assert.deepEqual(lines.stays, ['„Licht“: Tool "ha_call" geändert']);
+  assert.deepEqual(lines.hint, ['„Alt“']);
+  const viaEffects = capabilityEffectLines({ effects: { capabilities: [{ id: 'cap_x', title: 'X', category: 'warn', changes: ['a'] }] } });
+  assert.deepEqual(viaEffects.warn, ['„X“: a']);
+  assert.deepEqual(capabilityEffectLines(null), { warn: [], stays: [], hint: [] });
+  assert.deepEqual(capabilityEffectLines({ capabilities: 'kaputt' }), { warn: [], stays: [], hint: [] });
+});
+
+// ---- Regeln in der Anwender-Sicht ----
+
+const ALL_FALSE_RULES = {
+  write: false, confirm: true, ssml: false, askWhenUnsure: true,
+  index: false, internet: false, shell: false,
+  modes: ['deterministic', 'llm', 'hybrid'] as RuleMode[],
+};
+
+test('normalizeRuleInput: Defaults, Teilangaben und ungueltige Modi', () => {
+  const defaults = normalizeRuleInput(undefined);
+  assert.deepEqual(defaults, {
+    write: false, confirm: true, ssml: false, askWhenUnsure: true,
+    index: false, internet: false, shell: false,
+    modes: ['deterministic', 'llm', 'hybrid'],
+  });
+  assert.equal(normalizeRuleInput({ write: true, internet: 'ja' }).write, true);
+  assert.equal(normalizeRuleInput({ internet: 'ja' }).internet, false);
+  assert.deepEqual(normalizeRuleInput({ modes: ['hybrid', 'quatsch'] }).modes, ['hybrid']);
+  assert.deepEqual(normalizeRuleInput({ modes: [] }).modes, ['deterministic', 'llm', 'hybrid']);
+  const merged = normalizeRuleInput({ internet: false }, { ...ALL_FALSE_RULES, internet: true, modes: ['deterministic', 'hybrid'] });
+  assert.equal(merged.internet, false);
+  assert.deepEqual(merged.modes, ['deterministic', 'hybrid']);
+  assert.deepEqual(normalizeRuleInput({ modes: ['llm'] }, { modes: ['deterministic'] }).modes, ['deterministic'], 'nur zulaessige Basis-Modi');
+});
+
+test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung', () => {
+  const narrow = ruleControls(ALL_FALSE_RULES, undefined);
+  const byKey = Object.fromEntries(narrow.switches.map((s) => [s.key, s]));
+  assert.equal(byKey.write!.locked, true);
+  assert.equal(byKey.write!.checked, false);
+  assert.match(String(byKey.write!.lockReason), /Vorlage erlaubt das nicht/);
+  assert.equal(byKey.confirm!.locked, true, 'Vorlage verlangt Nachfragen');
+  assert.equal(byKey.confirm!.checked, true);
+  assert.match(String(byKey.confirm!.lockReason), /verlangt Nachfragen/);
+  assert.equal(byKey.askWhenUnsure!.locked, false);
+  assert.equal(byKey.askWhenUnsure!.checked, true);
+  assert.equal(byKey.shell!.risky, true);
+  assert.deepEqual(narrow.modes.map((m) => [m.mode, m.checked, m.locked]), [
+    ['deterministic', true, false], ['llm', true, false], ['hybrid', true, false],
+  ]);
+
+  const wide = ruleControls({ ...ALL_FALSE_RULES, confirm: false, write: true, shell: true, modes: ['hybrid'] }, undefined);
+  const wideByKey = Object.fromEntries(wide.switches.map((s) => [s.key, s]));
+  assert.equal(wideByKey.write!.locked, false);
+  assert.equal(wideByKey.write!.checked, true, 'Vorgabe der Vorlage');
+  assert.equal(wideByKey.shell!.locked, false);
+  assert.equal(wideByKey.confirm!.locked, false);
+  assert.equal(wideByKey.confirm!.checked, false);
+  assert.deepEqual(wide.modes.map((m) => [m.mode, m.checked, m.locked]), [
+    ['deterministic', false, true], ['llm', false, true], ['hybrid', true, true],
+  ]);
+  assert.match(String(wide.modes[0]!.lockReason), /erlaubt diese Arbeitsweise nicht/);
+  assert.match(String(wide.modes[2]!.lockReason), /nur diese Arbeitsweise/);
+
+  const restricted = ruleControls({ ...ALL_FALSE_RULES, write: true, internet: true }, { write: false, internet: true, modes: ['deterministic'] });
+  const rByKey = Object.fromEntries(restricted.switches.map((s) => [s.key, s]));
+  assert.equal(rByKey.write!.checked, false, 'Nutzer darf einschraenken');
+  assert.equal(rByKey.write!.locked, false);
+  assert.equal(rByKey.internet!.checked, true);
+  assert.deepEqual(restricted.modes.filter((m) => m.checked).map((m) => m.mode), ['deterministic']);
+});
+
+test('clampRulesToTemplate: nur einschraenken, nie erweitern; verlangtes Nachfragen bleibt', () => {
+  const template = { ...ALL_FALSE_RULES, write: true, internet: true, confirm: true, modes: ['deterministic', 'hybrid'] };
+  assert.deepEqual(clampRulesToTemplate(template, { write: true, internet: false, confirm: false, ssml: true, shell: true, modes: ['llm'] }), {
+    write: true, confirm: true, ssml: false, askWhenUnsure: true,
+    index: false, internet: false, shell: false,
+    modes: ['deterministic', 'hybrid'],
+  });
+  assert.deepEqual(clampRulesToTemplate(template, { modes: ['hybrid'] }).modes, ['hybrid']);
+  const looseConfirm = clampRulesToTemplate({ ...ALL_FALSE_RULES, confirm: false }, { confirm: true });
+  assert.equal(looseConfirm.confirm, true, 'Nachfragen darf man immer einschalten');
+  assert.equal(clampRulesToTemplate(undefined, undefined).confirm, true);
+  assert.deepEqual(clampRulesToTemplate({ ...ALL_FALSE_RULES, shell: true }, { shell: true }).shell, true);
+});
+
+test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise', () => {
+  assert.equal(rulesSelectionError(ALL_FALSE_RULES, { modes: [] }), 'Bitte mindestens eine Arbeitsweise wählen.');
+  assert.equal(rulesSelectionError({ ...ALL_FALSE_RULES, modes: ['hybrid'] }, { modes: ['llm'] }), 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.');
+  assert.equal(rulesSelectionError({ ...ALL_FALSE_RULES, modes: ['hybrid'] }, { modes: ['hybrid'] }), null);
+  assert.equal(rulesSelectionError(ALL_FALSE_RULES, {}), null);
+});
+
+test('ruleSummary: Klartext statt Schalter', () => {
+  assert.deepEqual(ruleSummary(undefined), [
+    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen', 'Arbeitsweise: fest / KI / beides',
+  ]);
+  assert.deepEqual(ruleSummary({
+    write: true, confirm: false, ssml: true, askWhenUnsure: false,
+    index: true, internet: true, shell: true, modes: ['hybrid'],
+  }), [
+    'Darf auch schalten', 'Sprachausgabe mit Betonung', 'Geräteliste benutzen', 'Internet benutzen',
+    'Kommando/Shell erlauben', 'Arbeitsweise: beides',
+  ]);
+});
+
+// ---- Faehigkeiten-Ansicht, Namenspruefung, Vorschau ----
+
+test('deriveCapabilityTiles: Titel, Vorlage, Status, attention und Abweichungs-Hinweis', () => {
+  const tiles = deriveCapabilityTiles({
+    capabilities: [
+      {
+        id: 'cap_wetter', title: 'Wetter Berlin', template_id: 'wetter-vorlage', template_title: 'Wetter-Vorlage',
+        template_installed: true, template_version: '1.1.0', template_update_available: true,
+        enabled: true, attention: 1, rules: { ...ALL_FALSE_RULES }, version: '1.0.0', installed_at: '2026-12-27',
+        items: [{ kind: 'function', name: 'f' }],
+      },
+      {
+        id: 'cap_licht', title: 'Licht', template_id: 'weg', template_title: null,
+        template_installed: false, template_update_available: false, enabled: false, attention: 0, rules: null,
+      },
+    ],
+  });
+  assert.equal(tiles.length, 2);
+  const wetter = tiles[0]!;
+  assert.equal(wetter.initial, 'W');
+  assert.equal(wetter.templateTitle, 'Wetter-Vorlage');
+  assert.equal(wetter.statusText, 'Aktiv');
+  assert.equal(wetter.attention, true);
+  assert.equal(wetter.attentionLabel, 'bitte prüfen');
+  assert.equal(wetter.deviation, 'Vorlage ist neuer');
+  assert.ok(wetter.hints.some((h) => /Vorlage ist neuer/.test(h)));
+  const licht = tiles[1]!;
+  assert.equal(licht.templateTitle, 'weg');
+  assert.equal(licht.statusText, 'Deaktiviert');
+  assert.equal(licht.attention, false);
+  assert.equal(licht.attentionLabel, '');
+  assert.equal(licht.deviation, 'Vorlage fehlt');
+  assert.ok(licht.hints.some((h) => /nicht mehr installiert/.test(h)));
+  assert.equal(deriveCapabilityTiles() .length, 0);
+  assert.equal(deriveCapabilityTiles([]).length, 0);
+});
+
+test('filterCapabilities: Suche ueber Titel, Vorlage, Status und Hinweise', () => {
+  const tiles = deriveCapabilityTiles({
+    capabilities: [
+      { id: 'a', title: 'Wetter Berlin', template_title: 'Wetter', enabled: true, attention: 1 },
+      { id: 'b', title: 'Garage', template_title: 'Portainer', enabled: false, attention: 0 },
+    ],
+  });
+  assert.equal(filterCapabilities(tiles).length, 2);
+  assert.equal(filterCapabilities(tiles, { query: '  ' }).length, 2);
+  assert.deepEqual(filterCapabilities(tiles, { query: 'wetter' }).map((t) => t.id), ['a']);
+  assert.deepEqual(filterCapabilities(tiles, { query: 'deaktiviert' }).map((t) => t.id), ['b']);
+  assert.deepEqual(filterCapabilities(tiles, { query: 'prüfen' }).map((t) => t.id), ['a']);
+  assert.deepEqual(filterCapabilities(tiles, { query: 'gibt es nicht' }), []);
+  assert.deepEqual(filterCapabilities(null, { query: 'x' }), []);
+});
+
+test('describeNameMatch / similarHints: Klartext-Hinweise fuer Kollisionen und Aehnlichkeiten', () => {
+  assert.equal(
+    describeNameMatch({ kind: 'capability', value: 'Wetter Berlin', existingKind: 'action', existingValue: 'Wetter Berlin' }),
+    'Fähigkeit „Wetter Berlin“ ist schon vergeben (Vorgang „Wetter Berlin“)',
+  );
+  assert.equal(
+    describeNameMatch({ kind: 'capability', value: 'Wetter Berlin', existingKind: 'capability', existingValue: 'Wetter Bern', score: 0.9 }),
+    'Fähigkeit „Wetter Berlin“ ist sehr ähnlich wie Fähigkeit „Wetter Bern“ (Ähnlichkeit 0,90)',
+  );
+  assert.equal(describeNameMatch(null), 'Eintrag „“ ist schon vergeben (Eintrag „“)');
+  assert.deepEqual(similarHints([{ kind: 'trigger', value: 'licht an', existingKind: 'trigger', existingValue: 'licht aus', score: 0.87 }]), [
+    'Auslöser „licht an“ ist sehr ähnlich wie Auslöser „licht aus“ (Ähnlichkeit 0,87)',
+  ]);
+  assert.deepEqual(similarHints(null), []);
+});
+
+test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaetigung, Hinweise', () => {
+  const model = capabilityPreviewModel({
+    ok: true,
+    errors: [],
+    title: 'Wetter Berlin',
+    slug: 'wetter_berlin',
+    functions: ['wetter_wetter_berlin'],
+    actions: [{ name: 'wetter_wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'] }],
+    httpConnections: ['conn_wetter_berlin'],
+    indexes: ['idx_wetter_berlin'],
+    rules: { ...ALL_FALSE_RULES },
+    similar: [{ kind: 'capability', value: 'Wetter Berlin', existingKind: 'capability', existingValue: 'Wetter Bern', score: 0.91 }],
+    confirmRequired: true,
+    dangerous: false,
+    dangerousItems: ['shell()'],
+    infoItems: ['http()'],
+  });
+  assert.equal(model.ok, true);
+  assert.equal(model.needsConfirm, true);
+  assert.match(model.similar[0]!, /sehr ähnlich/);
+  assert.deepEqual(model.dangerousItems, ['shell()']);
+  assert.deepEqual(previewCreateLines(model), [
+    'Funktion „wetter_wetter_berlin“',
+    'Vorgang „wetter_wetter_berlin“ (Arbeitsweise: beides) — Auslöser: „wetter berlin“',
+    'Verbindung „conn_wetter_berlin“',
+    'Nachschlageliste „idx_wetter_berlin“',
+  ]);
+  const plain = capabilityPreviewModel({ ok: true, actions: [{ name: 'a', mode: 'deterministic' }] });
+  assert.equal(plain.needsConfirm, false);
+  assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Arbeitsweise: fest)']);
+  assert.deepEqual(previewCreateLines(null), []);
+  const broken = capabilityPreviewModel({ ok: false, errors: ['title fehlt', 'Kollision'] });
+  assert.equal(broken.ok, false);
+  assert.deepEqual(broken.errors, ['title fehlt', 'Kollision']);
+  assert.equal(capabilityPreviewModel(null).ok, true, 'leere Antwort ist unschuldig');
+  const onlySimilar = capabilityPreviewModel({ confirmRequired: false, similar: [{ kind: 'capability', value: 'a', existingKind: 'action', existingValue: 'b', score: 0.9 }] });
+  assert.equal(onlySimilar.needsConfirm, true, 'similar-Liste verlangt Bestaetigung');
+});
+
+test('confirmSimilarSatisfied: gleiche Regel wie Gefahren-Bestaetigung', () => {
+  assert.equal(confirmSimilarSatisfied(false, false), true);
+  assert.equal(confirmSimilarSatisfied(true, true), true);
+  assert.equal(confirmSimilarSatisfied(true, false), false);
+  assert.equal(confirmSimilarSatisfied(true, 'true'), false);
+});
+
+test('buildCapabilityCreateBody/PatchBody: Felder, Regeln-Kopie und confirmSimilar nur explizit', () => {
+  const rules = { ...ALL_FALSE_RULES, modes: ['hybrid'] as RuleMode[] };
+  const create = buildCapabilityCreateBody({ templateId: 'tpl', title: '  Wetter  ', params: { host: 'a', leer: null }, rules });
+  assert.deepEqual(create, {
+    templateId: 'tpl', title: 'Wetter', params: { host: 'a' },
+    rules: { ...ALL_FALSE_RULES, modes: ['hybrid'] },
+  });
+  assert.notEqual(create.rules, rules, 'Regeln werden kopiert');
+  assert.equal(buildCapabilityCreateBody({ templateId: 't', title: 'x', confirmSimilar: true }).confirmSimilar, true);
+  assert.equal(buildCapabilityCreateBody({ templateId: 't', title: 'x', confirmSimilar: 'ja' }).confirmSimilar, undefined);
+  assert.deepEqual(buildCapabilityCreateBody(), { templateId: '', title: '', params: {} });
+
+  const patch = buildCapabilityPatchBody({
+    title: ' Neuer Titel ', params: { a: 1 }, rules,
+    confirmSimilar: true, expectedManifestHash: 'h', dangerousAck: true,
+  });
+  assert.deepEqual(patch, {
+    title: 'Neuer Titel', params: { a: '1' }, rules: { ...ALL_FALSE_RULES, modes: ['hybrid'] },
+    confirmSimilar: true, expectedManifestHash: 'h', dangerousAck: true,
+  });
+  assert.deepEqual(buildCapabilityPatchBody({ confirmSimilar: 'ja', dangerousAck: 'ja' }), {});
+});
+
+test('guideHtml mit open-Option bleibt maskiert und klappt sonst zu', () => {
+  assert.match(guideHtml('Hinweis', { open: true }), /^<details class="pkg-guide" open><summary>/);
+  assert.doesNotMatch(guideHtml('Hinweis'), /open>/);
+  assert.equal(guideHtml('<b>x</b>', { open: true }).includes('<b>'), false);
+});
+
+test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () => {
+  const html = paramForm({ params: [{ key: 'host', label: 'Host', default: 'a.example' }] }, {});
+  assert.match(html, /value="a\.example"/);
 });

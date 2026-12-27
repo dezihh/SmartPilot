@@ -113,7 +113,7 @@ der **Agent**: ein LLM, das selbst die passenden Werkzeuge wählt. Standard ist
 der OneShot-Modus (eine Frage, eine Antwort); „starte Chat-Modus" hält die
 Session für Folgefragen offen.
 
-Neue Fähigkeiten kommen als **Installationspakete** — Tab „Wartung und Pakete",
+Neue Fähigkeiten kommen als **Installationspakete** — Tab „Paketmanagement",
 Kachel wählen, Parameter eintragen, fertig. Ein Paket legt Server, Index, Funktionen und
 Vorgänge in einem Schritt an. Eigene Pakete:
 [packages/README.md](packages/README.md).

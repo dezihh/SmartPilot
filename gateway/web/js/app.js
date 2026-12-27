@@ -1,11 +1,14 @@
 import { $, api, esc, token, brandTitle } from './lib.js';
 import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
+import { loadCapabilities } from './capabilities.js';
 import { loadLogs } from './logs.js';
-import { initMonitor, testInMonitor, testPackage, sendTest } from './monitor.js';
+import { initMonitor, testInMonitor, testPackage, sendTest, refreshMonitorView } from './monitor.js';
 
 import { state } from './state.js';
-import { renderIndexes, saveIndexUi, deleteIndexUi, previewIndex } from './indexes.js';
+import { renderIndexes, openIndexEditor, saveIndexUi, deleteIndexUi, previewIndex } from './indexes.js';
 import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, healthServer, deleteServer, setServerContext } from './servers.js';
+import { setExpertContext } from './expert.js';
+import { expertGroupOpenState } from './expert-view.js';
 
 
 function applyBrand() {
@@ -33,14 +36,17 @@ async function loadBootstrap() {
 }
 
 function showTab(name) {
+  const expertGroup = $('nav-expert-group');
+  if (expertGroup && expertGroupOpenState(name, expertGroup.open)) expertGroup.open = true;
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
-  const titles = { settings: 'Grundeinstellungen', monitor: 'Monitor / Test', actions: 'Vorgänge', functions: 'Funktionen', indexes: 'Index-Quellen', mcp: 'Tool-Registry', maintenance: 'Wartung und Pakete', logs: 'Logs' };
+  const titles = { settings: 'Basiseinstellungen', 'settings-advanced': 'Erweiterte Einstellungen', monitor: 'Monitor / Test', actions: 'Vorgänge', functions: 'Funktionen', indexes: 'Index-Quellen', mcp: 'Tool-Registry', maintenance: 'Paketmanagement', capabilities: 'Fähigkeiten', logs: 'Logs' };
   $('tab-title').textContent = titles[name] ?? '';
   // Sicht beim Wechsel immer frisch aus dem Backend laden - sonst sind
   // Aenderungen (z. B. durch Pakete) erst nach manuellem Browser-Reload sichtbar.
   if (name === 'logs') loadLogs();
   else if (name === 'maintenance') loadMaintenance();
+  else if (name === 'capabilities') loadCapabilities();
   else if (name !== 'monitor') loadBootstrap();
 }
 
@@ -48,94 +54,102 @@ const SETTINGS_FIELDS = [
   {
     key: 'assistant_name',
     label: 'Assistenten-Name',
+    section: 'basic',
     type: 'text',
-    help: 'So stellt sich der Agent im Gespräch vor (Standard: Dein SmartPilot). Gilt für Sprache und Text; die Überschrift auf dem Echo-Display wird separat unter „Display-Titel" gesetzt.',
+    help: 'So stellt sich der Agent im Gespräch vor (Standard: Dein SmartPilot). Gilt für Sprache und Text; der Anzeigename in der Admin-Oberfläche und auf dem Echo-Display wird separat unter „Anzeigename" gesetzt.',
   },
   {
     key: 'display_title',
-    label: 'Display-Titel (APL)',
+    label: 'Anzeigename',
+    section: 'basic',
     type: 'text',
-    help: 'Überschrift des APL-Displays auf Echo-Show-Geräten. Wirkt ab der nächsten Anfrage, kein Neustart nötig.',
-  },
-  {
-    key: 'registry_language',
-    label: 'Paket-Registry-Sprache',
-    type: 'text',
-    help: 'Sprachordner in der Paket-Registry (Standard: de). Die Installation sucht Pakete unter packages/<Sprache>/ im SmartPilot-Repo.',
-  },
-  {
-    key: 'llm_max_tokens',
-    label: 'LLM max. Tokens',
-    type: 'number',
-    help: 'Deckel für die Antwortlänge des LLM in Tokens. Leer = 2000. Reasoner-Modelle brauchen >= 800, sonst leere Antworten. Zu klein schneidet lange Berichte ab.',
-  },
-  {
-    key: 'llm_reasoning_effort',
-    label: 'LLM Reasoning-Stufe',
-    type: 'text',
-    help: 'Nur für Reasoner-Modelle: low/medium/high. Leer = nicht gesetzt. Bei Normalmodellen ohne Wirkung.',
-  },
-  {
-    key: 'max_tool_iterations',
-    label: 'Agent max. Tool-Runden',
-    type: 'number',
-    help: 'Wie viele Tool-Runden der Agent pro Frage maximal laufen lässt. Leer = Default (6). Jede Runde kostet LLM-Zeit; die letzte Runde formuliert ohne Tools (kein Budget-Tod).',
-  },
-  {
-    key: 'tool_deadline_ms',
-    label: 'Agent-Tool-Deadline (ms)',
-    type: 'number',
-    help: 'Deadline pro Tool-Runde des Agenten; das Gesamtbudget ist etwa das Doppelte. Leer = Default (12000). Muss in Amazons Antwortfenster (~8 s, HTTPS-Pfad) passen – der Warteton überbrückt die Wartezeit.',
-  },
-  {
-    key: 'agent_tools',
-    label: 'Agent-Tool-Allowlist',
-    type: 'tools',
-    span: true,
-    help: 'Angehakt = das Tool kommt als Spec in den Agenten-Prompt. Keins angehakt = der Agent läuft ohne Tool-Specs. Die Buttons „Alle anhaken/abwählen" setzen die Auswahl auf einmal; gespeichert wird immer die explizite Liste („keine" bei leerer Auswahl).',
-  },
-  {
-    key: 'agent_tool_limit',
-    label: 'Agent max. MCP-Tool-Specs',
-    type: 'number',
-    help: 'Obergrenze für MCP-Tool-Specs pro Anfrage; die Tools werden alphabetisch sortiert und auf die ersten N gekürzt. Basis-Tools, fn_* und die Tools eines Vorgangs (explizite Tool-Liste) bleiben immer. Leer oder 0 = unbegrenzt. Ein kleiner Deckel spart Prompt-Tokens, kann aber benötigte Tools abschneiden.',
+    help: 'Anzeigename in der Admin-Oberfläche und Überschrift des APL-Displays auf Echo-Show-Geräten. Wirkt ab der nächsten Anfrage, kein Neustart nötig.',
   },
   {
     key: 'fuzzy_global',
-    label: 'Fuzzy-Trigger global',
+    label: 'Ähnlichkeitserkennung',
+    section: 'basic',
     type: 'select',
     options: [['1', 'An'], ['0', 'Aus']],
-    help: 'Trigger-Phrasen der Vorgänge müssen nicht wortwörtlich getroffen werden – kleine Abweichungen („wie ist der Hausstatus" statt „hausstatus abfragen") reichen. „Aus" = nur exakte Übereinstimmung. Feiner steuerbar über den Schwellwert im jeweiligen Vorgang.',
+    help: 'Ungefähre Formulierungen werden erkannt statt nur exakter Sätze (z. B. „wie ist der Hausstatus" statt „hausstatus abfragen"). „Aus" = Trigger-Phrasen müssen exakt passen. Feiner steuerbar über den Schwellwert im jeweiligen Vorgang.',
   },
   {
     key: 'session_followup',
-    label: 'Nachfrage (Mikro offen halten)',
+    label: 'Nachfrage offen halten',
+    section: 'basic',
     type: 'select',
-    options: [['llm', 'Wenn das LLM es vorschlägt'], ['keyword', 'Bei Session-Keyword'], ['beides', 'Beides'], ['0', 'Nie']],
-    help: 'Nach der Antwort bleibt das Mikro offen und es folgt „Was kann ich noch für Sie tun?". „LLM-vorgeschlagen": das Modell meldet eine Rückfrage als sinnvoll (z. B. nach Berichten). „Bei Session-Keyword": sobald die Frage eines der Keywords unten enthält. „Nie": Session schließt immer. In einer laufenden Chat-Session bleibt das Mikro ohnehin offen.',
-  },
-  {
-    key: 'debug_logging',
-    label: 'Debug-Logging',
-    type: 'select',
-    options: [['0', 'Aus (Betrieb)'], ['1', 'An (Fehlersuche)']],
-    help: 'Schreibt ausführliche Schritte (Tool-Aufrufe, Router-Entscheidungen) ins Gateway-Log (docker logs). Für den Alltag aus lassen – spart Lautstärke und macht Logs lesbar.',
+    options: [['yes', 'Ja'], ['no', 'Nein'], ['llm', 'LLM entscheidet']],
+    aliases: { '0': 'no', beides: 'llm', keyword: 'yes' },
+    help: '„Ja": Nach der Antwort bleibt das Mikro offen und es folgt „Was kann ich noch für Sie tun?". „Nein": keine automatische Nachfrage. „LLM entscheidet": das Modell meldet eine Rückfrage als sinnvoll (z. B. nach Berichten). Gesetzte Session-Keywords unter „Erweiterte Einstellungen" lösen im Modus „LLM entscheidet" weiterhin aus (Übergangslösung). In einer laufenden Chat-Session bleibt das Mikro ohnehin offen.',
   },
   {
     key: 'memory_turns',
     label: 'Kontext für Folgefragen (Turns)',
+    section: 'basic',
     type: 'number',
     help: 'Wie viele vorangegangene Frage-Antwort-Paare das LLM pro Frage zusätzlich sieht — im laufenden Gespräch und beim Wiedereinstieg über alte Log-Einträge (gleiche Zahl). Hoher Wert = bessere Anknüpfung, aber größerer Prompt (Rundenzeit). Leer = Default 4.',
   },
   {
     key: 'memory_minutes',
     label: 'Kontext-Rückblick (Minuten)',
+    section: 'basic',
     type: 'number',
     help: 'Wie weit beim Wiedereinstieg (neue Session, z. B. nach Pause oder Gateway-Neustart) aus dem Log zurückgelesen wird. Innerhalb der Zeit gilt die Frage-Antwort-Historie als „frühere Unterhaltung", danach nicht mehr. Leer = Default 30.',
   },
   {
+    key: 'registry_language',
+    label: 'Paket-Registry-Sprache',
+    section: 'advanced',
+    type: 'text',
+    help: 'Sprachordner in der Paket-Registry (Standard: de). Die Installation sucht Pakete unter packages/<Sprache>/ im SmartPilot-Repo.',
+  },
+  {
+    key: 'llm_max_tokens',
+    label: 'LLM max. Tokens',
+    section: 'advanced',
+    type: 'number',
+    help: 'Deckel für die Antwortlänge des LLM in Tokens. Leer = 2000. Reasoner-Modelle brauchen >= 800, sonst leere Antworten. Zu klein schneidet lange Berichte ab.',
+  },
+  {
+    key: 'llm_reasoning_effort',
+    label: 'LLM Reasoning-Stufe',
+    section: 'advanced',
+    type: 'text',
+    help: 'Nur für Reasoner-Modelle: low/medium/high. Leer = nicht gesetzt. Bei Normalmodellen ohne Wirkung.',
+  },
+  {
+    key: 'max_tool_iterations',
+    label: 'Agent max. Tool-Runden',
+    section: 'advanced',
+    type: 'number',
+    help: 'Wie viele Tool-Runden der Agent pro Frage maximal laufen lässt. Leer = Default (6). Jede Runde kostet LLM-Zeit; die letzte Runde formuliert ohne Tools (kein Budget-Tod).',
+  },
+  {
+    key: 'tool_deadline_ms',
+    label: 'Agent-Tool-Deadline (ms)',
+    section: 'advanced',
+    type: 'number',
+    help: 'Deadline pro Tool-Runde des Agenten; das Gesamtbudget ist etwa das Doppelte. Leer = Default (12000). Muss in Amazons Antwortfenster (~8 s, HTTPS-Pfad) passen – der Warteton überbrückt die Wartezeit.',
+  },
+  {
+    key: 'agent_tool_limit',
+    label: 'Agent max. MCP-Tool-Specs',
+    section: 'advanced',
+    type: 'number',
+    help: 'Obergrenze für MCP-Tool-Specs pro Anfrage; die Tools werden alphabetisch sortiert und auf die ersten N gekürzt. Basis-Tools, fn_* und die Tools eines Vorgangs (explizite Tool-Liste) bleiben immer. Leer oder 0 = unbegrenzt. Ein kleiner Deckel spart Prompt-Tokens, kann aber benötigte Tools abschneiden.',
+  },
+  {
+    key: 'agent_tools',
+    label: 'Agent-Tool-Allowlist',
+    section: 'advanced',
+    type: 'tools',
+    span: true,
+    help: 'Angehakt = das Tool kommt als Spec in den Agenten-Prompt. Keins angehakt = der Agent läuft ohne Tool-Specs. Die Buttons „Alle anhaken/abwählen" setzen die Auswahl auf einmal; gespeichert wird immer die explizite Liste („keine" bei leerer Auswahl).',
+  },
+  {
     key: 'http_headers',
     label: 'http()-Header pro Host',
+    section: 'advanced',
     type: 'secret',
     span: true,
     rows: 3,
@@ -144,43 +158,68 @@ const SETTINGS_FIELDS = [
   {
     key: 'http_private_allow',
     label: 'http()-LAN-Allowlist',
+    section: 'advanced',
     type: 'text',
     help: 'Komma-getrennte exakte Hosts, die dynamische http()-URLs (z. B. mit Container-ID) ins private Netz lassen dürfen. Literale URLs ins LAN sind ohnehin erlaubt. Leer = keine Ausnahme.',
   },
   {
     key: 'http_timeout_ms',
     label: 'http()-Timeout (ms)',
+    section: 'advanced',
     type: 'number',
     help: 'Timeout für http()-Abrufe in Funktions-Templates. Leer = Default (5000). Kurz halten, damit Vorgänge rechtzeitig antworten; wirkt sofort.',
   },
   {
     key: 'http_body_cap',
     label: 'http()-Antwortgrenze (Zeichen)',
+    section: 'advanced',
     type: 'number',
     help: 'Maximale Länge einer http()-Antwort, die ins Template/Trace geht. Leer = Default (100000). Schutz gegen riesige Antworten.',
   },
   {
+    key: 'debug_logging',
+    label: 'Debug-Logging',
+    section: 'advanced',
+    type: 'select',
+    options: [['0', 'Aus (Betrieb)'], ['1', 'An (Fehlersuche)']],
+    help: 'Schreibt ausführliche Schritte (Tool-Aufrufe, Router-Entscheidungen) ins Gateway-Log (docker logs). Für den Alltag aus lassen – spart Lautstärke und macht Logs lesbar.',
+  },
+  {
     key: 'session_keywords',
     label: 'Session-Keywords',
+    section: 'advanced',
     type: 'textarea',
     span: true,
     rows: 3,
-    help: 'Komma-getrennte Liste (z. B. zusammenfassung, bericht, news). Enthält die gerade gestellte Frage eines dieser Wörter, bekommt DIESE Antwort ein Follow-up und das Mikro bleibt danach offen; die nächste Frage entscheidet erneut (Keyword oder LLM-Vorschlag). Der Schalter dafür steht in den GRUNDEINSTELLUNGEN im Feld „Nachfrage (Mikro offen halten)" weiter oben — dort „Bei Session-Keyword" oder „Beides" wählen.',
+    help: 'Komma-getrennte Liste (z. B. zusammenfassung, bericht, news). Enthält die gerade gestellte Frage eines dieser Wörter, bekommt DIESE Antwort ein Follow-up und das Mikro bleibt danach offen; die nächste Frage entscheidet erneut. Greift im Modus „LLM entscheidet" als Übergangs-Fallback — der Schalter dafür steht in den Basiseinstellungen im Feld „Nachfrage offen halten".',
   },
 ];
 
+const SETTINGS_FORMS = {
+  basic: 'settings-form-basic',
+  advanced: 'settings-form-advanced',
+};
+
+function settingsFieldsFor(section) {
+  return SETTINGS_FIELDS.filter((f) => f.section === section);
+}
 
 function renderSettings() {
-  const form = $('settings-form');
-  form.innerHTML = '';
   const known = new Set(SETTINGS_FIELDS.map((f) => f.key));
-  // Bekannte Felder immer zeigen (auch ohne DB-Zeile): leer = Default.
-  for (const field of SETTINGS_FIELDS) {
-    form.append(buildSettingField(field));
-  }
-  for (const key of Object.keys(state.bootstrap.settings)) {
-    if (key === 'entity_index' || key.startsWith('entity_index_')) continue;
-    if (!known.has(key)) form.append(buildSettingField({ key, label: key, type: 'text', help: '' }));
+  for (const [section, formId] of Object.entries(SETTINGS_FORMS)) {
+    const form = $(formId);
+    if (!form) continue;
+    form.innerHTML = '';
+    // Bekannte Felder immer zeigen (auch ohne DB-Zeile): leer = Default.
+    for (const field of settingsFieldsFor(section)) {
+      form.append(buildSettingField(field));
+    }
+    if (section === 'advanced') {
+      for (const key of Object.keys(state.bootstrap.settings)) {
+        if (key === 'entity_index' || key.startsWith('entity_index_')) continue;
+        if (!known.has(key)) form.append(buildSettingField({ key, label: key, type: 'text', help: '', section }));
+      }
+    }
   }
   void loadSettingToolPickers();
 }
@@ -200,7 +239,7 @@ async function loadSettingToolPickers() {
     if (!list) continue;
     const current = String(state.bootstrap.settings[f.key] ?? '').trim();
     const sync = () => {
-      const ctrl = document.querySelector(`#settings-form [data-key="${f.key}"]`);
+      const ctrl = document.querySelector(`#${SETTINGS_FORMS[f.section] ?? SETTINGS_FORMS.advanced} [data-key="${f.key}"]`);
       const picked = toolsFromList(listId);
       if (ctrl) ctrl.value = picked.join(', ');
       updateSettingToolsSummary(f.key, picked.length, list.querySelectorAll('input[type=checkbox]').length);
@@ -316,7 +355,8 @@ function buildSettingField(field) {
   }
   if (field.type === 'select') {
     control = document.createElement('select');
-    const current = String(controlValue);
+    const raw = String(controlValue);
+    const current = field.aliases?.[raw] ?? raw;
     for (const [value, text] of field.options) {
       const opt = document.createElement('option');
       opt.value = value;
@@ -559,6 +599,33 @@ function fillFunctionSelect(selected) {
   }
 }
 
+// Sprung aus der Experten-Sicht in den passenden Experten-Tab und Editor.
+async function openExpertTarget(target) {
+  if (!target) return;
+  const tab = String(target.tab ?? '');
+  const ref = target.ref;
+  // Offene Detail-Dialoge (Paket/Faehigkeit) schliessen, damit der Ziel-Tab
+  // nach dem Sprung sichtbar und bedienbar ist.
+  for (const dialogId of ['pkg-dialog', 'cap-dialog']) {
+    const dlg = $(dialogId);
+    if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
+  }
+  showTab(tab);
+  if (tab === 'functions') {
+    await loadBootstrap();
+    if (ref !== undefined && ref !== null && ref !== '') openFunctionEditor(Number(ref));
+  } else if (tab === 'actions') {
+    await loadBootstrap();
+    if (ref !== undefined && ref !== null && ref !== '') openActionEditor(Number(ref));
+  } else if (tab === 'indexes') {
+    await renderIndexes();
+    openIndexEditor(String(ref ?? ''));
+  } else if (tab === 'mcp') {
+    await loadBootstrap();
+    if (ref !== undefined && ref !== null && ref !== '') openServerEditor(Number(ref));
+  }
+}
+
 function openActionEditor(id) {
   const a = id ? state.bootstrap.actions.find((x) => x.id === id) : null;
   $('action-editor').classList.remove('hidden');
@@ -642,6 +709,30 @@ async function deleteActionUi() {
   $('action-editor').classList.add('hidden');
 }
 
+async function saveSettingsSection(section) {
+  const formId = SETTINGS_FORMS[section];
+  const form = $(formId);
+  if (!form) return;
+  const settings = {};
+  for (const f of settingsFieldsFor(section)) {
+    const ctrl = form.querySelector(`[data-key="${f.key}"]`);
+    if (!ctrl) continue;
+    if (f.type === 'tools') {
+      const picked = toolsFromList(`settings-tools-${f.key}`);
+      settings[f.key] = picked.length ? picked.join(', ') : 'keine';
+      continue;
+    }
+    // Geheim-Feld leer = bestehenden Wert behalten (nie versehentlich löschen).
+    if (f.type === 'secret' && String(ctrl.value).trim() === '') continue;
+    settings[f.key] = ctrl.value;
+  }
+  form.querySelectorAll('input[data-key], select[data-key]').forEach((i) => {
+    if (settings[i.dataset.key] === undefined) settings[i.dataset.key] = i.value;
+  });
+  await api('/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+  await loadBootstrap();
+}
+
 function init() {
   document.querySelectorAll('.sidebar nav a').forEach((a) => (a.onclick = () => showTab(a.dataset.tab)));
   $('token').value = token();
@@ -649,26 +740,8 @@ function init() {
     document.body.dataset.token = $('token').value;
     loadBootstrap();
   };
-  $('settings-save').onclick = async () => {
-    const settings = {};
-    for (const f of SETTINGS_FIELDS) {
-      const ctrl = $('settings-form').querySelector(`[data-key="${f.key}"]`);
-      if (!ctrl) continue;
-      if (f.type === 'tools') {
-        const picked = toolsFromList(`settings-tools-${f.key}`);
-        settings[f.key] = picked.length ? picked.join(', ') : 'keine';
-        continue;
-      }
-      // Geheim-Feld leer = bestehenden Wert behalten (nie versehentlich löschen).
-      if (f.type === 'secret' && String(ctrl.value).trim() === '') continue;
-      settings[f.key] = ctrl.value;
-    }
-    $('settings-form').querySelectorAll('input[data-key], select[data-key]').forEach((i) => {
-      if (settings[i.dataset.key] === undefined) settings[i.dataset.key] = i.value;
-    });
-    await api('/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
-    await loadBootstrap();
-  };
+  $('settings-save-basic').onclick = () => saveSettingsSection('basic');
+  $('settings-save-advanced').onclick = () => saveSettingsSection('advanced');
   $('prompt-save').onclick = async () => {
     await api(`/prompts/${$('prompt-key').value}`, {
       method: 'PUT',
@@ -677,13 +750,13 @@ function init() {
     await loadBootstrap();
   };
   $('settings-restore').onclick = async () => {
-    if (!confirm('Alle Grundeinstellungen auf die Defaults der Installation zuruecksetzen? (Index-Konfiguration bleibt unangetastet)')) return;
+    if (!confirm('Alle Einstellungen auf die Defaults der Installation zuruecksetzen? (Index-Konfiguration bleibt unangetastet)')) return;
     const res = await api('/settings/restore-defaults', { method: 'POST' });
     state.bootstrap.settings = res.settings;
     state.bootstrap.settingSet = res.settingSet;
     applyBrand();
     renderSettings();
-    alert('Grundeinstellungen auf Defaults zurueckgesetzt.');
+    alert('Einstellungen auf Defaults zurueckgesetzt.');
   };
   $('prompt-restore').onclick = () => {
     const seed = state.bootstrap.seedPrompts?.[$('prompt-key').value];
@@ -693,6 +766,8 @@ function init() {
   };
   $('test-send').onclick = sendTest;
   $('test-text').onkeydown = (e) => { if (e.key === 'Enter') sendTest(); };
+  $('test-raw').addEventListener('change', refreshMonitorView);
+  $('test-trace-toggle').addEventListener('change', refreshMonitorView);
 $('action-new').onclick = () => openActionEditor(null);
 $('action-save').onclick = saveAction;
 $('action-delete').onclick = deleteActionUi;
@@ -740,6 +815,7 @@ $('mcp-transport').onchange = () => toggleMcpTransportFields($('mcp-transport').
 }
 
 setServerContext({ reload: loadBootstrap });
+setExpertContext({ openTarget: openExpertTarget });
 init();
 initMonitor({ showTab, openFunctionEditor, previewFunction, getBootstrap: () => state.bootstrap, getPackageForTest });
 setTestPackageHandler(testPackage);

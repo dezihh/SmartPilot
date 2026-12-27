@@ -13,6 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   deriveCategory,
+  derivePackageKind,
   isValidLogo,
   manifestDangerous,
   meetsMinVersion,
@@ -33,6 +34,7 @@ interface RegistryEntry {
   name: string;
   summary: string;
   version: string;
+  kind?: string;
   category?: string;
   minGatewayVersion?: string;
   logo?: string;
@@ -132,6 +134,11 @@ t('index.json passt zu den Manifesten', () => {
         `${entry.id}: category im Index passt nicht zum Manifest`,
       );
       assert.equal(
+        entry.kind,
+        derivePackageKind(actual),
+        `${entry.id}: kind im Index passt nicht zum Manifest`,
+      );
+      assert.equal(
         entry.minGatewayVersion,
         actual.minGatewayVersion,
         `${entry.id}: minGatewayVersion im Index passt nicht zum Manifest`,
@@ -212,6 +219,12 @@ t('Platzhalter und params passen zusammen', () => {
   for (const s of ALL) {
     const used = new Set<string>();
     placeholders(s.manifest, used);
+    const kind = derivePackageKind(s.manifest);
+    if (kind === 'template') {
+      assert.ok(used.delete('cap'), `${s.id}: Vorlage braucht den Platzhalter ${'${cap}'}`);
+    } else {
+      assert.equal(used.has('cap'), false, `${s.id}: Treiber darf ${'${cap}'} nicht verwenden`);
+    }
     const keys = new Set((s.manifest.params ?? []).map((p) => p.key));
     const missing = [...used].filter((k) => !keys.has(k));
     const unused = [...keys].filter((k) => !used.has(k));
@@ -221,6 +234,37 @@ t('Platzhalter und params passen zusammen', () => {
       if (!p.required) continue;
       assert.ok(used.has(p.key), `${s.id}: Pflicht-Parameter ${p.key} wird nicht verwendet`);
     }
+  }
+});
+
+t('Vorlagen: keine Server, ${cap} in Artefaktnamen und gueltige rules', () => {
+  const templates = ALL.filter((s) => derivePackageKind(s.manifest) === 'template');
+  assert.ok(templates.length > 0, 'mindestens eine Vorlage erwartet');
+  for (const s of templates) {
+    assert.equal(s.manifest.servers, undefined, `${s.id}: Vorlage darf keine servers enthalten`);
+    assert.ok(s.manifest.rules, `${s.id}: Vorlage braucht rules-Vorgaben`);
+    for (const f of s.manifest.functions ?? []) {
+      assert.match(f.name, /\$\{cap\}/, `${s.id}: Funktionsname ohne ${'${cap}'}`);
+    }
+    for (const a of s.manifest.actions ?? []) {
+      assert.match(a.name, /\$\{cap\}/, `${s.id}: Vorgangsname ohne ${'${cap}'}`);
+      if (a.function_ref) assert.match(a.function_ref, /\$\{cap\}/, `${s.id}: function_ref ohne ${'${cap}'}`);
+    }
+    for (const c of s.manifest.httpConnections ?? []) {
+      assert.match(c.name, /\$\{cap\}/, `${s.id}: httpConnection-Name ohne ${'${cap}'}`);
+    }
+    for (const ix of s.manifest.indexes ?? []) {
+      if (ix.key) assert.match(ix.key, /\$\{cap\}/, `${s.id}: Index-Key ohne ${'${cap}'}`);
+    }
+    for (const tool of s.manifest.allowTools ?? []) {
+      if (tool.startsWith('fn_')) assert.match(tool, /\$\{cap\}/, `${s.id}: allowTools-Funktion ohne ${'${cap}'}`);
+    }
+    // Dummy-Validierung (cap = demo) muss das Manifest akzeptieren.
+    const dummy = JSON.parse(JSON.stringify(s.manifest).split('${cap}').join('demo'));
+    assert.equal(validateManifest(dummy).ok, true, `${s.id}: Dummy-Manifest ungueltig`);
+  }
+  for (const s of ALL.filter((x) => derivePackageKind(x.manifest) === 'driver')) {
+    assert.ok((s.manifest.servers ?? []).length > 0, `${s.id}: Treiber braucht servers`);
   }
 });
 

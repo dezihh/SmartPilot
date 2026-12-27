@@ -43,7 +43,7 @@ const FallbackError = 'Entschuldigung, da ist etwas schiefgelaufen.';
 // der Tokens fuers Nachdenken - zu knapp bemessen kam sonst leerer content.
 const HELP_MAX_TOKENS = 4000;
 
-// Kontext-Tiefe für Folgefragen (Grundeinstellungen): memory_turns =
+// Kontext-Tiefe für Folgefragen (Basiseinstellungen): memory_turns =
 // Wie viele vorangegangene Turns das LLM sieht (In-Memory UND DB-Recall),
 // memory_minutes = Wie weit der DB-Recall über Session-Grenzen zurückreicht.
 function memoryTurns(): number {
@@ -573,24 +573,37 @@ export function isChatSession(sessionId: string): boolean {
   return sessionIsChat(sessionId);
 }
 
+// Nachfrage-Modus: neues Schema yes/no/llm, Altwerte werden kompatibel
+// abgebildet (0 -> no, beides -> llm, keyword -> yes). Ohne Setting gilt no.
+type FollowupMode = 'yes' | 'no' | 'llm';
+
+function followupMode(): FollowupMode {
+  const raw = (getSetting('session_followup') ?? 'no').trim().toLowerCase();
+  if (raw === 'yes' || raw === 'keyword') return 'yes';
+  if (raw === 'llm' || raw === 'beides') return 'llm';
+  return 'no';
+}
+
 // Gemeinsame Nachbereitung aller Antwortpfade: SSML, Display und Session-
 // Fortsetzung. Der Bestaetigungspfad lief vorher an der session_followup-Logik
 // vorbei und verhielt sich damit anders als eine direkte Ausfuehrung (F-013).
+// session_keywords bleibt Uebergangs-Fallback im Modus llm, solange gesetzt.
 function finalizeResponse(query: VoiceQuery, response: AssistantResponse): AssistantResponse {
   let out = withDisplay(withSsmlBreaks(response));
   if (sessionIsChat(query.sessionId)) {
     out = { ...out, followUp: true, followupPrompt: 'Was möchtest du noch wissen?' };
   } else if (!out.followUp) {
-    const mode = getSetting('session_followup') ?? '0';
-    const wantLlm = mode === 'llm' || mode === 'beides';
-    const wantKw = mode === 'keyword' || mode === 'beides';
-    const kwList = (getSetting('session_keywords') ?? '')
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    const kwHit = wantKw && kwList.some((k) => query.text.toLowerCase().includes(k));
-    const llmHit = wantLlm && response.keepOpen === true;
-    if (kwHit || llmHit) {
+    const mode = followupMode();
+    let keepOpen = mode === 'yes';
+    if (mode === 'llm') {
+      const kwList = (getSetting('session_keywords') ?? '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const kwHit = kwList.some((k) => query.text.toLowerCase().includes(k));
+      keepOpen = response.keepOpen === true || kwHit;
+    }
+    if (keepOpen) {
       out = { ...out, followUp: true, followupPrompt: 'Was kann ich noch für Sie tun?' };
     }
   }

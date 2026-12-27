@@ -278,6 +278,7 @@ test('Paket installiert und entfernt eine httpConnection', () => {
       { key: 'base_url', label: 'URL', required: true },
       { key: 'api_key', label: 'Key', secret: true, required: true },
     ],
+    servers: [{ name: 'Test Conn Srv', transport: 'http', url: 'https://example.org/mcp' }],
     httpConnections: [
       {
         name: 'pkgconn',

@@ -19,6 +19,7 @@ import { httpConnectionsRoutes } from './routes/httpConnections.js';
 import { promptsRoutes } from './routes/prompts.js';
 import { logsRoutes } from './routes/logs.js';
 import { packagesRoutes } from './routes/packages.js';
+import { capabilitiesRoutes } from './routes/capabilities.js';
 import { runWithRequestId, log, logError } from './core/logger.js';
 import { incCounter, setGauge, renderMetrics } from './core/metrics.js';
 
@@ -211,6 +212,7 @@ admin.use(httpConnectionsRoutes);
   admin.use(promptsRoutes);
   admin.use(logsRoutes);
   admin.use(packagesRoutes);
+  admin.use(capabilitiesRoutes);
   // Admin-Aliase der Adapter-API - unter dem Prefix statt auf der Wurzel.
   admin.post('/admin/api/query', requireAdminAuth, handleQuery);
   admin.post('/admin/api/lambda-trace', requireAdminAuth, handleLambdaTrace);

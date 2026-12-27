@@ -12,6 +12,114 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Getrennte Einstellungs-Tabs:** Die Admin-UI trennt **Basiseinstellungen**
+  im Anwenderbereich (Assistenten-Name, Anzeigename, Ähnlichkeitserkennung,
+  Nachfrage offen halten, Gesprächsgedächtnis) von **Erweiterte Einstellungen**
+  im Expertenmenü (Laufzeitwerte, Agent-Tools, HTTP-Grenzen, Debug-Logging,
+  Session-Keywords, Agent-Prompts); jeder Tab speichert seine Felder selbst.
+  Der Tab „Wartung und Pakete“ heißt jetzt **Paketmanagement** (Tab-ID
+  `maintenance` bleibt stabil). „Grundeinstellungen“ wird zu
+  „Basiseinstellungen“.
+- **Nachfrage offen halten mit drei Zuständen:** `session_followup` kennt
+  jetzt `yes` (Nachfrage immer offen), `no` (keine automatische Nachfrage)
+  und `llm` (Modell entscheidet per `keep_open`; Standard-Seed). Altwerte
+  werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes`.
+  `session_keywords` bleibt im Modus `llm` als Übergangs-Fallback erhalten.
+  Das Feld „Fuzzy-Trigger global“ heißt jetzt **Ähnlichkeitserkennung**.
+- **Fähigkeiten aus Vorlagen (Backend):** Admin-API zum Vorschauen
+  (`POST /admin/api/capabilities/preview`), Anlegen
+  (`POST /admin/api/capabilities`), Bearbeiten/Umbenennen
+  (`PATCH /admin/api/capabilities/:id`), Löschen
+  (`DELETE /admin/api/capabilities/:id`) und Auflisten
+  (`GET /admin/api/capabilities`) von Fähigkeiten aus installierten Vorlagen.
+  Fähigkeiten speichern einen Snapshot der Vorlage mit `${cap}`-Slug,
+  Params und Regeln; Vorlagen-Updates werden nie automatisch übernommen.
+  Bearbeiten ändert Parameter über die configOnly-Mechanik, Titel ohne
+  Slug/ID-Wechsel und Regeln nur innerhalb der Vorlagen-Vorgaben;
+  lokal geänderte Items bleiben erhalten und werden als `kept` gemeldet.
+- **Namens- und Ähnlichkeitsprüfung:** Exakt gleiche Namen (normalisiert nach
+  Groß/Klein, Leerraum, Satzzeichen) für Titel, Vorgangs-/Funktionsnamen und
+  Auslöser werden mit 409 abgelehnt; sehr ähnliche Namen (Router-Ähnlichkeit
+  ab 0,85) liefern eine Warnung mit `similar`-Liste und verlangen
+  `confirmSimilar`. Innerhalb desselben Vorgangs sind ähnliche Trigger erlaubt;
+  beim Anlegen werden fremde Zeilen weder überschrieben noch geteilt.
+- **Paketlisten-Filter:** `GET /admin/api/packages?kind=driver|template|capability`
+  filtert die installierten Einträge nach Art.
+- **Treiber-Warnungen für Fähigkeiten:** Ein zentraler Live-Scan
+  (`packageEffects`) ermittelt bei Treiber-Änderungen, -Deaktivierung und
+  -Entfernung, welche Fähigkeiten und sonstigen Elemente betroffen sind.
+  Abgedeckt sind `uses`, `function_ref`, `mcp.call` (Vorgänge und Funktionen),
+  `tools`/`allowTools`, HTTP-Verbindungsnamen, Index-Keys sowie feste
+  Tool-Namen in `function_args`/`tool_params`. Ergebnis je Fähigkeit:
+  `warn` (warnen), `stays_usable` (bleibt nutzbar, mit anderem aktiven
+  Besitzer geteilt) oder `hint` (Hinweis, Fähigkeit deaktiviert), dazu „was
+  ändert sich". Bei geändertem MCP-Server-Eintrag werden alle Nutzer des
+  Treibers als betroffen gemeldet (Tool-Namen nach dem Update live prüfen).
+  `GET /admin/api/packages/:id/dependents` liefert `capabilities`, `changes`
+  und `other`; `POST …/:id/diff`, `POST …/:id/install` und
+  `POST …/:id/uninstall` enthalten `effects`.
+- **`attention`-Kennzeichen:** Nach erfolgreichem Treiber-Update und beim
+  Deaktivieren erhalten betroffene aktive Fähigkeiten `attention = 1`
+  (Entfernen lässt es unverändert). `GET /admin/api/capabilities` zeigt es;
+  `POST /admin/api/capabilities/:id/ack` oder `PATCH` setzt es auf `0`
+  („erledigt").
+- **`uses` in Vorlagen-Manifesten:** optionales
+  `uses: [{ driver, tools?, indexes? }]` mit Validierung (nur Vorlagen);
+  ergänzt den Live-Scan, der maßgeblich bleibt.
+- **Pakete-Seite zeigt Vorlagen (Oberfläche):** Der Tab „Wartung und Pakete“
+  führt Treiber **und** Vorlagen in „Installiert“/„Verfügbar“, jeweils mit
+  Art-Chip („Treiber“/„Vorlage“), Suche und Art-Filter (Alle/Treiber/Vorlagen).
+  Die Vorlagen-Kachel bietet „Fähigkeit erstellen“ (installiert) bzw.
+  „Installieren“ (verfügbar); der Detail-Dialog zeigt Leitlinien, Parameter
+  der Vorlage, Regeln-Vorgabe und Changelog. „Vorlage aktualisieren“ ändert
+  nur die Vorlage (bestehende Fähigkeiten bleiben unverändert). Bei Treibern
+  zeigen Update-, Deaktivieren- und Entfernen-Dialog die Auswirkungen auf
+  Fähigkeiten (warnen / bleibt nutzbar / Hinweis) aus `effects`/`dependents`;
+  Entfernen verlangt jetzt eine Bestätigung im Dialog. Fähigkeiten erscheinen
+  nicht mehr als Paket-Kacheln.
+- **Fähigkeiten-Seite (Oberfläche, Anwender-Sicht):** Neuer Reiter
+  „Fähigkeiten“ mit Kacheln (Titel, Vorlage, Status aktiv/deaktiviert,
+  „bitte prüfen“-Kennzeichen, Hinweis bei neuerer oder fehlender Vorlage) und
+  Suche. „Neue Fähigkeit“ wählt aus den installierten Vorlagen und zeigt das
+  Formular in Alltagssprache: Titel, Fragen der Vorlage, Regeln als Schalter
+  nur im von der Vorlage erlaubten Rahmen (gesperrte Schalter mit Grund),
+  Arbeitsweise nur aus den erlaubten Modi, Leitlinien der Vorlage. Die
+  Vorschau zeigt, was entsteht, und verlangt bei ähnlichen Namen einen
+  Bestätigungshaken. Bearbeiten umbenennt den Titel (ID bleibt), ändert
+  Fragen und Regeln, bestätigt „bitte prüfen“ („erledigt“), deaktiviert oder
+  aktiviert und entfernt über die Uninstall-Route (Hinweis was bleibt,
+  Meldung lokal geänderter Elemente).
+- **Konfigurations-API:** `GET /admin/api/packages/:id/config` liefert
+  zusätzlich `manifestRules` (Regeln des gespeicherten Manifests: bei
+  Vorlagen die Vorgabe, bei Fähigkeiten der erlaubte Rahmen) für die
+  Anwender-Sicht sowie `manifest` (Manifest-JSON read-only, Secrets maskiert)
+  und `templateVersion` (bei Fähigkeiten die Version der installierten
+  Vorlage, bei Vorlagen die eigene Version) für die Experten-Sicht.
+- **Monitor / Test (Oberfläche):** Der Tab steht jetzt ganz oben im
+  Anwenderbereich. Antworten werden standardmäßig bereinigt angezeigt
+  (SSML-/XML-Tags und Steuerzeichen entfernt, `display.text` bevorzugt);
+  die Checkbox **„Rohdaten (raw)“** zeigt den Originaltext mit Tags, die
+  Checkbox **„Trace anzeigen“** blendet den Trace-Container ein (Standard
+  aus). Beide Schalter wirken ohne Neuladen.
+- **Expertenmenü und Experten-Sicht (Oberfläche):** Die Seitenleiste gliedert
+  sich in zwei sichtbare Gruppen: **Anwenderbereich** (Monitor / Test,
+  Fähigkeiten, Wartung und Pakete) und **Expertenmenü** (alle bisherigen
+  technischen Tabs, standardmäßig eingeklappt, bei aktivem Experten-Tab
+  automatisch aufgeklappt; keine Funktion entfernt, Tab-IDs unverändert). Schmale Fenster nutzen ein
+  fluides Seitenleisten-Grid. Der kleine Knopf **„Experten“** an Kacheln
+  (nicht in den Kachel-Button verschachtelt) und **„Experten-Sicht“** in den
+  Detail-Dialogen von Vorlagen, Treibern und Fähigkeiten öffnen eine
+  Text-/Code-Ansicht: Kontext (Art, ID, Version/Vorlagenversion, Titel),
+  Manifest-JSON pretty-printed und read-only (Secrets maskiert) sowie die
+  enthaltenen Bausteine als Monospace-Text (Funktionen mit
+  Nunjucks-Template, Vorgänge mit Trigger/Modus/`function_ref`/System-Prompt/
+  Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen, MCP-Server,
+  Tool-Allowlist). **„Im Expertenmenü bearbeiten“** springt in den passenden
+  Tab und öffnet den vorhandenen Editor (Funktion, Vorgang, Index-Quelle,
+  MCP-Server); es gibt keinen neuen Schreibweg am Validator vorbei.
+
 ## [0.8.0] – 2026-12-27
 
 ### Hinzugefügt

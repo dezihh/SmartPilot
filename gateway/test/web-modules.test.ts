@@ -87,7 +87,7 @@ test('alle lokalen Importziele existieren', () => {
   }
 });
 
-test('Grundeinstellungen: agent_tool_limit ist ein Zahlenfeld (F-005)', () => {
+test('Einstellungen: agent_tool_limit ist ein Zahlenfeld (F-005)', () => {
   const src = MODS.get('app.js')!.source;
   const start = src.indexOf('const SETTINGS_FIELDS = [');
   assert.ok(start >= 0, 'SETTINGS_FIELDS fehlt in app.js');
@@ -100,4 +100,42 @@ test('Grundeinstellungen: agent_tool_limit ist ein Zahlenfeld (F-005)', () => {
   const nextField = block.indexOf("key: '", fieldStart + 1);
   const entry = block.slice(fieldStart, nextField === -1 ? undefined : nextField);
   assert.match(entry, /type: 'number'/, 'agent_tool_limit muss type number sein');
+});
+
+test('Einstellungen: Basis- und Expertenfelder sind getrennt und in getrennten Tabs verdrahtet', () => {
+  const src = MODS.get('app.js')!.source;
+  const html = readFileSync(join(process.cwd(), 'web', 'index.html'), 'utf8');
+  const start = src.indexOf('const SETTINGS_FIELDS = [');
+  assert.ok(start >= 0, 'SETTINGS_FIELDS fehlt in app.js');
+  const block = src.slice(start, src.indexOf('\n];', start));
+  const entries = [...block.matchAll(/key: '([^']+)',[\s\S]*?section: '(basic|advanced)'/g)];
+  const basic = entries.filter((m) => m[2] === 'basic').map((m) => m[1]);
+  const advanced = entries.filter((m) => m[2] === 'advanced').map((m) => m[1]);
+  assert.deepEqual(basic, ['assistant_name', 'display_title', 'fuzzy_global', 'session_followup', 'memory_turns', 'memory_minutes']);
+  assert.deepEqual(advanced, [
+    'registry_language',
+    'llm_max_tokens',
+    'llm_reasoning_effort',
+    'max_tool_iterations',
+    'tool_deadline_ms',
+    'agent_tool_limit',
+    'agent_tools',
+    'http_headers',
+    'http_private_allow',
+    'http_timeout_ms',
+    'http_body_cap',
+    'debug_logging',
+    'session_keywords',
+  ]);
+  assert.match(block, /key: 'fuzzy_global'[\s\S]*?label: 'Ähnlichkeitserkennung'/);
+  assert.match(block, /key: 'session_followup'[\s\S]*?label: 'Nachfrage offen halten'/);
+  assert.match(block, /options: \[\['yes', 'Ja'\], \['no', 'Nein'\], \['llm', 'LLM entscheidet'\]\]/);
+  assert.match(html, /<section id="tab-settings" class="tab">/);
+  assert.match(html, /<div id="settings-form-basic" class="form-grid">/);
+  assert.match(html, /id="settings-save-basic"/);
+  assert.match(html, /<section id="tab-settings-advanced" class="tab">/);
+  assert.match(html, /<div id="settings-form-advanced" class="form-grid">/);
+  assert.match(html, /id="settings-save-advanced"/);
+  assert.match(html, /id="prompt-key"/);
+  assert.match(html, /id="settings-restore"/);
 });

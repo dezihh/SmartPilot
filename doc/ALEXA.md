@@ -248,8 +248,8 @@ Gateway und sind **global**.
 | **Aufrufname** | Alexa-Interaktionsmodell, Feld `invocationName` (Build → **Invocation** oder **JSON Editor**); Weg B zusätzlich Env `invocation_name` | „Alexa, öffne …“; wird vor dem Routing am Anfang/Ende aus dem `query`-Slot entfernt | Wert an beiden Stellen ändern, **Save Model**, **Build Model**, Env speichern |
 | **Skill-Anzeigename** | Alexa Developer Console, beim Skill | Name in der Skill-Liste | Anzeigename ändern |
 | **Sprechname der Lambda** | Weg A: `lambda/config.json` → `assistant_name`; Weg B: Env `assistant_name` | Begrüßung und Karte der Lambda | Wert ändern, **Deploy** bzw. Env speichern |
-| **Assistenten-Name** | Gateway-Admin → **Grundeinstellungen** → **Assistenten-Name** | Wie das LLM sich nennt („Ich bin …“) | Wert ändern, **Einstellungen speichern** |
-| **Display-Titel (APL)** | Gateway-Admin → **Grundeinstellungen** → **Display-Titel (APL)** | Überschrift auf dem Echo Show | Wert ändern, **Einstellungen speichern** |
+| **Assistenten-Name** | Gateway-Admin → **Basiseinstellungen** → **Assistenten-Name** | Wie das LLM sich nennt („Ich bin …“) | Wert ändern, **Einstellungen speichern** |
+| **Anzeigename (APL)** | Gateway-Admin → **Basiseinstellungen** → **Anzeigename** | Überschrift auf dem Echo Show | Wert ändern, **Einstellungen speichern** |
 
 Beachten:
 

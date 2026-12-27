@@ -11,6 +11,61 @@ Für die Einrichtung genügen vier Bausteine:
 | Funktion | kombiniert Datenzugriffe und formatiert ein Ergebnis | Hausstatus erzeugen |
 | Vorgang | erkennt eine bekannte Frage und wählt den Antwortweg | „Wie ist der Hausstatus?“ |
 
+## Vorlage und Fähigkeit
+
+Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
+Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
+Eine Vorlage legt nichts Funktionierendes an. Auf der Seite **Paketmanagement**
+werden Treiber und Vorlagen gemeinsam angezeigt (Art-Chip und
+Filter „Treiber“/„Vorlagen“); installierte Vorlagen lassen sich dort
+aktualisieren.
+
+Was SmartPilot tatsächlich tut, ist eine **Fähigkeit**: Sie entsteht auf der
+Seite **Fähigkeiten** aus einer installierten Vorlage und trägt einen eigenen
+Titel (z. B. „Wetter Berlin“). Beim Anlegen zeigt eine Vorschau, welche
+Funktionen und Vorgänge entstehen; ähnliche Namen müssen bestätigt werden.
+Die **Regeln** (z. B. „Nur lesen“, „Vorher nachfragen“, „Internet benutzen“,
+Arbeitsweise fest/KI/beides) gibt die Vorlage als Vorgabe vor; der Nutzer kann
+sie nur enger einschränken. Deaktivieren ist weich (bleibt gespeichert),
+Entfernen ist endgültig; lokal geänderte Elemente bleiben erhalten.
+Vorlagen-Updates ändern bestehende Fähigkeiten nicht — sie zeigt höchstens
+einen Hinweis, dass die Vorlage neuer ist.
+
+Ändert, deaktiviert oder entfernt man einen **Treiber**, warnen die Dialoge
+vor den betroffenen Fähigkeiten („Achtung, betroffen“ / „bleibt nutzbar“ /
+Hinweis). Die betroffenen Fähigkeiten tragen bis zur Bestätigung („erledigt“)
+das Kennzeichen „bitte prüfen“.
+
+## Sichten und Expertenmenü
+
+Die Oberfläche spricht den Nutzer in der **Anwender-Sicht** an: Formulare,
+Schalter und Fragen in Alltagssprache (Fähigkeiten, Pakete). Die
+**Experten-Sicht** ist die Text-/Code-Ebene: Manifest-JSON, Vorlagen-Template,
+JSON, Diffs und Tool-Listen.
+
+Die Seitenleiste ist in zwei sichtbare Gruppen geteilt:
+
+- **Anwenderbereich** – Monitor / Test, Fähigkeiten, Basiseinstellungen,
+  Paketmanagement.
+- **Expertenmenü** – Erweiterte Einstellungen, Vorgänge, Funktionen,
+  Index-Quellen, Tool-Registry, Logs; standardmäßig eingeklappt und bei
+  Aktivierung eines Experten-Tabs automatisch aufgeklappt. Nichts davon ist
+  versteckt; die Tab-IDs bleiben stabil erreichbar (Paketmanagement unter
+  `maintenance`, Basiseinstellungen unter `settings`).
+
+Die Experten-Sicht öffnet sich pro Objekt über **„Experten“** an der Kachel
+oder **„Experten-Sicht“** im Detail-Dialog einer Vorlage, eines Treibers oder
+einer Fähigkeit. Sie zeigt den Kontext (Art, ID, Version bzw. Vorlagenversion,
+Titel), das Manifest-JSON pretty-printed und **read-only** (Secrets maskiert)
+sowie die enthaltenen Bausteine als Monospace-Text: Funktionen mit
+Nunjucks-Template, Vorgänge mit Trigger-Phrasen, Modus, `function_ref`,
+System-Prompt und Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen,
+MCP-Server und Tool-Allowlist. „Im Expertenmenü bearbeiten“ springt in den
+passenden Tab und öffnet den vorhandenen Editor (Funktion, Vorgang,
+Index-Quelle, MCP-Server); einen eigenen Schreibweg an der Validierung vorbei
+gibt es nicht. Manifest-Änderungen laufen weiter über Vorlagen-Update/Import
+bzw. das Fähigkeiten-Formular.
+
 ## Werkzeug
 
 Die meisten Werkzeuge kommen von einem MCP-Server in der **Tool-Registry**.

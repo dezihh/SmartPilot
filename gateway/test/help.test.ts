@@ -174,6 +174,7 @@ test('Katalog: Systeme nur soweit nutzbar (servers-Filter)', () => {
 test('installierte Pakete erweitern den Katalog (Funktion und System)', () => {
   const weather: PackageManifest = {
     id: 'wetter-paket', version: '1.0.0', name: 'Wetter', summary: 's', description: 'd',
+    servers: [{ name: 'wetter-srv', transport: 'http', url: 'https://mcp.example.org/rpc' }],
     functions: [{ name: 'wetter', description: 'Wetter und Vorhersage', template: 'x' }],
   };
   const ha: PackageManifest = {

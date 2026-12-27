@@ -1,7 +1,7 @@
 // Reine Zustands- und View-Helfer fuer die Paket-Kachelansicht.
 // Keine DOM-Zugriffe: alle Funktionen leiten aus den API-Antworten einen
 // testbaren Zustand ab. Die UI setzt spaeter nur noch Markup darauf auf.
-import { cmpVersion } from './lib.js';
+import { cmpVersion, esc } from './lib.js';
 
 export const STATE_LABELS = {
   update: 'Update verfügbar',
@@ -75,17 +75,31 @@ function blockedReasonFor(entry, gatewayVersion) {
   return null;
 }
 
+export const PACKAGE_KIND_LABELS = { driver: 'Treiber', template: 'Vorlage' };
+
+// Art eines Pakets: Treiber oder Vorlage (Faehigkeiten sind keine Paket-Kacheln).
+export function packageKindOf(raw) {
+  return raw === 'template' ? 'template' : 'driver';
+}
+
+export function packageKindLabel(kind) {
+  return PACKAGE_KIND_LABELS[packageKindOf(kind)];
+}
+
 function installedTile(pkg, entry, decision) {
   const name = pkg.name ?? entry?.name ?? pkg.id;
   const updateAvailable = decision.state === 'update';
   const version = pkg.version ?? entry?.version ?? '';
   const registryVersion = entry?.version ?? null;
+  const kind = packageKindOf(pkg.kind ?? entry?.kind);
   return {
     id: pkg.id,
     name,
     summary: pkg.summary ?? entry?.summary ?? '',
     version,
     registryVersion,
+    kind,
+    kindLabel: packageKindLabel(kind),
     category: pkg.category ?? entry?.category ?? null,
     logo: logoOrNull(pkg.logo) ?? logoOrNull(entry?.logo),
     initial: initialFor(name, pkg.id),
@@ -109,12 +123,15 @@ function availableTile(entry, gatewayVersion) {
   const name = entry.name ?? entry.id;
   const blockedReason = blockedReasonFor(entry, gatewayVersion);
   const state = blockedReason ? 'blocked' : 'available';
+  const kind = packageKindOf(entry.kind);
   return {
     id: entry.id,
     name,
     summary: entry.summary ?? '',
     version: entry.version ?? '',
     registryVersion: entry.version ?? null,
+    kind,
+    kindLabel: packageKindLabel(kind),
     category: entry.category ?? null,
     logo: logoOrNull(entry.logo),
     initial: initialFor(name, entry.id),
@@ -142,7 +159,8 @@ export function derivePackageTiles({ installed = [], registry = [], registryErro
   const registryList = Array.isArray(registry) ? registry : [];
   const registryAvailable = Array.isArray(registry) && !registryError;
   const entryById = new Map(registryList.map((e) => [e.id, e]));
-  const installedList = Array.isArray(installed) ? installed : [];
+  // Faehigkeiten sind keine Pakete und erscheinen nie als installierbare Kachel.
+  const installedList = (Array.isArray(installed) ? installed : []).filter((p) => p?.kind !== 'capability');
   const installedIds = new Set(installedList.map((p) => p.id));
   const installedTiles = installedList.map((pkg) => {
     const entry = entryById.get(pkg.id);
@@ -161,16 +179,50 @@ export function derivePackageTiles({ installed = [], registry = [], registryErro
   };
 }
 
-// Textsuche ueber Name, Kurzbeschreibung, Id, Version und Kategorie; optional
-// nur Kacheln mit verfuegbarem Update.
-export function filterPackageTiles(tiles, { query = '', onlyUpdates = false } = {}) {
+// Textsuche ueber Name, Kurzbeschreibung, Id, Version, Kategorie und Art;
+// optional nur Kacheln mit verfuegbarem Update und/oder Art (driver|template).
+export function filterPackageTiles(tiles, { query = '', onlyUpdates = false, kind = '' } = {}) {
   const needle = String(query ?? '').trim().toLowerCase();
+  const kindFilter = kind === 'driver' || kind === 'template' ? kind : '';
   return (Array.isArray(tiles) ? tiles : []).filter((tile) => {
     if (onlyUpdates && !tile?.updateAvailable) return false;
+    if (kindFilter && packageKindOf(tile?.kind) !== kindFilter) return false;
     if (!needle) return true;
-    return [tile?.name, tile?.summary, tile?.id, tile?.version, tile?.category, tile?.enabled === false ? 'deaktiviert' : '']
+    return [tile?.name, tile?.summary, tile?.id, tile?.version, tile?.category, tile?.kindLabel, tile?.enabled === false ? 'deaktiviert' : '']
       .some((v) => String(v ?? '').toLowerCase().includes(needle));
   });
+}
+
+// Ein Parameter = eine Grid-Zelle. Label, Eingabe und Hilfe muessen zusammen
+// bleiben, sonst legt das Formular-Grid sie als eigene Zellen nebeneinander
+// und die Hilfe steht beim falschen Feld. Lange Hilfetexte liegen wie in den
+// Einstellungen hinter einem "?"-Button (globaler Overlay-Handler in app.js).
+export function paramForm(manifest, current = {}) {
+  return (manifest?.params ?? []).map((p) => {
+    const isSet = current[p.key] != null && current[p.key] !== '';
+    const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : 'text';
+    const placeholder = p.placeholder ?? p.default ?? '';
+    const required = p.required && !(type === 'password' && isSet) ? ' *' : '';
+    const help = p.help
+      ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="Hilfe zu ${esc(p.label)}">?</button>`
+      : '';
+    const head = `<div class="field-head"><label for="param-${esc(p.key)}">${esc(p.label)}${required}</label>${help}</div>`;
+    if (type === 'password') {
+      const ph = isSet ? '(gesetzt – leer lassen zum Behalten)' : placeholder;
+      return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
+    }
+    const val = isSet ? current[p.key] : (p.default ?? '');
+    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}"></div>`;
+  }).join('');
+}
+
+// Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
+// HTML-maskiert, damit Manifest-Texte kein Markup ausfuehren koennen.
+export function guideHtml(guide, opts = {}) {
+  const text = typeof guide === 'string' ? guide.trim() : '';
+  if (!text) return '';
+  const open = opts?.open === true ? ' open' : '';
+  return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
 }
 
 const DEPENDENT_KIND_LABELS = {
@@ -415,4 +467,336 @@ export function installPreview(input) {
 export function updatePreview(payload) {
   if (payload && (Array.isArray(payload.diffs) || Array.isArray(payload))) return diffPreview(payload);
   return installPreview(payload);
+}
+
+// ---- Regeln (Anwender-Sicht: Schalter innerhalb des Vorlagen-Rahmens) ----
+
+export const RULE_MODES = ['deterministic', 'llm', 'hybrid'];
+export const MODE_LABELS = { deterministic: 'fest', llm: 'KI', hybrid: 'beides' };
+export const DEFAULT_RULES = {
+  write: false,
+  confirm: true,
+  ssml: false,
+  askWhenUnsure: true,
+  index: false,
+  internet: false,
+  shell: false,
+  modes: ['deterministic', 'llm', 'hybrid'],
+};
+
+export const RULE_DEFS = [
+  { key: 'write', label: 'Darf auch schalten', help: 'Aus = nur lesen. Ein = darf Geräte schalten und etwas ändern.' },
+  { key: 'confirm', label: 'Vorher nachfragen', help: 'Vor dem Schalten oder Ändern fragt SmartPilot erst nach.' },
+  { key: 'ssml', label: 'Sprachausgabe mit Betonung', help: 'Antworten dürfen mit Sprechpausen und Betonung gestaltet werden.' },
+  { key: 'askWhenUnsure', label: 'Bei Unsicherheit nachfragen', help: 'Wenn etwas unklar ist, fragt SmartPilot lieber nach, statt zu raten.' },
+  { key: 'index', label: 'Geräteliste benutzen', help: 'Darf die lokale Geräteliste zum Suchen von Geräten nutzen.' },
+  { key: 'internet', label: 'Internet benutzen', help: 'Darf Daten aus dem Internet abrufen.' },
+  { key: 'shell', label: 'Kommando/Shell erlauben', help: 'Nur die von der Vorlage erlaubten Befehle; Einschalten nur mit Bestätigung.', risky: true },
+];
+
+function rulesObject(raw) {
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+function rulesBases(raw) {
+  const base = rulesObject(raw);
+  const out = { ...DEFAULT_RULES, modes: [...DEFAULT_RULES.modes] };
+  for (const def of RULE_DEFS) {
+    if (typeof base[def.key] === 'boolean') out[def.key] = base[def.key];
+  }
+  if (Array.isArray(base.modes)) {
+    const picked = RULE_MODES.filter((m) => base.modes.includes(m));
+    if (picked.length) out.modes = picked;
+  }
+  return out;
+}
+
+// Regeln mit sicheren Vorgaben auffuellen (gleiches Verhalten wie die
+// Manifest-Normalisierung im Gateway). `base` liefert fehlende Felder.
+export function normalizeRuleInput(raw, base) {
+  const fallback = base === undefined ? rulesBases(undefined) : normalizeRuleInput(base);
+  const source = rulesObject(raw);
+  const out = { ...fallback, modes: [...fallback.modes] };
+  for (const def of RULE_DEFS) {
+    if (typeof source[def.key] === 'boolean') out[def.key] = source[def.key];
+  }
+  if (Array.isArray(source.modes)) {
+    const picked = RULE_MODES.filter((m) => source.modes.includes(m) && fallback.modes.includes(m));
+    if (picked.length) out.modes = picked;
+  }
+  return out;
+}
+
+// Schalter und Arbeitsweisen, die der Nutzer innerhalb des Vorlagen-Rahmens
+// waehlen darf. Was die Vorlage nicht erlaubt (bzw. beim Nachfragen verlangt),
+// ist gesperrt und nennt den Grund.
+export function ruleControls(templateRaw, currentRaw) {
+  const template = normalizeRuleInput(templateRaw);
+  const current = normalizeRuleInput(currentRaw, template);
+  const switches = RULE_DEFS.map((def) => {
+    if (def.key === 'confirm') {
+      const locked = template.confirm === true;
+      return {
+        key: def.key,
+        label: def.label,
+        help: def.help,
+        risky: false,
+        checked: locked ? true : current.confirm === true,
+        locked,
+        lockReason: locked ? 'Die Vorlage verlangt Nachfragen.' : null,
+      };
+    }
+    const allowed = template[def.key] === true;
+    return {
+      key: def.key,
+      label: def.label,
+      help: def.help,
+      risky: def.risky === true,
+      checked: allowed && current[def.key] === true,
+      locked: !allowed,
+      lockReason: allowed ? null : 'Die Vorlage erlaubt das nicht.',
+    };
+  });
+  const modes = RULE_MODES.map((mode) => {
+    const allowed = template.modes.includes(mode);
+    const onlyMode = allowed && template.modes.length === 1;
+    const locked = !allowed || onlyMode;
+    return {
+      mode,
+      label: MODE_LABELS[mode] ?? mode,
+      checked: allowed && (locked ? true : current.modes.includes(mode)),
+      locked,
+      lockReason: !allowed
+        ? 'Die Vorlage erlaubt diese Arbeitsweise nicht.'
+        : onlyMode ? 'Die Vorlage erlaubt nur diese Arbeitsweise.' : null,
+    };
+  });
+  return { template, current, switches, modes };
+}
+
+// Auswahl auf den Vorlagen-Rahmen begrenzen: Was die Vorlage nicht erlaubt,
+// bleibt aus; verlangtes Nachfragen bleibt an; Arbeitsweisen nur aus der
+// erlaubten Menge.
+export function clampRulesToTemplate(templateRaw, selectionRaw) {
+  const template = normalizeRuleInput(templateRaw);
+  const sel = rulesObject(selectionRaw);
+  const out = { ...template, modes: [...template.modes] };
+  for (const def of RULE_DEFS) {
+    if (def.key === 'confirm') {
+      out.confirm = template.confirm ? true : sel.confirm === true;
+      continue;
+    }
+    const chosen = sel[def.key] === undefined ? template[def.key] === true : sel[def.key] === true;
+    out[def.key] = template[def.key] === true && chosen;
+  }
+  if (Array.isArray(sel.modes)) {
+    const picked = RULE_MODES.filter((m) => sel.modes.includes(m) && template.modes.includes(m));
+    if (picked.length) out.modes = picked;
+  }
+  return out;
+}
+
+// Klartext-Fehlermeldung wenn die Auswahl keine zulaessige Arbeitsweise hat.
+export function rulesSelectionError(templateRaw, selectionRaw) {
+  const template = normalizeRuleInput(templateRaw);
+  const sel = rulesObject(selectionRaw);
+  if (Array.isArray(sel.modes) && sel.modes.length === 0) return 'Bitte mindestens eine Arbeitsweise wählen.';
+  const picked = (Array.isArray(sel.modes) ? sel.modes : template.modes).filter((m) => template.modes.includes(m));
+  if (!picked.length) return 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.';
+  return null;
+}
+
+// Regeln einer Faehigkeit als Klartext-Zeilen (nie nur Schalter-Zustand).
+export function ruleSummary(rulesRaw) {
+  const r = normalizeRuleInput(rulesRaw);
+  const out = [r.write ? 'Darf auch schalten' : 'Nur lesen'];
+  if (r.confirm) out.push('Vorher nachfragen');
+  if (r.ssml) out.push('Sprachausgabe mit Betonung');
+  if (r.askWhenUnsure) out.push('Bei Unsicherheit nachfragen');
+  if (r.index) out.push('Geräteliste benutzen');
+  if (r.internet) out.push('Internet benutzen');
+  if (r.shell) out.push('Kommando/Shell erlauben');
+  out.push(`Arbeitsweise: ${r.modes.map((m) => MODE_LABELS[m] ?? m).join(' / ')}`);
+  return out;
+}
+
+// ---- Faehigkeiten (Ansicht, Namenspruefung, Vorschau) ----
+
+const NAME_KIND_LABELS = { capability: 'Fähigkeit', action: 'Vorgang', function: 'Funktion', trigger: 'Auslöser' };
+
+export function describeNameMatch(match) {
+  const kind = NAME_KIND_LABELS[match?.kind] ?? 'Eintrag';
+  const existing = NAME_KIND_LABELS[match?.existingKind] ?? 'Eintrag';
+  const value = `„${match?.value ?? ''}“`;
+  const other = `„${match?.existingValue ?? ''}“`;
+  const score = match?.score;
+  if (score !== undefined && score !== null && Number.isFinite(Number(score))) {
+    const text = Number(score).toFixed(2).replace('.', ',');
+    return `${kind} ${value} ist sehr ähnlich wie ${existing} ${other} (Ähnlichkeit ${text})`;
+  }
+  return `${kind} ${value} ist schon vergeben (${existing} ${other})`;
+}
+
+export function similarHints(similar) {
+  return (Array.isArray(similar) ? similar : []).map(describeNameMatch);
+}
+
+// Zustandsmodell der Faehigkeiten-Kacheln aus GET /admin/api/capabilities.
+export function deriveCapabilityTiles(input = {}) {
+  const list = Array.isArray(input?.capabilities)
+    ? input.capabilities
+    : Array.isArray(input) ? input : [];
+  return list.map((cap) => {
+    const title = cap.title ?? cap.id;
+    const enabled = cap.enabled !== false;
+    const rawAttention = cap.attention;
+    const attention = rawAttention === true || rawAttention === 1 || rawAttention === '1';
+    const templateInstalled = cap.template_installed !== false;
+    const templateTitle = cap.template_title ?? cap.template_id ?? 'ohne Vorlage';
+    const hints = [];
+    if (cap.template_id && !templateInstalled) hints.push('Vorlage ist nicht mehr installiert — die Fähigkeit bleibt nutzbar.');
+    if (cap.template_update_available === true) hints.push('Die Vorlage ist neuer als diese Fähigkeit — die Fähigkeit bleibt unverändert.');
+    return {
+      id: cap.id,
+      title,
+      initial: initialFor(title, cap.id),
+      templateId: cap.template_id ?? null,
+      templateTitle,
+      enabled,
+      statusText: enabled ? 'Aktiv' : 'Deaktiviert',
+      attention,
+      attentionLabel: attention ? 'bitte prüfen' : '',
+      deviation: cap.template_update_available === true
+        ? 'Vorlage ist neuer'
+        : cap.template_id && !templateInstalled ? 'Vorlage fehlt' : null,
+      hints,
+      rules: cap.rules ?? null,
+      version: cap.version ?? '',
+      installedAt: cap.installed_at ?? null,
+      items: Array.isArray(cap.items) ? cap.items : [],
+    };
+  });
+}
+
+export function filterCapabilities(tiles, { query = '' } = {}) {
+  const needle = String(query ?? '').trim().toLowerCase();
+  if (!needle) return Array.isArray(tiles) ? tiles : [];
+  return (Array.isArray(tiles) ? tiles : []).filter((tile) => [
+    tile?.title,
+    tile?.templateTitle,
+    tile?.statusText,
+    tile?.attentionLabel,
+    tile?.deviation,
+    ...(Array.isArray(tile?.hints) ? tile.hints : []),
+  ].some((v) => String(v ?? '').toLowerCase().includes(needle)));
+}
+
+// Vorschau-Antwort (POST /capabilities/preview) als pruefbares Modell.
+export function capabilityPreviewModel(preview) {
+  const p = preview && typeof preview === 'object' ? preview : {};
+  const errors = (Array.isArray(p.errors) ? p.errors : []).map(String);
+  const actions = (Array.isArray(p.actions) ? p.actions : []).map((a) => ({
+    name: a?.name ?? '',
+    mode: a?.mode ?? '',
+    modeLabel: MODE_LABELS[a?.mode] ?? a?.mode ?? '',
+    triggers: Array.isArray(a?.trigger_phrases) ? a.trigger_phrases.map(String) : [],
+  }));
+  const similar = similarHints(p.similar);
+  return {
+    ok: errors.length === 0 && p.ok !== false,
+    errors,
+    title: p.title ?? null,
+    slug: p.slug ?? null,
+    functions: (Array.isArray(p.functions) ? p.functions : []).map(String),
+    actions,
+    httpConnections: (Array.isArray(p.httpConnections) ? p.httpConnections : []).map(String),
+    indexes: (Array.isArray(p.indexes) ? p.indexes : []).map(String),
+    rules: p.rules ?? null,
+    similar,
+    needsConfirm: p.confirmRequired === true || similar.length > 0,
+    dangerous: p.dangerous === true,
+    dangerousItems: (Array.isArray(p.dangerousItems) ? p.dangerousItems : []).map(String),
+    infoItems: (Array.isArray(p.infoItems) ? p.infoItems : []).map(String),
+  };
+}
+
+// Klartext-Zeilen „Das entsteht“ aus dem Vorschau-Modell.
+export function previewCreateLines(model) {
+  const lines = [];
+  for (const name of model?.functions ?? []) lines.push(`Funktion „${name}“`);
+  for (const a of model?.actions ?? []) {
+    const triggers = (a.triggers ?? []).length
+      ? ` — Auslöser: ${a.triggers.map((t) => `„${t}“`).join(', ')}`
+      : '';
+    lines.push(`Vorgang „${a.name}“ (Arbeitsweise: ${a.modeLabel})${triggers}`);
+  }
+  for (const name of model?.httpConnections ?? []) lines.push(`Verbindung „${name}“`);
+  for (const key of model?.indexes ?? []) lines.push(`Nachschlageliste „${key}“`);
+  return lines;
+}
+
+export function confirmSimilarSatisfied(required, checked) {
+  return required !== true || checked === true;
+}
+
+function cleanParams(params) {
+  const out = {};
+  for (const [key, value] of Object.entries(rulesObject(params))) {
+    if (value === undefined || value === null) continue;
+    out[key] = String(value);
+  }
+  return out;
+}
+
+export function buildCapabilityCreateBody(opts = {}) {
+  const body = {
+    templateId: String(opts.templateId ?? ''),
+    title: String(opts.title ?? '').trim(),
+    params: cleanParams(opts.params),
+  };
+  if (opts.rules && typeof opts.rules === 'object') {
+    body.rules = { ...opts.rules, modes: [...(opts.rules.modes ?? [])] };
+  }
+  if (opts.confirmSimilar === true) body.confirmSimilar = true;
+  return body;
+}
+
+export function buildCapabilityPatchBody(opts = {}) {
+  const body = {};
+  if (opts.title !== undefined) body.title = String(opts.title ?? '').trim();
+  if (opts.params !== undefined) body.params = cleanParams(opts.params);
+  if (opts.rules && typeof opts.rules === 'object') {
+    body.rules = { ...opts.rules, modes: [...(opts.rules.modes ?? [])] };
+  }
+  if (opts.confirmSimilar === true) body.confirmSimilar = true;
+  if (opts.expectedManifestHash) body.expectedManifestHash = String(opts.expectedManifestHash);
+  if (opts.dangerousAck === true) body.dangerousAck = true;
+  return body;
+}
+
+// ---- Auswirkungen auf Faehigkeiten (aus dependents/diff/install/uninstall) ----
+
+// Liest die Faehigkeits-Liste aus { capabilities } oder { effects: { capabilities } }
+// und gruppiert sie in warnen / bleibt nutzbar / Hinweis.
+export function capabilityEffectLines(source) {
+  const list = Array.isArray(source?.capabilities)
+    ? source.capabilities
+    : Array.isArray(source?.effects?.capabilities)
+      ? source.effects.capabilities
+      : [];
+  const out = { warn: [], stays: [], hint: [] };
+  for (const cap of list) {
+    const title = cap?.title ?? cap?.id ?? '';
+    const detail = [];
+    for (const change of Array.isArray(cap?.changes) ? cap.changes : []) {
+      const text = String(change ?? '').trim();
+      if (text && !detail.includes(text)) detail.push(text);
+    }
+    const reason = typeof cap?.reason === 'string' ? cap.reason.trim() : '';
+    if (reason && !detail.includes(reason)) detail.push(reason);
+    const line = detail.length ? `„${title}“: ${detail.join(' · ')}` : `„${title}“`;
+    const bucket = cap?.category === 'stays_usable' ? 'stays' : cap?.category === 'hint' ? 'hint' : 'warn';
+    out[bucket].push(line);
+  }
+  return out;
 }

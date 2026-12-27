@@ -69,7 +69,7 @@ Alle Einstellungen, Funktionen, Vorgänge und Index-Quellen liegen in der
 SQLite-Datenbank (`gateway/data/smartpilot.db`). Zwei Wege, das Setup zu
 sichern:
 
-- **Backup über die Admin-Oberfläche** (Tab „Wartung und Pakete“): lädt eine
+- **Backup über die Admin-Oberfläche** (Tab „Paketmanagement“): lädt eine
   JSON-Sicherung der Konfiguration herunter; dieselbe Stelle bietet das
   Einspielen (Restore) zurück.
 - **Datenvolume sichern**: den Ordner `gateway/data/` mit üblichen
@@ -92,8 +92,8 @@ Diese Variablen liest der Gateway-Code beim Start:
 
 Weitere optionale Variablen (Keepalive, Grenzen, MCP) sind in der
 [Referenz](REFERENCE.md#laufzeitkonfiguration) aufgelistet. Betriebswerte wie
-Token-Budget, Tool-Runden und Deadline stehen dagegen in den Grundeinstellungen
-der Admin-UI und haben bewusst keine Umgebungsvariable. Für die
+Token-Budget, Tool-Runden und Deadline stehen dagegen in den Erweiterten
+Einstellungen der Admin-UI und haben bewusst keine Umgebungsvariable. Für die
 Alexa-Anbindung über AWS Lambda benötigt das Gateway keine Alexa-spezifischen
 Umgebungsvariablen. Die Lambda greift mit `API_TOKEN` auf `/api/query` zu.
 
@@ -186,7 +186,7 @@ gewählte Modell zunächst im Testmonitor, bevor du Pakete oder Alexa ergänzt.
    Antwort erwarten.
 
 Weitere Fähigkeiten installierst du später über Pakete im Tab
-„Wartung und Pakete“ oder richtest sie manuell ein.
+„Paketmanagement“ oder richtest sie manuell ein.
 
 ### Variante: fertiges Image statt lokaler Build
 
@@ -225,7 +225,7 @@ testen will, nimmt weiter den Weg mit Klon und `--build`.
 ### Prüfen
 
 - Monitor-Antwort auf „Wie heißt du?“ lautet „Ich bin Dein SmartPilot.“
-   (Standard-Assistenten-Name; änderbar unter **Grundeinstellungen**).
+   (Standard-Assistenten-Name; änderbar unter **Basiseinstellungen**).
 - Ein Browser ohne Session wird zur Login-Seite umgeleitet; unberechtigte
    Admin-API-Aufrufe erhalten `401`.
 - Nach `docker compose restart` bleiben die Daten erhalten.
@@ -412,7 +412,7 @@ die Anfrage mit Route und Dauer.
 
 Das Grundsystem ist damit vollständig installiert. Seine eigentlichen
 Fähigkeiten erhält SmartPilot über Installationspakete. Öffne in der
-Admin-Oberfläche den Tab **Wartung und Pakete**, wähle ein Paket für das
+Admin-Oberfläche den Tab **Paketmanagement**, wähle ein Paket für das
 gewünschte Zielsystem und folge dessen Einrichtungshinweisen.
 
 Eine Übersicht über Aufbau und Sicherheitsmodell der Paket-Registry steht

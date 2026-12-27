@@ -24,6 +24,7 @@ const MANIFEST = {
   name: 'Allowlist-Vertrag',
   summary: 'Testpaket fuer die Allowlist-Semantik',
   description: 'Testpaket fuer die Allowlist-Semantik',
+  servers: [{ name: 'Allowlist Test Srv', transport: 'http' as const, url: 'https://example.org/mcp' }],
   allowTools: ['ha_get_todo', 'ha_set_todo_item'],
   actions: [
     {
@@ -45,6 +46,7 @@ function cleanup(): void {
   getDb().exec("DELETE FROM packages WHERE id = 'allowlist-contract'");
   getDb().exec("DELETE FROM package_items WHERE package_id = 'allowlist-contract'");
   getDb().exec("DELETE FROM actions WHERE name = 'liste'");
+  getDb().exec("DELETE FROM mcp_servers WHERE name = 'Allowlist Test Srv'");
   deleteSetting('agent_tools');
 }
 

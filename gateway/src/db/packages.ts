@@ -13,11 +13,17 @@ import {
   validateManifest,
   dangerSignature,
   isSecretParam,
+  derivePackageKind,
+  substituteTemplateCap,
+  type PackageKind,
+  type PackageRules,
 } from '../core/packages.js';
 import { getSetting, setSetting } from './settings.js';
 import { listActions } from './actions.js';
 import { isPrivateHost } from '../core/ssrf.js';
 import { hashContent, actionContentNew, serverContentNew, normalizeHeaders, type ActionHashRow, type ServerHashRow } from './itemHash.js';
+
+const TEMPLATE_CAP_KEY = 'cap';
 
 export interface InstalledPackageRow {
   id: string;
@@ -30,6 +36,16 @@ export interface InstalledPackageRow {
   manifest_hash: string;
   enabled: number;
   installed_at: string;
+  /** driver | template | capability */
+  kind: PackageKind;
+  /** Herkunfts-Vorlage einer Faehigkeit. */
+  template_id: string | null;
+  /** Anzeigename der Vorlage/Faehigkeit. */
+  title: string | null;
+  /** Regeln als JSON (Vorgabe der Vorlage bzw. Auswahl der Faehigkeit). */
+  rules: string | null;
+  /** Hinweismarkierung (z.B. neuere Vorlage vorhanden), 0/1. */
+  attention: number;
 }
 
 export interface PackageItemRow {
@@ -52,6 +68,13 @@ export function getInstalledPackage(id: string): InstalledPackageRow | undefined
 // Paket-Filter sperrt sie zentral). Liefert false fuer unbekannte IDs.
 export function setPackageEnabled(id: string, enabled: boolean): boolean {
   const info = getDb().prepare('UPDATE packages SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
+  return info.changes > 0;
+}
+
+// Hinweismarkierung (attention) setzen/zuruecksetzen, z. B. nach einem
+// Treiber-Update (betroffene Faehigkeiten) oder "erledigt".
+export function setPackageAttention(id: string, attention: boolean | number): boolean {
+  const info = getDb().prepare('UPDATE packages SET attention = ? WHERE id = ?').run(attention ? 1 : 0, id);
   return info.changes > 0;
 }
 
@@ -244,6 +267,24 @@ export interface DiffItem {
 
 class DryRunSignal extends Error {}
 
+// Harte Namens-/ID-Kollision (Capability-Anlage, strikter Modus). Die Route
+// bildet das auf HTTP 409 ab.
+export class PackageConflictError extends Error {
+  readonly status = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'PackageConflictError';
+  }
+}
+
+export interface CapabilityInstallMeta {
+  templateId: string;
+  title: string;
+  rules: PackageRules;
+  /** Roh-Snapshot der Vorlage (mit ${cap}/${param}) fuer spaetere Bearbeitung. */
+  snapshot: PackageManifest;
+}
+
 // Aktueller DB-Inhalt eines Paket-Items (null, wenn die Zeile fehlt).
 function currentItemContent(kind: string, name: string): unknown {
   if (kind === 'server') return serverRowContent(name);
@@ -275,7 +316,8 @@ export function conflictItems(packageId: string): string[] {
 // Lokale Zeilen mit demselben Namen, die NICHT von diesem Paket stammen
 // (Issue #25): Ein Install wuerde sie sonst ohne Rueckfrage ueberschreiben.
 // Getrennt von conflictItems, weil dort nur paket-eigene Zeilen geprueft werden.
-export function localCollisions(m: PackageManifest): string[] {
+export function localCollisions(m: PackageManifest, opts: { capability?: boolean } = {}): string[] {
+  if (!opts.capability && derivePackageKind(m) === 'template') return [];
   const owned = new Set(listPackageItems(m.id).map((i) => `${i.kind}:${i.name}`));
   const out: string[] = [];
   const check = (kind: 'server' | 'function' | 'action' | 'httpConnection', name: string, current: unknown): void => {
@@ -364,6 +406,8 @@ function diffFields(target: Record<string, unknown>, current: Record<string, unk
 // (bestehende + neue) loesen ${...}-Platzhalter auf, damit echte Aenderungen
 // sichtbar sind; Secrets bleiben maskiert.
 export function packageDiff(m: PackageManifest, values: Record<string, string> = {}): DiffItem[] {
+  // Vorlagen legen keine Artefakte an; es gibt nichts zu diffen.
+  if (derivePackageKind(m) === 'template') return [];
   const existing = existingParams(m.id, m);
   const params: Record<string, string> = {};
   for (const p of m.params ?? []) {
@@ -810,10 +854,36 @@ export function installPackage(
     decisions?: Record<string, 'take' | 'keep'>;
     dryRun?: boolean;
     configOnly?: boolean;
+    /** Faehigkeits-Modus (Anlage/Bearbeitung aus einer Vorlage). */
+    capability?: CapabilityInstallMeta;
+    /** Keine fremden Zeilen uebernehmen/teilen; Kollision wirft 409. */
+    strict?: boolean;
   }
 ): PackageReport {
   const db = getDb();
-  const applied = substituteManifest(m, opts.values ?? {});
+  const capabilityMode = opts.capability !== undefined;
+  const kindHint = derivePackageKind(m);
+  // Art aus dem Manifest ableiten, ausser der Aufrufer erklaert sie explizit
+  // als Faehigkeit (Faehigkeiten haben keine Server wie Vorlagen, sind aber
+  // eigenstaendige Pakete mit Items).
+  const kind: PackageKind = capabilityMode ? 'capability' : kindHint;
+  const applied = substituteManifest(
+    m,
+    opts.values ?? {},
+    kind === 'template' ? { keep: [TEMPLATE_CAP_KEY] } : {}
+  );
+  if (opts.strict) {
+    const idTaken =
+      getInstalledPackage(m.id) !== undefined ||
+      db.prepare('SELECT 1 FROM package_items WHERE package_id = ?').get(m.id) !== undefined;
+    if (idTaken) {
+      throw new PackageConflictError(`Paket-ID "${m.id}" ist bereits vergeben`);
+    }
+    const collisions = localCollisions(applied, { capability: capabilityMode });
+    if (collisions.length) {
+      throw new PackageConflictError(`Kollision mit bestehenden Eintraegen: ${collisions.join(', ')}`);
+    }
+  }
   const danger = manifestDangerous(applied);
   // Bei configOnly ist die Gefahrenstruktur bereits bestaetigt. Ein neues Ack
   // ist nur noetig, wenn sich der Inhalt der gefaehrlichen Felder aendert
@@ -822,11 +892,91 @@ export function installPackage(
   if (opts.configOnly) {
     const installed = getInstalledPackage(m.id);
     const prev = installed?.manifest ? parseStoredManifest(installed.manifest) : null;
-    const previous = prev ? substituteManifest(prev, existingParams(m.id, prev)) : null;
+    let previous: PackageManifest | null = null;
+    if (prev && capabilityMode) {
+      const slug = m.id.startsWith('cap_') ? m.id.slice('cap_'.length) : m.id;
+      const prevWithCap = substituteTemplateCap(prev, slug);
+      previous = substituteManifest(prevWithCap, existingParams(m.id, prevWithCap));
+    } else if (prev) {
+      previous = substituteManifest(prev, existingParams(m.id, prev), kind === 'template' ? { keep: [TEMPLATE_CAP_KEY] } : {});
+    }
     dangerChanged = !previous || dangerSignature(previous) !== dangerSignature(applied);
   }
-  if (danger.dangerous && !opts.dangerousAck && (!opts.configOnly || dangerChanged)) {
+  // Die Vorlagen-Bestaetigung (dangerousAck) deckt die Anlage einer Faehigkeit
+  // ab; beim Bearbeiten gilt die configOnly-Regel fuer geaenderte Gefahren.
+  const needsDangerAck =
+    danger.dangerous && !opts.dangerousAck && (capabilityMode ? Boolean(opts.configOnly) && dangerChanged : !opts.configOnly || dangerChanged);
+  if (needsDangerAck) {
     throw new Error('Gefaehrliche Aktion: Bestaetigung erforderlich (dangerous_ack)');
+  }
+  const existingPkg = getInstalledPackage(m.id);
+  if (capabilityMode) {
+    if (existingPkg && existingPkg.kind !== 'capability') {
+      throw new PackageConflictError(`"${m.id}" ist als ${existingPkg.kind} installiert, keine Faehigkeit`);
+    }
+    if (opts.configOnly) {
+      if (!existingPkg) throw new Error(`Faehigkeit "${m.id}" ist nicht installiert`);
+    } else if (existingPkg) {
+      throw new PackageConflictError(`Faehigkeit "${m.id}" existiert bereits`);
+    }
+  } else {
+    if (existingPkg?.kind === 'capability') {
+      throw new Error(`"${m.id}" ist eine Faehigkeit und wird nicht ueber die Paket-Installation aktualisiert`);
+    }
+    if (existingPkg && existingPkg.kind !== kind) {
+      throw new Error(`"${m.id}" ist als ${existingPkg.kind} installiert, das Manifest ist ${kind}`);
+    }
+  }
+  const savedParams = (): Record<string, string> => {
+    const safe: Record<string, string> = {};
+    for (const p of m.params ?? []) safe[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
+    return safe;
+  };
+  if (kind === 'template') {
+    const report: PackageReport = {
+      created: [], updated: [], unchanged: [], kept: [], conflicts: [], removed: [],
+      keptLocal: [], keptShared: [], restored: [],
+      dangerous: danger.dangerous, dangerousItems: danger.items, infoItems: danger.info,
+      restartRequired: false, npmServers: [],
+    };
+    const rulesJson = JSON.stringify(m.rules ?? {});
+    const title = m.name ?? m.id;
+    const runTemplate = (): void => {
+      db.transaction(() => {
+        if (opts.configOnly) {
+          const info = db.prepare(
+            "UPDATE packages SET params = ?, manifest = ?, manifest_hash = ?, title = ?, rules = ? WHERE id = ? AND kind = 'template'"
+          ).run(JSON.stringify(savedParams()), JSON.stringify(m), manifestHash(applied), title, rulesJson, m.id);
+          if (info.changes === 0) throw new Error(`Paket "${m.id}" ist nicht installiert`);
+        } else {
+          db.prepare(
+            `INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, kind, template_id, title, rules, installed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'template', NULL, ?, ?, datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET version = excluded.version, source = excluded.source,
+             registry_url = excluded.registry_url, params = excluded.params, manifest = excluded.manifest,
+             manifest_hash = excluded.manifest_hash, kind = 'template', template_id = NULL,
+             title = excluded.title, rules = excluded.rules, installed_at = datetime('now')`
+          ).run(
+            m.id,
+            m.version,
+            opts.source ?? 'registry',
+            opts.registryUrl ?? null,
+            JSON.stringify(savedParams()),
+            JSON.stringify(m),
+            manifestHash(applied),
+            title,
+            rulesJson
+          );
+        }
+        if (opts.dryRun) throw new DryRunSignal();
+      })();
+    };
+    try {
+      runTemplate();
+    } catch (e) {
+      if (!(e instanceof DryRunSignal)) throw e;
+    }
+    return report;
   }
   const decisions = opts.decisions ?? {};
   // Lokal geaenderte Zeilen (Konflikt) bleiben per Default erhalten; eine
@@ -1025,22 +1175,44 @@ export function installPackage(
       }
       report.removed.push(key);
     }
-    const safeParams: Record<string, string> = {};
-    for (const p of m.params ?? []) safeParams[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
-    const rawManifest = JSON.stringify(m);
+    const safeParams = savedParams();
+    const rawManifest = JSON.stringify(opts.capability ? opts.capability.snapshot : m);
+    const rulesJson = JSON.stringify(opts.capability ? opts.capability.rules : (m.rules ?? {}));
+    const title = opts.capability ? opts.capability.title : (m.name ?? m.id);
     if (opts.configOnly) {
-      const r = db.prepare(
-        'UPDATE packages SET params = ?, manifest = ?, manifest_hash = ? WHERE id = ?'
-      ).run(JSON.stringify(safeParams), rawManifest, manifestHash(applied), m.id);
+      const r = opts.capability
+        ? db.prepare(
+            "UPDATE packages SET params = ?, manifest = ?, manifest_hash = ?, title = ?, rules = ? WHERE id = ? AND kind = 'capability'"
+          ).run(JSON.stringify(safeParams), rawManifest, manifestHash(applied), title, rulesJson, m.id)
+        : db.prepare(
+            'UPDATE packages SET params = ?, manifest = ?, manifest_hash = ?, title = ?, rules = ? WHERE id = ?'
+          ).run(JSON.stringify(safeParams), rawManifest, manifestHash(applied), title, rulesJson, m.id);
       if (r.changes === 0) throw new Error(`Paket "${m.id}" ist nicht installiert`);
+    } else if (opts.capability) {
+      db.prepare(
+        `INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, kind, template_id, title, rules, installed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'capability', ?, ?, ?, datetime('now'))`
+      ).run(
+        m.id,
+        m.version,
+        opts.source ?? 'capability',
+        opts.registryUrl ?? null,
+        JSON.stringify(safeParams),
+        rawManifest,
+        manifestHash(applied),
+        opts.capability.templateId,
+        title,
+        rulesJson
+      );
     } else {
       db.prepare(
-        `INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, installed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        `INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, kind, template_id, title, rules, installed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'driver', NULL, ?, ?, datetime('now'))
          ON CONFLICT(id) DO UPDATE SET version = excluded.version, source = excluded.source,
          registry_url = excluded.registry_url, params = excluded.params, manifest = excluded.manifest,
-         manifest_hash = excluded.manifest_hash, installed_at = datetime('now')`
-      ).run(m.id, m.version, opts.source ?? 'registry', opts.registryUrl ?? null, JSON.stringify(safeParams), rawManifest, manifestHash(applied));
+         manifest_hash = excluded.manifest_hash, kind = 'driver', template_id = NULL,
+         title = excluded.title, rules = excluded.rules, installed_at = datetime('now')`
+      ).run(m.id, m.version, opts.source ?? 'registry', opts.registryUrl ?? null, JSON.stringify(safeParams), rawManifest, manifestHash(applied), title, rulesJson);
     }
     if (opts.dryRun) throw new DryRunSignal();
   })();

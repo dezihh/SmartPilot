@@ -602,6 +602,60 @@ function applyPackageEnabled(db: Database.Database): void {
   addColumnIfMissing(db, 'packages', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
 }
 
+// Migration 13: Paket-Arten (Treiber/Vorlage/Faehigkeit) + Vorlagen-Felder.
+// Bestands-Daten billig uebernehmen: Pakete mit MCP-Servern bleiben Treiber;
+// Pakete ohne Server (Konfig-Pakete/Beispiele) werden Faehigkeiten, behalten
+// ihre Items samt Hash und bekommen die neue ID cap_<alte_id>. Kollidiert das
+// Ziel schon, wird die Zeile uebersprungen (nichts ueberschreiben).
+function applyPackageKinds(db: Database.Database): void {
+  addColumnIfMissing(db, 'packages', 'kind', "TEXT NOT NULL DEFAULT 'driver'");
+  addColumnIfMissing(db, 'packages', 'template_id', 'TEXT');
+  addColumnIfMissing(db, 'packages', 'title', 'TEXT');
+  addColumnIfMissing(db, 'packages', 'rules', 'TEXT');
+  addColumnIfMissing(db, 'packages', 'attention', 'INTEGER NOT NULL DEFAULT 0');
+  // Sehr alte/minimale Schema-Bestaende kennen packages.manifest nicht (die
+  // Spalte kam mit Migration 6); dort bleibt es beim Treiber-Default.
+  const packageCols = (db.prepare('PRAGMA table_info(packages)').all() as { name: string }[]).map((c) => c.name);
+  if (!packageCols.includes('manifest')) return;
+  const itemTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'package_items'").get();
+  const hasServerItem = itemTable
+    ? (id: string): boolean =>
+        Boolean(db.prepare("SELECT 1 FROM package_items WHERE package_id = ? AND kind = 'server'").get(id))
+    : (): boolean => false;
+  const rows = db.prepare('SELECT id, manifest FROM packages ORDER BY id').all() as {
+    id: string;
+    manifest: string | null;
+  }[];
+  for (const row of rows) {
+    let parsed: { name?: unknown; servers?: unknown } | null = null;
+    if (row.manifest != null) {
+      try {
+        const value = JSON.parse(row.manifest) as unknown;
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          parsed = value as { name?: unknown; servers?: unknown };
+        }
+      } catch {
+        parsed = null;
+      }
+    }
+    // Altbestand ohne (lesbares) Manifest: anhand der installierten Artefakte
+    // entscheiden. Nur Pakete mit MCP-Server-Item bleiben Treiber; reine
+    // Funktions-/Konfig-Pakete werden Faehigkeiten.
+    const isDriver = parsed ? Array.isArray(parsed.servers) && parsed.servers.length > 0 : hasServerItem(row.id);
+    if (isDriver) continue;
+    const targetId = `cap_${row.id}`;
+    const collision =
+      db.prepare('SELECT 1 FROM packages WHERE id = ?').get(targetId) ??
+      (itemTable ? db.prepare('SELECT 1 FROM package_items WHERE package_id = ?').get(targetId) : undefined);
+    if (collision) continue; // Ziel schon belegt: ueberspringen, nicht ueberschreiben
+    const title = parsed && typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : row.id;
+    db.prepare(
+      "UPDATE packages SET id = ?, kind = 'capability', template_id = ?, title = ?, rules = '{}' WHERE id = ?"
+    ).run(targetId, row.id, title, row.id);
+    db.prepare('UPDATE package_items SET package_id = ? WHERE package_id = ?').run(targetId, row.id);
+  }
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'base-schema', up: applySchema },
   { version: 2, name: 'data-repairs', up: applyRepairs },
@@ -615,6 +669,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 10, name: 'rebase-package-item-hashes-action-security', up: applyActionHashRebase },
   { version: 11, name: 'http-connections', up: applyHttpConnections },
   { version: 12, name: 'package-enabled', up: applyPackageEnabled },
+  { version: 13, name: 'package-kinds', up: applyPackageKinds },
 ];
 
 // Aktuelle Zielversion (letzter Migrationsschritt). Tests und Aufrufer sollen

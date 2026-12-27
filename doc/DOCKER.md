@@ -43,7 +43,7 @@ LLM_MODEL=<Modellname>
 
 Alles Weitere ist optional und in `env.example` kommentiert. Betriebswerte
 (Token-Budget, Tool-Runden, HTTP-Grenzen) stehen **nicht** in der `.env`,
-sondern in der Admin-UI unter **Grundeinstellungen**.
+sondern in der Admin-UI unter **Erweiterte Einstellungen**.
 
 > Läuft der Start mit „Fehlende Umgebungsvariable" oder „mindestens 24 Zeichen"
 > auf, fehlt ein Pflichtwert oder ein Token ist zu kurz.
@@ -64,7 +64,7 @@ Danach:
 
 **Ab hier ist das Soforterlebnis da** — ohne Alexa, ohne Reverse-Proxy, ohne
 weitere Dienste. Pakete (Wetter, Home Assistant, MQTT …) lassen sich im Tab
-**Wartung und Pakete** nachinstallieren.
+**Paketmanagement** nachinstallieren.
 
 Im Verzeichnis liegen danach nur:
 
@@ -98,7 +98,7 @@ SEED_PROFILE=none
 Ohne Eintrag gilt `example`. Der Schalter wirkt **nur bei leerer Datenbank** —
 auf eine bestehende Installation hat er keinen Einfluss.
 
-**Loswerden, wenn schon geseedet wurde:** Tab **Wartung und Pakete** → die
+**Loswerden, wenn schon geseedet wurde:** Tab **Paketmanagement** → die
 Einträge `open-meteo-wetter` und `seed-starter` deinstallieren. Alternativ
 `data/` leeren und mit `SEED_PROFILE=none` neu starten (löscht alle Daten).
 

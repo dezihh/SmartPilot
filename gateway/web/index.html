@@ -11,31 +11,49 @@
     <aside class="sidebar">
       <div class="brand" id="brand">SmartPilot</div>
       <nav id="nav">
-        <a data-tab="settings" class="active">Grundeinstellungen</a>
-        <a data-tab="monitor">Monitor / Test</a>
-        <a data-tab="actions">Vorgänge</a>
-<a data-tab="functions">Funktionen</a>
-<a data-tab="indexes">Index-Quellen</a>
-          <a data-tab="mcp">Tool-Registry</a>
-          <a data-tab="maintenance">Wartung und Pakete</a>
-        <a data-tab="logs">Logs</a>
+        <div class="nav-group nav-group-user">
+          <div class="nav-group-title">Anwenderbereich</div>
+          <a data-tab="monitor" class="active">Monitor / Test</a>
+          <a data-tab="capabilities">Fähigkeiten</a>
+          <a data-tab="settings">Basiseinstellungen</a>
+          <a data-tab="maintenance">Paketmanagement</a>
+        </div>
+        <div class="nav-group nav-group-expert">
+          <details id="nav-expert-group" class="nav-expert-details">
+            <summary class="nav-group-title">Expertenmenü</summary>
+            <a data-tab="settings-advanced">Erweiterte Einstellungen</a>
+            <a data-tab="actions">Vorgänge</a>
+            <a data-tab="functions">Funktionen</a>
+            <a data-tab="indexes">Index-Quellen</a>
+            <a data-tab="mcp">Tool-Registry</a>
+            <a data-tab="logs">Logs</a>
+          </details>
+        </div>
       </nav>
       <div class="sidebar-version" id="app-version"></div>
     </aside>
     <main>
       <header>
-        <h1 id="tab-title">Grundeinstellungen</h1>
+        <h1 id="tab-title">Monitor / Test</h1>
         <div class="token-box">
           <input id="token" type="password" placeholder="Admin-Token">
           <button id="token-save" class="btn">Speichern</button>
         </div>
       </header>
 
-      <section id="tab-settings" class="tab active">
+      <section id="tab-settings" class="tab">
         <div class="card">
-          <h2>Allgemein</h2>
-          <div id="settings-form" class="form-grid"></div>
-          <button id="settings-save" class="btn primary">Einstellungen speichern</button>
+          <h2>Basiseinstellungen</h2>
+          <div id="settings-form-basic" class="form-grid"></div>
+          <button id="settings-save-basic" class="btn primary">Einstellungen speichern</button>
+        </div>
+      </section>
+
+      <section id="tab-settings-advanced" class="tab">
+        <div class="card">
+          <h2>Erweiterte Einstellungen</h2>
+          <div id="settings-form-advanced" class="form-grid"></div>
+          <button id="settings-save-advanced" class="btn primary">Einstellungen speichern</button>
           <button id="settings-restore" class="btn danger">Defaults wiederherstellen</button>
         </div>
         <div class="card">
@@ -57,16 +75,20 @@
         </div>
       </section>
 
-      <section id="tab-monitor" class="tab">
+      <section id="tab-monitor" class="tab active">
         <div class="card">
           <h2>Query simulieren</h2>
           <div class="monitor-input">
             <input id="test-text" type="text" placeholder="z. B. Wie ist der Hausstatus?">
             <button id="test-send" class="btn primary">Senden</button>
           </div>
+          <div class="monitor-options">
+            <label class="check" title="Antwort unverändert mit SSML-/XML-Tags anzeigen"><input id="test-raw" type="checkbox"> Rohdaten (raw)</label>
+            <label class="check" title="Technische Schritte der letzten Anfrage einblenden"><input id="test-trace-toggle" type="checkbox"> Trace anzeigen</label>
+          </div>
           <div id="test-result"></div>
         </div>
-        <div class="card">
+        <div class="card hidden" id="test-trace-card">
           <h2>Trace</h2>
           <ul id="test-trace" class="trace"></ul>
         </div>
@@ -111,7 +133,7 @@
           </div>
           <div class="field">
             <div class="field-head"><label>Fuzzy-Schwellwert (0–1)</label><button type="button" class="help" data-help="Wie ähnlich muss die Frage einer Trigger-Phrase sein? Höher = strenger. Leer = globaler Wert." aria-label="Hilfe zu Fuzzy-Schwellwert">?</button></div>
-            <div class="field-help hidden">0–1, höher = strenger (z. B. 0.95 = fast wörtlich). Leer lassen = globaler Schwellwert aus den Grundeinstellungen. Typisch: 0.8–0.9.</div>
+            <div class="field-help hidden">0–1, höher = strenger (z. B. 0.95 = fast wörtlich). Leer lassen = globaler Schwellwert aus den Basiseinstellungen („Ähnlichkeitserkennung“). Typisch: 0.8–0.9.</div>
             <input id="action-threshold" type="text">
           </div>
           <div class="field">
@@ -332,11 +354,14 @@
 
       <section id="tab-maintenance" class="tab">
         <div class="card">
-          <h2>Installationspakete</h2>
-          <div class="field-help">Installiere fertige Pakete aus der <a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener">Registry</a>. Klicke eine Kachel für Details, Konfiguration und Updates.</div>
+          <h2>Installationspakete und Vorlagen</h2>
+          <div class="field-help">Installiere fertige <strong>Treiber</strong> (verbinden SmartPilot mit einem System) und <strong>Vorlagen</strong> (Rezepte für Fähigkeiten) aus der <a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener">Registry</a>. Klicke eine Kachel für Details, Konfiguration und Updates. Fähigkeiten aus Vorlagen verwaltest du auf der Seite „Fähigkeiten“.</div>
           <div class="toolbar pkg-toolbar">
-            <input id="pkg-search" type="search" placeholder="Pakete durchsuchen …" aria-label="Pakete durchsuchen">
+            <input id="pkg-search" type="search" placeholder="Pakete und Vorlagen durchsuchen …" aria-label="Pakete und Vorlagen durchsuchen">
             <div class="pkg-toolbar-actions">
+              <button id="pkg-kind-all" class="chip pkg-filter-chip" type="button" data-pkg-kind="" aria-pressed="true" title="Alle Treiber und Vorlagen anzeigen">Alle</button>
+              <button id="pkg-kind-driver" class="chip pkg-filter-chip" type="button" data-pkg-kind="driver" aria-pressed="false" title="Nur Treiber anzeigen">Treiber</button>
+              <button id="pkg-kind-template" class="chip pkg-filter-chip" type="button" data-pkg-kind="template" aria-pressed="false" title="Nur Vorlagen anzeigen">Vorlagen</button>
               <button id="pkg-only-updates" class="chip pkg-filter-chip" type="button" aria-pressed="false" title="Nur Pakete mit verfügbarem Update anzeigen">Updates (0)</button>
               <button id="pkg-refresh" class="btn">Aktualisieren</button>
             </div>
@@ -377,6 +402,24 @@
           </details>
         </div>
       </section>
+
+      <section id="tab-capabilities" class="tab">
+        <div class="card">
+          <div class="toolbar">
+            <h2>Fähigkeiten</h2>
+            <button id="cap-new" class="btn primary">Neue Fähigkeit</button>
+          </div>
+          <div class="field-help">Eine Fähigkeit ist das, was SmartPilot tatsächlich tut — angelegt aus einer Vorlage der Seite „Paketmanagement“. Vorlagen-Updates ändern bestehende Fähigkeiten nicht.</div>
+          <div class="toolbar pkg-toolbar">
+            <input id="cap-search" type="search" placeholder="Fähigkeiten durchsuchen …" aria-label="Fähigkeiten durchsuchen">
+            <div class="pkg-toolbar-actions">
+              <button id="cap-refresh" class="btn">Aktualisieren</button>
+            </div>
+          </div>
+          <div id="cap-status" class="field-help"></div>
+          <div id="cap-grid" class="pkg-grid cap-grid"></div>
+        </div>
+      </section>
       <section id="tab-logs" class="tab">
         <div class="card">
           <div class="toolbar">
@@ -392,6 +435,20 @@
       </section>
     </main>
   </div>
+  <dialog id="cap-dialog" class="pkg-dialog" aria-labelledby="cap-dialog-title">
+    <div class="pkg-dialog-head">
+      <h3 id="cap-dialog-title"></h3>
+      <button id="cap-dialog-close" class="btn small" type="button">Schließen</button>
+    </div>
+    <div id="cap-dialog-body" class="pkg-dialog-body"></div>
+  </dialog>
+  <dialog id="expert-dialog" class="pkg-dialog expert-dialog" aria-labelledby="expert-dialog-title">
+    <div class="pkg-dialog-head">
+      <h3 id="expert-dialog-title"></h3>
+      <button id="expert-dialog-close" class="btn small" type="button">Schließen</button>
+    </div>
+    <div id="expert-dialog-body" class="pkg-dialog-body"></div>
+  </dialog>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -14,6 +14,7 @@ import {
   maskInstalledPackageParams,
   getInstalledPackage,
   setPackageEnabled,
+  setPackageAttention,
   packageDependents,
   parseStoredManifest,
   deriveCategory,
@@ -36,7 +37,8 @@ import {
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
-import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo } from '../core/packages.js';
+import { packageEffects } from '../db/packageEffects.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -45,10 +47,12 @@ import { config } from '../config.js';
 // Gemeinsame Projektion fuer die Admin-API (Registry-Vorschau und Offline-Import).
 function manifestView(m: PackageManifest) {
   return {
-    id: m.id, version: m.version, name: m.name, summary: m.summary,
+    id: m.id, version: m.version, name: m.name, title: m.name, kind: derivePackageKind(m),
+    summary: m.summary,
     description: m.description, requires: m.requires, setupDocs: m.setupDocs, params: m.params ?? [],
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
     minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo, guide: m.guide,
+    rules: m.rules, uses: m.uses,
   };
 }
 
@@ -66,6 +70,8 @@ interface RegistryEntry {
   name: string;
   summary: string;
   version: string;
+  /** Art aus dem Registry-Index: Treiber oder Vorlage. */
+  kind?: 'driver' | 'template';
   category?: 'driver' | 'function' | 'mixed';
   /** Mindestversion des Gateways (fuer "gesperrt: Gateway zu alt"). */
   minGatewayVersion?: string;
@@ -134,6 +140,10 @@ async function fetchManifest(id: string): Promise<PackageManifest> {
   }
   const parsed = validateManifest(raw);
   if (!parsed.ok) throw new Error(parsed.errors.join('; '));
+  const manifestKind = derivePackageKind(parsed.manifest);
+  if (entry?.kind && entry.kind !== manifestKind) {
+    throw new Error(`Registry-Eintrag ${parsed.manifest.id} ist als ${entry.kind} markiert, das Manifest ist ${manifestKind}`);
+  }
   if (entry && !entry.sha256) {
     // Alte Registry ohne Hashes: nicht blockieren, aber sichtbar machen.
     log.warn('Registry-Index ohne Manifest-Hash', { id });
@@ -221,6 +231,18 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
     if (!meetsMinVersion(GATEWAY_VERSION, manifest.minGatewayVersion)) {
       return res.status(400).json({ error: `Paket ${manifest.id} benoetigt Gateway >= ${manifest.minGatewayVersion} (installiert: ${GATEWAY_VERSION}). Bitte zuerst das Gateway aktualisieren.` });
     }
+    const kind = derivePackageKind(manifest);
+    const installedBefore = getInstalledPackage(manifest.id);
+    if (installedBefore?.kind === 'capability') {
+      return res.status(409).json({
+        error: `"${manifest.id}" ist eine Faehigkeit und wird nicht ueber die Registry-Installation aktualisiert.`,
+      });
+    }
+    if (installedBefore && installedBefore.kind !== kind) {
+      return res.status(409).json({
+        error: `"${manifest.id}" ist als ${installedBefore.kind} installiert, das Manifest ist ${kind}.`,
+      });
+    }
     // Optimistische Sperre: ein Update nur auf die bestaetigte Ausgangsversion.
     if (body.expectedVersion !== undefined && body.expectedVersion !== null) {
       const installed = getInstalledPackage(manifest.id);
@@ -252,6 +274,7 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
       }
     }
     const values = paramValues(manifest, merged);
+    const effects = packageEffects(manifest.id, { mode: 'update', candidate: { manifest, values } });
     const report = installPackage(manifest, {
       source: body.manifest ? 'import' : 'registry',
       registryUrl: body.manifest ? null : registryUrl(),
@@ -261,10 +284,13 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
       dryRun: body.dryRun,
     });
     if (!body.dryRun) {
+      if (kind === 'driver') {
+        for (const capId of effects.attentionCapabilityIds) setPackageAttention(capId, true);
+      }
       invalidateMcpCache();
       invalidateIndex();
     }
-    res.json({ report });
+    res.json({ report, effects });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }
@@ -272,7 +298,9 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
 
 packagesRoutes.post('/admin/api/packages/:id/uninstall', requireAdminAuth, (req, res) => {
   try {
-    res.json({ report: uninstallPackage(String(req.params.id)) });
+    const id = String(req.params.id ?? '');
+    const effects = getInstalledPackage(id) ? packageEffects(id, { mode: 'remove' }) : null;
+    res.json({ report: uninstallPackage(id), effects });
     invalidateMcpCache();
     invalidateIndex();
   } catch (e) {
@@ -284,7 +312,11 @@ packagesRoutes.patch('/admin/api/packages/:id/enabled', requireAdminAuth, (req, 
   const id = String(req.params.id ?? '');
   const enabled = ((req.body ?? {}) as { enabled?: unknown }).enabled;
   if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled muss boolean sein' });
+  const effects = !enabled && getInstalledPackage(id) ? packageEffects(id, { mode: 'deactivate' }) : null;
   if (!setPackageEnabled(id, enabled)) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
+  if (effects) {
+    for (const capId of effects.attentionCapabilityIds) setPackageAttention(capId, true);
+  }
   // Gesperrte Items sofort aus MCP-Cache und Index entfernen (stoppt auch
   // stdio-Clients deaktivierter Server).
   invalidateMcpCache();
@@ -292,23 +324,41 @@ packagesRoutes.patch('/admin/api/packages/:id/enabled', requireAdminAuth, (req, 
   res.json({ id, enabled });
 });
 
-// Abhaengigkeiten vor dem Deaktivieren: was wird gesperrt, was bleibt geteilt
-// aktiv, welche eigenen Vorgaenge referenzieren Funktionen/Tools des Pakets.
+// Abhaengigkeiten vor dem Deaktivieren/Entfernen: was wird gesperrt, was bleibt
+// geteilt aktiv, welche eigenen Vorgaenge referenzieren Funktionen/Tools des
+// Pakets und welche Faehigkeiten sind betroffen (mit Kategorien + was sich
+// aendert).
 packagesRoutes.get('/admin/api/packages/:id/dependents', requireAdminAuth, (req, res) => {
   const id = String(req.params.id ?? '');
   if (!getInstalledPackage(id)) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
-  res.json({ id, ...packageDependents(id) });
+  const effects = packageEffects(id, { mode: 'deactivate' });
+  res.json({
+    id,
+    ...packageDependents(id),
+    capabilities: effects.capabilities,
+    changes: effects.changes,
+    other: effects.other,
+  });
 });
 
-// Installierte Pakete inkl. Items.
+// Installierte Pakete inkl. Items. ?kind=driver|template|capability filtert
+// nach Art (z. B. installierte Vorlagen fuer die Faehigkeiten-Auswahl).
 packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => {
+  const kindFilter = typeof req.query.kind === 'string' ? req.query.kind.trim() : '';
+  if (kindFilter && kindFilter !== 'driver' && kindFilter !== 'template' && kindFilter !== 'capability') {
+    return res.status(400).json({ error: 'kind muss driver, template oder capability sein' });
+  }
   // Manifest nicht in die Liste aufnehmen (Groesse); Name/Kategorie daraus
   // ableiten, damit die UI Klartext statt technischer IDs zeigt.
-  const installed = listInstalledPackages().map((row) => {
+  const installed = listInstalledPackages()
+    .filter((row) => !kindFilter || (row.kind ?? 'driver') === kindFilter)
+    .map((row) => {
     const { manifest, ...p } = row;
     const parsed = manifest ? parseStoredManifest(manifest) : null;
     return {
       ...p,
+      kind: p.kind ?? 'driver',
+      title: p.title ?? parsed?.name ?? p.id,
       enabled: p.enabled !== 0,
       params: maskInstalledPackageParams(row),
       name: parsed?.name ?? p.id,
@@ -359,7 +409,16 @@ packagesRoutes.post('/admin/api/packages/:id/diff', requireAdminAuth, async (req
     const npmServers = (manifest.servers ?? [])
       .filter((s) => s.transport === 'stdio' && s.npmSpec)
       .map((s) => s.name);
-    res.json({ diffs: packageDiff(manifest, body.params ?? {}), restartRequired: npmServers.length > 0, npmServers });
+    const effects = packageEffects(manifest.id, {
+      mode: 'update',
+      candidate: { manifest, values: body.params ?? {} },
+    });
+    res.json({
+      diffs: packageDiff(manifest, body.params ?? {}),
+      restartRequired: npmServers.length > 0,
+      npmServers,
+      effects,
+    });
   } catch (e) {
     res.status(502).json({ error: `Diff nicht moeglich (${errMsg(e)})` });
   }
@@ -378,7 +437,11 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       manifest = await fetchManifest(id);
       manifestSource = 'registry';
     }
-    const values = existingParams(id, manifest);
+    // Faehigkeits-Snapshot traegt ${cap}; fuer die Parameter-Rueckgewinnung
+    // gegen die aufgeloesten Artefaktnamen ersetzen.
+    const valuesManifest =
+      pkg.kind === 'capability' ? substituteTemplateCap(manifest, id.startsWith('cap_') ? id.slice(4) : id) : manifest;
+    const values = existingParams(id, valuesManifest);
     // Secrets maskiert ausgeben; nicht-geheime Werte im Klartext.
     const safeValues: Record<string, string> = {};
     for (const p of manifest.params ?? []) {
@@ -386,12 +449,32 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       safeValues[p.key] = isSecretParam(p) ? (v ? '(gesetzt)' : '') : (v ?? '');
     }
     const danger = manifestDangerous(manifest);
+    // Vorlagenversion fuer die Experten-Sicht: bei Faehigkeiten die installierte
+    // Vorlage, bei Vorlagen die eigene Version.
+    let templateVersion: string | null = null;
+    if (pkg.kind === 'capability' && pkg.template_id) {
+      templateVersion = getInstalledPackage(pkg.template_id)?.version ?? null;
+    } else if (pkg.kind === 'template') {
+      templateVersion = pkg.version;
+    }
+    // Regeln des gespeicherten Manifests (bei Vorlagen die erlaubten Vorgaben,
+    // bei Faehigkeiten der Rahmen, in dem die Regeln geaendert werden duerfen).
+    const manifestRulesRes = normalizeRules(manifest.rules);
     res.json({
       id,
       version: pkg.version,
       source: pkg.source,
+      kind: pkg.kind,
+      template_id: pkg.template_id,
+      templateVersion,
+      title: pkg.title ?? manifest.name ?? id,
+      rules: pkg.rules,
+      manifestRules: manifestRulesRes.ok ? manifestRulesRes.rules : null,
+      attention: pkg.attention,
       enabled: pkg.enabled !== 0,
       manifestSource,
+      // Manifest-JSON fuer die Experten-Sicht (read-only, Secrets maskiert).
+      manifest: maskManifestSecrets(manifest),
       params: manifest.params ?? [],
       values: safeValues,
       guide: manifest.guide,
@@ -409,9 +492,15 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
     const id = String(req.params.id ?? '');
     const pkg = getInstalledPackage(id);
     if (!pkg) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
+    if (pkg.kind === 'capability') {
+      return res.status(409).json({ error: `"${id}" ist eine Faehigkeit und wird nicht ueber die Paket-Konfiguration bearbeitet.` });
+    }
     let manifest = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
     if (!manifest) manifest = await fetchManifest(id);
     if (manifest.id !== id) throw new Error(`Manifest-id "${manifest.id}" passt nicht zu "${id}"`);
+    if (derivePackageKind(manifest) !== pkg.kind) {
+      throw new Error(`Art des Manifests passt nicht zur Installation (${pkg.kind})`);
+    }
     const body = req.body as { params?: Record<string, string>; dangerousAck?: boolean };
     const provided = body.params ?? {};
     const current = existingParams(id, manifest);
@@ -571,9 +660,35 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
     for (const p of (backup.packages as Record<string, unknown>[] | undefined) ?? []) {
       if (!p.id) continue;
       const pkgEnabled = p.enabled === false || p.enabled === 0 || p.enabled === '0' ? 0 : 1;
+      const pkgKind =
+        p.kind === 'template' || p.kind === 'capability' ? (p.kind as string) : 'driver';
+      const pkgTemplateId = typeof p.template_id === 'string' ? p.template_id : null;
+      const pkgTitle = typeof p.title === 'string' ? p.title : null;
+      const pkgRules =
+        typeof p.rules === 'string'
+          ? p.rules
+          : p.rules && typeof p.rules === 'object'
+            ? JSON.stringify(p.rules)
+            : null;
+      const pkgAttention = p.attention === true || p.attention === 1 || p.attention === '1' ? 1 : 0;
       db.prepare(
-        'INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, enabled, installed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(p.id as string, (p.version as string) ?? '', (p.source as string) ?? 'registry', (p.registry_url as string | null) ?? null, (p.params as string | null) ?? null, (p.manifest as string | null) ?? null, (p.manifest_hash as string | null) ?? null, pkgEnabled, (p.installed_at as string) ?? new Date().toISOString());
+        'INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, enabled, installed_at, kind, template_id, title, rules, attention) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        p.id as string,
+        (p.version as string) ?? '',
+        (p.source as string) ?? 'registry',
+        (p.registry_url as string | null) ?? null,
+        (p.params as string | null) ?? null,
+        (p.manifest as string | null) ?? null,
+        (p.manifest_hash as string | null) ?? null,
+        pkgEnabled,
+        (p.installed_at as string) ?? new Date().toISOString(),
+        pkgKind,
+        pkgTemplateId,
+        pkgTitle,
+        pkgRules,
+        pkgAttention
+      );
     }
     for (const i of (backup.package_items as Record<string, unknown>[] | undefined) ?? []) {
       if (!i.package_id || !i.kind || !i.name) continue;

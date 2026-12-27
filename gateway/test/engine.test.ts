@@ -349,17 +349,89 @@ test('llm-Action ohne Tools: System-Prompt + Agent-Antwort', async () => {
   assert.match(r.response.speech, /Antwort als/);
 });
 
-test('session_followup keyword: Treffer haelt Session offen, ohne Treffer schliesst', async () => {
-  setSetting('session_followup', 'keyword');
+test('session_followup yes: Nachfrage ist unabhaengig von keep_open und Keywords offen', async () => {
+  setSetting('session_followup', 'yes');
   setSetting('session_keywords', 'temperatur');
   try {
-    llmScript = [content('warm, 21 Grad.')];
-    const r1 = await q('wie ist die temperatur im wohnzimmer', 'kw1');
+    llmScript = [content('Kurz.'), content('{"speech":"Mit Signal.","keep_open":true}')];
+    const r1 = await q('beliebige frage eins', 'fu-yes-1');
     assert.equal(r1.response.followUp, true);
-    assert.ok(r1.response.followupPrompt);
-    llmScript = [content('Alles zu.')];
-    const r2 = await q('was ist heute fuer ein tag', 'kw2');
-    assert.ok(!r2.response.followUp, 'kein Followup ohne Keyword-Treffer');
+    assert.equal(r1.response.followupPrompt, 'Was kann ich noch für Sie tun?');
+    const r2 = await q('was ist heute fuer ein tag', 'fu-yes-2');
+    assert.equal(r2.response.followUp, true);
+  } finally {
+    deleteSetting('session_followup');
+    deleteSetting('session_keywords');
+  }
+});
+
+test('session_followup no: keine automatische Nachfrage trotz keep_open und Keyword-Treffer', async () => {
+  setSetting('session_followup', 'no');
+  setSetting('session_keywords', 'temperatur');
+  try {
+    llmScript = [
+      content('{"speech":"Signal ignoriert.","keep_open":true}'),
+      content('Kein Signal, Keyword ignoriert.'),
+    ];
+    const r1 = await q('wie ist die temperatur im wohnzimmer', 'fu-no-1');
+    assert.ok(!r1.response.followUp, 'keep_open und Keyword loesen im Modus no nicht aus');
+    const r2 = await q('noch eine frage', 'fu-no-2');
+    assert.ok(!r2.response.followUp);
+  } finally {
+    deleteSetting('session_followup');
+    deleteSetting('session_keywords');
+  }
+});
+
+test('session_followup llm: keep_open oder Keyword-Treffer haelt Session offen, sonst zu', async () => {
+  setSetting('session_followup', 'llm');
+  setSetting('session_keywords', 'temperatur');
+  try {
+    llmScript = [
+      content('{"speech":"Offen per Signal.","keep_open":true}'),
+      content('Offen per Keyword.'),
+      content('Geschlossen.'),
+    ];
+    const r1 = await q('irgendeine frage ohne stichwort', 'fu-llm-1');
+    assert.equal(r1.response.followUp, true, 'keep_open haelt offen');
+    const r2 = await q('wie ist die temperatur im wohnzimmer', 'fu-llm-2');
+    assert.equal(r2.response.followUp, true, 'Keyword-Fallback haelt offen');
+    const r3 = await q('was ist heute fuer ein tag', 'fu-llm-3');
+    assert.ok(!r3.response.followUp, 'ohne Signal und Keyword bleibt Session zu');
+  } finally {
+    deleteSetting('session_followup');
+    deleteSetting('session_keywords');
+  }
+});
+
+test('session_followup Altdaten: 0->no, beides->llm, keyword->yes', async () => {
+  setSetting('session_keywords', 'temperatur');
+  try {
+    setSetting('session_followup', '0');
+    llmCalls = 0;
+    llmScript = [content('{"speech":"Alt 0.","keep_open":true}')];
+    const r0 = await q('beliebige frage alt null', 'fu-legacy-0');
+    assert.ok(!r0.response.followUp, '0 bildet auf no ab');
+
+    setSetting('session_followup', 'beides');
+    llmCalls = 0;
+    llmScript = [
+      content('{"speech":"Alt beides.","keep_open":true}'),
+      content('Alt beides per Keyword.'),
+      content('Alt beides ohne Treffer.'),
+    ];
+    const b1 = await q('irgendeine frage ohne stichwort', 'fu-legacy-b1');
+    assert.equal(b1.response.followUp, true, 'beides nutzt keep_open');
+    const b2 = await q('wie ist die temperatur im wohnzimmer', 'fu-legacy-b2');
+    assert.equal(b2.response.followUp, true, 'beides nutzt Keyword-Fallback');
+    const b3 = await q('was ist heute fuer ein tag', 'fu-legacy-b3');
+    assert.ok(!b3.response.followUp);
+
+    setSetting('session_followup', 'keyword');
+    llmCalls = 0;
+    llmScript = [content('Alt keyword ohne Treffer.')];
+    const k1 = await q('was ist heute fuer ein tag', 'fu-legacy-k1');
+    assert.equal(k1.response.followUp, true, 'keyword bildet auf yes ab');
   } finally {
     deleteSetting('session_followup');
     deleteSetting('session_keywords');
@@ -374,6 +446,23 @@ test('session_followup llm: keep_open im JSON haelt Session offen', async () => 
     assert.equal(r.response.followUp, true);
   } finally {
     deleteSetting('session_followup');
+  }
+});
+
+test('Chat-Session bleibt in jedem Nachfrage-Modus offen', async () => {
+  for (const [idx, mode] of ['yes', 'no', 'llm'].entries()) {
+    const sid = `fu-chat-${idx}`;
+    setSetting('session_followup', mode);
+    try {
+      await q('chat-modus an', sid);
+      llmCalls = 0;
+      llmScript = [content('Antwort im Chat.')];
+      const r = await q('beliebige frage jetzt', sid);
+      assert.equal(r.response.followUp, true, `Chat-Session ignoriert Modus ${mode}`);
+      assert.equal(r.response.followupPrompt, 'Was möchtest du noch wissen?');
+    } finally {
+      deleteSetting('session_followup');
+    }
   }
 });
 
@@ -596,7 +685,7 @@ test('Issue #4: bestaetigte Aktion folgt der session_followup-Regel', async () =
     side_effect: 'write',
     confirm: 1,
   });
-  setSetting('session_followup', 'keyword');
+  setSetting('session_followup', 'yes');
   setSetting('session_keywords', 'ja');
   try {
     const r1 = await q('schalter-followup-test', 'conf-follow');
