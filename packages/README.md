@@ -61,6 +61,59 @@ Vorlagen behalten die bestehende Gefahrenprüfung (`shell()`, stdio,
 Grundlage späterer Fähigkeiten sind. Ein Update einer Vorlage legt weiterhin
 keine Artefakte an und berührt keine bestehenden Fähigkeiten.
 
+### Fähigkeiten aus Vorlagen
+
+Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template`):
+
+1. **Vorschau** (`POST /admin/api/capabilities/preview`) berechnet Titel, Slug,
+   technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, Artefakte
+   und Namensprüfung — ohne zu schreiben.
+2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
+   params, rules?, confirmSimilar? }` legt die Paket-Zeile (`kind=capability`,
+   `id=cap_<slug>`, `template_id`, `title`, `rules`) sowie die Artefakte über
+   den bestehenden Install-Mechanismus an; Eigentümer ist die Fähigkeit.
+3. **Bearbeiten** (`PATCH /admin/api/capabilities/:id`) ändert Parameter,
+   Titel (Slug/ID bleiben unverändert) und Regeln. Es wird immer der beim
+   Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates werden nie
+   automatisch übernommen; lokal geänderte Items bleiben erhalten und stehen
+   als `kept` im Bericht.
+4. **Löschen** (`DELETE /admin/api/capabilities/:id`) nutzt die bestehende
+   Uninstall-Mechanik (lokal geänderte Items bleiben und werden gemeldet).
+5. **Deaktivieren** läuft über `PATCH /admin/api/packages/:id/enabled`
+   (`{ enabled: false }`); die bestehende Paket-Sperre greift für
+   Fähigkeits-IDs. `GET /admin/api/capabilities` listet Fähigkeiten inkl.
+   Regeln, Zustand und Vorlagenstand; installierte Vorlagen liefert
+   `GET /admin/api/packages?kind=template`.
+
+Der **Slug** wird aus dem Titel gebildet: Umlaute ausgeschrieben (`ä`→`ae`,
+`ö`→`oe`, `ü`→`ue`, `ß`→`ss`), Akzente entfernt, ASCII-Kleinbuchstaben,
+alles außer `[a-z0-9]` wird zu `_` (mehrfache Trennzeichen zusammengefasst,
+Rand-Trenner entfernt). Er ist stabil: Umbenennen ändert weder ID noch
+technische Namen. Kollisionen von ID, technischen Namen oder Auslösesätzen
+werden mit HTTP 409 abgelehnt, ohne fremde Zeilen zu überschreiben oder zu
+teilen.
+
+**Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes, der
+Nutzer darf nur einschränken. `write`, `ssml`, `askWhenUnsure`, `index`,
+`internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
+umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
+`confirm` ist eine Schutzregel: aktivieren darf man sie immer, abschalten nur,
+wenn die Vorlage es nicht verlangt. Fehlende Angaben erben den
+Vorlagen-Default; unbekannte Felder oder falsche Typen ergeben HTTP 400.
+Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft, nicht gegen
+einen späteren Vorlagenstand.
+
+**Namens- und Ähnlichkeitsprüfung:** Verglichen werden Fähigkeits-Titel
+(gegen andere Fähigkeiten und Vorgänge), Vorgangsnamen, Funktionsnamen und
+Auslöse-Sätze (Trigger) mit der bestehenden Router-Normalisierung und
+Bigramm-Ähnlichkeit (`normalize`/`similarity`, Schwelle 0,85). Exakt gleiche
+Namen nach Normalisierung (Groß/Klein, Leerraum, Satzzeichen) werden
+abgelehnt; sehr ähnliche Namen liefern eine Warnung mit Liste und die Anlage
+braucht `confirmSimilar: true`. Klar unterscheidbare Namen mit gleichem
+Anfang (z. B. „Wetter Berlin“ und „Wetter Hamburg“) laufen ohne Warnung
+durch. Innerhalb desselben Vorgangs dürfen ähnliche Auslöse-Sätze stehen;
+beim Bearbeiten wird die eigene Fähigkeit nicht mit sich selbst verglichen.
+
 ## Der Gedanke dahinter
 
 Eine Funktion von Hand anzulegen ist schwer zu erklären. Ein fertiges,

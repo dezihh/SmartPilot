@@ -165,7 +165,46 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
   Deaktiviert oder aktiviert ein installiertes Paket; 404 bei unbekannter ID,
   400 bei ungültigem Body. Gesperrte Artefakte werden sofort aus MCP-Cache und
   Index entfernt. `GET /admin/api/packages` und `GET …/:id/config` liefern das
-  Flag als `enabled` mit.
+  Flag als `enabled` mit. Funktioniert auch für Fähigkeits-IDs
+  (`cap_<slug>`).
+- `GET /admin/api/packages?kind=driver|template|capability` — filtert die
+  installierte Liste nach Art (z. B. `?kind=template` für die
+  Vorlagen-Auswahl). Ungültige Werte ergeben 400.
+
+### Fähigkeiten (Admin-API)
+
+- `POST /admin/api/capabilities/preview` — Body `{ templateId, title, params?,
+  rules? }`. Prüft installierte Vorlage (`kind=template`), Titel, Slug und
+  `cap_<slug>`-ID, substituiert `${cap}` und Parameter, validiert das Manifest,
+  Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`, `rules`,
+  `functions`, `actions`, `httpConnections`, `indexes`, `allowTools`, `items`,
+  `exact`, `similar`, `confirmRequired`, `dangerous`/`dangerousItems`. Schreibt
+  nichts.
+- `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
+  (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
+  `title`, `rules`, Items über den Install-Mechanismus). Body zusätzlich
+  `confirmSimilar: true` für sehr ähnliche Namen. HTTP 400 bei ungültigen
+  Eingaben/Regeln, HTTP 409 bei ID-/Namens-/Trigger-Kollision oder
+  unbestätigter Ähnlichkeit; Kollisionen überschreiben oder teilen keine
+  fremden Zeilen.
+- `GET /admin/api/capabilities` — Fähigkeiten mit `id`, `title`,
+  `template_id`, `kind`, `enabled`, `attention`, `rules`, `version`, `params`
+  (maskiert), `items` und Vorlagenzustand (`template_installed`,
+  `template_version`, `template_update_available`).
+- `PATCH /admin/api/capabilities/:id` — Body `{ title?, params?, rules?,
+  confirmSimilar?, decisions?, dangerousAck?, expectedManifestHash? }`. Ändert
+  Parameter (configOnly-Manifest-Hash-Mechanik, optional optimistic per
+  `expectedManifestHash` → 409), Titel (Slug/ID/technische Namen bleiben) und
+  Regeln. Verwendet immer den gespeicherten Snapshot, nie die aktuelle
+  Vorlage; Antwort enthält `report` (`kept`/`updated`/…), `manifestHash`,
+  `restartRequired`/`restartHint`.
+- `DELETE /admin/api/capabilities/:id` — nur `kind=capability` (sonst 409);
+  nutzt die Uninstall-Mechanik, lokal geänderte Items bleiben als `kept`.
+- Regeln: Vorlage liefert Vorgaben/Erlaubtes. `write`, `ssml`,
+  `askWhenUnsure`, `index`, `internet`, `shell` nur von `true` auf `false`;
+  `modes` nur nicht-leere Teilmenge der Vorlagen-Modi; `confirm` darf nur
+  aktiviert oder (wenn Vorlage `true`) nicht deaktiviert werden; fehlende
+  Felder = Vorlagen-Default; ungültige Eingaben → 400.
 
 ## Vorgangsfelder
 

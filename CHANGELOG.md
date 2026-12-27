@@ -12,6 +12,28 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Fähigkeiten aus Vorlagen (Backend):** Admin-API zum Vorschauen
+  (`POST /admin/api/capabilities/preview`), Anlegen
+  (`POST /admin/api/capabilities`), Bearbeiten/Umbenennen
+  (`PATCH /admin/api/capabilities/:id`), Löschen
+  (`DELETE /admin/api/capabilities/:id`) und Auflisten
+  (`GET /admin/api/capabilities`) von Fähigkeiten aus installierten Vorlagen.
+  Fähigkeiten speichern einen Snapshot der Vorlage mit `${cap}`-Slug,
+  Params und Regeln; Vorlagen-Updates werden nie automatisch übernommen.
+  Bearbeiten ändert Parameter über die configOnly-Mechanik, Titel ohne
+  Slug/ID-Wechsel und Regeln nur innerhalb der Vorlagen-Vorgaben;
+  lokal geänderte Items bleiben erhalten und werden als `kept` gemeldet.
+- **Namens- und Ähnlichkeitsprüfung:** Exakt gleiche Namen (normalisiert nach
+  Groß/Klein, Leerraum, Satzzeichen) für Titel, Vorgangs-/Funktionsnamen und
+  Auslöser werden mit 409 abgelehnt; sehr ähnliche Namen (Router-Ähnlichkeit
+  ab 0,85) liefern eine Warnung mit `similar`-Liste und verlangen
+  `confirmSimilar`. Innerhalb desselben Vorgangs sind ähnliche Trigger erlaubt;
+  beim Anlegen werden fremde Zeilen weder überschrieben noch geteilt.
+- **Paketlisten-Filter:** `GET /admin/api/packages?kind=driver|template|capability`
+  filtert die installierten Einträge nach Art.
+
 ## [0.8.0] – 2026-12-27
 
 ### Hinzugefügt
