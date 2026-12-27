@@ -1,12 +1,12 @@
 # Portainer
 
-Liest Container, Stacks, Images und den Systemstatus direkt aus Portainer —
-ohne MCP-Sidecar. Das Paket legt die benannte HTTP-Verbindung `${cap}_api` an;
-alle Funktionen sind lesend.
+Rezept für das Lesen von Containern, Stacks, Images und Systemstatus direkt
+aus Portainer — ohne MCP-Sidecar. Beim Anlegen einer Fähigkeit entsteht die
+benannte HTTP-Verbindung `${cap}_api`; alle Funktionen sind lesend.
 
-## Parameter
+## Fragen beim Anlegen einer Fähigkeit
 
-| Parameter | Bedeutung |
+| Frage | Bedeutung |
 |---|---|
 | `base_url` | Portainer-URL ohne `/api`, z. B. `http://192.168.10.3:9000` |
 | `api_key` | API-Key aus Portainer (My account → Access tokens) |
@@ -18,8 +18,8 @@ alle Funktionen sind lesend.
 - `allowPrivate` ist gesetzt, weil Portainer typischerweise im LAN läuft. Die
   Verbindung darf nur die konfigurierte Base-URL erreichen; Pfade können den
   Host nicht verlassen.
-- Bei einer Rotation den Key in Portainer erneuern und das Paket mit dem neuen
-  Parameter erneut installieren.
+- Bei einer Rotation den Key in Portainer erneuern und die Fähigkeit mit dem
+  neuen Parameter bearbeiten oder neu anlegen.
 
 ## Funktionen
 
@@ -32,8 +32,8 @@ alle Funktionen sind lesend.
 | `${cap}_images` | Docker-Images |
 | `${cap}_container_inspect` | Details zu einem Container (`id`) |
 
-## Nach der Installation
+## Nach dem Anlegen der Fähigkeit
 
 1. `${cap}_endpoints` ausführen und die passende `endpoint_id` prüfen.
 2. `${cap}_containers` oder `${cap}_stacks` abfragen.
-3. Bei Bedarf die Parameter im Paket-Editor anpassen und neu installieren.
+3. Bei Bedarf die Parameter in der Fähigkeit bearbeiten.

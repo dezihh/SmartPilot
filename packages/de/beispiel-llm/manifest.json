@@ -1,9 +1,9 @@
 {
   "id": "beispiel-llm",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Beispiel: LLM-Vorgang",
   "summary": "Beispiel-Rezept: ein reiner LLM-Vorgang (Allgemeinwissen, ohne Werkzeuge).",
-  "description": "Legt einen LLM-Vorgang ohne Funktion und ohne Werkzeuge an, der Alltagsfragen knapp aus dem Allgemeinwissen beantwortet. Zeigt das Muster 'eigener System-Prompt statt Datenabruf' und dass ein Paket auch nur Vorgaenge mitbringen kann.",
+  "description": "Beispiel-Rezept für einen LLM-Vorgang ohne Funktion und ohne Werkzeuge, der Alltagsfragen knapp aus dem Allgemeinwissen beantwortet. Zeigt das Muster 'eigener System-Prompt statt Datenabruf' und dass eine Vorlage auch nur Vorgaenge mitbringen kann.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -27,8 +27,8 @@
       "enabled": true
     }
   ],
-  "setupDocs": "Keine Gegenseite - reiner LLM-Vorgang. Trigger z. B. 'erklaer mir warum ist der himmel blau'. Den System-Prompt im Vorgaenge-Editor anpassen.",
-  "changelog": "1.0.0: Erste Fassung (LLM-Vorgang erklaeren ohne Werkzeuge).",
+  "setupDocs": "Keine Gegenseite - reiner LLM-Vorgang; beim Anlegen einer Faehigkeit entsteht der Vorgang. Trigger z. B. 'erklaer mir warum ist der himmel blau'. Den System-Prompt im Vorgaenge-Editor anpassen.",
+  "changelog": "1.0.1: Texte auf Rezept-Charakter umgestellt. 1.0.0: Erste Fassung (LLM-Vorgang erklaeren ohne Werkzeuge).",
   "rules": {
     "write": false,
     "confirm": true,

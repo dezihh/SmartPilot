@@ -9,9 +9,10 @@ Vorgangs-Klasse abdeckt — und dass ein Paket auch nur Vorgänge mitbringen kan
 - Vorgang `${cap}` (Modus `llm`, ohne Werkzeuge): beantwortet
   Alltagsfragen knapp aus dem Allgemeinwissen.
 
-## Nach der Installation
+## Nach dem Anlegen der Fähigkeit
 
-Das Paket legt nur den Vorgang `${cap}` an (keine Funktion, keine Tools).
+Beim Anlegen einer Fähigkeit entsteht nur der Vorgang `${cap}` (keine Funktion,
+keine Tools).
 
 1. Testen: „erklär mir, warum ist der himmel blau".
 2. Anpassen: Tab **Vorgänge** → `${cap}` → System-Prompt ändern.
