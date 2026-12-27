@@ -28,7 +28,7 @@
   ],
   "functions": [
     {
-      "name": "vm_host_status",
+      "name": "vm_host_status_${cap}",
       "description": "CPU-, RAM-, Root-Disk-Auslastung und Uptime eines Hosts aus VictoriaMetrics/Telegraf. Quelle: [VictoriaMetrics].",
       "template": "{%- set cpu = http('${metrics_url}/api/v1/query?query=cpu_usage_user%7Bcpu%3D%22cpu-total%22%2Chost%3D%22${host}%22%7D') -%}\n{%- set ram = http('${metrics_url}/api/v1/query?query=mem_used_percent%7Bhost%3D%22${host}%22%7D') -%}\n{%- set disk = http('${metrics_url}/api/v1/query?query=disk_used_percent%7Bhost%3D%22${host}%22%2Cpath%3D%22%2F%22%7D') -%}\n{%- set up = http('${metrics_url}/api/v1/query?query=system_uptime%7Bhost%3D%22${host}%22%7D') -%}\n{%- set cv = 0 -%}{%- if cpu.data.result | length -%}{%- set cv = cpu.data.result[0].value[1] | float -%}{%- endif -%}\n{%- set rv = 0 -%}{%- if ram.data.result | length -%}{%- set rv = ram.data.result[0].value[1] | float -%}{%- endif -%}\n{%- set dv = 0 -%}{%- if disk.data.result | length -%}{%- set dv = disk.data.result[0].value[1] | float -%}{%- endif -%}\n{%- set uv = 0 -%}{%- if up.data.result | length -%}{%- set uv = up.data.result[0].value[1] | float -%}{%- endif -%}\n[VictoriaMetrics] ${host}: CPU {{ cv | round(1) | replace('.', ',') }} %, RAM {{ rv | round(1) | replace('.', ',') }} %, Disk / {{ dv | round(0) }} %, Uptime {{ (uv / 86400) | round(1) | replace('.', ',') }} Tage",
       "parameters": {
@@ -36,14 +36,27 @@
         "properties": {}
       },
       "budget": 1,
-      "inventory_prompt": "Server-Metriken (CPU, RAM, Disk /, Uptime) aus VictoriaMetrics/Telegraf: fn_vm_host_status. Quelle [VictoriaMetrics] nennen; nicht mit Home Assistant oder MQTT verwechseln.",
+      "inventory_prompt": "Server-Metriken (CPU, RAM, Disk /, Uptime) aus VictoriaMetrics/Telegraf: fn_vm_host_status_${cap}. Quelle [VictoriaMetrics] nennen; nicht mit Home Assistant oder MQTT verwechseln.",
       "sideEffect": "read"
     }
   ],
   "allowTools": [
-    "fn_vm_host_status"
+    "fn_vm_host_status_${cap}"
   ],
   "setupDocs": "Parameter metrics_url (ohne /api/v1/query) und host eintragen; die Standardwerte sind Beispiele und müssen angepasst werden. Prüfen mit \"Wie geht es dem Server?\" oder \"Wie voll ist die Platte?\". Die PromQL-Abfragen sind URL-kodiert; das ist Absicht, damit der statische http()-Pfad für private LAN-URLs greift. Für Prometheus/node_exporter die Metriknamen im Template anpassen.",
   "changelog": "1.0.0: Erste Fassung (Funktion vm_host_status, VictoriaMetrics/Telegraf, Quellen-Label [VictoriaMetrics], Parameter metrics_url und host).",
-  "guide": "Leitlinien für die spätere KI:\n- Host-Statusfragen (CPU, RAM, Disk, Uptime) mit vm_host_status beantworten; Quelle [VictoriaMetrics] nennen.\n- Standardannahme: der konfigurierte Hostname; bei einem anderen Hostnamen kurz nachfragen.\n- Auslastungen in Prozent und Uptime in Tagen nennen; keine Schwellenwerte oder Alarme erfinden.\n- Nicht mit Home Assistant, MQTT oder anderen Quellen verwechseln; bei fehlenden Metriken ehrlich melden, dass keine Werte vorliegen."
+  "guide": "Leitlinien für die spätere KI:\n- Host-Statusfragen (CPU, RAM, Disk, Uptime) mit vm_host_status beantworten; Quelle [VictoriaMetrics] nennen.\n- Standardannahme: der konfigurierte Hostname; bei einem anderen Hostnamen kurz nachfragen.\n- Auslastungen in Prozent und Uptime in Tagen nennen; keine Schwellenwerte oder Alarme erfinden.\n- Nicht mit Home Assistant, MQTT oder anderen Quellen verwechseln; bei fehlenden Metriken ehrlich melden, dass keine Werte vorliegen.",
+  "rules": {
+    "write": false,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": false,
+    "internet": true,
+    "shell": false,
+    "modes": [
+      "deterministic",
+      "hybrid"
+    ]
+  }
 }

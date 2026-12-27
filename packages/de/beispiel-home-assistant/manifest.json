@@ -13,7 +13,7 @@
   "params": [],
   "functions": [
     {
-      "name": "hausstatus",
+      "name": "hausstatus_${cap}",
       "description": "Generischer Hausstatus: Sonnenstand (sun.sun) und Anwesenheit (zone.home). Keine Argumente.",
       "template": "{%- set gr = 'Guten Morgen' if (now.hour >= 5 and now.hour < 11) else ('Guten Abend' if now.hour >= 17 else 'Hallo') -%}\n{%- set sun = index.state('sun.sun') -%}\n{%- set n_raw = index.state('zone.home') -%}\n{{ gr }}. Die Sonne ist {{ 'über' if sun == 'above_horizon' else 'unter' }} dem Horizont.{% if n_raw in ['unknown','unavailable',''] %} Die Anwesenheit ist unbekannt.{% else %}{% set n = n_raw | int %}{% if n == 0 %} Niemand ist zuhause.{% elif n == 1 %} Eine Person ist zuhause.{% else %} {{ n }} Personen sind zuhause.{% endif %}{% endif %}",
       "parameters": {
@@ -27,21 +27,34 @@
   ],
   "actions": [
     {
-      "name": "hausstatus",
+      "name": "hausstatus_${cap}",
       "mode": "deterministic",
       "trigger_phrases": [
         "hausstatus",
         "wie ist der hausstatus"
       ],
       "fuzzy_threshold": 0.8,
-      "function_ref": "hausstatus",
+      "function_ref": "hausstatus_${cap}",
       "tools": [],
       "enabled": true
     }
   ],
   "allowTools": [
-    "fn_hausstatus"
+    "fn_hausstatus_${cap}"
   ],
-  "setupDocs": "Keine Gegenseite - nutzt zwei Entities, die es in jeder Home-Assistant-Installation gibt: sun.sun (above_horizon/below_horizon) und zone.home (Anzahl Personen). Voraussetzung: das Paket 'home-assistant' ist installiert (Entity-Index). Legt Funktion fn_hausstatus und den Vorgang 'hausstatus' an; im Funktionen-Editor anpassbar (z. B. weitere Entities ergaenzen).",
-  "changelog": "1.0.0: Erste Fassung (Beispiel-Funktion hausstatus + Vorgang aus sun.sun + zone.home)."
+  "setupDocs": "Keine Gegenseite - nutzt zwei Entities, die es in jeder Home-Assistant-Installation gibt: sun.sun (above_horizon/below_horizon) und zone.home (Anzahl Personen). Voraussetzung: das Paket 'home-assistant' ist installiert (Entity-Index). Legt Funktion fn_hausstatus_${cap} und den Vorgang 'hausstatus' an; im Funktionen-Editor anpassbar (z. B. weitere Entities ergaenzen).",
+  "changelog": "1.0.0: Erste Fassung (Beispiel-Funktion hausstatus + Vorgang aus sun.sun + zone.home).",
+  "rules": {
+    "write": false,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": true,
+    "internet": false,
+    "shell": false,
+    "modes": [
+      "deterministic",
+      "hybrid"
+    ]
+  }
 }

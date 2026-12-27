@@ -13,7 +13,7 @@
   "params": [],
   "functions": [
     {
-      "name": "meine_ip",
+      "name": "meine_ip_${cap}",
       "description": "Öffentliche IP-Adresse über ifconfig.me (all.json). Keine Argumente.",
       "template": "{%- set d = http('https://ifconfig.me/all.json') -%}\n{%- set ip = d.ip_addr if d and d.ip_addr else '' -%}\n{%- if ip -%}Deine öffentliche IP-Adresse ist {{ ip }}.{%- else -%}Die öffentliche IP-Adresse konnte ich gerade nicht ermitteln.{%- endif -%}",
       "parameters": {
@@ -21,11 +21,11 @@
         "properties": {}
       },
       "budget": 1,
-      "inventory_prompt": "Öffentliche IP abfragen: fn_meine_ip (fertige Antwort).",
+      "inventory_prompt": "Öffentliche IP abfragen: fn_meine_ip_${cap} (fertige Antwort).",
       "sideEffect": "read"
     },
     {
-      "name": "luftqualitaet",
+      "name": "luftqualitaet_${cap}",
       "description": "Luftqualität: europäischer AQI und PM2,5 (Open-Meteo Air Quality). Koordinaten im Template anpassen.",
       "template": "{%- set d = http('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=53.5511&longitude=9.9937&current=european_aqi,pm2_5') -%}\n{%- if d and d.current and d.current.european_aqi is defined -%}Luftqualitaet (europaeischer AQI): {{ d.current.european_aqi }}; PM2,5: {{ d.current.pm2_5 }} µg/m³.{%- else -%}Die Luftqualitaet konnte ich gerade nicht ermitteln.{%- endif -%}",
       "parameters": {
@@ -39,19 +39,19 @@
   ],
   "actions": [
     {
-      "name": "meine_ip",
+      "name": "meine_ip_${cap}",
       "mode": "deterministic",
       "trigger_phrases": [
         "meine ip",
         "wie ist meine ip",
         "öffentliche ip"
       ],
-      "function_ref": "meine_ip",
+      "function_ref": "meine_ip_${cap}",
       "tools": [],
       "enabled": true
     },
     {
-      "name": "luftqualitaet",
+      "name": "luftqualitaet_${cap}",
       "mode": "hybrid",
       "trigger_phrases": [
         "luftqualitaet",
@@ -59,15 +59,28 @@
         "wie ist die luft"
       ],
       "fuzzy_threshold": 0.82,
-      "function_ref": "luftqualitaet",
+      "function_ref": "luftqualitaet_${cap}",
       "tools": [],
       "enabled": true
     }
   ],
   "allowTools": [
-    "fn_meine_ip",
-    "fn_luftqualitaet"
+    "fn_meine_ip_${cap}",
+    "fn_luftqualitaet_${cap}"
   ],
-  "setupDocs": "Keine Gegenseite - beide Dienste sind oeffentlich und ohne Key. Der Gateway-Container braucht Internetzugang. Legt die Funktionen fn_meine_ip und fn_luftqualitaet sowie die Vorgaenge 'meine_ip' (deterministisch) und 'luftqualitaet' (hybrid, LLM ordnet ein) an; Koordinaten fuer die Luftqualitaet im Funktionen-Editor anpassen.",
-  "changelog": "1.0.1: Anzeigename praezisiert (Abruf mit dynamischen URLs), damit die Abgrenzung zur benannten Verbindung klar ist.\n1.0.0: Erste Fassung (Beispiel-Funktionen meine_ip [deterministisch] und luftqualitaet [hybrid])."
+  "setupDocs": "Keine Gegenseite - beide Dienste sind oeffentlich und ohne Key. Der Gateway-Container braucht Internetzugang. Legt die Funktionen fn_meine_ip_${cap} und fn_luftqualitaet_${cap} sowie die Vorgaenge 'meine_ip' (deterministisch) und 'luftqualitaet' (hybrid, LLM ordnet ein) an; Koordinaten fuer die Luftqualitaet im Funktionen-Editor anpassen.",
+  "changelog": "1.0.1: Anzeigename praezisiert (Abruf mit dynamischen URLs), damit die Abgrenzung zur benannten Verbindung klar ist.\n1.0.0: Erste Fassung (Beispiel-Funktionen meine_ip [deterministisch] und luftqualitaet [hybrid]).",
+  "rules": {
+    "write": false,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": false,
+    "internet": true,
+    "shell": false,
+    "modes": [
+      "deterministic",
+      "hybrid"
+    ]
+  }
 }

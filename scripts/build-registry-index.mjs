@@ -26,6 +26,12 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
+// Art aus dem Manifest (gleich wie gateway/src/core/packages.ts):
+// Treiber haben MCP-Server, alles ohne Server ist eine Vorlage.
+function deriveKind(m) {
+  return (m.servers?.length ?? 0) > 0 ? 'driver' : 'template';
+}
+
 // Gleiche Ableitung wie gateway/src/core/packages.ts (deriveCategory):
 // Treiber = nur MCP-Server, Funktion = nur Funktionen/Vorgaenge, sonst gemischt.
 function deriveCategory(m) {
@@ -85,6 +91,7 @@ function buildIndex(lang) {
       name: m.name,
       summary: m.summary,
       version: m.version,
+      kind: deriveKind(m),
       category: m.category ?? deriveCategory(m),
       ...(m.minGatewayVersion ? { minGatewayVersion: m.minGatewayVersion } : {}),
       ...(logo ? { logo } : {}),

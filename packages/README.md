@@ -6,6 +6,61 @@ Die Sammlung wird gepflegt und wächst durch Beiträge — eigene generische
 Pakete können per Issue oder Pull Request ins Repository kommen (siehe
 unten).
 
+## Treiber, Vorlagen und Fähigkeiten
+
+Die Registry unterscheidet drei Arten, die in der Tabelle `packages` über die
+Spalte `kind` geführt werden:
+
+| Art | `kind` | Bedeutung |
+|---|---|---|
+| **Treiber** | `driver` | Verbindet SmartPilot mit einem fremden System (MCP-Server, z. B. Home Assistant, MQTT, Websuche). Enthält `servers`; Installation und Update legen Artefakte an bzw. aktualisieren sie wie bisher. |
+| **Vorlage** | `template` | Rezept aus dem Repo (Fragen, Beispieltext, Regeln, Leitlinien). Enthält bewusst **keine `servers`** und legt bei Installation/Update nur die Paket-Zeile an — keine Funktionen, Vorgänge, Verbindungen oder Indizes. Vorlagen werden zentral aktualisiert. |
+| **Fähigkeit** | `capability` | Wird aus einer Vorlage angelegt und speichert ihre Auswahl (Titel, Regeln, Parameter, eigene `package_items`). Vorlagen-Updates lassen bestehende Fähigkeiten unberührt. Fähigkeiten sind nicht über die Registry-Install/Update-Routen änderbar. |
+
+Der Registry-Index führt je Eintrag `kind` (`driver` oder `template`); das
+Gateway prüft, dass Index-Eintrag und Manifest dieselbe Art haben.
+
+### Vorlagen und der Platzhalter `${cap}`
+
+Mehrere Fähigkeiten dürfen aus derselben Vorlage entstehen. Damit technische
+Namen nicht kollidieren, tragen **alle Artefaktnamen und Querverweise** in
+einer Vorlage den Platzhalter `${cap}` (technischer Fähigkeits-Slug), den die
+spätere Fähigkeiten-Erzeugung ersetzt:
+
+- Funktionsnamen (`wetter_${cap}`) und `allowTools` (`fn_wetter_${cap}`),
+- Vorgangsnamen, `function_ref`, `tools`/`tool_params`-Einträge für eigene
+  Funktionen,
+- `httpConnections`-Namen und Referenzen in `http('name:…')` bzw.
+  `http.request('name', …)`,
+- Index-Keys und `index.*`-Referenzen.
+
+Vorlagen-Manifeste werden mit einem Dummy-Slug (`cap = demo`) validiert, weil
+`${cap}` sonst an den Namensregeln scheitert. Unabhängige Platzhalter wie
+`${param}` aus `params` bleiben davon unberührt. `${cap}` ist reserviert und
+darf nicht als Param-Key verwendet werden.
+
+### Regeln (`rules`)
+
+Vorlagen liefern Regel-Vorgaben, Fähigkeiten speichern die Auswahl. Fehlende
+Felder fallen auf sichere Defaults zurück:
+
+| Feld | Typ | Default | Bedeutung |
+|---|---|---|---|
+| `write` | boolean | `false` | darf schalten/verändern (nur lesen = `false`) |
+| `confirm` | boolean | `true` | vor dem Schalten/Ändern nachfragen |
+| `ssml` | boolean | `false` | Sprachausgabe mit Betonung (SSML) |
+| `askWhenUnsure` | boolean | `true` | bei Unsicherheit nachfragen |
+| `index` | boolean | `false` | Geräte-/Entity-Index benutzen |
+| `internet` | boolean | `false` | Internet/HTTP benutzen |
+| `shell` | boolean | `false` | Kommando/Shell erlauben |
+| `modes` | Array | `deterministic,llm,hybrid` | erlaubte Arbeitsweisen (nicht leer) |
+
+Vorlagen behalten die bestehende Gefahrenprüfung (`shell()`, stdio,
+`dangerousItems`, `httpConnections.allowPrivate`): die Bestätigung
+(`dangerousAck`) wird beim Install der Vorlage verlangt, weil ihre Artefakte
+Grundlage späterer Fähigkeiten sind. Ein Update einer Vorlage legt weiterhin
+keine Artefakte an und berührt keine bestehenden Fähigkeiten.
+
 ## Der Gedanke dahinter
 
 Eine Funktion von Hand anzulegen ist schwer zu erklären. Ein fertiges,
@@ -102,13 +157,14 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `author`, `license`, `homepage` | empfohlen | Herkunft und Lizenz (Vertrauensmodell) |
 | `language` | optional | Sprachkuerzel, Default `de` |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
+| `rules` | optional | Regel-Vorgaben der Vorlage (`write`, `confirm`, `ssml`, `askWhenUnsure`, `index`, `internet`, `shell`, `modes`); fehlende Felder → sichere Defaults |
 | `requires`, `setupDocs` | optional | benoetigte Gegenseite / Einrichtungshinweise |
 | `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**; steht im Registry-Index, damit die Paketliste zu alte Gateways vorab markieren kann) |
 | `logo` | optional | Paket-Logo als Data-URI (`data:image/svg+xml;base64,…` oder `data:image/png;base64,…`), max. 16.384 Zeichen; wird fuer den Index aus `logo.svg`/`logo.png` erzeugt |
 | `changelog` | empfohlen | Versionshistorie und Upgrade-Hinweise |
 | `guide` | optional | Rezept-Leitlinien für die spätere KI (Entscheidungen, Fragen, Standardannahmen, Sicherheits-/Nutzungshinweise), String mit max. 4000 Zeichen; **nur UI-Anzeige**, fließt nicht in Agent-Prompt oder Inventory ein |
 | `params` | optional | Eingabefelder (Werte ersetzen `${key}` im Manifest) |
-| `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte |
+| `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte; `servers` nur bei Treibern (ohne `servers` = Vorlage) |
 | `httpConnections` | optional | benannte HTTP-Verbindungen (Base-URL, Header, LAN-Freigabe) |
 | `allowTools` | optional | Agent-Tool-Allowlist (wird vereinigt) |
 | `dangerousItems` | optional | explizite Gefahrenhinweise (String-Array, z. B. destruktive MCP-Tools); verlangen wie `shell()`/stdio die Installationsbestaetigung |
@@ -204,6 +260,12 @@ Verstoesse im Klartext:
   Nicht-Strings werden abgelehnt.
 - `guide`: optionaler String, max. 4000 Zeichen; falscher Typ oder zu lang
   wird abgelehnt.
+- `rules`: optionales Objekt mit den oben genannten Schaltern (boolean) und
+  `modes` als nicht-leerem Array aus `deterministic`, `llm`, `hybrid`;
+  unbekannte Felder und falsche Typen werden abgelehnt.
+- `${cap}`: Platzhalter für den Fähigkeits-Slug in Vorlagen; Validierung mit
+  Dummy `demo`. Treiber/Manifeste mit `servers` dürfen ihn nicht führen.
+  Param-Key `cap` ist reserviert.
 
 ## Leitlinien (`guide`)
 
