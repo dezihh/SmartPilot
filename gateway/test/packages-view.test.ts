@@ -970,6 +970,44 @@ test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog beha
   assert.equal(capabilitiesSrc.split('guideHtml(cfg.guide, { open: true })').length - 1, 2, 'Faehigkeiten-Dialog zeigt guide weiterhin');
 });
 
+test('Vorlagen-Paketdialog: kein dangerItems-Block/unaufgeloestes ${cap}, Treiber und Faehigkeiten behalten ihn', () => {
+  const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  const availStart = packagesSrc.indexOf('const dangerHtml = preview.dangerous');
+  const availInfo = packagesSrc.indexOf('const infoHtml =', availStart);
+  assert.ok(availStart > 0 && availInfo > availStart, 'Verfuegbar-Dialog: dangerHtml gefunden');
+  const availDanger = packagesSrc.slice(availStart, availInfo);
+  const templateStart = availDanger.indexOf('? (isTemplate');
+  const driverStart = availDanger.indexOf(': `<div class="error-text pkg-danger">', templateStart);
+  assert.ok(templateStart >= 0 && driverStart > templateStart, 'Vorlagen- und Treiber-Zweig getrennt');
+  const templateBranch = availDanger.slice(templateStart, driverStart);
+  assert.match(templateBranch, /TEMPLATE_SHELL_HINT/, 'Vorlage zeigt den allgemeinen Sicherheitshinweis');
+  assert.equal(templateBranch.includes('dangerItems'), false, 'Vorlage rendert keine dangerItems-Liste');
+  assert.equal(templateBranch.includes('pkg-danger-list'), false, 'Vorlage rendert keine Gefahrenliste');
+  assert.equal(templateBranch.includes('${cap}'), false, 'keine unaufgeloesten ${cap}-Hinweise');
+  assert.equal(TEMPLATE_SHELL_HINT.includes('${cap}'), false);
+  const driverBranch = availDanger.slice(driverStart);
+  assert.match(driverBranch, /pkg-danger-list/, 'Treiber behalten die Gefahrenliste');
+  assert.match(driverBranch, /dangerItems\.map/, 'Treiber zeigen die konkreten Gefahrenpunkte');
+  assert.match(packagesSrc, /dangerAckRequired\(preview, kindRaw\)/, 'Treiber-Checkbox bleibt artabhaengig');
+
+  const diffStart = packagesSrc.indexOf('const dangerHtml = isTemplate');
+  const diffEnd = packagesSrc.indexOf('const linesHtml =', diffStart);
+  const diffDanger = packagesSrc.slice(diffStart, diffEnd);
+  const diffTemplateBranch = diffDanger.slice(0, diffDanger.indexOf(': (required'));
+  assert.ok(diffTemplateBranch.length > 0, 'Diff-Dialog: Vorlagen-Zweig gefunden');
+  assert.match(diffTemplateBranch, /TEMPLATE_SHELL_HINT/);
+  assert.equal(diffTemplateBranch.includes('dangerItems'), false, 'Diff-Dialog: Vorlage ohne dangerItems');
+  assert.equal(diffTemplateBranch.includes('pkg-danger-list'), false, 'Diff-Dialog: Vorlage ohne Gefahrenliste');
+  assert.match(diffDanger.slice(diffDanger.indexOf(': (required')), /nextDangers\.map/, 'Diff-Dialog: Treiber behalten die Gefahrenliste');
+
+  const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.match(
+    capabilitiesSrc,
+    /commandRiskHtml\(\{ commands, reasons: model\.dangerousItems, ackId: 'cap-danger-ack' \}\)/,
+    'Faehigkeiten-Dialog zeigt weiterhin Befehle samt aufgeloester Namen',
+  );
+});
+
 test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () => {
   const css = readFileSync(join(process.cwd(), 'web', 'css', 'style.css'), 'utf8');
   const rule = (selector: string) => {

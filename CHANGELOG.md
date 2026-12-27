@@ -75,6 +75,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **Vorlagen-Paketdialog:** Die `dangerItems`-Liste wird bei Vorlagen nicht
+  mehr gerendert (dort erschienen unaufgelöste `${cap}`-Hinweise wie
+  `Funktion "${cap}_uptime" nutzt shell()`); Vorlagen zeigen nur den
+  allgemeinen Sicherheitshinweis. Treiber behalten Gefahrliste und
+  Bestätigung, der Fähigkeiten-Dialog weiterhin Befehle mit aufgelösten
+  Namen. Keine Änderung an Manifest-/Backend-/Ack-Verhalten.
 - **Paket `system-info` (in 1.0.5 enthalten):** Grammatik der CPU-Fehlermeldung
   korrigiert; leere oder unerwartete Ausgabe wird sauber abgefangen;
   Render-Tests für beide Vorlagen ergänzt.

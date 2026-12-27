@@ -345,7 +345,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     : (preview.infoItems ?? []).length ? 'ruft externe Dienste auf (Info)' : 'nur lesend / unkritisch';
   const dangerHtml = preview.dangerous
     ? (isTemplate
-      ? `<div class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}${dangerItems.length ? `<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</div>`
+      ? `<div class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}</div>`
       : `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion — Bestätigung erforderlich:<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`)
     : '';
   const infoHtml = (preview.infoItems ?? []).length
