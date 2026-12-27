@@ -22,12 +22,18 @@ Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
 | `searxng` | SearXNG-Brücke (stdio) + Such-Allowlist | SearXNG-Instanz |
 | `mqtt` | MQTT-Broker (stdio, interner Server) + `mqtt_get`/`mqtt_snapshot`/`mqtt_set` | MQTT-Broker (z. B. Mosquitto) |
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
-| `open-meteo-wetter` | `wetter` | keine (öffentliche API) |
-| `autobahn` | `autobahn` (Region anpassen!) | keine (öffentliche API) |
-| `system-info` | `${cap}_uptime`, `${cap}_cpu_type` (gefährlich, `shell()`) | keine |
-| `beispiel-home-assistant` | `hausstatus` (deterministisch, `sun.sun` + `zone.home`) | `home-assistant` |
-| `beispiel-http` | `meine_ip` (deterministisch) + `luftqualitaet` (hybrid, `http()`) | keine (öffentliche API) |
-| `beispiel-llm` | `erklaeren` (reiner LLM-Vorgang, ohne Tools) | keine |
+| `open-meteo-wetter` | `${cap}` (Wetter, Name aus dem Fähigkeits-Titel abgeleitet) | keine (öffentliche API) |
+| `autobahn` | `${cap}` (Verkehr; Region anpassen!) | keine (öffentliche API) |
+| `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
+| `victoriametrics-telegraf` | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln) | VictoriaMetrics/Prometheus mit Telegraf |
+| `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |
+| `portainer` | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` | Portainer + API-Key |
+| `beispiel-http-verbindung` | `${cap}_posts` (GET) + `${cap}_neuer_post` (POST, Demo-API speichert nicht) + Verbindung `${cap}_api` | keine (öffentliche API) |
+| `system-info` (Shell-Aufrufe) | `${cap}_uptime`, `${cap}_cpu_type` (gefährlich, `shell()`) | keine |
+| `shell-command` | `${cap}_run` (frei wählbarer Shell-Befehl; gefährlich, `shell()`) | keine |
+| `beispiel-home-assistant` | `${cap}` (deterministisch, `sun.sun` + `zone.home`; Name aus dem Fähigkeits-Titel abgeleitet) | `home-assistant` |
+| `beispiel-http` | `${cap}_meine_ip` (deterministisch) + `${cap}_luftqualitaet` (hybrid, `http()`) | keine (öffentliche API) |
+| `beispiel-llm` | `${cap}` (reiner LLM-Vorgang, ohne Tools; Name aus dem Fähigkeits-Titel abgeleitet) | keine |
 
 **Hinweis zu `web_url_read`:** Das Lesen konkreter Seiten/Feeds läuft über das
 MCP-Werkzeug `web_url_read`. Es gehört zur `searxng`-Brücke (`mcp-searxng`) und
@@ -166,7 +172,7 @@ Funktion `aussen_temperatur`; System-Prompt leer lassen.
 > **Hinweis:** `mcp.call`-Argumente müssen ein flaches JSON-Literal in einer
 > Zeile sein (keine verschachtelten `{}`). Also nie ein Jinja-Template mit
 > `{% %}` als Argument übergeben — solche Aufrufe kommen ohne Argument an.
-> Fertige Hybrid-Vorlage: Paket `beispiel-http` (Vorgang `luftqualitaet`).
+> Fertige Hybrid-Vorlage: Paket `beispiel-http` (Vorgang `${cap}_luftqualitaet`).
 
 ### Kaskade: Ersatzquelle bei leerem Ergebnis
 
@@ -203,10 +209,10 @@ Datenabruf.
 
 Vorgang Modus `llm`, `tools: []`, eigener System-Prompt (knapp, sachlich,
 Allgemeinwissen; keine Quellen erfinden). Fertige Vorlage: Paket
-`beispiel-llm` (Vorgang `erklaeren`). Die drei Modi liefern die Beispiel-Pakete:
-`deterministic` (`beispiel-home-assistant` `hausstatus`, `beispiel-http`
-`meine_ip`), `hybrid` (`beispiel-http` `luftqualitaet`), `llm`
-(`beispiel-llm` `erklaeren`).
+`beispiel-llm` (Vorgang `${cap}`). Die drei Modi liefern die Beispiel-Pakete:
+`deterministic` (`beispiel-home-assistant` `${cap}`, `beispiel-http`
+`${cap}_meine_ip`), `hybrid` (`beispiel-http` `${cap}_luftqualitaet`), `llm`
+(`beispiel-llm` `${cap}`).
 
 ## Bewährte Agent-Regeln
 
