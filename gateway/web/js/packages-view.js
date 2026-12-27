@@ -270,6 +270,9 @@ export function guideHtml(guide, opts = {}) {
 // Hinweis fuer Vorlagen in den Paketdialogen (verfuegbar und installiert).
 export const TEMPLATE_DIALOG_HINT = 'Eine Vorlage ist nur das Rezept und legt noch keine Funktion an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus. Die Leitlinien der Vorlage gelten für diese Fähigkeit.';
 
+// Unverbindlicher Hinweis bei gefaehrlichen Vorlagen: kein Install-Ack.
+export const TEMPLATE_SHELL_HINT = 'Shell-Funktionen werden erst beim Anlegen einer Fähigkeit aktiv und dort ausdrücklich bestätigt — nicht beim Installieren der Vorlage.';
+
 // Leitlinien in den Paketdialogen: nur fuer Treiber-Pakete. Bei Vorlagen
 // gehoeren sie zur daraus angelegten Faehigkeit und werden im
 // Faehigkeiten-Dialog gezeigt.
@@ -310,10 +313,13 @@ export function dependentLines(info) {
   return { stops, shared, dependents };
 }
 
-// Gefahren-Bestaetigung: Sobald ein Paket oder eine Aenderung Gefahren meldet,
-// muss der Nutzer die Checkbox ausdruecklich setzen. Ohne Gefahren ist keine
-// Bestaetigung noetig.
-export function dangerAckRequired(danger) {
+// Gefahren-Bestaetigung: Sobald ein Treiber oder eine Aenderung Gefahren
+// meldet, muss der Nutzer die Checkbox ausdruecklich setzen. Vorlagen sind
+// ausgenommen: Sie speichern nur das Manifest, die Bestaetigung erfolgt erst
+// beim Anlegen/Aendern einer Faehigkeit. Ohne Gefahren ist keine Bestaetigung
+// noetig.
+export function dangerAckRequired(danger, kind) {
+  if (packageKindOf(kind) === 'template') return false;
   if (!danger) return false;
   if (danger.dangerous === true) return true;
   return Array.isArray(danger.dangerousItems) && danger.dangerousItems.length > 0;

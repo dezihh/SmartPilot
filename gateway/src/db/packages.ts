@@ -848,8 +848,10 @@ function planOrphans(packageId: string, applied: PackageManifest): { oldItems: P
 }
 
 // Install = Upsert (mehrfach installieren ueberschreibt/aktualisiert).
-// Provenienz in packages + package_items. dangerAck: bei shell()-Templates
-// erforderlich. decisions: pro Item 'take' (Paket-Inhalt uebernehmen) oder
+// Provenienz in packages + package_items. dangerAck: bei Treibern und
+// Faehigkeiten erforderlich; eine Vorlage speichert nur ihr Manifest und legt
+// keine Artefakte an, die Bestaetigung erfolgt beim Anlegen/Aendern einer
+// Faehigkeit. decisions: pro Item 'take' (Paket-Inhalt uebernehmen) oder
 // 'keep' (lokale Aenderung behalten). Standard bei lokal geaenderten Zeilen
 // (Konflikt) ist 'keep' - nur ein ausdrueckliches 'take' ueberschreibt sie.
 // dryRun: nur Report berechnen, ohne zu schreiben (fuer die Diff-Vorschau).
@@ -920,8 +922,10 @@ export function installPackage(
   }
   // Beim Anlegen ist eine Gefahren-Bestaetigung immer noetig; beim Bearbeiten
   // (configOnly) nur, wenn sich die gefaehrlichen Felder inhaltlich aendern.
+  // Vorlagen sind ausgenommen: Sie speichern nur das Manifest (keine Items)
+  // und werden erst beim Anlegen/Aendern einer Faehigkeit bestaetigt.
   const needsDangerAck =
-    danger.dangerous && !opts.dangerousAck && (!opts.configOnly || dangerChanged);
+    kind !== 'template' && danger.dangerous && !opts.dangerousAck && (!opts.configOnly || dangerChanged);
   if (needsDangerAck) {
     throw new DangerAckRequiredError();
   }

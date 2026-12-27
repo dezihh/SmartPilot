@@ -17,6 +17,7 @@ import {
   packageKindOf,
   paramForm,
   TEMPLATE_DIALOG_HINT,
+  TEMPLATE_SHELL_HINT,
   restartHint,
   ruleSummary,
   templateParamList,
@@ -333,13 +334,19 @@ function renderAvailableDialog(id, preview, offlineManifest) {
   const m = preview.manifest ?? {};
   const tile = (pkgState.view?.available ?? []).find((t) => t.id === id) ?? null;
   const blocked = tile?.state === 'blocked';
-  const required = dangerAckRequired(preview);
+  const kindRaw = m.kind ?? tile?.kind;
+  const isTemplate = packageKindOf(kindRaw) === 'template';
+  const required = dangerAckRequired(preview, kindRaw);
   const dangerItems = Array.isArray(preview.dangerousItems) ? preview.dangerousItems : [];
   const securityText = preview.dangerous
-    ? '⚠️ führt Befehle im Container aus (Bestätigung nötig)'
+    ? (isTemplate
+      ? 'enthält shell()-Bausteine — Bestätigung erst beim Anlegen einer Fähigkeit'
+      : '⚠️ führt Befehle im Container aus (Bestätigung nötig)')
     : (preview.infoItems ?? []).length ? 'ruft externe Dienste auf (Info)' : 'nur lesend / unkritisch';
   const dangerHtml = preview.dangerous
-    ? `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion — Bestätigung erforderlich:<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`
+    ? (isTemplate
+      ? `<div class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}${dangerItems.length ? `<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</div>`
+      : `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion — Bestätigung erforderlich:<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`)
     : '';
   const infoHtml = (preview.infoItems ?? []).length
     ? `<p class="field-help">${preview.infoItems.map((i) => esc(i)).join(' · ')}</p>`
@@ -358,7 +365,6 @@ function renderAvailableDialog(id, preview, offlineManifest) {
           </select></li>`;
       }).join('')}</ul>
     </div>` : '';
-  const isTemplate = packageKindOf(m.kind ?? tile?.kind) === 'template';
   const params = isTemplate ? templateParamList(m.params ?? []) : (m.params ?? []);
   const templateHint = isTemplate
     ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
@@ -460,10 +466,12 @@ async function loadDiffSection(container, ctx) {
   }
   if (pkgState.dialog?.id !== id || !pkgState.dialog?.installed) return;
   const preview = updatePreview(diff);
+  const kindRaw = tile.kind ?? m.kind;
+  const isTemplate = packageKindOf(kindRaw) === 'template';
   const currentDangers = Array.isArray(cfg?.dangerousItems) ? cfg.dangerousItems : [];
   const nextDangers = Array.isArray(manifestPreview.dangerousItems) ? manifestPreview.dangerousItems : [];
   const newDangers = newDangerItems(currentDangers, nextDangers);
-  const required = dangerAckRequired(manifestPreview);
+  const required = dangerAckRequired(manifestPreview, kindRaw);
   const conflictHtml = preview.conflicts.length ? `
     <div class="diff-block pkg-conflicts">
       <h4>Lokale Änderungen erkannt <span class="chip update">${preview.conflicts.length}</span></h4>
@@ -474,7 +482,9 @@ async function loadDiffSection(container, ctx) {
           <option value="take">Paket-Version übernehmen</option>
         </select></li>`).join('')}</ul>
     </div>` : '';
-  const dangerHtml = (required || newDangers.length) ? `
+  const dangerHtml = isTemplate
+    ? (manifestPreview.dangerous ? `<p class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}</p>` : '')
+    : (required || newDangers.length) ? `
     <div class="error-text pkg-danger">⚠️ ${newDangers.length
     ? `${newDangers.length} neue Gefahr${newDangers.length === 1 ? '' : 'en'} gegenüber der installierten Version`
     : 'Dieses Paket führt Befehle im Container aus'}:
@@ -483,7 +493,6 @@ async function loadDiffSection(container, ctx) {
   const linesHtml = preview.lines.length
     ? `<ul class="pkg-preview-lines">${preview.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
     : '<div class="field-help">Keine inhaltlichen Änderungen — bereits auf Registry-Stand.</div>';
-  const isTemplate = packageKindOf(tile.kind ?? m.kind) === 'template';
   const templateHint = isTemplate && mode === 'update'
     ? '<p class="field-help">Vorlage aktualisieren ändert nur die Vorlage. Bestehende Fähigkeiten bleiben unverändert; die neue Vorlage wirkt erst bei neu angelegten Fähigkeiten.</p>'
     : '';

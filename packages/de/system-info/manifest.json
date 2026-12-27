@@ -1,9 +1,9 @@
 {
   "id": "system-info",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "name": "System-Info (Shell)",
-  "summary": "System-Uptime (Kernel) und CPU-Typ via shell() - als gefaehrliche Aktion markiert.",
-  "description": "Legt zwei Shell-Funktionen an: System-/Host-Uptime (Kernel, in Tagen via /proc/uptime; im Container nicht zwingend die Gateway-Laufzeit) und CPU-Typ (Modell via /proc/cpuinfo). Beide Befehle laufen im Gateway-Container, Timeout 5 s, Ausgabe-Cap 4000 Zeichen. GEFAEHRLICHE AKTION: shell()-Templates fuehren Befehle im Gateway-Container aus - daher Bestaetigung beim Install.",
+  "summary": "Vorlage: System-Uptime (Kernel/Host) und CPU-Typ via shell() - wird erst als Fähigkeit aktiv.",
+  "description": "Vorlage (Rezept): Beim Anlegen einer Fähigkeit daraus entstehen zwei Shell-Funktionen - System-/Host-Uptime (Kernel, in Tagen via /proc/uptime; im Container nicht zwingend die Gateway-Laufzeit) und CPU-Typ (Modell via /proc/cpuinfo). Beide Befehle laufen im Gateway-Container, Timeout 5 s, Ausgabe-Cap 4000 Zeichen. GEFÄHRLICHE AKTION: shell()-Templates führen Befehle im Gateway-Container aus - die Bestätigung erfolgt beim Anlegen der Fähigkeit, nicht beim Installieren der Vorlage.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -41,9 +41,9 @@
     "fn_${cap}_uptime",
     "fn_${cap}_cpu_type"
   ],
-  "setupDocs": "Keine Gegenseite noetig - die Funktionen lesen lokale Dateien (/proc) im Gateway-Container.",
-  "changelog": "1.0.3: Uptime-Beschreibung praezisiert (System-/Host-Uptime des Kernels, im Container nicht zwingend die Gateway-Laufzeit); CPU-Fehlermeldung grammatikalisch korrigiert; leere/unerwartete Ausgabe wird sauber abgefangen.\n1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: inventory_prompt ergaenzt - die Faehigkeiten erscheinen jetzt im Nachschlagewerk (Hilfe/Agent).\n1.0.0: Erste Fassung (gateway_uptime, cpu_type).",
-  "guide": "Leitlinien für die spätere KI:\n- System-/Host-Uptime (Kernel; im Container nicht zwingend die Gateway-Laufzeit) und CPU-Typ mit den beiden System-Funktionen beantworten.\n- Nur die tatsächlich abgefragten Systemwerte nennen; keine Diagnosen oder Aktionen daraus ableiten.\n- Sicherheitshinweis: Die Funktionen nutzen shell() im Gateway-Container (nur lesende /proc-Abfragen); Änderungen an den Templates nur bewusst und mit Bestätigung.\n- Bei unerwarteter Ausgabe ehrlich sagen, dass der Wert nicht ermittelt werden konnte.",
+  "setupDocs": "Keine Gegenseite noetig - die daraus angelegten Funktionen lesen lokale Dateien (/proc) im Gateway-Container.",
+  "changelog": "1.0.4: Texte auf Rezept-Charakter umgestellt: Die Vorlage wird ohne Installationsbestaetigung installiert und legt noch keine Funktionen an; die Bestaetigung erfolgt beim Anlegen der Faehigkeit. setupDocs nennt die daraus angelegten Funktionen.\n1.0.3: Uptime-Beschreibung praezisiert (System-/Host-Uptime des Kernels, im Container nicht zwingend die Gateway-Laufzeit); CPU-Fehlermeldung grammatikalisch korrigiert; leere/unerwartete Ausgabe wird sauber abgefangen.\n1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: inventory_prompt ergaenzt - die Faehigkeiten erscheinen jetzt im Nachschlagewerk (Hilfe/Agent).\n1.0.0: Erste Fassung (gateway_uptime, cpu_type).",
+  "guide": "Leitlinien für die spätere KI:\n- System-/Host-Uptime (Kernel; im Container nicht zwingend die Gateway-Laufzeit) und CPU-Typ mit den beiden System-Funktionen beantworten.\n- Nur die tatsächlich abgefragten Systemwerte nennen; keine Diagnosen oder Aktionen daraus ableiten.\n- Sicherheitshinweis: Die Funktionen nutzen shell() im Gateway-Container (nur lesende /proc-Abfragen); Änderungen an den Templates nur bewusst und mit Bestätigung beim Anlegen/Ändern der Fähigkeit.\n- Bei unerwarteter Ausgabe ehrlich sagen, dass der Wert nicht ermittelt werden konnte.",
   "rules": {
     "write": false,
     "confirm": true,

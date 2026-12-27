@@ -52,6 +52,7 @@ import {
   rulesSelectionError,
   similarHints,
   TEMPLATE_DIALOG_HINT,
+  TEMPLATE_SHELL_HINT,
   templateParamList,
   tileStatusText,
   updateNotice,
@@ -352,13 +353,17 @@ test('Install-Vorschau: Report-Listen, behaltene verwaiste Items und Neustart', 
   assert.match(preview.restartHint, /pkg-npm/);
 });
 
-test('dangerAckRequired: Gefahr oder Gefahrenliste verlangt Bestaetigung', () => {
+test('dangerAckRequired: Treiber verlangen Bestaetigung, Vorlagen nicht', () => {
   assert.equal(dangerAckRequired({ dangerous: true }), true);
   assert.equal(dangerAckRequired({ dangerous: false, dangerousItems: ['shell()'] }), true);
   assert.equal(dangerAckRequired({ dangerous: false, dangerousItems: [] }), false);
   assert.equal(dangerAckRequired({}), false);
   assert.equal(dangerAckRequired(null), false);
   assert.equal(dangerAckRequired(undefined), false);
+  assert.equal(dangerAckRequired({ dangerous: true }, 'driver'), true);
+  assert.equal(dangerAckRequired({ dangerous: true, dangerousItems: ['shell()'] }, 'driver'), true);
+  assert.equal(dangerAckRequired({ dangerous: true }, 'template'), false, 'Vorlage: kein Install-Ack');
+  assert.equal(dangerAckRequired({ dangerous: true, dangerousItems: ['shell()'] }, 'template'), false);
 });
 
 test('dangerAckSatisfied: ohne Pflicht erlaubt, mit Pflicht nur bei checked=true', () => {
@@ -948,12 +953,17 @@ test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog beha
   assert.match(TEMPLATE_DIALOG_HINT, /legt noch keine Funktion an/);
   assert.match(TEMPLATE_DIALOG_HINT, /Seite „Fähigkeiten“/);
   assert.match(TEMPLATE_DIALOG_HINT, /Leitlinien der Vorlage gelten für diese Fähigkeit/);
+  assert.match(TEMPLATE_SHELL_HINT, /erst beim Anlegen einer Fähigkeit aktiv/);
+  assert.match(TEMPLATE_SHELL_HINT, /nicht beim Installieren der Vorlage/);
   const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
   assert.equal(packagesSrc.includes('guideHtml('), false, 'kein direkter guide-Aufruf in den Paketdialogen');
   assert.equal(packagesSrc.split('packageGuideHtml(').length - 1, 2, 'beide Paketdialoge nutzen packageGuideHtml');
   assert.match(packagesSrc, /packageGuideHtml\(m\.kind \?\? tile\?\.kind, m\.guide\)/, 'Verfuegbar-Dialog');
   assert.match(packagesSrc, /packageGuideHtml\(tile\.kind \?\? row\?\.kind, cfg\?\.guide \?\? m\.guide\)/, 'installierter Dialog');
   assert.equal(packagesSrc.split('${TEMPLATE_DIALOG_HINT}').length - 1, 2, 'Hinweis in beiden Dialogen');
+  assert.match(packagesSrc, /dangerAckRequired\(preview, kindRaw\)/, 'Verfuegbar-Dialog: Art beruecksichtigt');
+  assert.match(packagesSrc, /dangerAckRequired\(manifestPreview, kindRaw\)/, 'Diff-Dialog: Art beruecksichtigt');
+  assert.match(packagesSrc, /esc\(TEMPLATE_SHELL_HINT\)/, 'Vorlagen-Hinweis statt Zwangs-Ack');
   const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
   assert.equal(capabilitiesSrc.split('guideHtml(cfg.guide, { open: true })').length - 1, 2, 'Faehigkeiten-Dialog zeigt guide weiterhin');
 });

@@ -173,17 +173,26 @@ packagesRoutes.get('/admin/api/packages/registry', requireAdminAuth, async (req,
   }
 });
 
+// Vorschau der Gefahrenlage: bei Vorlagen ist der Install-Ack nicht noetig
+// (sie speichern nur das Manifest); Treiber und Faehigkeiten verlangen ihn.
+function previewDanger(m: PackageManifest) {
+  const danger = manifestDangerous(m);
+  return {
+    dangerous: danger.dangerous,
+    dangerousItems: danger.items,
+    infoItems: danger.info,
+    installAckRequired: derivePackageKind(m) !== 'template' && danger.dangerous,
+  };
+}
+
 // Manifest eines Registry-Pakets (fuer die Vorschau).
 packagesRoutes.get('/admin/api/packages/manifest/:id', requireAdminAuth, async (req, res) => {
   try {
     const m = await fetchManifest(String(req.params.id ?? ''));
-    const danger = manifestDangerous(m);
     res.json({
       manifest: manifestView(m),
       items: manifestItems(m),
-      dangerous: danger.dangerous,
-      dangerousItems: danger.items,
-      infoItems: danger.info,
+      ...previewDanger(m),
       collisions: localCollisions(m),
     });
   } catch (e) {
@@ -198,13 +207,10 @@ packagesRoutes.post('/admin/api/packages/preview', requireAdminAuth, (req, res) 
     const parsed = parseManifest(JSON.stringify(body.manifest ?? {}));
     if (!parsed.ok) return res.status(400).json({ error: parsed.errors.join('; ') });
     const m = parsed.manifest;
-    const danger = manifestDangerous(m);
     res.json({
       manifest: manifestView(m),
       items: manifestItems(m),
-      dangerous: danger.dangerous,
-      dangerousItems: danger.items,
-      infoItems: danger.info,
+      ...previewDanger(m),
       requiredParams: requiredParams(m),
       collisions: localCollisions(m),
     });
@@ -425,6 +431,7 @@ packagesRoutes.post('/admin/api/packages/:id/diff', requireAdminAuth, async (req
       restartRequired: npmServers.length > 0,
       npmServers,
       effects,
+      ...previewDanger(manifest),
     });
   } catch (e) {
     res.status(502).json({ error: `Diff nicht moeglich (${errMsg(e)})` });

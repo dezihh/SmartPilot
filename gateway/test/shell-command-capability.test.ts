@@ -38,6 +38,14 @@ const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
 const MANIFEST_PATH = resolve(ROOT, 'de', 'shell-command', 'manifest.json');
 const SKIP = existsSync(MANIFEST_PATH) ? false : `Paketverzeichnis ${ROOT} fehlt (PACKAGES_DIR setzen)`;
 
+function loadManifest(id: string): PackageManifest {
+  const file = resolve(ROOT, 'de', id, 'manifest.json');
+  const parsed = validateManifest(JSON.parse(readFileSync(file, 'utf8')));
+  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.errors.join('; '));
+  if (!parsed.ok) throw new Error('Manifest ungueltig');
+  return parsed.manifest;
+}
+
 const DB_PATH = tmpDb('shell-command-capability');
 closeDb();
 initDb(DB_PATH, true);
@@ -93,14 +101,7 @@ function call(method: string, path: string, body?: unknown): Promise<{ status: n
   });
 }
 
-function loadManifest(): PackageManifest {
-  const parsed = validateManifest(JSON.parse(readFileSync(MANIFEST_PATH, 'utf8')));
-  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.errors.join('; '));
-  if (!parsed.ok) throw new Error('Manifest ungueltig');
-  return parsed.manifest;
-}
-
-const MANIFEST = loadManifest();
+const MANIFEST = loadManifest('shell-command');
 
 function cleanup(): void {
   const db = getDb();
@@ -120,7 +121,6 @@ function installTemplate(): void {
   installPackage(MANIFEST, {
     source: 'registry',
     registryUrl: 'https://registry.example/packages/de',
-    dangerousAck: true,
   });
 }
 
@@ -153,7 +153,7 @@ beforeEach(() => {
 });
 
 test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, () => {
-  assert.equal(MANIFEST.version, '1.0.0');
+  assert.equal(MANIFEST.version, '1.0.1');
   assert.equal(MANIFEST.servers, undefined);
   const byKey = new Map((MANIFEST.params ?? []).map((p) => [p.key, p]));
   const desc = byKey.get('description');
@@ -177,17 +177,15 @@ test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, ()
   assert.deepEqual(MANIFEST.allowTools, ['fn_${cap}_run']);
 });
 
-test('Vorlagen-Install: kein command noetig, nicht gespeichert; dangerousAck bleibt Pflicht', { skip: SKIP }, async () => {
-  const noAck = await call('POST', `/admin/api/packages/${MANIFEST.id}/install`, { manifest: MANIFEST });
-  assert.equal(noAck.status, 400);
-  assert.match((noAck.json as { error?: string }).error ?? '', /dangerous_ack/);
-  assert.equal(getInstalledPackage(MANIFEST.id), undefined);
+test('Vorlagen-Install: kein command und kein Ack noetig, command nicht gespeichert', { skip: SKIP }, async () => {
+  const preview = await call('POST', '/admin/api/packages/preview', { manifest: MANIFEST });
+  assert.equal(preview.status, 200, preview.text);
+  assert.equal((preview.json as { dangerous?: boolean }).dangerous, true);
+  assert.equal((preview.json as { installAckRequired?: boolean }).installAckRequired, false, 'Vorlage: kein Install-Ack');
 
-  const res = await call('POST', `/admin/api/packages/${MANIFEST.id}/install`, {
-    manifest: MANIFEST,
-    dangerousAck: true,
-  });
+  const res = await call('POST', `/admin/api/packages/${MANIFEST.id}/install`, { manifest: MANIFEST });
   assert.equal(res.status, 200, res.text);
+  assert.equal((res.json as { report: { dangerous: boolean } }).report.dangerous, true);
   const row = getInstalledPackage(MANIFEST.id)!;
   assert.equal(row.kind, 'template');
   const stored = JSON.parse(row.params) as Record<string, string>;
@@ -195,9 +193,10 @@ test('Vorlagen-Install: kein command noetig, nicht gespeichert; dangerousAck ble
   assert.equal(stored.description, undefined, 'description haengt nicht an der Vorlage');
   assert.equal(row.manifest?.includes('${command}'), true);
   assert.deepEqual(listPackageItems(MANIFEST.id), []);
+  assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
 
   // Konfigurationsansicht der Vorlage: Werte ohne command, Definitionen fuer
-  // die Faehigkeits-Anlage bleiben sichtbar.
+  // die Faehigkeitsanlage bleiben sichtbar.
   const cfg = await call('GET', `/admin/api/packages/${MANIFEST.id}/config`);
   assert.equal(cfg.status, 200, cfg.text);
   const cj = cfg.json as { params: { key: string; type?: string }[]; values: Record<string, string> };
@@ -367,6 +366,41 @@ test('Bearbeiten: Titel/Beschreibung/Regeln ohne Ack; Befehlsaenderung verlangt 
   });
   assert.equal(descAgain.status, 200, descAgain.text);
   assert.deepEqual(decodedCommands('speicherplatz_run'), ['df -h -P']);
+});
+
+test('system-info: Vorlagen-Install ohne Ack; Faehigkeit nur mit Ack', { skip: SKIP }, async () => {
+  const sys = loadManifest('system-info');
+  const install = await call('POST', `/admin/api/packages/${sys.id}/install`, { manifest: sys });
+  assert.equal(install.status, 200, install.text);
+  const tplRow = getInstalledPackage(sys.id)!;
+  assert.equal(tplRow.kind, 'template');
+  assert.deepEqual(listPackageItems(sys.id), []);
+  assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
+
+  const preview = await call('POST', '/admin/api/capabilities/preview', { templateId: sys.id, title: 'Systeminfo' });
+  assert.equal(preview.status, 200, preview.text);
+  const pj = preview.json as { ok: boolean; dangerous: boolean; commands: { name: string; command: string }[] };
+  assert.equal(pj.ok, true);
+  assert.equal(pj.dangerous, true);
+  assert.ok(pj.commands.length >= 2, 'beide Shell-Befehle werden angezeigt');
+
+  const denied = await call('POST', '/admin/api/capabilities', { templateId: sys.id, title: 'Systeminfo' });
+  assert.equal(denied.status, 400, denied.text);
+  assert.equal((denied.json as { code?: string }).code, 'dangerous_ack');
+  assert.equal(getInstalledPackage('cap_systeminfo'), undefined);
+  assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
+
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: sys.id,
+    title: 'Systeminfo',
+    dangerousAck: true,
+  });
+  assert.equal(created.status, 200, created.text);
+  const row = getInstalledPackage('cap_systeminfo')!;
+  assert.equal(row.kind, 'capability');
+  assert.equal(row.template_id, sys.id);
+  const functions = listPackageItems('cap_systeminfo').filter((i) => i.kind === 'function').map((i) => i.name).sort();
+  assert.deepEqual(functions, ['systeminfo_cpu_type', 'systeminfo_uptime']);
 });
 
 test('Template-Varianten: kaputte command-Nutzung und ungueltiger scope werden abgelehnt', () => {

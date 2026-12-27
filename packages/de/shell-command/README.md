@@ -1,8 +1,9 @@
 # Eigener Shell-Befehl — ⚠️ gefährliche Aktion
 
-Legt **eine** Fähigkeit mit **einem** frei wählbaren Shell-Befehl an:
-`${cap}_run` führt den beim Anlegen hinterlegten Befehl im Gateway-Container
-aus.
+Vorlage (Rezept) für **eine** Fähigkeit mit **einem** frei wählbaren
+Shell-Befehl: Beim Anlegen der Fähigkeit entsteht `${cap}_run`, die den beim
+Anlegen hinterlegten Befehl im Gateway-Container ausführt. Die Vorlage selbst
+legt noch keine Funktion an.
 
 > **Antwortweg:** deterministisch — die Funktion liefert die Ausgabe des
 > Befehls direkt (bis 4000 Zeichen, Timeout 5 s).
@@ -24,9 +25,10 @@ und wird in der Fähigkeit gespeichert.
   an der Vorlage gespeichert, sondern erst beim Anlegen einer Fähigkeit
   erhoben und mit ausdrücklicher Bestätigung gesichert.
 
-Die Vorlage selbst wird **ohne** Befehl installiert (Installationsbestätigung
-wegen `shell()` bleibt). Ein Befehl gehört immer zu genau einer Fähigkeit;
-für einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
+Die Vorlage selbst wird **ohne** Befehl und **ohne** Installationsbestätigung
+installiert; die Bestätigung wegen `shell()` erfolgt erst beim Anlegen bzw.
+Ändern der Fähigkeit. Ein Befehl gehört immer zu genau einer Fähigkeit; für
+einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
 
 ## ⚠️ Gefährliche Aktion und Bestätigung
 
@@ -37,10 +39,11 @@ für einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
   zeigt **alt → neu** und verlangt erneut eine Bestätigung. Nur Titel,
   Beschreibung oder Regeln zu ändern braucht keine neue Befehlsbestätigung.
 
-## Nach der Installation
+## Nach dem Anlegen der Fähigkeit
 
 1. Auf der Seite **Fähigkeiten** → **Neue Fähigkeit** die Vorlage
-   „Eigener Shell-Befehl“ wählen.
+   „Eigener Shell-Befehl“ wählen (die Vorlage ist bereits ohne Bestätigung
+   installiert).
 2. Titel, Beschreibung und Befehl eintragen, z. B. `df -h` für freien
    Speicher oder `ls -la /app` für das Arbeitsverzeichnis. Die Warnung mit
    dem vollständigen Befehl bestätigen.

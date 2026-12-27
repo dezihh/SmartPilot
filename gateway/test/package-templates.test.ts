@@ -526,7 +526,7 @@ test('Vorlagen-Update per configOnly aendert nur Parameter/Manifest', () => {
   assert.equal((JSON.parse(row.params) as Record<string, string>).host, 'h2');
 });
 
-test('Vorlage mit shell() verlangt dangerousAck, legt aber keine Items an', () => {
+test('Vorlage mit shell() wird ohne Installations-Ack installiert, legt aber keine Items an', () => {
   const dangerous = {
     id: 'shell-vorlage',
     version: '1.0.0',
@@ -535,11 +535,37 @@ test('Vorlage mit shell() verlangt dangerousAck, legt aber keine Items an', () =
     description: 'D',
     functions: [{ name: 'sh_${cap}', template: "{{ shell('ls') }}" }],
   };
-  assert.throws(() => installPackage(dangerous as never, { source: 'registry' }), /Bestaetigung/);
-  const report = installPackage(dangerous as never, { source: 'registry', dangerousAck: true });
+  const report = installPackage(dangerous as never, { source: 'registry' });
   assert.equal(report.dangerous, true);
   assert.equal(getInstalledPackage('shell-vorlage')?.kind, 'template');
   assert.deepEqual(listPackageItems('shell-vorlage'), []);
+  // Auch das Update/ConfigOnly einer Vorlage bleibt ohne Ack.
+  assert.doesNotThrow(() =>
+    installPackage(
+      { ...dangerous, version: '1.1.0', functions: [{ name: 'sh_${cap}', template: "{{ shell('pwd') }}" }] } as never,
+      { source: 'registry', configOnly: true }
+    )
+  );
+});
+
+test('Treiber mit stdio/shell verlangt dangerousAck bei Install und Update', () => {
+  const driver = {
+    id: 'shell-treiber',
+    version: '1.0.0',
+    name: 'Shell-Treiber',
+    summary: 'S',
+    description: 'D',
+    servers: [{ name: 'Shell Srv', transport: 'stdio', command: 'node' }],
+    functions: [{ name: 'sh', template: "{{ shell('ls') }}" }],
+  };
+  assert.throws(() => installPackage(driver as never, { source: 'registry' }), /Bestaetigung/);
+  assert.equal(getInstalledPackage('shell-treiber'), undefined);
+  installPackage(driver as never, { source: 'registry', dangerousAck: true });
+  assert.equal(getInstalledPackage('shell-treiber')?.kind, 'driver');
+  const updated = { ...driver, version: '1.1.0', functions: [{ name: 'sh', template: "{{ shell('pwd') }}" }] };
+  assert.throws(() => installPackage(updated as never, { source: 'registry' }), /Bestaetigung/);
+  const report = installPackage(updated as never, { source: 'registry', dangerousAck: true });
+  assert.ok(report.updated.includes('function:sh'));
 });
 
 // ---- Registry-Routen: Art-Trennung, Faehigkeiten-Schutz, Listen ----

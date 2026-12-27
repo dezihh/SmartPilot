@@ -100,13 +100,14 @@ export function commandRiskHtml(opts?: {
 }): string;
 export function guideHtml(guide: unknown, opts?: { open?: boolean }): string;
 export const TEMPLATE_DIALOG_HINT: string;
+export const TEMPLATE_SHELL_HINT: string;
 export function packageGuideHtml(kind: unknown, guide: unknown): string;
 export function dependentLines(info?: {
   stops?: { kind?: string; name?: string }[];
   shared?: { kind?: string; name?: string; packages?: string[] }[];
   dependents?: { action?: string; via?: string; target?: string }[];
 } | null): { stops: string[]; shared: string[]; dependents: string[] };
-export function dangerAckRequired(danger?: { dangerous?: unknown; dangerousItems?: unknown } | null): boolean;
+export function dangerAckRequired(danger?: { dangerous?: unknown; dangerousItems?: unknown } | null, kind?: unknown): boolean;
 export function dangerAckSatisfied(required: unknown, checked: unknown): boolean;
 export function newDangerItems(installedItems: unknown, nextItems: unknown): string[];
 export function configDangerHtml(cfg?: { dangerous?: unknown; dangerousItems?: unknown } | null): string;
