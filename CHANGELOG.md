@@ -38,6 +38,16 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   `args`/`command`/`shell()`-Templates sowie anders benannte Variablen (z. B.
   `NODE_OPTIONS`) bleiben ack-pflichtig.
 
+### Behoben
+
+- **Funktionstest in der Admin-UI:** Der Editor für Funktionen hat ein Feld
+  **Test-Argumente (JSON)** (Monospace, `?`-Hilfe), vorbelegt aus dem
+  Parameterschema der Funktion (Pflichtfelder und Defaults, sonst `{}`).
+  „Test“ sendet die Argumente als `args` an `/admin/api/functions/preview`;
+  ungültiges JSON meldet einen Fehler ohne Request. Die Vorschau zeigt jeden
+  Trace-Schritt, bei `template.mcp`/`template.mcp.error` zusätzlich Werkzeug
+  und Fehler (escaped), und warnt per Banner, wenn ein Werkzeug nicht
+  erreichbar/fehlgeschlagen ist.
 ## [0.10.1] – 2026-12-27
 
 ### Geändert

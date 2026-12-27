@@ -127,7 +127,10 @@ ist ihr Ergebnis.
 
 Eine Funktion kann von einem Vorgang ausgeführt werden. Außerdem sieht der
 Agent aktive Funktionen als Werkzeuge namens `fn_<name>`. Ein Parameter-Schema
-beschreibt dann deren Argumente.
+beschreibt dann deren Argumente. Im Funktions-Editor rendert **Test** das
+Template mit den Test-Argumenten (JSON, vorbelegt aus dem Schema) und zeigt
+Ergebnis sowie Trace-Schritte; fehlgeschlagene MCP-Werkzeuge erscheinen als
+Warnung.
 
 ## Antwort und Display
 

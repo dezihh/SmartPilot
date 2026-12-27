@@ -226,6 +226,10 @@ td.actions { text-align: right; white-space: nowrap; }
 }
 
 .test-meta { color: var(--text-muted); font-size: 0.82rem; margin-top: 0.5rem; }
+.preview-warn { border: 1px solid var(--danger); border-radius: 0.35rem; padding: 0.5rem 0.7rem; margin-bottom: 0.6rem; color: var(--danger); background: rgba(231, 76, 60, 0.12); white-space: normal; }
+.preview-result { margin: 0 0 0.6rem; white-space: pre-wrap; font-family: inherit; }
+.preview-trace-line { color: var(--text-muted); font-size: 0.82rem; }
+.preview-trace { margin: 0.3rem 0 0; padding-left: 1.2rem; font-family: ui-monospace, "SF Mono", Consolas, monospace; }
 .llm-check-head-side { display: flex; align-items: center; gap: 0.5rem; }
 .llm-check-details { margin-top: 0.5rem; }
 .llm-check-details > summary { cursor: pointer; color: var(--text-muted); font-size: 0.85rem; }

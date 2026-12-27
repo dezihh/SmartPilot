@@ -10,6 +10,7 @@ import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, 
 import { setExpertContext } from './expert.js';
 import { expertGroupOpenState, expertTargetExists, formatExpertHash, parseExpertHash } from './expert-view.js';
 import { llmStatusLabel, llmStatusSymbol, llmStatusTone, llmStatusHint, llmTaskRows, llmTaskSummary, llmCheckMeta } from './llm-check-view.js';
+import { prefillArgs, parseArgsJson, previewHtml } from './function-test.js';
 
 
 function applyBrand() {
@@ -543,8 +544,11 @@ function renderFunctions() {
   }
 }
 
+let currentFunctionParameters = null;
+
 function openFunctionEditor(id) {
   const f = id ? (state.bootstrap.functions ?? []).find((x) => x.id === id) : null;
+  currentFunctionParameters = f?.parameters ?? null;
   $('fn-editor').classList.remove('hidden');
   $('fn-preview-out').classList.add('hidden');
   $('fn-editor-title').textContent = f ? `Funktion: ${f.name}` : 'Neue Funktion';
@@ -554,6 +558,7 @@ function openFunctionEditor(id) {
   $('fn-inventory-prompt').value = f?.inventory_prompt ?? '';
   $('fn-side-effect').value = f?.side_effect ?? 'write';
   $('fn-template').value = f?.template ?? '';
+  $('fn-test-args').value = prefillArgs(f);
   $('fn-enabled').checked = f ? !!f.enabled : true;
 }
 
@@ -562,6 +567,7 @@ function functionPayload() {
     name: $('fn-name').value.trim(),
     description: $('fn-description').value.trim() || null,
     template: $('fn-template').value.trim(),
+    parameters: currentFunctionParameters,
     inventory_prompt: $('fn-inventory-prompt').value.trim() || null,
     side_effect: $('fn-side-effect').value === 'read' ? 'read' : 'write',
     enabled: $('fn-enabled').checked,
@@ -592,14 +598,18 @@ async function deleteFunctionUi() {
 async function previewFunction() {
   const out = $('fn-preview-out');
   out.classList.remove('hidden');
+  const parsed = parseArgsJson($('fn-test-args').value);
+  if (!parsed.ok) {
+    out.innerHTML = `<div class="preview-warn" role="alert">${esc(parsed.error)}</div>`;
+    return;
+  }
   out.textContent = 'Rendere …';
   try {
     const d = await api('/functions/preview', {
       method: 'POST',
-      body: JSON.stringify({ template: $('fn-template').value.trim() }),
+      body: JSON.stringify({ template: $('fn-template').value.trim(), args: parsed.args }),
     });
-    const steps = (d.trace ?? []).map((t) => t.step).join(' → ');
-    out.textContent = `${d.rendered?.speech ?? ''}\n\n[trace] ${steps || '(keine Datenabrufe)'}`;
+    out.innerHTML = previewHtml(d.rendered, d.trace);
   } catch (e) {
     out.textContent = `Fehler: ${e.message}`;
   }
