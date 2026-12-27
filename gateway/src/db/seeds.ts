@@ -1,9 +1,9 @@
-// Referenz-Defaults der Grundeinstellungen (eine Quelle fuer Init-Seed,
+// Referenz-Defaults der Einstellungen (eine Quelle fuer Init-Seed,
 // Frisch-Install-Fill und 'Defaults wiederherstellen' in der Web-UI).
 export const SEED_SETTINGS: [string, string][] = [
   ['assistant_name', 'Dein SmartPilot'],
   ['fuzzy_global', '1'],
-  ['session_followup', 'beides'],
+  ['session_followup', 'llm'],
   ['session_keywords', 'zusammenfassung,neuigkeiten,liste,bericht,news,tipps,hintergründe'],
   ['debug_logging', '0'],
   ['memory_turns', '4'],

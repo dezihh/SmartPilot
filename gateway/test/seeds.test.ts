@@ -35,6 +35,8 @@ test('Fresh-Install-Fill: Prompts + Grundeinstellungen-Defaults, sonst nichts', 
   const mm = db.prepare("SELECT value FROM settings WHERE key = 'memory_minutes'").get() as { value: string } | undefined;
   assert.equal(mt?.value, '4', 'memory_turns-Default');
   assert.equal(mm?.value, '30', 'memory_minutes-Default');
+  const sf = db.prepare("SELECT value FROM settings WHERE key = 'session_followup'").get() as { value: string } | undefined;
+  assert.equal(sf?.value, 'llm', 'session_followup-Default');
   // Bewusst NICHT geseedet: Systeme/MCP, Index, Agent-Funktionen, weitere
   // Vorgaenge. Die 2 Basis-Lesetools sind Built-In im Code (core/indexTools.ts).
   // Geseedet wird zusaetzlich die generische Hilfe-Action (Grundausstattung).
