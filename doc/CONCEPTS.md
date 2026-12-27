@@ -11,6 +11,31 @@ Für die Einrichtung genügen vier Bausteine:
 | Funktion | kombiniert Datenzugriffe und formatiert ein Ergebnis | Hausstatus erzeugen |
 | Vorgang | erkennt eine bekannte Frage und wählt den Antwortweg | „Wie ist der Hausstatus?“ |
 
+## Vorlage und Fähigkeit
+
+Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
+Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
+Eine Vorlage legt nichts Funktionierendes an. Auf der Seite **Wartung und
+Pakete** werden Treiber und Vorlagen gemeinsam angezeigt (Art-Chip und
+Filter „Treiber“/„Vorlagen“); installierte Vorlagen lassen sich dort
+aktualisieren.
+
+Was SmartPilot tatsächlich tut, ist eine **Fähigkeit**: Sie entsteht auf der
+Seite **Fähigkeiten** aus einer installierten Vorlage und trägt einen eigenen
+Titel (z. B. „Wetter Berlin“). Beim Anlegen zeigt eine Vorschau, welche
+Funktionen und Vorgänge entstehen; ähnliche Namen müssen bestätigt werden.
+Die **Regeln** (z. B. „Nur lesen“, „Vorher nachfragen“, „Internet benutzen“,
+Arbeitsweise fest/KI/beides) gibt die Vorlage als Vorgabe vor; der Nutzer kann
+sie nur enger einschränken. Deaktivieren ist weich (bleibt gespeichert),
+Entfernen ist endgültig; lokal geänderte Elemente bleiben erhalten.
+Vorlagen-Updates ändern bestehende Fähigkeiten nicht — sie zeigt höchstens
+einen Hinweis, dass die Vorlage neuer ist.
+
+Ändert, deaktiviert oder entfernt man einen **Treiber**, warnen die Dialoge
+vor den betroffenen Fähigkeiten („Achtung, betroffen“ / „bleibt nutzbar“ /
+Hinweis). Die betroffenen Fähigkeiten tragen bis zur Bestätigung („erledigt“)
+das Kennzeichen „bitte prüfen“.
+
 ## Werkzeug
 
 Die meisten Werkzeuge kommen von einem MCP-Server in der **Tool-Registry**.

@@ -68,6 +68,43 @@ Bestätigung. „Entfernen" löscht die Konfiguration dagegen endgültig — den
 Rückweg bildet die Sicherung. Ältere Gateways ohne Deaktivierungs-Feld stellen
 deaktivierte Pakete beim Restore wieder als aktiv her.
 
+## Vorlagen und Fähigkeiten
+
+Die Pakete gliedern sich in **Treiber** (verbinden SmartPilot mit einem
+System) und **Vorlagen** (Rezepte für Fähigkeiten). Beide erscheinen im Tab
+**Wartung und Pakete** in den Bereichen „Installiert“/„Verfügbar“ und lassen
+sich über die Chips **Alle / Treiber / Vorlagen** filtern. Eine Vorlage
+aktualisierst du in ihrer Kachel („Vorlage auf v… aktualisieren“) — bestehende
+Fähigkeiten bleiben dabei unverändert, weil sie ihren gespeicherten Stand
+behalten.
+
+Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
+
+1. **Neue Fähigkeit** → Vorlage wählen (fehlt eine: zuerst im Tab „Wartung
+   und Pakete“ laden).
+2. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), Fragen der Vorlage,
+   **Regeln** als Schalter, **Arbeitsweise** (fest / KI / beides) und die
+   Leitlinien der Vorlage. Die Vorlage legt fest, was erlaubt ist und was
+   voreingestellt ist; du kannst nur enger einschränken. Gesperrte Schalter
+   nennen den Grund. Kommando/Shell einschalten verlangt einen
+   Bestätigungshaken.
+3. **Vorschau** zeigt, was entsteht (Funktionen, Vorgänge mit Auslösern,
+   Verbindungen, Nachschlagelisten). Ist ein Name schon vergeben, erscheint
+   eine Fehlermeldung; bei sehr ähnlichen Namen hilft ein Bestätigungshaken.
+4. **Fähigkeit anlegen** → die Kachel erscheint in der Übersicht.
+
+In der Kachel öffnet der Dialog **Bearbeiten**: Titel umbenennen (der feste
+Name bleibt), Fragen ändern, Regeln anpassen, „bitte prüfen“ mit
+**Erledigt** bestätigen. **Deaktivieren** ist weich (bleibt gespeichert,
+Reaktivieren ist ein Klick); **Entfernen** ist endgültig, die Vorlage bleibt
+installiert und lokal geänderte Elemente werden gemeldet (Rückweg:
+Sicherung).
+
+Ändert, deaktiviert oder entfernst du einen Treiber, nennen die Dialoge die
+betroffenen Fähigkeiten: **Achtung — betroffen**, **Bleibt nutzbar** oder
+**Hinweis**. Betroffene Fähigkeiten tragen danach „bitte prüfen“, bis du sie
+im Dialog mit **Erledigt** bestätigst.
+
 ## Eigene Funktionen erweitern
 
 Die Pakete sind der Ausgangspunkt, nicht die Grenze. Eine Funktion ist ein

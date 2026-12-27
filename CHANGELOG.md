@@ -54,6 +54,33 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **`uses` in Vorlagen-Manifesten:** optionales
   `uses: [{ driver, tools?, indexes? }]` mit Validierung (nur Vorlagen);
   ergänzt den Live-Scan, der maßgeblich bleibt.
+- **Pakete-Seite zeigt Vorlagen (Oberfläche):** Der Tab „Wartung und Pakete“
+  führt Treiber **und** Vorlagen in „Installiert“/„Verfügbar“, jeweils mit
+  Art-Chip („Treiber“/„Vorlage“), Suche und Art-Filter (Alle/Treiber/Vorlagen).
+  Die Vorlagen-Kachel bietet „Fähigkeit erstellen“ (installiert) bzw.
+  „Installieren“ (verfügbar); der Detail-Dialog zeigt Leitlinien, Parameter
+  der Vorlage, Regeln-Vorgabe und Changelog. „Vorlage aktualisieren“ ändert
+  nur die Vorlage (bestehende Fähigkeiten bleiben unverändert). Bei Treibern
+  zeigen Update-, Deaktivieren- und Entfernen-Dialog die Auswirkungen auf
+  Fähigkeiten (warnen / bleibt nutzbar / Hinweis) aus `effects`/`dependents`;
+  Entfernen verlangt jetzt eine Bestätigung im Dialog. Fähigkeiten erscheinen
+  nicht mehr als Paket-Kacheln.
+- **Fähigkeiten-Seite (Oberfläche, Anwender-Sicht):** Neuer Reiter
+  „Fähigkeiten“ mit Kacheln (Titel, Vorlage, Status aktiv/deaktiviert,
+  „bitte prüfen“-Kennzeichen, Hinweis bei neuerer oder fehlender Vorlage) und
+  Suche. „Neue Fähigkeit“ wählt aus den installierten Vorlagen und zeigt das
+  Formular in Alltagssprache: Titel, Fragen der Vorlage, Regeln als Schalter
+  nur im von der Vorlage erlaubten Rahmen (gesperrte Schalter mit Grund),
+  Arbeitsweise nur aus den erlaubten Modi, Leitlinien der Vorlage. Die
+  Vorschau zeigt, was entsteht, und verlangt bei ähnlichen Namen einen
+  Bestätigungshaken. Bearbeiten umbenennt den Titel (ID bleibt), ändert
+  Fragen und Regeln, bestätigt „bitte prüfen“ („erledigt“), deaktiviert oder
+  aktiviert und entfernt über die Uninstall-Route (Hinweis was bleibt,
+  Meldung lokal geänderter Elemente).
+- **Konfigurations-API:** `GET /admin/api/packages/:id/config` liefert
+  zusätzlich `manifestRules` (Regeln des gespeicherten Manifests: bei
+  Vorlagen die Vorgabe, bei Fähigkeiten der erlaubte Rahmen) für die
+  Anwender-Sicht.
 
 ## [0.8.0] – 2026-12-27
 
