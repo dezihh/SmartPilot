@@ -740,6 +740,39 @@ export function paramValues(m: PackageManifest, provided: Record<string, string>
   return out;
 }
 
+const PLACEHOLDER_VALUE_RE = /^\$\{[A-Za-z0-9_]+\}$/;
+
+// Kopie fuer die Experten-Sicht (read-only Manifest-JSON): Secret-Werte werden
+// maskiert wie in den uebrigen Admin-Antworten; ${param}-Platzhalter bleiben
+// sichtbar, weil sie die Verdrahtung zeigen und kein Geheimnis sind.
+export function maskManifestSecrets(m: PackageManifest): PackageManifest {
+  const clone = JSON.parse(JSON.stringify(m)) as PackageManifest;
+  const maskValue = (value: unknown): unknown => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    if (!trimmed || PLACEHOLDER_VALUE_RE.test(trimmed)) return value;
+    return '(gesetzt)';
+  };
+  const maskMap = (map: Record<string, string> | undefined): Record<string, string> | undefined => {
+    if (!map || typeof map !== 'object') return map;
+    return Object.fromEntries(
+      Object.entries(map).map(([key, value]) => [key, String(maskValue(value) ?? '')])
+    );
+  };
+  for (const p of clone.params ?? []) {
+    if (isSecretParam(p) && typeof p.default === 'string' && p.default) p.default = '(gesetzt)';
+  }
+  for (const s of clone.servers ?? []) {
+    if (s.auth_token) s.auth_token = String(maskValue(s.auth_token) ?? '');
+    if (s.env) s.env = maskMap(s.env);
+    if (s.headers) s.headers = maskMap(s.headers);
+  }
+  for (const c of clone.httpConnections ?? []) {
+    if (c.headers) c.headers = maskMap(c.headers);
+  }
+  return clone;
+}
+
 export function substituteManifest(
   m: PackageManifest,
   values: Record<string, string>,

@@ -38,7 +38,7 @@ import {
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { packageEffects } from '../db/packageEffects.js';
-import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap } from '../core/packages.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -449,6 +449,14 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       safeValues[p.key] = isSecretParam(p) ? (v ? '(gesetzt)' : '') : (v ?? '');
     }
     const danger = manifestDangerous(manifest);
+    // Vorlagenversion fuer die Experten-Sicht: bei Faehigkeiten die installierte
+    // Vorlage, bei Vorlagen die eigene Version.
+    let templateVersion: string | null = null;
+    if (pkg.kind === 'capability' && pkg.template_id) {
+      templateVersion = getInstalledPackage(pkg.template_id)?.version ?? null;
+    } else if (pkg.kind === 'template') {
+      templateVersion = pkg.version;
+    }
     // Regeln des gespeicherten Manifests (bei Vorlagen die erlaubten Vorgaben,
     // bei Faehigkeiten der Rahmen, in dem die Regeln geaendert werden duerfen).
     const manifestRulesRes = normalizeRules(manifest.rules);
@@ -458,12 +466,15 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       source: pkg.source,
       kind: pkg.kind,
       template_id: pkg.template_id,
+      templateVersion,
       title: pkg.title ?? manifest.name ?? id,
       rules: pkg.rules,
       manifestRules: manifestRulesRes.ok ? manifestRulesRes.rules : null,
       attention: pkg.attention,
       enabled: pkg.enabled !== 0,
       manifestSource,
+      // Manifest-JSON fuer die Experten-Sicht (read-only, Secrets maskiert).
+      manifest: maskManifestSecrets(manifest),
       params: manifest.params ?? [],
       values: safeValues,
       guide: manifest.guide,

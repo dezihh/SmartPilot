@@ -928,8 +928,16 @@ test('Konfigurationsansicht liefert die Regeln des Manifests (Vorlagen-Rahmen fu
   assert.equal(created.status, 200, created.text);
   const capCfg = await call('GET', '/admin/api/packages/cap_wetter_berlin/config');
   assert.equal(capCfg.status, 200, capCfg.text);
-  const capBody = capCfg.json as { manifestRules: Record<string, unknown>; rules: string };
+  const capBody = capCfg.json as {
+    manifestRules: Record<string, unknown>;
+    rules: string;
+    manifest: Record<string, unknown>;
+    templateVersion: string;
+  };
   assert.deepEqual(capBody.manifestRules, TEMPLATE.rules, 'Rahmen kommt vom gespeicherten Vorlagen-Snapshot');
   assert.equal(JSON.parse(capBody.rules).internet, false);
   assert.deepEqual(JSON.parse(capBody.rules).modes, ['hybrid']);
+  assert.equal(capBody.templateVersion, TEMPLATE.version, 'Vorlagenversion fuer die Experten-Sicht');
+  assert.equal(capBody.manifest.id, 'cap_wetter_berlin');
+  assert.ok(Array.isArray(capBody.manifest.functions));
 });

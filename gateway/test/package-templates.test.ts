@@ -27,6 +27,7 @@ const {
   substituteManifest,
   requiredParams,
   derivePackageKind,
+  maskManifestSecrets,
   sha256Hex,
 } = await import('../src/core/packages.js');
 const { createApp } = await import('../src/app.js');
@@ -183,6 +184,44 @@ test('normalizeRules: Defaults, Teilwerte, ungueltige Felder', () => {
     const res = normalizeRules(bad);
     assert.equal(res.ok, false, `ungueltig: ${JSON.stringify(bad)}`);
   }
+});
+
+test('maskManifestSecrets: Secret-Werte maskiert, ${param}-Platzhalter bleiben', () => {
+  const raw = {
+    id: 'x',
+    version: '1.0.0',
+    name: 'X',
+    summary: 'S',
+    description: 'D',
+    params: [
+      { key: 'token', label: 'Token', secret: true, default: 'geheim' },
+      { key: 'pw', label: 'PW', type: 'password', default: '' },
+      { key: 'host', label: 'Host', default: 'h1' },
+    ],
+    servers: [
+      {
+        name: 's',
+        transport: 'http',
+        url: 'https://x',
+        auth_token: '${token}',
+        env: { A: '${token}', B: 'literal' },
+        headers: { Authorization: 'Bearer ${token}', 'X-Literal': 'abc' },
+      },
+    ],
+    httpConnections: [{ name: 'c', baseUrl: 'https://x', headers: { 'X-Key': '${token}', 'X-Fixed': 'wert' } }],
+  };
+  const masked = maskManifestSecrets(raw as never);
+  assert.equal(masked.params?.[0]?.default, '(gesetzt)');
+  assert.equal(masked.params?.[1]?.default, '');
+  assert.equal(masked.params?.[2]?.default, 'h1');
+  assert.equal(masked.servers?.[0]?.auth_token, '${token}');
+  assert.equal(masked.servers?.[0]?.env?.A, '${token}');
+  assert.equal(masked.servers?.[0]?.env?.B, '(gesetzt)');
+  assert.equal(masked.servers?.[0]?.headers?.Authorization, '(gesetzt)');
+  assert.equal(masked.servers?.[0]?.headers?.['X-Literal'], '(gesetzt)');
+  assert.equal(masked.httpConnections?.[0]?.headers?.['X-Key'], '${token}');
+  assert.equal(masked.httpConnections?.[0]?.headers?.['X-Fixed'], '(gesetzt)');
+  assert.equal(raw.params[0]?.default, 'geheim', 'Original bleibt unveraendert');
 });
 
 test('validateManifest: ${cap}-Platzhalter wird mit Dummy-Slug validiert und bleibt erhalten', () => {
@@ -521,7 +560,12 @@ test('Registry: Vorlage installieren, Treiber als Treiber, Art-Konflikt und Faeh
   const cfgBody = cfg.json as Record<string, unknown>;
   assert.equal(cfgBody.kind, 'template');
   assert.equal(cfgBody.title, 'Wetter-Vorlage');
+  assert.equal(cfgBody.templateVersion, '1.0.0');
   assert.ok(typeof cfgBody.rules === 'string');
+  const cfgManifest = cfgBody.manifest as Record<string, unknown>;
+  assert.equal(cfgManifest.id, TEMPLATE_MANIFEST.id, 'Manifest-JSON fuer die Experten-Sicht');
+  assert.ok(Array.isArray(cfgManifest.functions));
+  assert.ok(Array.isArray(cfgManifest.actions));
 
   const views = await call('POST', '/admin/api/packages/preview', { manifest: TEMPLATE_MANIFEST });
   assert.equal(views.status, 200);
