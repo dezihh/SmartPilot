@@ -117,6 +117,101 @@ export interface PackageHttpConnection {
   enabled?: boolean;
 }
 
+export type PackageKind = 'driver' | 'template' | 'capability';
+
+export type PackageRuleMode = 'deterministic' | 'llm' | 'hybrid';
+
+/**
+ * Regeln einer Vorlage/Faehigkeit: Vorlage liefert Vorgaben, Faehigkeit
+ * speichert die Auswahl. Fehlende Felder fallen auf sichere Defaults zurueck.
+ */
+export interface PackageRules {
+  /** Darf schalten/veraendern (false = nur lesen). */
+  write: boolean;
+  /** Vor dem Schalten/Aendern nachfragen. */
+  confirm: boolean;
+  /** Sprachausgabe mit Betonung (SSML). */
+  ssml: boolean;
+  /** Bei Unsicherheit nachfragen. */
+  askWhenUnsure: boolean;
+  /** Geraete-/Entity-Index benutzen. */
+  index: boolean;
+  /** Internet/HTTP benutzen. */
+  internet: boolean;
+  /** Kommando/Shell erlauben. */
+  shell: boolean;
+  /** Erlaubte Arbeitsweisen der Faehigkeit. */
+  modes: PackageRuleMode[];
+}
+
+export const DEFAULT_PACKAGE_RULES: PackageRules = {
+  write: false,
+  confirm: true,
+  ssml: false,
+  askWhenUnsure: true,
+  index: false,
+  internet: false,
+  shell: false,
+  modes: ['deterministic', 'llm', 'hybrid'],
+};
+
+const RULE_BOOLEAN_KEYS = ['write', 'confirm', 'ssml', 'askWhenUnsure', 'index', 'internet', 'shell'] as const;
+const RULE_MODES: readonly PackageRuleMode[] = ['deterministic', 'llm', 'hybrid'];
+
+/** Prueft Regeln und fuellt fehlende Felder mit sicheren Defaults auf. */
+export function normalizeRules(
+  raw: unknown
+): { ok: true; rules: PackageRules } | { ok: false; errors: string[] } {
+  if (raw === undefined) return { ok: true, rules: { ...DEFAULT_PACKAGE_RULES, modes: [...DEFAULT_PACKAGE_RULES.modes] } };
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, errors: ['rules muss ein Objekt sein'] };
+  }
+  const obj = raw as Record<string, unknown>;
+  const errors: string[] = [];
+  for (const key of Object.keys(obj)) {
+    if (key !== 'modes' && !RULE_BOOLEAN_KEYS.includes(key as (typeof RULE_BOOLEAN_KEYS)[number])) {
+      errors.push(`rules: unbekanntes Feld "${key}"`);
+    }
+  }
+  const out: PackageRules = { ...DEFAULT_PACKAGE_RULES, modes: [...DEFAULT_PACKAGE_RULES.modes] };
+  for (const key of RULE_BOOLEAN_KEYS) {
+    if (obj[key] === undefined) continue;
+    if (typeof obj[key] !== 'boolean') errors.push(`rules.${key} muss boolean sein`);
+    else out[key] = obj[key] as boolean;
+  }
+  if (obj.modes !== undefined) {
+    const modes = obj.modes;
+    if (
+      !Array.isArray(modes) ||
+      modes.length === 0 ||
+      modes.some((mode) => typeof mode !== 'string' || !RULE_MODES.includes(mode as PackageRuleMode))
+    ) {
+      errors.push('rules.modes muss ein nicht-leeres Array aus deterministic, llm oder hybrid sein');
+    } else {
+      out.modes = modes as PackageRuleMode[];
+    }
+  }
+  return errors.length === 0 ? { ok: true, rules: out } : { ok: false, errors };
+}
+
+const CAP_PLACEHOLDER_RE = /\$\{cap\}/g;
+const HAS_CAP_PLACEHOLDER = /\$\{cap\}/;
+
+/** Ersetzt ${cap} rekursiv in allen Strings (fuer Validierung/Substitution). */
+export function substituteTemplateCap<T>(value: T, cap: string): T {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return v.replace(CAP_PLACEHOLDER_RE, cap);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.entries(v as Record<string, unknown>).map(([k, val]) => [String(walk(k)), walk(val)])
+      );
+    }
+    return v;
+  };
+  return walk(value) as T;
+}
+
 export interface PackageManifest {
   id: string;
   version: string;
@@ -152,6 +247,8 @@ export interface PackageManifest {
    * nicht in Agent-Prompt oder Inventory ein.
    */
   guide?: string;
+  /** Regel-Vorgaben der Vorlage (fehlende Felder -> sichere Defaults). */
+  rules?: Partial<PackageRules>;
   /**
    * Explizite Gefahrenhinweise (z. B. destruktive MCP-Tools ohne shell()).
    * Sie erzwingen wie shell()/stdio eine Bestaetigung bei der Installation.
@@ -314,8 +411,13 @@ export function dangerSignature(m: PackageManifest): string {
 
 export function validateManifest(raw: unknown): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  const m = raw as PackageManifest | null;
-  if (!m || typeof m !== 'object') return { ok: false, errors: ['Manifest ist kein Objekt'] };
+  const original = raw as PackageManifest | null;
+  if (!original || typeof original !== 'object') return { ok: false, errors: ['Manifest ist kein Objekt'] };
+  // Vorlagen benutzen ${cap} als technischen Capability-Platzhalter. Fuer die
+  // Namensregeln wird mit einem Dummy-Slug geprueft; zurueckgegeben wird das
+  // unveraenderte Manifest.
+  const hasCap = HAS_CAP_PLACEHOLDER.test(JSON.stringify(original));
+  const m = hasCap ? substituteTemplateCap(original, 'demo') : original;
   if (!m.id || !/^[a-z0-9_-]{1,40}$/.test(m.id)) errors.push('id fehlt oder ungueltig');
   if (!m.version || !/^\d+\.\d+\.\d+$/.test(m.version)) errors.push('version fehlt oder kein semver');
   if (!m.name || typeof m.name !== 'string') errors.push('name fehlt');
@@ -454,7 +556,14 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
       }
     }
   }
-  return errors.length === 0 ? { ok: true, manifest: m } : { ok: false, errors };
+  if (m.rules !== undefined) {
+    const rules = normalizeRules(m.rules);
+    if (!rules.ok) errors.push(...rules.errors);
+  }
+  if (hasCap && (m.params ?? []).some((p) => p.key === 'cap')) {
+    errors.push('param-key "cap" ist fuer den Platzhalter ${cap} reserviert');
+  }
+  return errors.length === 0 ? { ok: true, manifest: original } : { ok: false, errors };
 }
 
 export function parseManifest(text: string): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
@@ -468,8 +577,10 @@ export function parseManifest(text: string): { ok: true; manifest: PackageManife
 }
 
 // {{param}} in String-Feldern ersetzen; unbekannte Platzhalter schlagen fehl.
-export function substituteParams(text: string, params: Record<string, string>): string {
-  return text.replace(/\$\{([a-z0-9_]+)\}/g, (_full, key: string) => {
+export function substituteParams(text: string, params: Record<string, string>, keep: string[] = []): string {
+  const kept = new Set(keep);
+  return text.replace(/\$\{([a-z0-9_]+)\}/g, (full, key: string) => {
+    if (kept.has(key)) return full;
     const v = params[key];
     if (v == null) throw new Error(`Platzhalter ${key} hat keinen Wert`);
     return v;
@@ -480,7 +591,10 @@ export function requiredParams(m: PackageManifest): string[] {
   const keys = new Set<string>();
   const walk = (v: unknown): void => {
     if (typeof v === 'string') {
-      for (const match of v.matchAll(/\$\{([a-z0-9_]+)\}/g)) keys.add(String(match[1]));
+      for (const match of v.matchAll(/\$\{([a-z0-9_]+)\}/g)) {
+        // ${cap} ist der Vorlagen-Platzhalter fuer den Faehigkeits-Slug.
+        if (match[1] !== 'cap') keys.add(String(match[1]));
+      }
     } else if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
@@ -498,9 +612,13 @@ export function paramValues(m: PackageManifest, provided: Record<string, string>
   return out;
 }
 
-export function substituteManifest(m: PackageManifest, values: Record<string, string>): PackageManifest {
+export function substituteManifest(
+  m: PackageManifest,
+  values: Record<string, string>,
+  opts: { keep?: string[] } = {}
+): PackageManifest {
   const sub = (v: unknown): unknown => {
-    if (typeof v === 'string') return substituteParams(v, values);
+    if (typeof v === 'string') return substituteParams(v, values, opts.keep);
     if (Array.isArray(v)) return v.map(sub);
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, val]) => [k, sub(val)]));
     return v;
@@ -530,6 +648,12 @@ export function manifestItems(m: PackageManifest): { kind: string; name: string 
   for (const ix of m.indexes ?? []) items.push({ kind: 'index', name: ix.key || '(Standard)' });
   if (m.allowTools?.length) items.push({ kind: 'allowTools', name: m.allowTools.join(',') });
   return items;
+}
+
+// Paket-Art aus dem Manifest: Treiber haben MCP-Server, alles ohne Server
+// ist eine Vorlage (legt allein nichts Funktionierendes an).
+export function derivePackageKind(m: PackageManifest): 'driver' | 'template' {
+  return (m.servers?.length ?? 0) > 0 ? 'driver' : 'template';
 }
 
 // Kategorie ableiten, falls im Manifest nicht gesetzt: reine Treiber

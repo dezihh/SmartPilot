@@ -48,19 +48,23 @@ function functionNames(): string[] {
   return rows.map((r) => r.name);
 }
 
-test('Seed legt Wetter-Funktion und beide Beispiel-Vorgaenge an', () => {
+test('Seed installiert die Wetter-Vorlage (ohne Funktionen/Vorgaenge)', () => {
   freshDb();
   seedExample();
-  assert.ok(functionNames().includes('wetter'), 'Wetter-Funktion aus dem Paket');
-  assert.ok(functionNames().includes('laufzeit'), 'Laufzeit-Funktion aus dem Seed');
+  assert.deepEqual(functionNames(), [], 'Vorlage legt keine Funktionen an');
   // 'hilfe' stammt aus dem Referenz-Seed von initDb(path, true).
-  assert.deepEqual(actionNames(), ['Laufzeit', 'Wetter', 'hilfe']);
+  assert.deepEqual(actionNames(), ['hilfe']);
   const weatherVersion = (JSON.parse(readFileSync(join(SEED_DIR, 'open-meteo-wetter.manifest.json'), 'utf8')) as { version: string }).version;
   assert.equal(getSetting('seed_profile'), `example@${weatherVersion}`);
   // Herkunft fuer die Deinstallation
-  const items = getDb().prepare('SELECT id, source FROM packages ORDER BY id').all() as { id: string; source: string }[];
-  assert.deepEqual(items.map((i) => i.id), ['open-meteo-wetter', 'seed-starter']);
+  const items = getDb().prepare('SELECT id, source, kind, title, rules FROM packages ORDER BY id').all() as {
+    id: string; source: string; kind: string; title: string | null; rules: string | null;
+  }[];
+  assert.deepEqual(items.map((i) => i.id), ['open-meteo-wetter']);
   assert.deepEqual(new Set(items.map((i) => i.source)), new Set(['seed']));
+  assert.equal(items[0]!.kind, 'template');
+  assert.ok(items[0]!.title, 'Titel gesetzt');
+  assert.ok(typeof items[0]!.rules === 'string' && items[0]!.rules!.length > 0, 'Regeln gespeichert');
   closeDb();
 });
 
@@ -68,7 +72,9 @@ test('Zweiter Start seedet nicht erneut', () => {
   freshDb();
   seedExample();
   seedExample();
-  assert.deepEqual(actionNames(), ['Laufzeit', 'Wetter', 'hilfe']);
+  assert.deepEqual(actionNames(), ['hilfe']);
+  const pkgs = getDb().prepare('SELECT id FROM packages ORDER BY id').all() as { id: string }[];
+  assert.deepEqual(pkgs.map((p) => p.id), ['open-meteo-wetter']);
   closeDb();
 });
 
@@ -96,9 +102,7 @@ test('Ohne Manifest im Seed-Verzeichnis startet der Seed still', () => {
 test('Beispieldaten enthalten keine Zugangsdaten', () => {
   freshDb();
   seedExample();
-  const dump = JSON.stringify(
-    getDb().prepare('SELECT name, template, system_prompt FROM actions').all()
-  ) + JSON.stringify(getDb().prepare('SELECT name, template FROM tpl_functions').all());
+  const dump = JSON.stringify(getDb().prepare('SELECT id, params, manifest, rules FROM packages').all());
   for (const pattern of SECRET_PATTERNS) {
     assert.equal(pattern.test(dump), false, `Muster ${pattern} im Seed gefunden`);
   }

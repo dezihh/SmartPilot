@@ -257,8 +257,8 @@ test('Migration 12: Bestands-DB (Schema 11) bekommt packages.enabled=1, neue Pak
   raw.prepare("INSERT INTO packages (id, version) VALUES ('alt', '1.0.0')").run();
   raw.pragma('user_version = 11');
   const reached = runMigrations(raw, MIGRATIONS);
-  assert.equal(LATEST_SCHEMA_VERSION, 12);
-  assert.equal(reached, 12, 'Schema 11 -> 12');
+  assert.equal(LATEST_SCHEMA_VERSION, 13);
+  assert.equal(reached, 13, 'Schema 11 -> 13');
   const alt = raw.prepare("SELECT enabled FROM packages WHERE id = 'alt'").get() as { enabled: number };
   assert.equal(alt.enabled, 1, 'Altdaten bleiben aktiv');
   raw.prepare("INSERT INTO packages (id, version) VALUES ('neu', '1.0.0')").run();

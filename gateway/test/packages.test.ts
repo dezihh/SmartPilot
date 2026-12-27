@@ -224,6 +224,7 @@ test('Paket-Actions: Install (Upsert) + Validierung + lokaler Schutz beim Deinst
     name: 'Action-Paket',
     summary: 's',
     description: 'd',
+    servers: [{ name: 'Action Pack Srv', transport: 'http' as const, url: 'https://example.org/mcp' }],
     functions: [{ name: 'af_fn', template: 'hallo' }],
     actions: [
       { name: 'af_action', mode: 'deterministic', trigger_phrases: ['af test'], fuzzy_threshold: 0.8, function_ref: 'af_fn', tools: [], enabled: true, side_effect: 'read', confirm: true, tool_params: { fn_af_fn: ['x'] } },
@@ -274,6 +275,7 @@ test('Paket-Actions: Install (Upsert) + Validierung + lokaler Schutz beim Deinst
   // Zustand aufraeumen
   db.prepare("DELETE FROM actions WHERE name = 'af_action'").run();
   db.prepare("DELETE FROM tpl_functions WHERE name = 'af_fn'").run();
+  db.prepare("DELETE FROM mcp_servers WHERE name = 'Action Pack Srv'").run();
 });
 
 test('Backup-Roundtrip (Export -> Restore) ueber Route-Logik simuliert', () => {
@@ -728,6 +730,7 @@ test('configOnly: Bestaetigung nur bei geaendertem gefaehrlichem Inhalt', () => 
       { key: 'cmd', label: 'Kommando', required: true },
       { key: 'note', label: 'Notiz' },
     ],
+    servers: [{ name: 'Ack Srv', transport: 'http' as const, url: 'https://example.org/mcp' }],
     functions: [{ name: 'ack_fn', template: "{{ shell('${cmd}') }}" }],
   };
   installPackage(manifest, { values: { cmd: 'echo ok', note: 'a' }, dangerousAck: true });
@@ -859,7 +862,7 @@ const PASSWORD_PARAM_MANIFEST = {
     { key: 'base_url', label: 'URL', required: true },
     { key: 'api_key', label: 'API-Key', type: 'password' as const, required: true },
   ],
-  servers: [],
+  servers: [{ name: 'PW Srv', transport: 'http' as const, url: 'https://example.org/mcp' }],
   functions: [],
   indexes: [],
   allowTools: [],
@@ -976,7 +979,7 @@ test('existingParams: exakte Platzhalter aus Funktion, Vorgang und Index werden 
       { key: 'act_secret', label: 'Act', secret: true },
       { key: 'idx_secret', label: 'Idx', type: 'password' as const },
     ],
-    servers: [],
+    servers: [{ name: 'Artifact Params Srv', transport: 'http' as const, url: 'https://example.org/mcp' }],
     functions: [{ name: 'artifact_fn', template: '${fn_secret}' }],
     actions: [
       {
@@ -1010,6 +1013,7 @@ test('conflictItems: lokal geaenderte Funktion wird als Konflikt gemeldet', () =
     name: 'Konflikt',
     summary: 'S',
     description: 'D',
+    servers: [{ name: 'Conflict Srv', transport: 'http' as const, url: 'https://example.org/mcp' }],
     functions: [{ name: 'conf_fn', template: 'a' }],
     indexes: [{ key: 'conf', config: { tool: 'x', args: {} } }],
   };
@@ -1018,6 +1022,9 @@ test('conflictItems: lokal geaenderte Funktion wird als Konflikt gemeldet', () =
   getDb().prepare("UPDATE tpl_functions SET template = 'b' WHERE name = 'conf_fn'").run();
   getDb().prepare("UPDATE settings SET value = ? WHERE key = 'entity_index_conf'").run(JSON.stringify({ tool: 'y', args: {} }));
   assert.deepEqual(conflictItems('audit4-conflict-pkg').sort(), ['function:conf_fn', 'index:entity_index_conf']);
+  uninstallPackage('audit4-conflict-pkg');
+  getDb().prepare("DELETE FROM tpl_functions WHERE name = 'conf_fn'").run();
+  getDb().prepare("DELETE FROM settings WHERE key = 'entity_index_conf'").run();
 });
 
 test('Issue #25: lokale Namenskollision bleibt ohne Entscheidung erhalten', () => {
@@ -1025,6 +1032,7 @@ test('Issue #25: lokale Namenskollision bleibt ohne Entscheidung erhalten', () =
   db.prepare("DELETE FROM packages WHERE id = 'collision-pack'").run();
   db.prepare("DELETE FROM package_items WHERE package_id = 'collision-pack'").run();
   db.prepare("DELETE FROM tpl_functions WHERE name = 'strompreis'").run();
+  db.prepare("DELETE FROM mcp_servers WHERE name = 'Collision Srv'").run();
   db.prepare("INSERT INTO tpl_functions (name, template) VALUES ('strompreis', 'LOKAL')").run();
   const m = {
     id: 'collision-pack',
@@ -1032,6 +1040,7 @@ test('Issue #25: lokale Namenskollision bleibt ohne Entscheidung erhalten', () =
     name: 'Kollision',
     summary: 'S',
     description: 'D',
+    servers: [{ name: 'Collision Srv', transport: 'http' as const, url: 'https://example.org/mcp' }],
     functions: [{ name: 'strompreis', template: 'PAKET' }],
   };
   // Vorschau meldet die lokale Kollision, nicht als Paket-Konflikt.
@@ -1046,13 +1055,14 @@ test('Issue #25: lokale Namenskollision bleibt ohne Entscheidung erhalten', () =
   );
   // Ausdrueckliche Entscheidung "take" ueberschreibt.
   const r2 = installPackage(m as never, { source: 'import', decisions: { 'function:strompreis': 'take' } });
-  assert.deepEqual(r2.updated, ['function:strompreis']);
+  assert.deepEqual(r2.updated.sort(), ['function:strompreis', 'server:Collision Srv']);
   assert.equal(
     (db.prepare("SELECT template FROM tpl_functions WHERE name = 'strompreis'").get() as { template: string }).template,
     'PAKET',
   );
   uninstallPackage('collision-pack');
   db.prepare("DELETE FROM tpl_functions WHERE name = 'strompreis'").run();
+  db.prepare("DELETE FROM mcp_servers WHERE name = 'Collision Srv'").run();
 });
 
 // F-001/F-002: Die Gefahrensignatur muss die tatsaechlichen http-Ziele und
@@ -1094,7 +1104,7 @@ test('Update: verwaiste Items loeschen/behalten (lokal, Referenz, Allowlist)', (
     }
     db.prepare("DELETE FROM packages WHERE id IN ('orphan-pkg','other-pkg')").run();
     db.prepare("DELETE FROM package_items WHERE package_id IN ('orphan-pkg','other-pkg')").run();
-    db.prepare("DELETE FROM mcp_servers WHERE name = 'Orphan Srv'").run();
+    db.prepare("DELETE FROM mcp_servers WHERE name IN ('Orphan Srv','Orphan Keep Srv','Other Srv')").run();
     db.prepare(
       "DELETE FROM tpl_functions WHERE name IN ('orphan_fn_changed','orphan_fn_ref','orphan_fn_allow','orphan_fn_deleted','other_fn')"
     ).run();
@@ -1106,7 +1116,10 @@ test('Update: verwaiste Items loeschen/behalten (lokal, Referenz, Allowlist)', (
     setSetting('agent_tools', 'custom_tool');
     const v1 = {
       id: 'orphan-pkg', version: '1.0.0', name: 'Orphan', summary: 'S', description: 'D',
-      servers: [{ name: 'Orphan Srv', transport: 'http' as const, url: 'http://h/a' }],
+      servers: [
+        { name: 'Orphan Srv', transport: 'http' as const, url: 'http://h/a' },
+        { name: 'Orphan Keep Srv', transport: 'http' as const, url: 'http://h/keep' },
+      ],
       functions: [
         { name: 'orphan_fn_changed', template: 'ALT' },
         { name: 'orphan_fn_ref', template: 'REF' },
@@ -1120,13 +1133,17 @@ test('Update: verwaiste Items loeschen/behalten (lokal, Referenz, Allowlist)', (
     installPackage(v1 as never, { source: 'import' });
     const other = {
       id: 'other-pkg', version: '1.0.0', name: 'Other', summary: 'S', description: 'D',
+      servers: [{ name: 'Other Srv', transport: 'http' as const, url: 'http://h/other' }],
       functions: [{ name: 'other_fn', template: 'x' }],
       actions: [{ name: 'other_action', mode: 'llm' as const, function_ref: 'orphan_fn_ref' }],
       allowTools: ['shared_tool', 'fn_orphan_fn_allow'],
     };
     installPackage(other as never, { source: 'import' });
     db.prepare("UPDATE tpl_functions SET template = 'LOKAL' WHERE name = 'orphan_fn_changed'").run();
-    const v2 = { id: 'orphan-pkg', version: '2.0.0', name: 'Orphan', summary: 'S', description: 'D' };
+    const v2 = {
+      id: 'orphan-pkg', version: '2.0.0', name: 'Orphan', summary: 'S', description: 'D',
+      servers: [{ name: 'Orphan Keep Srv', transport: 'http' as const, url: 'http://h/keep' }],
+    };
     // Vorschau (dryRun) meldet die Aenderungen, schreibt aber nichts.
     const dry = installPackage(v2 as never, { source: 'import', dryRun: true });
     assert.ok(dry.removed.includes('server:Orphan Srv'));
@@ -1155,7 +1172,10 @@ test('Update: verwaiste Items loeschen/behalten (lokal, Referenz, Allowlist)', (
     assert.ok(tools.includes('shared_tool'));
     assert.ok(tools.includes('fn_orphan_fn_allow'));
     assert.ok(!tools.includes('pkg_tool_a'));
-    assert.equal(listPackageItems('orphan-pkg').length, 0);
+    assert.deepEqual(
+      listPackageItems('orphan-pkg').map((i) => `${i.kind}:${i.name}`),
+      ['server:Orphan Keep Srv']
+    );
   } finally {
     cleanup();
   }
