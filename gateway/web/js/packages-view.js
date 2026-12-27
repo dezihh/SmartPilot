@@ -279,6 +279,23 @@ export function newDangerItems(installedItems, nextItems) {
     .filter((item) => !known.has(item));
 }
 
+// Gefahrenhinweis im Konfigurationsdialog: konkrete Manifest-Hinweise als
+// Liste; ohne Einzelpunkte bleibt der allgemeine Satz. Die Texte stammen aus
+// dem Manifest und werden maskiert; Parameterwerte tauchen hier nie auf.
+export function configDangerHtml(cfg) {
+  if (cfg?.dangerous !== true) return '';
+  const items = (Array.isArray(cfg.dangerousItems) ? cfg.dangerousItems : [])
+    .map((item) => String(item).trim())
+    .filter(Boolean);
+  if (!items.length) {
+    return '<div class="error-text pkg-danger">⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.</div>';
+  }
+  return `<div class="error-text pkg-danger">⚠️ Sicherheitsrelevante Einstellungen — Bestätigung erforderlich:<ul class="pkg-danger-list">${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`
+    + '<p class="field-help">Die Bestätigung ist beim Ändern dieser Felder (z. B. Befehl, Umgebung, API-Key) nötig.</p>';
+}
+
+export const CONFIG_DANGER_ACK_LABEL = 'Ich bestätige die Änderung sicherheitsrelevanter Einstellungen ausdrücklich';
+
 // Anzahl lokal abweichender Elemente aus einer Vorschau (Diff oder Report).
 export function localDeviationCount(preview) {
   const c = preview?.counts ?? {};

@@ -1,7 +1,9 @@
 import { API, $, api, esc, cmpVersion } from './lib.js';
 import {
+  CONFIG_DANGER_ACK_LABEL,
   buildInstallBody,
   capabilityEffectLines,
+  configDangerHtml,
   dangerAckRequired,
   dangerAckSatisfied,
   dependentLines,
@@ -563,9 +565,9 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
       <h4>${esc(configHeading)}</h4>
       ${configHelp ? `<p class="field-help">${esc(configHelp)}</p>` : ''}
       <p class="field-help">${esc(id)} · Quelle: ${esc(cfg.source ?? row?.source ?? tile.source ?? '')}${cfg.manifestSource === 'registry' ? ' · Manifest aus der Registry geladen (kein lokales)' : ''}</p>
-      ${cfg.dangerous ? '<div class="error-text pkg-danger">⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.</div>' : ''}
+      ${configDangerHtml(cfg)}
       ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : `<p class="field-help">${isTemplate ? 'Diese Vorlage hat keine einstellbaren Werte.' : 'Dieses Paket hat keine konfigurierbaren Parameter.'}</p>`}
-      ${cfg.dangerous ? '<label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> Gefährliche Änderung ausdrücklich bestätigen</label>' : ''}
+      ${cfg.dangerous ? `<label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> ${esc(CONFIG_DANGER_ACK_LABEL)}</label>` : ''}
       <div class="pkg-dialog-actions">${hasParams ? `<button id="pkg-config-save" class="btn primary" type="button">${isTemplate ? 'Vorlagen-Werte speichern' : 'Konfiguration speichern'}</button>` : ''}</div>
       <div id="pkg-config-status" class="field-help"></div>
     </div>` : `

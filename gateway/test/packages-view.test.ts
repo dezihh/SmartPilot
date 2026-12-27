@@ -4,13 +4,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RuleMode } from '../web/js/packages-view.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
+  CONFIG_DANGER_ACK_LABEL,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   buildInstallBody,
   capabilityEffectLines,
   capabilityPreviewModel,
   clampRulesToTemplate,
+  configDangerHtml,
   confirmSimilarSatisfied,
   dangerAckRequired,
   dangerAckSatisfied,
@@ -365,6 +369,41 @@ test('newDangerItems markiert nur Gegenueber-neue Gefahrenhinweise', () => {
   assert.deepEqual(newDangerItems(['a'], ['a']), []);
   assert.deepEqual(newDangerItems(null, ['a']), ['a']);
   assert.deepEqual(newDangerItems(['a'], null), []);
+});
+
+test('configDangerHtml: konkrete dangerousItems als maskierte Liste', () => {
+  const html = configDangerHtml({
+    dangerous: true,
+    dangerousItems: [
+      'Server "Brave" laeuft als stdio-Prozess (command "npx") - fuehrt Programme im Gateway-Container aus',
+      'API-Key <script> fliesst in env',
+    ],
+  });
+  assert.match(html, /⚠️ Sicherheitsrelevante Einstellungen — Bestätigung erforderlich:/);
+  assert.match(html, /<ul class="pkg-danger-list">/);
+  assert.match(html, /<li>Server &quot;Brave&quot; laeuft als stdio-Prozess/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.equal(html.includes('<script>'), false, 'Manifest-Texte werden maskiert');
+  assert.match(html, /beim Ändern dieser Felder \(z\. B\. Befehl, Umgebung, API-Key\)/);
+  assert.equal(html.includes('Dieses Paket führt Befehle im Container aus'), false);
+});
+
+test('configDangerHtml: Fallback ohne Liste und leer bei ungefaehrlich', () => {
+  for (const cfg of [{ dangerous: true, dangerousItems: [] }, { dangerous: true }, { dangerous: true, dangerousItems: ['  ', ''] }]) {
+    const html = configDangerHtml(cfg);
+    assert.match(html, /Dieses Paket führt Befehle im Container aus/);
+    assert.equal(html.includes('pkg-danger-list'), false, 'keine leere Liste');
+  }
+  assert.equal(configDangerHtml({ dangerous: false, dangerousItems: ['x'] }), '');
+  assert.equal(configDangerHtml(null), '');
+  assert.equal(configDangerHtml(undefined), '');
+});
+
+test('Konfigdialog verdrahtet Gefahrenliste und klares Bestaetigungs-Label', () => {
+  assert.match(CONFIG_DANGER_ACK_LABEL, /sicherheitsrelevanter Einstellungen/);
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  assert.match(src, /configDangerHtml\(cfg\)/);
+  assert.match(src, /<input id="pkg-config-ack" type="checkbox"> \$\{esc\(CONFIG_DANGER_ACK_LABEL\)\}/);
 });
 
 test('updateNotice: Version plus Anzahl lokal abweichender Elemente', () => {

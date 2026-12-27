@@ -12,6 +12,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Geändert
+
+- **Gefahrenhinweise im Paket-Konfigurationsdialog konkreter:** Bei Paketen mit
+  sicherheitsrelevanten Bestandteilen zeigt der Konfigurationsdialog die
+  konkreten `dangerousItems` aus dem Manifest als Liste (z. B. bei Brave den
+  stdio-Server bzw. die Umgebung) statt nur eines allgemeinen Satzes; ein
+  Zusatz nennt die betroffenen Felder (Befehl, Umgebung, API-Key). Ohne
+  Einzelpunkte bleibt der allgemeine Hinweis. Die Bestätigungs-Checkbox heißt
+  klarer „Ich bestätige die Änderung sicherheitsrelevanter Einstellungen
+  ausdrücklich“.
+
 ## [0.10.1] – 2026-12-27
 
 ### Geändert
