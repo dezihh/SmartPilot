@@ -9,9 +9,9 @@ der [Installation](INSTALLATION.md).
 |---|---|
 | Monitor / Test | Anfrage ohne Alexa ausführen; Antwort bereinigt oder als Rohdaten, Trace nur per Schalter |
 | Fähigkeiten | aus Vorlagen angelegte Fähigkeiten verwalten |
-| Basiseinstellungen | Anwenderwerte: Assistenten-Name, Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis |
+| Basiseinstellungen | Anwenderwerte: Assistenten-Name, Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis, KI-Akzeptanztest (nur für Komfortfunktionen; produktiv automatisch beim Start geprüft) |
 | Paketmanagement | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
-| Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords, Agent-Prompts und KI-Eignung (das Modell steht in der `.env`) |
+| Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords und Agent-Prompts (das Modell steht in der `.env`) |
 | Vorgänge | Trigger und Antwortmodus konfigurieren |
 | Funktionen | wiederverwendbare Templates erstellen und testen |
 | Index-Quellen | gecachte Lesesichten konfigurieren |
@@ -142,10 +142,11 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
   `indexKey` landen die Werte im Standard-Index (`entity_index`), mit Key in
   `entity_index_<key>`.
 
-## KI-Eignungsprüfung (Admin-API)
+## KI-Akzeptanztest (Admin-API)
 
-Prüft per manuellem Testlauf, ob das konfigurierte Modell einfache Aufgaben aus
-unseren Vorlagen/Fähigkeiten zuverlässig löst. Bewertet wird deterministisch im
+Prüft per manuellem Testlauf, ob das konfigurierte Modell die Komfortfunktionen
+(künftig KI-gestütztes Einrichten und Erstellen) zuverlässig beherrscht.
+Normale Funktionen bleiben ohne Test nutzbar. Bewertet wird deterministisch im
 Gateway (kein Selbsturteil des Modells), mit kleinen synthetischen deutschen
 Beispielen; das Ergebnis enthält keine Secrets und keine Endpoint-URL im
 Klartext.
@@ -161,11 +162,22 @@ Klartext.
   Aufgabe zählen als Fehlschlag. **Bestanden = Pflichtaufgabe JSON-Schema
   bestanden und mindestens 4 von 5 Aufgaben bestanden.** Ohne Modell/Endpoint
   antwortet die Route mit HTTP 422 und führt keinen Testlauf aus.
+- Im **produktiven Betrieb** (`NODE_ENV=production`, im Docker-Image gesetzt)
+  stößt der Server den Test beim Start automatisch im Hintergrund an, sofern
+  ein Modell konfiguriert ist; das Ergebnis wird gespeichert und in der Karte
+  angezeigt. Im Dev-/Testbetrieb (`npm run dev` mit Autoreload) bleibt der
+  Lauf manuell, damit nicht jeder Neustart einen Modellaufruf auslöst.
+  `LLM_CHECK_ON_STARTUP` steuert das: unset = automatisch nur bei
+  `NODE_ENV=production`, `0` = aus, `1` = erzwingt den Lauf auch in dev/test
+  (auch `false`/`off`/`no` bzw. `true`/`on`/`yes`). Der Start loggt
+  `llm_check_started`, `llm_check_result` (passed/detail) oder
+  `llm_check_skipped` mit Grund – ohne Secrets oder Endpoint-URL.
 - Das Ergebnis liegt als Setting `llm_check_result` in der Datenbank
   (`version`, `model`, `fingerprint`, `testedAt`, `passed`, `score`,
   `results`). Der Fingerprint bindet das Ergebnis an Modellname, Endpoint
-  (nur gehashte URL) und Prüfversion; weicht davon etwas ab, ist der Status
-  **veraltet** (`stale`) und gilt nie als bestanden. Künftige KI-Funktionen
+  (nur gehashte URL) und Prüfversion; weicht davon etwas ab oder fehlt die
+  Konfiguration, ist der Status **veraltet** (`stale`) bzw. `missing` und gilt
+  nie als bestanden. Ein Zeitablauf besteht nicht. Künftige KI-Funktionen
   können `llmCheckStatus()` serverseitig als Freigabe nutzen.
 
 ## Paket-Konfiguration (Admin-API)
@@ -292,6 +304,7 @@ Klartext.
 | `LLM_MODEL` | – | Startmodell (Pflicht); Wechsel erfordert einen Neustart |
 | `TOOL_MODEL` | leer | eigenes Modell nur für Router-/Werkzeugrunden; leer = wie `LLM_MODEL` |
 | `LLM_KEEPALIVE_MS` | leer | Modell warm halten (Millisekunden); leer oder `0` = aus |
+| `LLM_CHECK_ON_STARTUP` | leer | KI-Akzeptanztest beim Start: leer = nur bei `NODE_ENV=production`, `0` = aus, `1` = auch in dev/test erzwingen |
 | `AGENT_CLARIFICATION_BUDGET` | `2` | Rückfragebudget |
 | `TRUST_PROXY` | leer | Express `trust proxy` (Hops, z. B. `1`, oder `loopback`); leer = aus |
 | `QUERY_MAX_CHARS` | `500` | max. Zeichen für `/api/query` (Kostenschutz) |

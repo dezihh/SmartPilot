@@ -37,6 +37,7 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Ähnlichkeitserkennung (`fuzzy_global`) | An: ungefähre Formulierungen werden erkannt; Aus: nur exakte Trigger-Phrasen |
 | Nachfrage offen halten (`session_followup`) | `yes` (immer offen), `no` (keine automatische Nachfrage), `llm` (Modell entscheidet per `keep_open`, Standard). Altwerte werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes` |
 | Gedächtnis (`memory_turns`, `memory_minutes`) | Standard beibehalten; `memory_scope=session` begrenzt den DB-Recall auf die eigene Sitzung (Mehrpersonenhaushalte) |
+| KI-Akzeptanztest | Status der Prüfung für Komfortfunktionen (künftig KI-gestütztes Einrichten und Erstellen); normale Funktionen bleiben ohne Test nutzbar. Im produktiven Betrieb wird beim Start automatisch im Hintergrund geprüft, „KI-Akzeptanztest starten“ ist jederzeit manuell möglich (im Dev-/Testbetrieb nur manuell, außer `LLM_CHECK_ON_STARTUP=1` erzwingt ihn; `LLM_CHECK_ON_STARTUP=0` schaltet den Auto-Lauf ab). Das Ergebnis ist an Modell, Endpoint und Prüfversion gebunden und wird bei Änderung „veraltet“; einen Zeitablauf gibt es nicht |
 
 ### Erweiterte Einstellungen (Expertenmenü)
 
@@ -51,7 +52,6 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Verbatim-Logs (`log_verbatim`) | `1` (Standard) speichert Frage/Antwort; `0` speichert nur Metadaten |
 | Log-Aufbewahrung (`log_retention_days`) | Standard 30 Tage (1–3650) |
 | Agent-Prompt-Karte | systemische Prompts (`agent_system`, `agent_inventory`) |
-| KI-Eignung | Status der KI-Eignungsprüfung; „KI-Test starten“ prüft das Modell mit kleinen Aufgaben. Wird nur für KI-Funktionen benötigt – normale Funktionen arbeiten ohne KI. Das Ergebnis ist an Modell, Endpoint und Prüfversion gebunden; bei Änderung ist es „veraltet“ und muss neu getestet werden |
 
 Ein separates kleines Tool-Modell ist eine spätere Optimierung. Zuerst sollte
 der gesamte Ablauf mit einem Modell zuverlässig funktionieren.

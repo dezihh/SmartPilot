@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { chatCompletion, type ChatMessage } from '../llm/client.js';
 import { config } from '../config.js';
 import { getSetting, setSetting } from '../db.js';
+import { log } from './logger.js';
 
-// KI-Eignungspruefung: kleine, synthetische Aufgaben (nur erfundene deutsche
+// KI-Akzeptanztest: kleine, synthetische Aufgaben (nur erfundene deutsche
 // Beispiele, keine Umgebungsdaten), die deterministisch geprueft werden. Das
-// Modell bewertet sich nie selbst. Das Ergebnis dient kuenftigen KI-Funktionen
-// als Freigabe und ist an Modell + Endpoint + Pruefversion gebunden.
+// Modell bewertet sich nie selbst. Das Ergebnis dient kuenftigen
+// Komfortfunktionen als Freigabe und ist an Modell + Endpoint + Pruefversion
+// gebunden (kein Zeitablauf; ein geaenderter Fingerprint macht es ungueltig).
 
 export const LLM_CHECK_VERSION = 1;
 export const LLM_CHECK_SETTING_KEY = 'llm_check_result';
@@ -360,4 +362,69 @@ export function llmCheckStatus(): LlmCheckStatus {
     version: LLM_CHECK_VERSION,
     result: publicResult,
   };
+}
+
+// Automatischer Lauf beim Start: Erkennung ueber NODE_ENV (das Runtime-Image
+// setzt NODE_ENV=production, der Dev-Start npm run dev nicht; ohne production
+// wuerde der Autoreload staendig neue Modellaufrufe ausloesen).
+// LLM_CHECK_ON_STARTUP: unset = nur production, 0 = aus, 1 = erzwingt den Lauf
+// auch in dev/test.
+export type LlmCheckStartupDecision =
+  | { run: true }
+  | { run: false; reason: 'disabled' | 'not_production' | 'not_configured' };
+
+export function llmCheckStartupDecision(
+  env: NodeJS.ProcessEnv = process.env,
+  configured: boolean = Boolean(currentModel() && currentBaseUrl())
+): LlmCheckStartupDecision {
+  const raw = String(env.LLM_CHECK_ON_STARTUP ?? '').trim().toLowerCase();
+  if (raw === '0' || raw === 'false' || raw === 'off' || raw === 'no') {
+    return { run: false, reason: 'disabled' };
+  }
+  const forced = raw === '1' || raw === 'true' || raw === 'on' || raw === 'yes';
+  if (!forced && env.NODE_ENV !== 'production') {
+    return { run: false, reason: 'not_production' };
+  }
+  if (!configured) {
+    return { run: false, reason: 'not_configured' };
+  }
+  return { run: true };
+}
+
+export interface LlmCheckStartupOptions {
+  env?: NodeJS.ProcessEnv;
+  run?: () => Promise<LlmCheckResult>;
+}
+
+// Startet den Test im Hintergrund (nicht blockierend) und protokolliert
+// Ergebnis oder Skip-Grund, ohne Secrets/Endpoint-URLs zu loggen. Liefert, ob
+// ein Lauf angestossen wurde.
+export function startLlmCheckOnStartup(options: LlmCheckStartupOptions = {}): boolean {
+  const env = options.env ?? process.env;
+  const decision = llmCheckStartupDecision(env);
+  if (!decision.run) {
+    log.info('llm_check_skipped', { reason: decision.reason });
+    return false;
+  }
+  const model = currentModel();
+  const run = options.run ?? runLlmCheck;
+  log.info('llm_check_started', { model });
+  const onError = (error: unknown): void => {
+    log.error('llm_check_failed', { error: error instanceof Error ? error.name : 'unknown' });
+  };
+  try {
+    void Promise.resolve(run())
+      .then((result) => {
+        const failed = result.results.filter((r) => !r.passed).map((r) => r.id);
+        log.info('llm_check_result', {
+          passed: result.passed,
+          score: result.score,
+          detail: failed.length ? `failed: ${failed.join(',')}` : 'all tasks passed',
+        });
+      })
+      .catch(onError);
+  } catch (error) {
+    onError(error);
+  }
+  return true;
 }

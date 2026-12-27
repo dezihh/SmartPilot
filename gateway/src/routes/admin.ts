@@ -232,7 +232,7 @@ adminRoutes.post('/admin/api/index/apply', requireAdminAuth, async (req, res) =>
   }
 });
 
-// KI-Eignungspruefung: Status/Ergebnis ohne Secrets; POST startet den Test
+// KI-Akzeptanztest: Status/Ergebnis ohne Secrets; POST startet den Test
 // ausschliesslich manuell und speichert das Ergebnis (modell-/endpoint-gebunden).
 adminRoutes.get('/admin/api/llm/check', requireAdminAuth, (_req, res) => {
   res.json(llmCheckStatus());
@@ -247,7 +247,7 @@ adminRoutes.post('/admin/api/llm/check', requireAdminAuth, async (_req, res) => 
       res.status(422).json({ error: errMsg(e) });
       return;
     }
-    res.status(500).json({ error: 'KI-Test fehlgeschlagen' });
+    res.status(500).json({ error: 'KI-Akzeptanztest fehlgeschlagen' });
   }
 });
 

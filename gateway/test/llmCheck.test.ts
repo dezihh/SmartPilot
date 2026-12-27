@@ -1,9 +1,9 @@
-// Deterministische Tests der KI-Eignungspruefung: fester Mock-LLM (kein Netz),
+// Deterministische Tests des KI-Akzeptanztests: fester Mock-LLM (kein Netz),
 // Bewertung ohne Selbsturteil, Bestanden-Regel, Fingerprint/Stale, fehlende
-// Konfiguration und Fehlerpfade.
+// Konfiguration, Fehlerpfade und Auto-Lauf beim Produktivstart.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -19,10 +19,13 @@ const {
   LlmNotConfiguredError,
   computeLlmFingerprint,
   evaluateLlmCheck,
+  llmCheckStartupDecision,
   llmCheckStatus,
   normalizeLlmValue,
   runLlmCheck,
+  startLlmCheckOnStartup,
 } = await import('../src/core/llmCheck.js');
+const { setLogSink } = await import('../src/core/logger.js');
 const { initDb } = await import('../src/db/schema.js');
 const { config } = await import('../src/config.js');
 const { deleteSetting, getSetting, setSetting } = await import('../src/db/settings.js');
@@ -292,6 +295,213 @@ test('Fingerprint-Wechsel (Modell, Endpoint, Version) -> veraltet, nie bestanden
   setSetting('llm_check_result', JSON.stringify({ ...stored, fingerprint: 'anderer-hash' }));
   assert.equal(llmCheckStatus().status, 'stale');
   assert.equal(first.passed, true);
+});
+
+test('Status-Entscheidungstabelle: bestanden, nicht bestanden, nicht geprueft, veraltet, kein Modell', async () => {
+  const unchecked = llmCheckStatus();
+  assert.equal(unchecked.status, 'unchecked');
+  assert.equal(unchecked.result, null);
+
+  stubContents(['kein json', 'kein json', 'kein json', 'kein json', 'kein json']);
+  const failedRun = await runLlmCheck();
+  assert.equal(failedRun.passed, false);
+  assert.equal(llmCheckStatus().status, 'failed');
+
+  stubContents(GOOD);
+  const passedRun = await runLlmCheck();
+  assert.equal(passedRun.passed, true);
+  assert.equal(llmCheckStatus().status, 'passed');
+
+  const stored = JSON.parse(getSetting('llm_check_result')!) as Record<string, unknown>;
+  setSetting('llm_check_result', JSON.stringify({ ...stored, fingerprint: 'alt' }));
+  assert.equal(llmCheckStatus().status, 'stale');
+
+  config.llm.model = '';
+  assert.equal(llmCheckStatus().status, 'missing');
+});
+
+test('Startentscheidung: production, Schalter 0/1, Dev/Test und fehlende Konfiguration', () => {
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'production' }, true), { run: true });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'production' }, false), { run: false, reason: 'not_configured' });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'development' }, true), { run: false, reason: 'not_production' });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'test' }, true), { run: false, reason: 'not_production' });
+  assert.deepEqual(llmCheckStartupDecision({}, true), { run: false, reason: 'not_production' });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'production', LLM_CHECK_ON_STARTUP: '0' }, true), {
+    run: false,
+    reason: 'disabled',
+  });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'development', LLM_CHECK_ON_STARTUP: '0' }, true), {
+    run: false,
+    reason: 'disabled',
+  });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'development', LLM_CHECK_ON_STARTUP: '1' }, true), { run: true });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'test', LLM_CHECK_ON_STARTUP: '1' }, true), { run: true });
+  assert.deepEqual(llmCheckStartupDecision({ NODE_ENV: 'test', LLM_CHECK_ON_STARTUP: '1' }, false), {
+    run: false,
+    reason: 'not_configured',
+  });
+});
+
+test('Startfunktion: startet Runner nicht blockierend und loggt Skips, Start und Ergebnis', async () => {
+  const lines: string[] = [];
+  setLogSink((line) => lines.push(line));
+  try {
+    config.llm.model = MODEL;
+    config.llm.baseUrl = BASE_URL;
+    let started = 0;
+    const run = async () => {
+      started++;
+      return {
+        version: LLM_CHECK_VERSION,
+        model: MODEL,
+        fingerprint: 'x',
+        testedAt: new Date().toISOString(),
+        passed: true,
+        score: 5,
+        results: [{ id: 'json_schema', passed: true, detail: 'ok' }],
+      };
+    };
+
+    assert.equal(startLlmCheckOnStartup({ env: { NODE_ENV: 'development' }, run }), false);
+    assert.equal(
+      startLlmCheckOnStartup({ env: { NODE_ENV: 'production', LLM_CHECK_ON_STARTUP: '0' }, run }),
+      false,
+      'Schalter 0 schaltet auch in production ab'
+    );
+    config.llm.model = '';
+    assert.equal(startLlmCheckOnStartup({ env: { NODE_ENV: 'production' }, run }), false);
+    assert.equal(started, 0, 'kein Lauf bei dev/0/ohne Modell');
+    const skipped = lines.join('\n');
+    assert.match(skipped, /llm_check_skipped.*reason=not_production/);
+    assert.match(skipped, /llm_check_skipped.*reason=disabled/);
+    assert.match(skipped, /llm_check_skipped.*reason=not_configured/);
+
+    config.llm.model = MODEL;
+    assert.equal(
+      startLlmCheckOnStartup({ env: { NODE_ENV: 'development', LLM_CHECK_ON_STARTUP: '1' }, run }),
+      true,
+      'Schalter 1 erzwingt den Lauf in dev'
+    );
+    assert.equal(started, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    const forced = lines.join('\n');
+    assert.match(forced, /llm_check_started/);
+    assert.match(forced, /llm_check_result.*passed=true/);
+  } finally {
+    setLogSink(undefined);
+  }
+});
+
+test('Startfunktion: Fehler werden ohne Secrets geloggt und nicht geworfen', async () => {
+  const lines: string[] = [];
+  setLogSink((line) => lines.push(line));
+  try {
+    config.llm.model = MODEL;
+    config.llm.baseUrl = BASE_URL;
+    const started = startLlmCheckOnStartup({
+      env: { NODE_ENV: 'production' },
+      run: async () => {
+        throw new Error(`boom ${BASE_URL} test-key`);
+      },
+    });
+    assert.equal(started, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    const output = lines.join('\n');
+    assert.match(output, /llm_check_failed.*error=Error/);
+    assert.equal(output.includes('boom'), false, 'keine Fehlermeldung mit potenziellen Secrets');
+    assert.equal(output.includes(BASE_URL), false);
+    assert.equal(output.includes('test-key'), false);
+  } finally {
+    setLogSink(undefined);
+  }
+});
+
+test('Startfunktion: nicht bestandenes Ergebnis loggt fehlgeschlagene Aufgaben', async () => {
+  const lines: string[] = [];
+  setLogSink((line) => lines.push(line));
+  try {
+    config.llm.model = MODEL;
+    config.llm.baseUrl = BASE_URL;
+    const started = startLlmCheckOnStartup({
+      env: { NODE_ENV: 'production' },
+      run: async () => ({
+        version: LLM_CHECK_VERSION,
+        model: MODEL,
+        fingerprint: 'x',
+        testedAt: new Date().toISOString(),
+        passed: false,
+        score: 2,
+        results: [
+          { id: 'json_schema', passed: true, detail: 'ok' },
+          { id: 'clarify', passed: false, detail: 'fehlt' },
+        ],
+      }),
+    });
+    assert.equal(started, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    const output = lines.join('\n');
+    assert.match(output, /llm_check_result.*passed=false/);
+    assert.match(output, /detail="failed: clarify"/);
+  } finally {
+    setLogSink(undefined);
+  }
+});
+
+test('Startfunktion: synchron geworfener Fehler wird geloggt und nicht weitergereicht', () => {
+  const lines: string[] = [];
+  setLogSink((line) => lines.push(line));
+  try {
+    config.llm.model = MODEL;
+    config.llm.baseUrl = BASE_URL;
+    const started = startLlmCheckOnStartup({
+      env: { NODE_ENV: 'production' },
+      run: () => {
+        throw new Error('sync boom');
+      },
+    });
+    assert.equal(started, true);
+    assert.match(lines.join('\n'), /llm_check_failed.*error=Error/);
+    assert.equal(lines.join('\n').includes('sync boom'), false);
+  } finally {
+    setLogSink(undefined);
+  }
+});
+
+test('Integration: Produktivstart mit gemocktem Modell loest Auto-Test aus und speichert das Ergebnis', async () => {
+  const lines: string[] = [];
+  setLogSink((line) => lines.push(line));
+  try {
+    stubContents(GOOD);
+    deleteSetting('llm_check_result');
+    const started = startLlmCheckOnStartup({ env: { NODE_ENV: 'production' } });
+    assert.equal(started, true);
+    assert.ok(calls.length < 5, 'Start ist nicht blockierend (nicht auf alle Aufgaben gewartet)');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.length, 5, 'fuenf Modellaufrufe (gemockt, kein Netz)');
+    assert.equal(llmCheckStatus().status, 'passed');
+    const stored = JSON.parse(getSetting('llm_check_result')!) as Record<string, unknown>;
+    assert.equal(stored.passed, true);
+    const output = lines.join('\n');
+    assert.match(output, /llm_check_started/);
+    assert.match(output, /llm_check_result.*passed=true/);
+    assert.equal(output.includes(BASE_URL), false, 'keine Endpoint-URL im Log');
+    assert.equal(output.includes('test-key'), false, 'kein API-Key im Log');
+  } finally {
+    setLogSink(undefined);
+  }
+});
+
+test('Runtime-Image setzt NODE_ENV=production, Dev-Start nicht', () => {
+  const dockerfile = readFileSync(join(process.cwd(), 'Dockerfile'), 'utf8');
+  const runtime = dockerfile.slice(dockerfile.indexOf(' AS runtime'));
+  assert.match(runtime, /ENV NODE_ENV=production/);
+  const dev = dockerfile.slice(dockerfile.indexOf(' AS dev'), dockerfile.indexOf(' AS runtime'));
+  assert.doesNotMatch(dev, /NODE_ENV=production/);
+  const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  assert.equal(pkg.scripts.dev, 'tsx watch src/server.ts');
+  assert.doesNotMatch(pkg.scripts.dev, /NODE_ENV=production/);
 });
 
 test('computeLlmFingerprint ist deterministisch und bindet Modell, Endpoint, Version', () => {

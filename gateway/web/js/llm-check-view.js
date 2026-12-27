@@ -1,5 +1,6 @@
-// Reine Helfer fuer die KI-Eignungs-Karte (web/js/app.js). Keine DOM-Zugriffe,
-// damit Status-Texte und Aufgaben-Abbildung in Node testbar bleiben.
+// Reine Helfer fuer die KI-Akzeptanztest-Karte (web/js/app.js). Keine
+// DOM-Zugriffe, damit Status-Texte und Aufgaben-Abbildung in Node testbar
+// bleiben.
 
 export const LLM_STATUS_LABELS = {
   missing: 'Kein Modell konfiguriert',
@@ -9,12 +10,28 @@ export const LLM_STATUS_LABELS = {
   stale: 'Veraltet',
 };
 
+export const LLM_STATUS_ICONS = {
+  missing: '○',
+  unchecked: '○',
+  passed: '✓',
+  failed: '✗',
+  stale: '!',
+};
+
+export const LLM_STATUS_TONES = {
+  missing: 'neutral',
+  unchecked: 'neutral',
+  passed: 'ok',
+  failed: 'error',
+  stale: 'warn',
+};
+
 const LLM_STATUS_HINTS = {
   missing: 'Es ist kein KI-Modell eingerichtet. Normale Funktionen arbeiten ohne KI.',
-  unchecked: 'Noch nicht geprüft. Der Test zeigt, ob das Modell einfache Aufgaben zuverlässig löst.',
-  passed: 'Das Modell hat die Prüfung bestanden. KI-Funktionen können genutzt werden.',
-  failed: 'Das Modell hat die Prüfung nicht bestanden. KI-Funktionen sind nicht freigegeben.',
-  stale: 'Modell oder Prüfversion hat sich geändert. Bitte den Test erneut starten.',
+  unchecked: 'Noch nicht geprüft. Wird beim Start automatisch geprüft, manuell jederzeit möglich.',
+  passed: 'Das Modell hat die Prüfung bestanden. Komfortfunktionen sind freigegeben.',
+  failed: 'Das Modell hat die Prüfung nicht bestanden. Komfortfunktionen sind nicht freigegeben.',
+  stale: 'Modell, Endpoint oder Prüfversion hat sich geändert. Bitte den Test erneut starten.',
 };
 
 const LLM_TASK_LABELS = {
@@ -27,6 +44,14 @@ const LLM_TASK_LABELS = {
 
 export function llmStatusLabel(status) {
   return LLM_STATUS_LABELS[String(status ?? '')] ?? LLM_STATUS_LABELS.unchecked;
+}
+
+export function llmStatusSymbol(status) {
+  return LLM_STATUS_ICONS[String(status ?? '')] ?? LLM_STATUS_ICONS.unchecked;
+}
+
+export function llmStatusTone(status) {
+  return LLM_STATUS_TONES[String(status ?? '')] ?? LLM_STATUS_TONES.unchecked;
 }
 
 export function llmStatusHint(status) {
@@ -62,6 +87,6 @@ export function llmCheckMeta(status) {
   const model = String(result.model ?? '').trim();
   if (model) parts.push(`Modell: ${model}`);
   const date = formatLlmDate(result.testedAt);
-  if (date) parts.push(`Datum: ${date}`);
+  if (date) parts.push(`geprüft am ${date}`);
   return parts.join(' · ');
 }

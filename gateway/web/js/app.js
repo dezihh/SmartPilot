@@ -9,7 +9,7 @@ import { renderIndexes, openIndexEditor, saveIndexUi, deleteIndexUi, previewInde
 import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, healthServer, deleteServer, setServerContext } from './servers.js';
 import { setExpertContext } from './expert.js';
 import { expertGroupOpenState } from './expert-view.js';
-import { llmStatusLabel, llmStatusHint, llmTaskRows, llmCheckMeta } from './llm-check-view.js';
+import { llmStatusLabel, llmStatusSymbol, llmStatusTone, llmStatusHint, llmTaskRows, llmCheckMeta } from './llm-check-view.js';
 
 
 function applyBrand() {
@@ -746,8 +746,11 @@ function showLlmCheckError(message) {
 function renderLlmCheck(status) {
   const label = $('llm-check-label');
   if (!label) return;
-  label.textContent = llmStatusLabel(status?.status);
-  $('llm-check-hint').textContent = llmStatusHint(status?.status);
+  const statusValue = status?.status;
+  label.textContent = `${llmStatusSymbol(statusValue)} ${llmStatusLabel(statusValue)}`;
+  label.className = `llm-status llm-status-${llmStatusTone(statusValue)}`;
+  label.dataset.status = String(statusValue ?? '');
+  $('llm-check-hint').textContent = llmStatusHint(statusValue);
   $('llm-check-meta').textContent = llmCheckMeta(status);
   const list = $('llm-check-results');
   list.innerHTML = '';
@@ -758,7 +761,7 @@ function renderLlmCheck(status) {
   }
   const run = $('llm-check-run');
   run.disabled = false;
-  run.textContent = 'KI-Test starten';
+  run.textContent = 'KI-Akzeptanztest starten';
 }
 
 async function loadLlmCheck() {
@@ -766,7 +769,7 @@ async function loadLlmCheck() {
   try {
     renderLlmCheck(await api('/llm/check'));
   } catch (e) {
-    showLlmCheckError(`KI-Status konnte nicht geladen werden: ${e.message}`);
+    showLlmCheckError(`KI-Akzeptanztest-Status konnte nicht geladen werden: ${e.message}`);
   }
 }
 
@@ -780,8 +783,8 @@ async function runLlmCheckUi() {
     renderLlmCheck(await api('/llm/check', { method: 'POST', body: JSON.stringify({}) }));
   } catch (e) {
     run.disabled = false;
-    run.textContent = 'KI-Test starten';
-    showLlmCheckError(String(e?.data?.error ?? e?.message ?? 'KI-Test fehlgeschlagen'));
+    run.textContent = 'KI-Akzeptanztest starten';
+    showLlmCheckError(String(e?.data?.error ?? e?.message ?? 'KI-Akzeptanztest fehlgeschlagen'));
   }
 }
 

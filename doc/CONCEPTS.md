@@ -191,6 +191,17 @@ ein Vorgang, übernimmt der allgemeine **Agent** nach demselben Muster – nur m
 allen freigegebenen Werkzeugen. Dieser Weg eignet sich für offene, kombinierte
 oder mehrdeutige Fragen.
 
+### KI-Akzeptanztest
+
+Der KI-Akzeptanztest in den Basiseinstellungen prüft, ob das konfigurierte
+Modell künftige **Komfortfunktionen** (KI-gestütztes Einrichten und Erstellen)
+zuverlässig beherrscht. Normale Funktionen bleiben ohne bestandenen Test
+nutzbar. Im produktiven Betrieb läuft die Prüfung beim Start automatisch im
+Hintergrund (unset = automatisch nur bei `NODE_ENV=production`; `0` aus, `1`
+erzwingt den Lauf auch in dev/test), manuell ist sie jederzeit möglich; im
+Dev-/Testbetrieb bleibt sie manuell. Nach einem Wechsel von Modell, Endpoint
+oder Prüfversion ist das Ergebnis „veraltet“ und muss neu getestet werden.
+
 ## Wo Regeln hingehören
 
 | Regelart | Ort |
