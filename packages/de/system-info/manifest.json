@@ -1,7 +1,7 @@
 {
   "id": "system-info",
-  "version": "1.0.5",
-  "name": "System-Info (Shell)",
+  "version": "1.0.6",
+  "name": "Shell-Aufrufe",
   "summary": "Shell-Vorlage: befähigt zu Shell-Kommandos im Gateway-Container – z. B. System-/Host-Uptime und CPU-Typ. Sicherheitskritisch.",
   "description": "Systeminformationen per Shell: Diese Vorlage befähigt zu Shell-Kommandos im Gateway-Container. Shell-Zugriff ist grundsätzlich sicherheitskritisch; Befehle laufen direkt im Gateway-Container (Timeout 5 s, Ausgabe-Cap 4000 Zeichen).",
   "author": "dezihh",
@@ -42,7 +42,7 @@
     "fn_${cap}_cpu_type"
   ],
   "setupDocs": "Keine Gegenseite noetig - die daraus angelegten Funktionen lesen lokale Dateien (/proc) im Gateway-Container.",
-  "changelog": "1.0.5: Kurztexte allgemeiner formuliert (Shell-Kommandos im Gateway-Container, allgemeiner Sicherheitshinweis); keine Anlege-/Bestaetigungs-Prozedur mehr in summary/description und guide.\n1.0.4: Texte auf Rezept-Charakter umgestellt: Die Vorlage wird ohne Installationsbestaetigung installiert und legt noch keine Funktionen an; die Bestaetigung erfolgt beim Anlegen der Faehigkeit. setupDocs nennt die daraus angelegten Funktionen.\n1.0.3: Uptime-Beschreibung praezisiert (System-/Host-Uptime des Kernels, im Container nicht zwingend die Gateway-Laufzeit); CPU-Fehlermeldung grammatikalisch korrigiert; leere/unerwartete Ausgabe wird sauber abgefangen.\n1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: inventory_prompt ergaenzt - die Faehigkeiten erscheinen jetzt im Nachschlagewerk (Hilfe/Agent).\n1.0.0: Erste Fassung (gateway_uptime, cpu_type).",
+  "changelog": "1.0.6: Anzeigename auf \"Shell-Aufrufe\" geaendert; technische ID und Funktionsnamen unveraendert.\n1.0.5: Kurztexte allgemeiner formuliert (Shell-Kommandos im Gateway-Container, allgemeiner Sicherheitshinweis); keine Anlege-/Bestaetigungs-Prozedur mehr in summary/description und guide.\n1.0.4: Texte auf Rezept-Charakter umgestellt: Die Vorlage wird ohne Installationsbestaetigung installiert und legt noch keine Funktionen an; die Bestaetigung erfolgt beim Anlegen der Faehigkeit. setupDocs nennt die daraus angelegten Funktionen.\n1.0.3: Uptime-Beschreibung praezisiert (System-/Host-Uptime des Kernels, im Container nicht zwingend die Gateway-Laufzeit); CPU-Fehlermeldung grammatikalisch korrigiert; leere/unerwartete Ausgabe wird sauber abgefangen.\n1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: inventory_prompt ergaenzt - die Faehigkeiten erscheinen jetzt im Nachschlagewerk (Hilfe/Agent).\n1.0.0: Erste Fassung (gateway_uptime, cpu_type).",
   "guide": "Leitlinien für die spätere KI:\n- System-/Host-Uptime (Kernel; im Container nicht zwingend die Gateway-Laufzeit) und CPU-Typ mit den beiden System-Funktionen beantworten.\n- Nur die tatsächlich abgefragten Systemwerte nennen; keine Diagnosen oder Aktionen daraus ableiten.\n- Sicherheitshinweis: Die Funktionen nutzen shell() im Gateway-Container (nur lesende /proc-Abfragen); Änderungen an den Templates nur bewusst vornehmen.\n- Bei unerwarteter Ausgabe ehrlich sagen, dass der Wert nicht ermittelt werden konnte.",
   "rules": {
     "write": false,

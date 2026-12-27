@@ -65,6 +65,9 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   CPU-Fehlermeldungs-Korrektur und die Render-Tests aus 1.0.3; die
   Rezept-Tabelle in `doc/RECIPES.md` nennt die aktuellen `${cap}`-Namen;
   README-Hinweis zu Trace und fehlenden Nutzerargumenten klargestellt.
+- **Vorlage `system-info` (1.0.6):** Anzeigename „Shell-Aufrufe“;
+  technische ID, Slug und Funktionsnamen (`${cap}_uptime`, `${cap}_cpu_type`)
+  bleiben unverändert.
 - **Paket `shell-command` (1.0.2):** Kurzbeschreibung und Beschreibung
   allgemeiner formuliert (eigener Shell-Befehl im Gateway-Container,
   allgemeiner Sicherheitshinweis); technische Doku beschreibt das Anlege-/

@@ -145,7 +145,7 @@ reduzierter Umgebung (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL`, `TMPDIR=/tmp`),
 Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
 Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
 Read-only-Zusage. Die festen Systemabfragen (Uptime, CPU-Typ) bleiben im
-eigenen Rezept **`system-info`** („System-Info (Shell)“) und sind von freien
+eigenen Rezept **`system-info`** („Shell-Aufrufe“) und sind von freien
 Befehlen getrennt. Die Vorlage wird ohne Installationsbestätigung installiert;
 die daraus angelegten Funktionen entstehen erst beim Anlegen einer Fähigkeit
 und werden dort bestätigt.

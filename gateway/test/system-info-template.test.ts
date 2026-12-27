@@ -12,6 +12,8 @@ const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
 const MANIFEST = resolve(ROOT, 'de', 'system-info', 'manifest.json');
 const SKIP = existsSync(MANIFEST) ? false : `Paketverzeichnis ${ROOT} fehlt (PACKAGES_DIR setzen)`;
 
+const INDEX = resolve(ROOT, 'de', 'index.json');
+
 const env = new nunjucks.Environment(null, { autoescape: false });
 
 function manifestTemplates(): { uptime: string; cpu: string } {
@@ -29,6 +31,18 @@ function manifestTemplates(): { uptime: string; cpu: string } {
 function render(template: string, shellOut: string | null): string {
   return env.renderString(template, { shell: () => shellOut }).trim();
 }
+
+test('system-info: Anzeigename „Shell-Aufrufe“ in Manifest und Index', { skip: SKIP }, () => {
+  const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as { name?: string; id?: string };
+  assert.equal(manifest.name, 'Shell-Aufrufe');
+  assert.equal(manifest.id, 'system-info');
+  const index = JSON.parse(readFileSync(INDEX, 'utf8')) as {
+    packages?: { id: string; name: string }[];
+  };
+  const entry = index.packages?.find((p) => p.id === 'system-info');
+  assert.ok(entry, 'system-info fehlt im Registry-Index');
+  assert.equal(entry.name, 'Shell-Aufrufe');
+});
 
 test('system-info uptime: 90061 s -> 1 Tag', { skip: SKIP }, () => {
   const out = render(manifestTemplates().uptime, '90061');

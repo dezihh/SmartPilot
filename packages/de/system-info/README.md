@@ -1,4 +1,4 @@
-# System-Info (Shell) — ⚠️ gefährliche Aktion
+# Shell-Aufrufe — ⚠️ gefährliche Aktion
 
 Vorlage (Rezept) für zwei **Shell-Funktionen**: Beim Anlegen einer Fähigkeit
 daraus entstehen `${cap}_uptime` (System-/Host-Uptime des Kernels in Tagen via

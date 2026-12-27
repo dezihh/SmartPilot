@@ -51,7 +51,7 @@ einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
    kommt aus `df -h`.
 
 Standard-Systeminfo (Uptime, CPU-Typ) bleibt die eigene Vorlage
-**System-Info (Shell)**. `systemctl` oder andere Host-Werkzeuge sind im
+**Shell-Aufrufe**. `systemctl` oder andere Host-Werkzeuge sind im
 Container meist nicht verfügbar; Befehle vorher im Container testen.
 
 ## Änderungen
