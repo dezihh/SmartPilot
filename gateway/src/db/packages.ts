@@ -277,6 +277,16 @@ export class PackageConflictError extends Error {
   }
 }
 
+// Fehlende Gefahren-Bestaetigung (dangerous_ack). Die Konfig-Route liefert den
+// stabilen Code `dangerous_ack` mit, damit die UI gezielt die Checkbox zeigt.
+export class DangerAckRequiredError extends Error {
+  readonly code = 'dangerous_ack';
+  constructor(message = 'Gefaehrliche Aktion: Bestaetigung erforderlich (dangerous_ack)') {
+    super(message);
+    this.name = 'DangerAckRequiredError';
+  }
+}
+
 export interface CapabilityInstallMeta {
   templateId: string;
   title: string;
@@ -893,21 +903,26 @@ export function installPackage(
     const installed = getInstalledPackage(m.id);
     const prev = installed?.manifest ? parseStoredManifest(installed.manifest) : null;
     let previous: PackageManifest | null = null;
+    let previousRaw: PackageManifest | null = null;
     if (prev && capabilityMode) {
       const slug = m.id.startsWith('cap_') ? m.id.slice('cap_'.length) : m.id;
       const prevWithCap = substituteTemplateCap(prev, slug);
+      previousRaw = prevWithCap;
       previous = substituteManifest(prevWithCap, existingParams(m.id, prevWithCap));
     } else if (prev) {
+      previousRaw = prev;
       previous = substituteManifest(prev, existingParams(m.id, prev), kind === 'template' ? { keep: [TEMPLATE_CAP_KEY] } : {});
     }
-    dangerChanged = !previous || dangerSignature(previous) !== dangerSignature(applied);
+    dangerChanged =
+      !previous ||
+      dangerSignature(previous, previousRaw ?? undefined) !== dangerSignature(applied, m);
   }
   // Die Vorlagen-Bestaetigung (dangerousAck) deckt die Anlage einer Faehigkeit
   // ab; beim Bearbeiten gilt die configOnly-Regel fuer geaenderte Gefahren.
   const needsDangerAck =
     danger.dangerous && !opts.dangerousAck && (capabilityMode ? Boolean(opts.configOnly) && dangerChanged : !opts.configOnly || dangerChanged);
   if (needsDangerAck) {
-    throw new Error('Gefaehrliche Aktion: Bestaetigung erforderlich (dangerous_ack)');
+    throw new DangerAckRequiredError();
   }
   const existingPkg = getInstalledPackage(m.id);
   if (capabilityMode) {

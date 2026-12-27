@@ -206,7 +206,13 @@ Nach dem Install lassen sich die Werte über **Konfigurieren** in der
 Paketliste erneut ändern — ohne Version oder Quelle anzutasten. Secrets
 bleiben dabei maskiert („(gesetzt)“, leer lassen behält den Wert). Fließt
 ein geänderter Wert in ein gefährliches Feld (`shell()`, `command`, `args`,
-`env`), verlangt das Speichern erneut eine Bestätigung.
+`env`), verlangt das Speichern erneut eine Bestätigung. Ausnahme: Steht ein
+Secret-Parameter exakt als `${param}` (ohne Präfix/Suffix) in einer
+`env`-Variable, deren Name auf `KEY`, `TOKEN`, `PASSWORD` oder `SECRET` endet
+(case-insensitive), löst ein reiner Wertwechsel keine Bestätigung aus. Alles
+andere — Nicht-Secrets in `env`, Secrets mit Präfix/Suffix, Secrets in
+`args`/`command`/`shell()` oder in anders benannten Variablen wie
+`NODE_OPTIONS` — bleibt bestätigungspflichtig.
 
 Was bewusst kein Parameter ist (z. B. die Region im `autobahn`-Paket), wird
 nach dem Install direkt im Editor angepasst — die Paket-README sagt, wo und

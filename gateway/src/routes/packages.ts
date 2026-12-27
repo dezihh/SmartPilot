@@ -7,6 +7,7 @@ import {
   listPackageItems,
   listAllPackageItems,
   uninstallPackage,
+  DangerAckRequiredError,
   conflictItems,
   localCollisions,
   packageDiff,
@@ -526,6 +527,9 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
     invalidateIndex();
     res.json({ report });
   } catch (e) {
+    if (e instanceof DangerAckRequiredError) {
+      return res.status(400).json({ error: errMsg(e), code: 'dangerous_ack' });
+    }
     res.status(400).json({ error: errMsg(e) });
   }
 });

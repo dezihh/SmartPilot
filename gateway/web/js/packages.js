@@ -4,12 +4,14 @@ import {
   buildInstallBody,
   capabilityEffectLines,
   configDangerHtml,
+  configSaveControl,
   dangerAckRequired,
   dangerAckSatisfied,
   dependentLines,
   derivePackageTiles,
   filterPackageTiles,
   guideHtml,
+  isDangerAckRejection,
   newDangerItems,
   packageKindOf,
   paramForm,
@@ -567,7 +569,10 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
       <p class="field-help">${esc(id)} · Quelle: ${esc(cfg.source ?? row?.source ?? tile.source ?? '')}${cfg.manifestSource === 'registry' ? ' · Manifest aus der Registry geladen (kein lokales)' : ''}</p>
       ${configDangerHtml(cfg)}
       ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : `<p class="field-help">${isTemplate ? 'Diese Vorlage hat keine einstellbaren Werte.' : 'Dieses Paket hat keine konfigurierbaren Parameter.'}</p>`}
-      ${cfg.dangerous ? `<label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> ${esc(CONFIG_DANGER_ACK_LABEL)}</label>` : ''}
+      <div id="pkg-config-ack-box" class="hidden">
+        <div class="error-text pkg-danger">⚠️ Sicherheitsrelevante Änderung erkannt — Bestätigung erforderlich.</div>
+        <label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> ${esc(CONFIG_DANGER_ACK_LABEL)}</label>
+      </div>
       <div class="pkg-dialog-actions">${hasParams ? `<button id="pkg-config-save" class="btn primary" type="button">${isTemplate ? 'Vorlagen-Werte speichern' : 'Konfiguration speichern'}</button>` : ''}</div>
       <div id="pkg-config-status" class="field-help"></div>
     </div>` : `
@@ -742,26 +747,42 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   };
 
   const cfgSave = body.querySelector('#pkg-config-save');
-  if (cfgSave) cfgSave.onclick = async () => {
+  if (cfgSave) {
     const ackBox = body.querySelector('#pkg-config-ack');
-    const ack = ackBox ? ackBox.checked === true : false;
+    const ackBoxWrap = body.querySelector('#pkg-config-ack-box');
     const status = body.querySelector('#pkg-config-status');
-    cfgSave.disabled = true;
-    try {
-      const payload = { params: collectParams(body), ...(ack ? { dangerousAck: true } : {}) };
-      const r = await api(`/packages/${encodeURIComponent(id)}/config`, { method: 'PATCH', body: payload });
-      const rep = r.report ?? {};
-      let msg = 'Konfiguration gespeichert.';
-      if (rep.restartRequired) msg += `\n\n⚠️ ${restartHint(rep.restartRequired, rep.npmServers)}`;
-      alert(msg);
-      closeDialog();
-      await refreshAfterChange();
-    } catch (e) {
-      cfgSave.disabled = false;
-      if (status) status.textContent = e.message;
-      else alert(e.message);
-    }
-  };
+    let ackRequired = false;
+    const applyAckState = () => {
+      const state = configSaveControl(ackRequired, ackBox ? ackBox.checked === true : false);
+      if (ackBoxWrap) ackBoxWrap.classList.toggle('hidden', !state.showAck);
+      cfgSave.disabled = state.saveDisabled;
+    };
+    ackBox?.addEventListener('change', () => { if (ackRequired) applyAckState(); });
+    cfgSave.onclick = async () => {
+      const ack = ackBox ? ackBox.checked === true : false;
+      cfgSave.disabled = true;
+      try {
+        const payload = { params: collectParams(body), ...(ack ? { dangerousAck: true } : {}) };
+        const r = await api(`/packages/${encodeURIComponent(id)}/config`, { method: 'PATCH', body: payload });
+        const rep = r.report ?? {};
+        let msg = 'Konfiguration gespeichert.';
+        if (rep.restartRequired) msg += `\n\n⚠️ ${restartHint(rep.restartRequired, rep.npmServers)}`;
+        alert(msg);
+        closeDialog();
+        await refreshAfterChange();
+      } catch (e) {
+        if (isDangerAckRejection(e)) {
+          ackRequired = true;
+          applyAckState();
+          if (status) status.textContent = 'Sicherheitsrelevante Änderung — bitte ausdrücklich bestätigen.';
+          return;
+        }
+        cfgSave.disabled = false;
+        if (status) status.textContent = e.message;
+        else alert(e.message);
+      }
+    };
+  }
 
   const reinstallBtn = body.querySelector('#pkg-dialog-reinstall');
   if (reinstallBtn) reinstallBtn.onclick = () => {

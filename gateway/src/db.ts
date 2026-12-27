@@ -55,6 +55,7 @@ export {
   listAllPackageItems,
   installPackage,
   uninstallPackage,
+  DangerAckRequiredError,
   conflictItems,
   localCollisions,
   packageDiff,

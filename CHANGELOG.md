@@ -17,11 +17,20 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **Gefahrenhinweise im Paket-Konfigurationsdialog konkreter:** Bei Paketen mit
   sicherheitsrelevanten Bestandteilen zeigt der Konfigurationsdialog die
   konkreten `dangerousItems` aus dem Manifest als Liste (z. B. bei Brave den
-  stdio-Server bzw. die Umgebung) statt nur eines allgemeinen Satzes; ein
-  Zusatz nennt die betroffenen Felder (Befehl, Umgebung, API-Key). Ohne
-  Einzelpunkte bleibt der allgemeine Hinweis. Die Bestätigungs-Checkbox heißt
-  klarer „Ich bestätige die Änderung sicherheitsrelevanter Einstellungen
-  ausdrücklich“.
+  stdio-Server bzw. die Umgebung) unter der Überschrift „Sicherheitsrelevante
+  Einstellungen“ statt nur eines allgemeinen Satzes; ohne Einzelpunkte bleibt
+  der allgemeine Hinweis. Die Bestätigungs-Checkbox erscheint erst, wenn das
+  Backend eine Änderung mit `dangerous_ack` ablehnt, und heißt knapp „Ich
+  bestätige diese Änderung ausdrücklich“; bis zum Haken bleibt Speichern
+  gesperrt. Die Konfig-Route liefert dafür den stabilen Fehlercode
+  `dangerous_ack`.
+- **Gefahrensignatur: reiner Secret-Wechsel in `env`:** Steht ein
+  Secret-Parameter exakt als `${param}` in einer `env`-Variable mit Namen auf
+  `KEY`, `TOKEN`, `PASSWORD` oder `SECRET` (case-insensitive), löst ein reiner
+  Wertwechsel (z. B. Brave- oder MQTT-Schlüssel) keine neue Bestätigung aus.
+  Nicht-Secrets in `env`, Secrets mit Präfix/Suffix, Secrets in
+  `args`/`command`/`shell()`-Templates sowie anders benannte Variablen (z. B.
+  `NODE_OPTIONS`) bleiben ack-pflichtig.
 
 ## [0.10.1] – 2026-12-27
 

@@ -15,6 +15,7 @@ import {
   capabilityPreviewModel,
   clampRulesToTemplate,
   configDangerHtml,
+  configSaveControl,
   confirmSimilarSatisfied,
   dangerAckRequired,
   dangerAckSatisfied,
@@ -31,6 +32,7 @@ import {
   guideHtml,
   initialFor,
   installPreview,
+  isDangerAckRejection,
   isLogoDataUri,
   localDeviationCount,
   newDangerItems,
@@ -376,15 +378,16 @@ test('configDangerHtml: konkrete dangerousItems als maskierte Liste', () => {
     dangerous: true,
     dangerousItems: [
       'Server "Brave" laeuft als stdio-Prozess (command "npx") - fuehrt Programme im Gateway-Container aus',
-      'API-Key <script> fliesst in env',
+      'Token <script> fliesst in env',
     ],
   });
-  assert.match(html, /⚠️ Sicherheitsrelevante Einstellungen — Bestätigung erforderlich:/);
-  assert.match(html, /<ul class="pkg-danger-list">/);
+  assert.match(html, /⚠️ Sicherheitsrelevante Einstellungen:<ul class="pkg-danger-list">/);
   assert.match(html, /<li>Server &quot;Brave&quot; laeuft als stdio-Prozess/);
   assert.match(html, /&lt;script&gt;/);
   assert.equal(html.includes('<script>'), false, 'Manifest-Texte werden maskiert');
-  assert.match(html, /beim Ändern dieser Felder \(z\. B\. Befehl, Umgebung, API-Key\)/);
+  assert.match(html, /Beim Ändern dieser Felder \(z\. B\. Befehl oder Umgebung\)/);
+  assert.equal(html.includes('— Bestätigung erforderlich'), false, 'Ueberschrift neutral');
+  assert.equal(html.includes('API-Key'), false, 'kein API-Key-Zusatz im Hilfetext');
   assert.equal(html.includes('Dieses Paket führt Befehle im Container aus'), false);
 });
 
@@ -399,11 +402,35 @@ test('configDangerHtml: Fallback ohne Liste und leer bei ungefaehrlich', () => {
   assert.equal(configDangerHtml(undefined), '');
 });
 
-test('Konfigdialog verdrahtet Gefahrenliste und klares Bestaetigungs-Label', () => {
-  assert.match(CONFIG_DANGER_ACK_LABEL, /sicherheitsrelevanter Einstellungen/);
+test('isDangerAckRejection erkennt danger_ack-Code und -Meldung', () => {
+  assert.equal(isDangerAckRejection({ data: { code: 'dangerous_ack' } }), true);
+  assert.equal(isDangerAckRejection({ code: 'dangerous_ack' }), true);
+  assert.equal(isDangerAckRejection({ data: { error: 'Gefaehrliche Aktion (dangerous_ack)' } }), true);
+  assert.equal(isDangerAckRejection({ message: '400: {"error":"... (dangerous_ack)"}' }), true);
+  assert.equal(isDangerAckRejection({ data: { code: 'other' }, message: '400: kaputt' }), false);
+  assert.equal(isDangerAckRejection({ data: { error: 'andere Ablehnung' }, message: '400' }), false);
+  assert.equal(isDangerAckRejection(new Error('x')), false);
+  assert.equal(isDangerAckRejection(null), false);
+  assert.equal(isDangerAckRejection(undefined), false);
+});
+
+test('configSaveControl: Checkbox erst nach Ablehnung, Speichern bis zum Haken gesperrt', () => {
+  assert.deepEqual(configSaveControl(false, false), { showAck: false, saveDisabled: false });
+  assert.deepEqual(configSaveControl(false, true), { showAck: false, saveDisabled: false });
+  assert.deepEqual(configSaveControl(true, false), { showAck: true, saveDisabled: true });
+  assert.deepEqual(configSaveControl(true, true), { showAck: true, saveDisabled: false });
+  assert.deepEqual(configSaveControl(undefined, undefined), { showAck: false, saveDisabled: false });
+  assert.deepEqual(configSaveControl(true, 'true'), { showAck: true, saveDisabled: true }, 'nur echtes true zaehlt');
+});
+
+test('Konfigdialog: Checkbox anfangs verborgen, Lazy-Ack verdrahtet', () => {
+  assert.equal(CONFIG_DANGER_ACK_LABEL, 'Ich bestätige diese Änderung ausdrücklich');
   const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
   assert.match(src, /configDangerHtml\(cfg\)/);
+  assert.match(src, /<div id="pkg-config-ack-box" class="hidden">/);
   assert.match(src, /<input id="pkg-config-ack" type="checkbox"> \$\{esc\(CONFIG_DANGER_ACK_LABEL\)\}/);
+  assert.match(src, /configSaveControl\(ackRequired, ackBox \? ackBox\.checked === true : false\)/);
+  assert.match(src, /if \(isDangerAckRejection\(e\)\)/);
 });
 
 test('updateNotice: Version plus Anzahl lokal abweichender Elemente', () => {

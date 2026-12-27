@@ -290,11 +290,32 @@ export function configDangerHtml(cfg) {
   if (!items.length) {
     return '<div class="error-text pkg-danger">⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.</div>';
   }
-  return `<div class="error-text pkg-danger">⚠️ Sicherheitsrelevante Einstellungen — Bestätigung erforderlich:<ul class="pkg-danger-list">${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`
-    + '<p class="field-help">Die Bestätigung ist beim Ändern dieser Felder (z. B. Befehl, Umgebung, API-Key) nötig.</p>';
+  return `<div class="error-text pkg-danger">⚠️ Sicherheitsrelevante Einstellungen:<ul class="pkg-danger-list">${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`
+    + '<p class="field-help">Beim Ändern dieser Felder (z. B. Befehl oder Umgebung) kann eine Bestätigung erforderlich sein.</p>';
 }
 
-export const CONFIG_DANGER_ACK_LABEL = 'Ich bestätige die Änderung sicherheitsrelevanter Einstellungen ausdrücklich';
+export const CONFIG_DANGER_ACK_LABEL = 'Ich bestätige diese Änderung ausdrücklich';
+
+// Erkennt die Ablehnung der Konfig-Route wegen fehlender Gefahren-Bestätigung
+// (stabiler Code `dangerous_ack` oder Hinweis in der Fehlermeldung).
+export function isDangerAckRejection(err) {
+  if (!err) return false;
+  const data = err.data && typeof err.data === 'object' ? err.data : null;
+  if (err.code === 'dangerous_ack' || data?.code === 'dangerous_ack') return true;
+  const text = [data?.error, err.message].filter((v) => typeof v === 'string').join(' ');
+  return /dangerous_ack/.test(text);
+}
+
+// Steuerung der Bestaetigungs-Checkbox im Konfigurationsdialog: anfangs
+// verborgen und Speichern aktiv; erst nach einer danger_ack-Ablehnung sichtbar
+// und gesperrt, bis der Haken gesetzt ist.
+export function configSaveControl(ackRequired, ackChecked) {
+  const required = ackRequired === true;
+  return {
+    showAck: required,
+    saveDisabled: required && ackChecked !== true,
+  };
+}
 
 // Anzahl lokal abweichender Elemente aus einer Vorschau (Diff oder Report).
 export function localDeviationCount(preview) {
