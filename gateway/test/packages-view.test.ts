@@ -921,6 +921,20 @@ test('guideHtml mit open-Option bleibt maskiert und klappt sonst zu', () => {
   assert.equal(guideHtml('<b>x</b>', { open: true }).includes('<b>'), false);
 });
 
+test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () => {
+  const css = readFileSync(join(process.cwd(), 'web', 'css', 'style.css'), 'utf8');
+  const rule = (selector: string) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  };
+  const body = rule('.pkg-dialog-body');
+  assert.match(body, /overflow-y:\s*auto/, 'vertikales Scrollen bleibt erlaubt');
+  assert.match(body, /overflow-x:\s*hidden/, 'kein horizontaler Scrollbalken');
+  assert.match(body, /overflow-wrap:\s*anywhere/, 'lange Tokens umbrechen');
+  assert.match(rule('.pkg-docs'), /overflow-wrap:\s*anywhere/, 'pre-Bloecke ohne horizontales Ueberlaufen');
+  assert.match(rule('.form-grid > *'), /min-width:\s*0/, 'Grid-Kinder schrumpfen koennen');
+});
+
 test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () => {
   const html = paramForm({ params: [{ key: 'host', label: 'Host', default: 'a.example' }] }, {});
   assert.match(html, /value="a\.example"/);
