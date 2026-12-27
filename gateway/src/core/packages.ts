@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { SideEffect } from '../types.js';
 import { isPrivateHost, isSensitiveHost } from './ssrf.js';
+import { encodeShellCommand } from './shell.js';
 
 // Registry-Integritaet: index.json fuehrt je Paket Version und SHA-256 der
 // Manifest-Datei. Das Gateway laedt Manifeste vom selben Branch - ein
@@ -39,8 +40,27 @@ export interface PackageParam {
   required?: boolean;
   /** Kurzer Hilfetext fuer die Konfigurationsansicht. */
   help?: string;
-  /** Eingabetyp der Konfigurationsansicht (Default: text). */
-  type?: 'text' | 'password' | 'number';
+  /**
+   * Eingabetyp der Konfigurationsansicht (Default: text).
+   * "command" ist ein Nutzer-Shell-Befehl: nur als einziges Argument von
+   * shell('${key}') in einem Funktions-Template erlaubt, kein default/secret,
+   * einzeilig und hoechstens COMMAND_PARAM_MAX_LENGTH Zeichen.
+   */
+  type?: 'text' | 'password' | 'number' | 'command';
+}
+
+// Laengengrenze fuer type:"command"-Parameter (einzeiliger Shell-Befehl).
+export const COMMAND_PARAM_MAX_LENGTH = 2000;
+
+// Prueft einen command-Parameterwert; liefert null oder die Fehlerursache.
+export function validateCommandValue(value: unknown): string | null {
+  if (typeof value !== 'string') return 'muss ein String sein';
+  if (!value.trim()) return 'darf nicht leer sein';
+  if (/[\r\n]/.test(value)) return 'darf keine Zeilenumbrueche enthalten (einzeilig)';
+  if (value.length > COMMAND_PARAM_MAX_LENGTH) {
+    return `darf hoechstens ${COMMAND_PARAM_MAX_LENGTH} Zeichen lang sein`;
+  }
+  return null;
 }
 
 // Parameter mit type "password" gelten immer als Secret - auch ohne
@@ -751,11 +771,18 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
       for (const p of m.params) {
         if (!p || !/^[a-z0-9_]{1,40}$/.test(p.key ?? '')) errors.push('param-key ungueltig');
         if (!p?.label) errors.push(`param "${p?.key}": label fehlt`);
-        if (p?.type !== undefined && p.type !== 'text' && p.type !== 'password' && p.type !== 'number') errors.push(`param "${p.key}": type muss text, password oder number sein`);
+        if (p?.type !== undefined && p.type !== 'text' && p.type !== 'password' && p.type !== 'number' && p.type !== 'command') {
+          errors.push(`param "${p.key}": type muss text, password, number oder command sein`);
+        }
+        if (p?.type === 'command') {
+          if (p.default !== undefined) errors.push(`param "${p.key}": command-Parameter darf kein default haben`);
+          if (p.secret === true) errors.push(`param "${p.key}": command-Parameter darf nicht secret sein`);
+        }
         if (p?.help !== undefined && typeof p.help !== 'string') errors.push(`param "${p.key}": help muss ein String sein`);
       }
     }
   }
+  validateCommandParamUsage(m, errors);
   if (m.rules !== undefined) {
     const rules = normalizeRules(m.rules);
     if (!rules.ok) errors.push(...rules.errors);
@@ -804,6 +831,62 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
   return errors.length === 0 ? { ok: true, manifest: original } : { ok: false, errors };
 }
 
+// type:"command"-Parameter duerfen genau einmal im Manifest vorkommen, und
+// zwar als einziges Argument von shell('${key}') in einem Funktions-Template.
+// Alles andere (Name, URL, Header, MCP-Args, inventory_prompt, Aktionen,
+// mehrfach oder mit Praefix/Suffix) wird abgelehnt.
+function validateCommandParamUsage(m: PackageManifest, errors: string[]): void {
+  const keys = (m.params ?? []).filter((p) => p?.type === 'command').map((p) => p.key);
+  if (keys.length === 0) return;
+  const keySet = new Set(keys);
+  const counts = new Map<string, number>();
+  const valid = new Map<string, number>();
+  const shellRes = new Map<string, RegExp>(
+    keys.map((key) => [key, new RegExp(`\\bshell\\(\\s*(['"])\\$\\{${key}\\}\\1\\s*\\)`, 'g')])
+  );
+  const scan = (value: unknown, isFunctionTemplate: boolean): void => {
+    if (typeof value === 'string') {
+      for (const hit of value.matchAll(/\$\{([a-z0-9_]+)\}/g)) {
+        const key = hit[1]!;
+        if (!keySet.has(key)) continue;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      if (isFunctionTemplate) {
+        for (const key of keys) {
+          const n = (value.match(shellRes.get(key)!) ?? []).length;
+          if (n) valid.set(key, (valid.get(key) ?? 0) + n);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) scan(item, false);
+      return;
+    }
+    if (value && typeof value === 'object') {
+      for (const item of Object.values(value as Record<string, unknown>)) scan(item, false);
+    }
+  };
+  const rest: Record<string, unknown> = { ...m };
+  delete rest.params;
+  delete rest.functions;
+  scan(rest, false);
+  for (const f of m.functions ?? []) {
+    if (!f || typeof f !== 'object') continue;
+    const other: Record<string, unknown> = { ...f };
+    delete other.template;
+    scan(other, false);
+    scan(f.template, true);
+  }
+  for (const key of keys) {
+    if ((counts.get(key) ?? 0) !== 1 || (valid.get(key) ?? 0) !== 1) {
+      errors.push(
+        `param "${key}": command-Parameter darf nur einmal als shell('${key}') in einem Funktions-Template verwendet werden`
+      );
+    }
+  }
+}
+
 export function parseManifest(text: string): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
   let raw: unknown;
   try {
@@ -814,13 +897,51 @@ export function parseManifest(text: string): { ok: true; manifest: PackageManife
   return validateManifest(raw);
 }
 
-// {{param}} in String-Feldern ersetzen; unbekannte Platzhalter schlagen fehl.
+// ${param} in String-Feldern ersetzen; unbekannte Platzhalter schlagen fehl.
+// Hinweis: command-Parameter duerfen NICHT roh in Template-Quelltext landen -
+// substituteManifest schleust sie ueber substituteTemplateParams als
+// escaped String-Literal, nie ueber diese Funktion.
 export function substituteParams(text: string, params: Record<string, string>, keep: string[] = []): string {
   const kept = new Set(keep);
   return text.replace(/\$\{([a-z0-9_]+)\}/g, (full, key: string) => {
     if (kept.has(key)) return full;
     const v = params[key];
     if (v == null) throw new Error(`Platzhalter ${key} hat keinen Wert`);
+    return v;
+  });
+}
+
+// Platzhalter in Template-Strings (und allen anderen Manifest-Strings)
+// ersetzen. command-Parameter werden nur in der Form shell('${key}') bzw.
+// shell("${key}") akzeptiert und als kodiertes String-Literal eingesetzt; eine
+// Verwendung ausserhalb dieser Form ist ein Fehler. Alles in einem Durchgang,
+// damit Werte nicht erneut als Platzhalter interpretiert werden.
+function substituteTemplateParams(
+  text: string,
+  values: Record<string, string>,
+  keep: string[],
+  commandKeys: Set<string>
+): string {
+  if (![...commandKeys].some((key) => text.includes(`\${${key}}`))) {
+    return substituteParams(text, values, keep);
+  }
+  const kept = new Set(keep);
+  const keyAlt = [...commandKeys].join('|');
+  const re = new RegExp(`\\bshell\\(\\s*(['"])\\$\\{(${keyAlt})\\}\\1\\s*\\)|\\$\\{([a-z0-9_]+)\\}`, 'g');
+  return text.replace(re, (full, quote: string | undefined, cmdKey: string | undefined, key: string | undefined) => {
+    if (cmdKey) {
+      if (kept.has(cmdKey)) return full;
+      const v = values[cmdKey];
+      if (v == null) throw new Error(`Platzhalter ${cmdKey} hat keinen Wert`);
+      return `shell(${quote}${encodeShellCommand(v)}${quote})`;
+    }
+    const k = key!;
+    if (kept.has(k)) return full;
+    if (commandKeys.has(k)) {
+      throw new Error(`command-Parameter "${k}" darf nur als shell('${k}') verwendet werden`);
+    }
+    const v = values[k];
+    if (v == null) throw new Error(`Platzhalter ${k} hat keinen Wert`);
     return v;
   });
 }
@@ -845,6 +966,10 @@ export function paramValues(m: PackageManifest, provided: Record<string, string>
   for (const p of m.params ?? []) {
     const v = provided[p.key] ?? p.default ?? '';
     if (p.required && !String(v).trim()) throw new Error(`Parameter "${p.label}" ist erforderlich`);
+    if (p.type === 'command') {
+      const err = validateCommandValue(String(v));
+      if (err) throw new Error(`Parameter "${p.label}": ${err}`);
+    }
     out[p.key] = String(v);
   }
   return out;
@@ -888,8 +1013,15 @@ export function substituteManifest(
   values: Record<string, string>,
   opts: { keep?: string[] } = {}
 ): PackageManifest {
+  const commandKeys = new Set((m.params ?? []).filter((p) => p?.type === 'command').map((p) => p.key));
+  for (const key of commandKeys) {
+    const v = values[key];
+    if (v == null) continue;
+    const err = validateCommandValue(v);
+    if (err) throw new Error(`Parameter "${key}": ${err}`);
+  }
   const sub = (v: unknown): unknown => {
-    if (typeof v === 'string') return substituteParams(v, values, opts.keep);
+    if (typeof v === 'string') return substituteTemplateParams(v, values, opts.keep ?? [], commandKeys);
     if (Array.isArray(v)) return v.map(sub);
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, val]) => [k, sub(val)]));
     return v;

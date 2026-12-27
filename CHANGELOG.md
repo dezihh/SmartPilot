@@ -12,6 +12,20 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **`command`-Parameter für Funktions-Templates:** Neuer Manifest-Param-Typ
+  `command` (nur als einziges Argument von `shell('${param}')` erlaubt, kein
+  `default`/`secret`, einzeilig, max. 2000 Zeichen). Der Wert wird base64-kodiert
+  ins Template geschrieben und erst bei der Ausführung dekodiert, damit
+  Quotes, Backslashes und Template-Syntax den Befehl nicht ausbrechen.
+
+### Geändert
+
+- **`shell()` läuft mit minimaler Umgebung:** `exec` erbt `process.env` nicht
+  mehr; gesetzt sind nur `PATH`, `HOME`, `LANG`/`LC_ALL` (`C.UTF-8`) und
+  `TMPDIR`.
+
 ## [0.10.2] – 2026-12-27
 
 ### Hinzugefügt
