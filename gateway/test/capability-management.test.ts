@@ -439,6 +439,122 @@ test('Vorschau meldet Fehler (Vorlage/Titel/Regeln/Parameter) ohne zu schreiben'
   assert.deepEqual(listInstalledPackages().filter((p) => p.kind === 'capability'), []);
 });
 
+test('Parameter/Entscheidungen: Randfaelle validieren ohne zu schreiben', async () => {
+  installTemplate();
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: TEMPLATE.id,
+    title: 'Wetter Berlin',
+    params: { host: 'a.example' },
+  });
+  assert.equal(created.status, 200, created.text);
+  const base = '/admin/api/capabilities/cap_wetter_berlin';
+
+  // Vorschau: Body fehlt/kein Objekt, templateId fehlt, params kein Objekt.
+  const notObject = await call('POST', '/admin/api/capabilities/preview', []);
+  assert.equal(notObject.status, 200);
+  assert.ok((notObject.json as { errors: string[] }).errors.some((e) => /Body muss ein JSON-Objekt sein/.test(e)));
+  const noTpl = await call('POST', '/admin/api/capabilities/preview', { title: 'X' });
+  assert.ok((noTpl.json as { errors: string[] }).errors.some((e) => /templateId fehlt/.test(e)));
+
+  for (const params of [null, [], 'x']) {
+    const r = await call('POST', '/admin/api/capabilities/preview', {
+      templateId: TEMPLATE.id,
+      title: 'Andere',
+      params,
+    });
+    assert.equal(r.status, 200);
+    assert.ok(
+      (r.json as { errors: string[] }).errors.some((e) => /params muss ein Objekt sein/.test(e)),
+      JSON.stringify(params)
+    );
+  }
+  const objValue = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: TEMPLATE.id,
+    title: 'Andere',
+    params: { host: { a: 1 } },
+  });
+  assert.ok(
+    (objValue.json as { errors: string[] }).errors.some((e) => /params\.host muss ein Text- oder Zahlenwert sein/.test(e))
+  );
+  const mixed = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: TEMPLATE.id,
+    title: 'Andere',
+    params: { host: null, extra: 7 },
+  });
+  assert.equal((mixed.json as { errors: string[] }).errors.some((e) => /params\./.test(e)), false, 'null/extra ok');
+  assert.equal((mixed.json as { ok: boolean }).ok, true);
+
+  // PATCH: ungueltige params -> 400, gespeicherte Werte bleiben unveraendert.
+  for (const params of [null, [], { host: { a: 1 } }]) {
+    const r = await call('PATCH', base, { params });
+    assert.equal(r.status, 400, JSON.stringify(params));
+  }
+  assert.equal(JSON.parse(getInstalledPackage('cap_wetter_berlin')!.params).host, 'a.example');
+  const nullPatch = await call('PATCH', base, { params: { host: null } });
+  assert.equal(nullPatch.status, 200, nullPatch.text);
+  assert.equal(JSON.parse(getInstalledPackage('cap_wetter_berlin')!.params).host, 'a.example');
+  const boolPatch = await call('PATCH', base, { params: { host: true } });
+  assert.equal(boolPatch.status, 200, boolPatch.text);
+  assert.equal(JSON.parse(getInstalledPackage('cap_wetter_berlin')!.params).host, 'true');
+
+  // decisions: ungueltige Werte/Typen -> 400; gueltig (leer/take/keep) -> 200.
+  for (const decisions of [
+    null,
+    [],
+    'take',
+    { 'function:x': 'egal' },
+    { 'function:x': true },
+    { 'function:x': null },
+  ]) {
+    const r = await call('PATCH', base, { decisions });
+    assert.equal(r.status, 400, JSON.stringify(decisions));
+  }
+  for (const decisions of [{}, { 'function:x': 'keep' }, { 'function:x': 'take' }]) {
+    const r = await call('PATCH', base, { decisions });
+    assert.equal(r.status, 200, JSON.stringify(decisions));
+  }
+  const emptyTitle = await call('PATCH', base, { title: '   ' });
+  assert.equal(emptyTitle.status, 400);
+  assert.equal(getInstalledPackage('cap_wetter_berlin')!.title, 'Wetter Berlin');
+
+  // Titel ohne Slug, falsche Art, unlesbares Vorlagen-Manifest -> Fehler in Vorschau.
+  const badSlug = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: TEMPLATE.id,
+    title: '!!!',
+  });
+  assert.ok((badSlug.json as { errors: string[] }).errors.some((e) => /Slug leer/.test(e)));
+  installPackage(
+    {
+      id: 'drv-x',
+      version: '1.0.0',
+      name: 'Treiber',
+      summary: 'S',
+      description: 'D',
+      servers: [{ name: 'Srv', transport: 'http', url: 'https://mcp.example.org/rpc' }],
+    } as never,
+    { source: 'import', dangerousAck: true }
+  );
+  const wrongKind = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: 'drv-x',
+    title: 'Wetter Test',
+  });
+  assert.ok((wrongKind.json as { errors: string[] }).errors.some((e) => /keine Vorlage \(kind=driver\)/.test(e)));
+
+  // Fehlende gespeicherte Regeln an der Faehigkeit fallen auf den Snapshot zurueck.
+  getDb().prepare("UPDATE packages SET rules = NULL WHERE id = 'cap_wetter_berlin'").run();
+  const rulesFallback = await call('PATCH', base, { title: 'Wetter Berlin Zwei' });
+  assert.equal(rulesFallback.status, 200, rulesFallback.text);
+  assert.ok(getInstalledPackage('cap_wetter_berlin')!.rules);
+
+  // Unlesbares Vorlagen-Manifest wird in der Vorschau gemeldet.
+  getDb().prepare("UPDATE packages SET manifest = '{kaputt' WHERE id = ?").run(TEMPLATE.id);
+  const brokenTpl = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: TEMPLATE.id,
+    title: 'Kaputte Vorlage',
+  });
+  assert.ok((brokenTpl.json as { errors: string[] }).errors.some((e) => /Manifest der Vorlage/.test(e)));
+});
+
 test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = Vorlage', async () => {
   installTemplate();
   for (const rules of [
@@ -853,6 +969,25 @@ test('Geheime Vorlagen-Parameter bleiben maskiert, werden nicht in Antworten ges
   assert.equal(cfgBody.title, 'Secret Cap 2');
   assert.equal(cfgBody.values.api_key, '(gesetzt)');
   assert.equal(cfg.text.includes('cap-secret-123'), false);
+
+  // Leerer Secret-Wert erhaelt das gespeicherte Secret; ueberzaehliger Parameter bleibt wirkungslos.
+  const emptySecret = await call('PATCH', '/admin/api/capabilities/cap_secret_cap', { params: { api_key: '' } });
+  assert.equal(emptySecret.status, 200, emptySecret.text);
+  assert.equal(emptySecret.text.includes('cap-secret-123'), false);
+  assert.equal(
+    (getDb().prepare("SELECT headers FROM http_connections WHERE name = 'conn_secret_cap'").get() as { headers: string }).headers,
+    conn.headers
+  );
+  const extraSecret = await call('PATCH', '/admin/api/capabilities/cap_secret_cap', {
+    params: { api_key: 'neu-secret-456', extra: 'egal' },
+  });
+  assert.equal(extraSecret.status, 200, extraSecret.text);
+  assert.equal(extraSecret.text.includes('neu-secret-456'), false);
+  const connNew = getDb()
+    .prepare("SELECT headers FROM http_connections WHERE name = 'conn_secret_cap'")
+    .get() as { headers: string };
+  assert.match(connNew.headers, /neu-secret-456/);
+  assert.equal(getInstalledPackage('cap_secret_cap')!.params, JSON.stringify({ api_key: '(gesetzt)' }));
 });
 
 // ---- Loeschen / Deaktivieren ----

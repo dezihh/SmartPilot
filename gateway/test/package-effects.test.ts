@@ -683,6 +683,155 @@ test('attention: GET listet es, ack und PATCH setzen es auf 0', async () => {
   assert.equal(fetchCalls, 0);
 });
 
+// ---- Index-Keys dynamisch, Template-Funktionen/Fallbacks, Randfaelle ----
+
+test('Index-Keys: dynamischer Key erkennt alle Indizes, geteilt und Negativfall', () => {
+  installDriver();
+  capWithFunction('cap_all', 'fn_all', "{{ index.find('q', args.idx) }}");
+  capWithFunction('cap_miss', 'fn_miss', "{{ index.find('q', 'unbekannt') }}");
+  capWithFunction('cap_plain', 'fn_plain', 'ruhig');
+
+  const alone = packageEffects('drv', { mode: 'deactivate' });
+  const capAll = alone.capabilities.find((c) => c.id === 'cap_all');
+  assert.ok(capAll, 'dynamischer Index-Key meldet Faehigkeit');
+  assert.equal(capAll.category, 'warn');
+  const indexRefs = capAll.references.filter((r) => r.via === 'index');
+  assert.ok(indexRefs.some((r) => r.target === 'ma'), 'Index ma referenziert');
+  assert.ok(indexRefs.some((r) => r.key === 'index:entity_index_ma'));
+  assert.equal(alone.capabilities.some((c) => c.id === 'cap_miss'), false, 'unbekannter Index-Key keine Referenz');
+  assert.equal(alone.capabilities.some((c) => c.id === 'cap_plain'), false, 'ohne Indexnutzung keine Referenz');
+  assert.ok(alone.attentionCapabilityIds.includes('cap_all'));
+  assert.equal(alone.attentionCapabilityIds.includes('cap_miss'), false);
+
+  // Aktiver anderer Besitzer beider Index-Eintraege -> bleibt nutzbar.
+  addPackage('drv_share', 'driver');
+  addItem('drv_share', 'index', 'ma');
+  addItem('drv_share', 'index', 'entity_index_ma');
+  const shared = packageEffects('drv', { mode: 'deactivate' });
+  assert.equal(shared.capabilities.find((c) => c.id === 'cap_all')?.category, 'stays_usable');
+
+  // Anderer Besitzer deaktiviert -> zaehlt nicht als geteilt -> warnen.
+  setPackageEnabled('drv_share', false);
+  const unshared = packageEffects('drv', { mode: 'deactivate' });
+  assert.equal(unshared.capabilities.find((c) => c.id === 'cap_all')?.category, 'warn');
+  assert.equal(fetchCalls, 0);
+});
+
+test('Template-Pfade: fn(), fallback und Artefakte installierter Vorlagen werden erkannt', () => {
+  installDriver();
+  capWithFunction('cap_fnref', 'fn_tref', "{{ fn('drv_fn') }}");
+  capWithFunction('cap_fb', 'fn_fb', "{{ mcp.call('unbekannt', { fallback: 't1' }) }}");
+  addCapability('cap_uses_idx', { uses: [{ driver: 'drv', indexes: ['ma'] }] });
+  addPackage('tpl_arts', 'template', {
+    manifest: {
+      id: 'tpl_arts',
+      version: '1.0.0',
+      name: 'T',
+      summary: 'S',
+      description: 'D',
+      functions: [{ name: 'tf_${cap}', template: "{{ fn('drv_fn') }} {{ mcp.call('x', { fallback: 't2' }) }}" }],
+      actions: [
+        {
+          name: 'ta_${cap}',
+          function_ref: 'drv_fn',
+          tools: ['t1'],
+          tool_params: { t2: ['x'] },
+          function_args: { nested: ['t1'] },
+          template: "{{ index.find('q', 'ma') }}",
+        },
+      ],
+      allowTools: ['t1'],
+      indexes: [{ key: 'ix_extra', config: { tool: 't2' } }],
+    },
+  });
+
+  const effects = packageEffects('drv', { mode: 'deactivate' });
+  const fnCap = effects.capabilities.find((c) => c.id === 'cap_fnref');
+  assert.ok(fnCap, 'fn()-Aufruf erkennt Funktion');
+  assert.ok(fnCap.references.some((r) => r.via === 'function_ref' && r.target === 'drv_fn'));
+  assert.equal(fnCap.category, 'warn');
+
+  const fbCap = effects.capabilities.find((c) => c.id === 'cap_fb');
+  assert.ok(fbCap, 'Fallback-Tool erkennt Abhaengigkeit');
+  assert.ok(fbCap.references.some((r) => r.via === 'mcp.call' && r.target === 't1'));
+
+  const usesCap = effects.capabilities.find((c) => c.id === 'cap_uses_idx');
+  assert.ok(usesCap, 'uses.indexes erkennt Index-Referenz');
+  assert.ok(usesCap.references.some((r) => r.via === 'uses' && r.element === 'index' && r.target === 'ma'));
+
+  const tpl = effects.other.find((o) => o.owner === 'tpl_arts' && o.source === 'tpl_arts');
+  assert.ok(tpl, 'Artefakte der Vorlage werden gescannt');
+  const vias = new Set<string>(tpl.references.map((r) => r.via));
+  for (const via of ['function_ref', 'mcp.call', 'tools', 'tool_params', 'function_args', 'allowTools', 'index']) {
+    assert.ok(vias.has(via), `Vorlagen-Referenz via ${via}`);
+  }
+  const targets = new Set(tpl.references.map((r) => r.target));
+  for (const target of ['drv_fn', 't1', 't2', 'ma']) {
+    assert.ok(targets.has(target), `Vorlagen-Ziel ${target}`);
+  }
+  assert.equal(fetchCalls, 0);
+});
+
+test('Randfaelle: unlesbare Manifeste/Settings, uses-Filter und Fallback-Texte', () => {
+  installDriver();
+  addCapability('cap_uses_only', { uses: [{ driver: 'drv' }] });
+  addCapability('cap_mixed', {
+    uses: [
+      { driver: 'drv', tools: 'x', indexes: 'y' },
+      null,
+      { driver: 5 },
+      { driver: 'drv', tools: ['t1', 5], indexes: ['ma', 2] },
+    ],
+  });
+  addPackage('bad_json', 'capability');
+  db().prepare("UPDATE packages SET manifest = '{kaputt' WHERE id = 'bad_json'").run();
+  addPackage('bad_array', 'capability');
+  db().prepare("UPDATE packages SET manifest = '[]' WHERE id = 'bad_array'").run();
+  db().prepare("INSERT INTO settings (key, value) VALUES ('entity_index_badjson', '{kaputt')").run();
+  db().prepare("INSERT INTO settings (key, value) VALUES ('entity_index_badshape', '[]')").run();
+  db().prepare("INSERT INTO settings (key, value) VALUES ('entity_index_valid', ?)").run(JSON.stringify({ tool: 't2' }));
+
+  // Deaktivieren: uses-Filter liefern gueltige Tools/Indizes, unlesbare Daten nicht.
+  const deactivated = packageEffects('drv', { mode: 'deactivate' });
+  const mixed = deactivated.capabilities.find((c) => c.id === 'cap_mixed');
+  assert.ok(mixed, 'uses mit gefilterten Listen bleibt auswertbar');
+  assert.ok(mixed.references.some((r) => r.target === 't1'));
+  assert.ok(mixed.references.some((r) => r.target === 'ma'));
+  const validCfg = deactivated.other.find((o) => o.source === 'entity_index_valid');
+  assert.ok(validCfg);
+  assert.ok(validCfg.references.some((r) => r.via === 'index' && r.target === 't2'));
+  const sources = [...deactivated.capabilities.map((c) => c.id), ...deactivated.other.map((o) => o.source)];
+  for (const bad of ['bad_json', 'bad_array', 'entity_index_badjson', 'entity_index_badshape']) {
+    assert.equal(sources.includes(bad), false, `${bad} wird ignoriert`);
+  }
+
+  // Update nur an der Funktion (kein Server) -> Fallback auf Element-Aenderungen.
+  const updated = packageEffects('drv', {
+    mode: 'update',
+    candidate: {
+      manifest: driverManifest({
+        functions: [{ name: 'drv_fn', template: "{{ mcp.call('t1', { changed: true }) }}" }],
+      }) as never,
+    },
+  });
+  const usesOnly = updated.capabilities.find((c) => c.id === 'cap_uses_only');
+  assert.ok(usesOnly);
+  assert.ok(usesOnly.changes.some((t) => /Funktion "drv_fn" geändert/.test(t)));
+
+  // Unaufloesbarer Platzhalter im Kandidaten -> Kandidat wird unveraendert verwendet.
+  const soft = packageEffects('drv', {
+    mode: 'update',
+    candidate: {
+      manifest: driverManifest({
+        servers: [{ name: 'Srv', transport: 'http', url: 'https://soft.example.org/rpc' }],
+        functions: [{ name: 'drv_fn', template: '${fehlt}' }],
+      }) as never,
+    },
+  });
+  assert.ok(soft.changes.some((c) => c.key === 'server:Srv' && c.status === 'changed'));
+  assert.equal(fetchCalls, 0);
+});
+
 // ---- Doku-Test ----
 
 test('Doku: packages/README.md nennt uses und die Warnkategorien', () => {
