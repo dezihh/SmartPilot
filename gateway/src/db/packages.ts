@@ -15,6 +15,8 @@ import {
   isSecretParam,
   derivePackageKind,
   substituteTemplateCap,
+  templateKeepKeys,
+  isCapabilityOnlyParam,
   type PackageKind,
   type PackageRules,
 } from '../core/packages.js';
@@ -23,7 +25,6 @@ import { listActions } from './actions.js';
 import { isPrivateHost } from '../core/ssrf.js';
 import { hashContent, actionContentNew, serverContentNew, normalizeHeaders, type ActionHashRow, type ServerHashRow } from './itemHash.js';
 
-const TEMPLATE_CAP_KEY = 'cap';
 
 export interface InstalledPackageRow {
   id: string;
@@ -847,8 +848,10 @@ function planOrphans(packageId: string, applied: PackageManifest): { oldItems: P
 }
 
 // Install = Upsert (mehrfach installieren ueberschreibt/aktualisiert).
-// Provenienz in packages + package_items. dangerAck: bei shell()-Templates
-// erforderlich. decisions: pro Item 'take' (Paket-Inhalt uebernehmen) oder
+// Provenienz in packages + package_items. dangerAck: bei Treibern und
+// Faehigkeiten erforderlich; eine Vorlage speichert nur ihr Manifest und legt
+// keine Artefakte an, die Bestaetigung erfolgt beim Anlegen/Aendern einer
+// Faehigkeit. decisions: pro Item 'take' (Paket-Inhalt uebernehmen) oder
 // 'keep' (lokale Aenderung behalten). Standard bei lokal geaenderten Zeilen
 // (Konflikt) ist 'keep' - nur ein ausdrueckliches 'take' ueberschreibt sie.
 // dryRun: nur Report berechnen, ohne zu schreiben (fuer die Diff-Vorschau).
@@ -880,7 +883,7 @@ export function installPackage(
   const applied = substituteManifest(
     m,
     opts.values ?? {},
-    kind === 'template' ? { keep: [TEMPLATE_CAP_KEY] } : {}
+    kind === 'template' ? { keep: templateKeepKeys(m) } : {}
   );
   if (opts.strict) {
     const idTaken =
@@ -911,16 +914,18 @@ export function installPackage(
       previous = substituteManifest(prevWithCap, existingParams(m.id, prevWithCap));
     } else if (prev) {
       previousRaw = prev;
-      previous = substituteManifest(prev, existingParams(m.id, prev), kind === 'template' ? { keep: [TEMPLATE_CAP_KEY] } : {});
+      previous = substituteManifest(prev, existingParams(m.id, prev), kind === 'template' ? { keep: templateKeepKeys(prev) } : {});
     }
     dangerChanged =
       !previous ||
       dangerSignature(previous, previousRaw ?? undefined) !== dangerSignature(applied, m);
   }
-  // Die Vorlagen-Bestaetigung (dangerousAck) deckt die Anlage einer Faehigkeit
-  // ab; beim Bearbeiten gilt die configOnly-Regel fuer geaenderte Gefahren.
+  // Beim Anlegen ist eine Gefahren-Bestaetigung immer noetig; beim Bearbeiten
+  // (configOnly) nur, wenn sich die gefaehrlichen Felder inhaltlich aendern.
+  // Vorlagen sind ausgenommen: Sie speichern nur das Manifest (keine Items)
+  // und werden erst beim Anlegen/Aendern einer Faehigkeit bestaetigt.
   const needsDangerAck =
-    danger.dangerous && !opts.dangerousAck && (capabilityMode ? Boolean(opts.configOnly) && dangerChanged : !opts.configOnly || dangerChanged);
+    kind !== 'template' && danger.dangerous && !opts.dangerousAck && (!opts.configOnly || dangerChanged);
   if (needsDangerAck) {
     throw new DangerAckRequiredError();
   }
@@ -944,7 +949,10 @@ export function installPackage(
   }
   const savedParams = (): Record<string, string> => {
     const safe: Record<string, string> = {};
-    for (const p of m.params ?? []) safe[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
+    for (const p of m.params ?? []) {
+      if (kind === 'template' && isCapabilityOnlyParam(p)) continue;
+      safe[p.key] = isSecretParam(p) ? '(gesetzt)' : (opts.values?.[p.key] ?? p.default ?? '');
+    }
     return safe;
   };
   if (kind === 'template') {

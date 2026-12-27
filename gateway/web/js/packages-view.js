@@ -216,6 +216,48 @@ export function paramForm(manifest, current = {}) {
   }).join('');
 }
 
+// Parameter, die nur zur Faehigkeit gehoeren (scope "capability" oder
+// type "command"): werden beim Vorlagen-Install/-Konfig nicht angezeigt.
+export function isCapabilityOnlyParam(param) {
+  if (!param || typeof param !== 'object') return false;
+  return param.scope === 'capability' || param.type === 'command';
+}
+
+export function templateParamList(params) {
+  return (Array.isArray(params) ? params : []).filter((p) => !isCapabilityOnlyParam(p));
+}
+
+// Warnbox fuer Shell-Befehle: vollstaendiger Befehl (bzw. alt -> neu) und
+// Bestaetigungs-Checkbox. Texte werden HTML-maskiert.
+export function commandRiskHtml({ commands = [], reasons = [], changes = [], ackId = 'cap-danger-ack' } = {}) {
+  const cmds = (Array.isArray(commands) ? commands : []).map((c) => ({
+    name: String(c?.name ?? ''),
+    command: String(c?.command ?? ''),
+  }));
+  const chg = (Array.isArray(changes) ? changes : []).map((c) => ({
+    name: String(c?.name ?? ''),
+    from: String(c?.from ?? ''),
+    to: String(c?.to ?? ''),
+  }));
+  const rs = (Array.isArray(reasons) ? reasons : []).map((r) => String(r ?? '').trim()).filter(Boolean);
+  const parts = [];
+  if (chg.length) {
+    parts.push(`<ul class="pkg-items-list">${chg.map((c) => `<li>${esc(c.name)}: <code>${esc(c.from)}</code> → <code>${esc(c.to)}</code></li>`).join('')}</ul>`);
+  } else if (cmds.length) {
+    parts.push(`<ul class="pkg-items-list">${cmds.map((c) => `<li>${esc(c.name)}: <code>${esc(c.command)}</code></li>`).join('')}</ul>`);
+  }
+  if (rs.length) {
+    parts.push(`<ul class="pkg-danger-list">${rs.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`);
+  }
+  const body = parts.length
+    ? parts.join('')
+    : '<p class="field-help">Dieser Shell-Befehl wird im Gateway-Container ausgeführt.</p>';
+  return `<div class="error-text pkg-danger">⚠️ Shell-Befehl im Gateway-Container (keine Sandbox):
+    ${body}
+    <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> Ich habe den Befehl vollständig gelesen und verstehe, dass er im Gateway-Container ausgeführt wird.</label>
+  </div>`;
+}
+
 // Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
 // HTML-maskiert, damit Manifest-Texte kein Markup ausfuehren koennen.
 export function guideHtml(guide, opts = {}) {
@@ -223,6 +265,20 @@ export function guideHtml(guide, opts = {}) {
   if (!text) return '';
   const open = opts?.open === true ? ' open' : '';
   return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
+}
+
+// Hinweis fuer Vorlagen in den Paketdialogen (verfuegbar und installiert).
+export const TEMPLATE_DIALOG_HINT = 'Eine Vorlage ist nur das Rezept und legt noch keine Funktion an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus. Die Leitlinien der Vorlage gelten für diese Fähigkeit.';
+
+// Unverbindlicher Hinweis bei gefaehrlichen Vorlagen: kein Install-Ack.
+export const TEMPLATE_SHELL_HINT = 'Sicherheitshinweis: Shell-Befehle laufen im Gateway-Container und sind grundsätzlich sicherheitskritisch.';
+
+// Leitlinien in den Paketdialogen: nur fuer Treiber-Pakete. Bei Vorlagen
+// gehoeren sie zur daraus angelegten Faehigkeit und werden im
+// Faehigkeiten-Dialog gezeigt.
+export function packageGuideHtml(kind, guide) {
+  if (packageKindOf(kind) === 'template') return '';
+  return guideHtml(guide);
 }
 
 const DEPENDENT_KIND_LABELS = {
@@ -257,10 +313,13 @@ export function dependentLines(info) {
   return { stops, shared, dependents };
 }
 
-// Gefahren-Bestaetigung: Sobald ein Paket oder eine Aenderung Gefahren meldet,
-// muss der Nutzer die Checkbox ausdruecklich setzen. Ohne Gefahren ist keine
-// Bestaetigung noetig.
-export function dangerAckRequired(danger) {
+// Gefahren-Bestaetigung: Sobald ein Treiber oder eine Aenderung Gefahren
+// meldet, muss der Nutzer die Checkbox ausdruecklich setzen. Vorlagen sind
+// ausgenommen: Sie speichern nur das Manifest, die Bestaetigung erfolgt erst
+// beim Anlegen/Aendern einer Faehigkeit. Ohne Gefahren ist keine Bestaetigung
+// noetig.
+export function dangerAckRequired(danger, kind) {
+  if (packageKindOf(kind) === 'template') return false;
   if (!danger) return false;
   if (danger.dangerous === true) return true;
   return Array.isArray(danger.dangerousItems) && danger.dangerousItems.length > 0;
@@ -820,6 +879,10 @@ export function capabilityPreviewModel(preview) {
     dangerous: p.dangerous === true,
     dangerousItems: (Array.isArray(p.dangerousItems) ? p.dangerousItems : []).map(String),
     infoItems: (Array.isArray(p.infoItems) ? p.infoItems : []).map(String),
+    commands: (Array.isArray(p.commands) ? p.commands : []).map((c) => ({
+      name: String(c?.name ?? ''),
+      command: String(c?.command ?? ''),
+    })),
   };
 }
 
@@ -861,6 +924,7 @@ export function buildCapabilityCreateBody(opts = {}) {
     body.rules = copyRules(opts.rules);
   }
   if (opts.confirmSimilar === true) body.confirmSimilar = true;
+  if (opts.dangerousAck === true) body.dangerousAck = true;
   return body;
 }
 

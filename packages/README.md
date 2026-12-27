@@ -65,11 +65,14 @@ Felder fallen auf sichere Defaults zurück:
 | `followUp` | `inherit` \| `yes` \| `no` \| `llm` | `inherit` | Nachfrage offen halten: `inherit` = globaler Schalter (`session_followup`), sonst Vorrang der Fähigkeit |
 | `followUpKeywords` | `string[]` | `[]` | Weiter-Wörter für den Modus `llm` (max. 50 Einträge, je max. 60 Zeichen, trim/lowercase); leer = globale `session_keywords` als Fallback |
 
-Vorlagen behalten die bestehende Gefahrenprüfung (`shell()`, stdio,
-`dangerousItems`, `httpConnections.allowPrivate`): die Bestätigung
-(`dangerousAck`) wird beim Install der Vorlage verlangt, weil ihre Artefakte
-Grundlage späterer Fähigkeiten sind. Ein Update einer Vorlage legt weiterhin
-keine Artefakte an und berührt keine bestehenden Fähigkeiten.
+Vorlagen werden **ohne Installationsbestätigung** installiert: Sie speichern
+nur ihr Manifest und legen keine Artefakte an. Die Gefahrenprüfung (`shell()`,
+`dangerousItems`, `httpConnections.allowPrivate`) wird in der Vorschau als
+unverbindlicher Hinweis gezeigt; die ausdrückliche Bestätigung
+(`dangerousAck`) verlangt erst das Anlegen einer Fähigkeit daraus (und bei
+Befehlsänderungen, siehe unten). Treiber verlangen bei Install und Update
+weiterhin `dangerousAck`. Ein Update einer Vorlage legt weiterhin keine
+Artefakte an und berührt keine bestehenden Fähigkeiten.
 
 ### Fähigkeiten aus Vorlagen
 
@@ -77,16 +80,26 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
 
 1. **Vorschau** (`POST /admin/api/capabilities/preview`) berechnet Titel, Slug,
    technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, Artefakte
-   und Namensprüfung — ohne zu schreiben.
+   und Namensprüfung — ohne zu schreiben. Die Antwort enthält `dangerous`,
+   `dangerousItems`, `infoItems` und `commands` (`[{ name, command }]`, der
+   vollständige dekodierte Befehl).
 2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
-   params, rules?, confirmSimilar? }` legt die Paket-Zeile (`kind=capability`,
+   params, rules?, confirmSimilar?, dangerousAck? }` legt die Paket-Zeile (`kind=capability`,
    `id=cap_<slug>`, `template_id`, `title`, `rules`) sowie die Artefakte über
    den bestehenden Install-Mechanismus an; Eigentümer ist die Fähigkeit.
+   Enthält das aufgelöste Manifest Gefahren (z. B. `shell()`), lehnt der
+   Server ohne `dangerousAck: true` mit HTTP 400 und `code: "dangerous_ack"`
+   ab, ohne etwas anzulegen; die Antwort enthält `commands` (`[{ name,
+   command }]`), `dangerousItems` und `infoItems`.
 3. **Bearbeiten** (`PATCH /admin/api/capabilities/:id`) ändert Parameter,
    Titel (Slug/ID bleiben unverändert) und Regeln. Es wird immer der beim
    Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates werden nie
    automatisch übernommen; lokal geänderte Items bleiben erhalten und stehen
-   als `kept` im Bericht.
+   als `kept` im Bericht. Ein neues `dangerousAck` verlangt die Route nur,
+   wenn sich der Gefahreninhalt ändert (z. B. der Befehl); die Ablehnung nennt
+   `changes` (`[{ name, from, to }]`, alt → neu) sowie `commands`,
+   `dangerousItems` und `infoItems`. Titel, Beschreibung oder Regeln ohne
+   Befehlswechsel brauchen kein neues Command-Ack.
 4. **Löschen** (`DELETE /admin/api/capabilities/:id`) nutzt die bestehende
    Uninstall-Mechanik (lokal geänderte Items bleiben und werden gemeldet).
 5. **Deaktivieren** läuft über `PATCH /admin/api/packages/:id/enabled`
@@ -115,6 +128,39 @@ darf jede Option bzw. eine eigene Wortliste (auch leer) setzen. Fehlende
 Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
 ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
 nicht gegen einen späteren Vorlagenstand.
+
+### Vorlage `shell-command` („Eigener Shell-Befehl“)
+
+Die Vorlage ist ein Rezept und legt bei Installation nur ihr Manifest an; pro
+Fähigkeit entsteht genau **ein** frei wählbarer Shell-Befehl als `${cap}_run`
+(`sideEffect: write`, Regeln `write`/`shell`, Modi `deterministic`+`hybrid`,
+`minGatewayVersion: 0.11.0`). Beschreibung und Befehl sind fähigkeitsbezogene
+Parameter (`scope: "capability"`/`type: "command"`): Beim Install der Vorlage
+werden sie weder abgefragt noch gespeichert noch an Fähigkeiten vererbt; der
+Befehl gehört immer zu genau einer Fähigkeit (zweiter Befehl = weitere
+Fähigkeit mit eigenem Titel/Slug). Die Vorlage selbst verlangt **kein**
+Installations-Ack; der Paketdialog zeigt nur einen Hinweis.
+
+- **Befehlswert:** einzeilig, nicht leer, max. 2000 Zeichen, kein `default`
+  und nicht `secret`; nur als einziges Argument von `shell('${command}')` in
+  einem Funktions-Template erlaubt. Beim Einsetzen ins Template wird der Wert
+  base64-kodiert (`spcmd64:<base64>`) geschrieben und erst bei der Ausführung
+  dekodiert, damit Quotes, Backslashes und Template-Syntax den Quelltext
+  nicht ausbrechen.
+- **Bestätigung:** Anlegen zeigt den vollständigen Befehl und verlangt
+  `dangerousAck: true` (sonst HTTP 400 `dangerous_ack`, nichts wird
+  angelegt); die Antwort nennt `commands`, `dangerousItems` und `infoItems`.
+  Ändern zeigt alt → neu (`changes`) und verlangt ein neues Ack nur bei
+  geändertem Befehl; Titel-, Beschreibungs- oder Regeländerungen allein
+  brauchen keins.
+- **Sicherheitshinweise:** Der Befehl läuft **ohne Sandbox** im
+  **Gateway-Container**, mit reduzierter Umgebung (`PATH`, `HOME=/tmp`,
+  `LANG`/`LC_ALL=C.UTF-8`, `TMPDIR=/tmp`), Timeout 5 s und Output-Cap 4000
+  Zeichen. Es gibt **keine Read-only-Zusage**; Dateien im Container bleiben
+  lesbar und veränderbar. **Keine Secrets, Tokens oder Passwörter in den
+  Befehl schreiben** — er wird im Klartext in der Datenbank, im Manifest und
+  im Trace gespeichert. Manuelle Shell-Funktionen im Tab **Funktionen** bleiben
+  Expertenweg ohne Fähigkeitsregeln oder Anlege-/Änderungs-Ack.
 
 ### Treiber-Warnungen und `uses`
 
@@ -199,20 +245,23 @@ Jeder Parameter kann die Darstellung steuern:
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `help` | Hilfetext unter dem Feld (optional) |
-| `type` | `text`, `password` oder `number` (optional; `password` und `secret: true` gelten als Secret) |
+| `type` | `text`, `password`, `number` oder `command` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl, max. 2000 Zeichen, nur als einziges Argument von `shell('${param}')` in Funktions-Templates, kein `default`/`secret`, wird base64-kodiert (`spcmd64:`) ins Template geschrieben) |
+| `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"`) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
 
 Nach dem Install lassen sich die Werte über **Konfigurieren** in der
 Paketliste erneut ändern — ohne Version oder Quelle anzutasten. Secrets
-bleiben dabei maskiert („(gesetzt)“, leer lassen behält den Wert). Fließt
-ein geänderter Wert in ein gefährliches Feld (`shell()`, `command`, `args`,
-`env`), verlangt das Speichern erneut eine Bestätigung. Ausnahme: Steht ein
-Secret-Parameter exakt als `${param}` (ohne Präfix/Suffix) in einer
-`env`-Variable, deren Name auf `KEY`, `TOKEN`, `PASSWORD` oder `SECRET` endet
-(case-insensitive), löst ein reiner Wertwechsel keine Bestätigung aus. Alles
-andere — Nicht-Secrets in `env`, Secrets mit Präfix/Suffix, Secrets in
-`args`/`command`/`shell()` oder in anders benannten Variablen wie
-`NODE_OPTIONS` — bleibt bestätigungspflichtig. Ein Gefahrenhinweis mit
+bleiben dabei maskiert („(gesetzt)“, leer lassen behält den Wert). Bei
+Treibern: Fließt ein geänderter Wert in ein gefährliches Feld (`shell()`,
+`command`, `args`, `env`), verlangt das Speichern erneut eine Bestätigung.
+Ausnahme: Steht ein Secret-Parameter exakt als `${param}` (ohne Präfix/Suffix)
+in einer `env`-Variable, deren Name auf `KEY`, `TOKEN`, `PASSWORD` oder
+`SECRET` endet (case-insensitive), löst ein reiner Wertwechsel keine
+Bestätigung aus. Alles andere — Nicht-Secrets in `env`, Secrets mit
+Präfix/Suffix, Secrets in `args`/`command`/`shell()` oder in anders benannten
+Variablen wie `NODE_OPTIONS` — bleibt bestätigungspflichtig. Eine Vorlage
+speichert auch beim Konfigurieren nur ihr Manifest; die Bestätigung verlangt
+erst das Anlegen oder Ändern einer Fähigkeit. Ein Gefahrenhinweis mit
 Bestätigungs-Checkbox erscheint im Konfigurationsdialog erst, wenn das
 Speichern ohne Bestätigung abgelehnt wird.
 
@@ -281,7 +330,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `servers` / `functions` / `indexes` / `actions` | optional | die anzulegenden Artefakte; `servers` nur bei Treibern (ohne `servers` = Vorlage) |
 | `httpConnections` | optional | benannte HTTP-Verbindungen (Base-URL, Header, LAN-Freigabe) |
 | `allowTools` | optional | Agent-Tool-Allowlist (wird vereinigt) |
-| `dangerousItems` | optional | explizite Gefahrenhinweise (String-Array, z. B. destruktive MCP-Tools); verlangen wie `shell()`/stdio die Installationsbestaetigung |
+| `dangerousItems` | optional | explizite Gefahrenhinweise (String-Array, z. B. destruktive MCP-Tools); gelten wie `shell()`/stdio als gefaehrlich (Treiber-Install/Update und Faehigkeits-Anlage verlangen `dangerousAck`, Vorlagen-Install zeigt nur einen Hinweis) |
 
 `servers`/`functions` koennen `sideEffect: read|write` setzen (Default
 `write`): schreibende Aufrufe verwerfen den Entity-Index-Cache des Agenten,
@@ -299,7 +348,7 @@ Felder:
 | `name` | ja | Verbindungsname (`a-z`, `0-9`, `_`) |
 | `baseUrl` | ja | http(s)-Basis-URL; darf `${param}` enthalten |
 | `headers` | optional | Header-Objekt; Secrets über `${param}` |
-| `allowPrivate` | optional | LAN-Freigabe; erzwingt eine Installationsbestätigung |
+| `allowPrivate` | optional | LAN-Freigabe; gilt als gefährlich (Bestätigung bei Treiber-Install/Update und Fähigkeits-Anlage, bei Vorlagen nur Hinweis) |
 | `timeoutMs` | optional | 100–60000 ms |
 | `description`, `enabled` | optional | Anzeige/Deaktivierung |
 
@@ -391,11 +440,14 @@ Verstoesse im Klartext:
 Entscheidungen und Rückfragen es gibt, welche Standardannahmen gelten und
 welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
 (`portainer`, `open-meteo-wetter`, `autobahn`, `strompreis`,
-`victoriametrics-telegraf`, `aufgabenliste`, `system-info`) füllen das Feld;
+`victoriametrics-telegraf`, `aufgabenliste`, `shell-command`, `system-info`) füllen das Feld;
 Beispiele und Treiber können es leer lassen.
 
-Die Admin-UI zeigt `guide` im Detail-Dialog (installiert und verfügbar) als
-einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit maskiertem Text an.
+Die Admin-UI zeigt `guide` im Detail-Dialog eines Treibers (installiert und
+verfügbar) als einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit
+maskiertem Text an. Bei Vorlagen erscheinen die Leitlinien im
+Fähigkeiten-Dialog (Anlegen/Bearbeiten der daraus erzeugten Fähigkeit), nicht
+im Paketdialog.
 Das Feld ist **nur UI**: Es fließt weder in Agent-Prompt noch in Inventory
 oder Tool-Beschreibungen ein (keine Prompt-Injection-Fläche). Alte Gateways
 ignorieren unbekannte Manifest-Felder; deshalb ist kein `minGatewayVersion`
@@ -457,8 +509,12 @@ Install:
 - **Sicherheit** (in der UI sichtbar):
   - `shell()`-Templates, **jeder `stdio`-Server** (startet einen Prozess im
     Gateway-Container) und explizite `dangerousItems` (z. B. destruktive
-    MCP-Tools) gelten als **gefaehrlich** und verlangen beim Install eine
-    ausdrueckliche Bestaetigung (`dangerousAck`) — unabhaengig vom Befehl.
+    MCP-Tools) gelten als **gefaehrlich**. **Treiber** verlangen beim
+    Install/Update eine ausdrueckliche Bestaetigung (`dangerousAck`) —
+    unabhaengig vom Befehl. **Vorlagen** werden ohne Installations-Ack
+    installiert (nur Hinweis in der UI); die ausdrueckliche Bestaetigung mit
+    vollstaendiger Befehlsanzeige erfolgt beim Anlegen der Faehigkeit
+    (`dangerous_ack`/400) und bei Befehlsänderungen.
   - `http()`-Templates werden als Info ausgewiesen (externe Aufrufe).
   - Pakete ohne `shell()`/`http()`/`stdio`/`dangerousItems` gelten als nur
     lesend/unkritisch.

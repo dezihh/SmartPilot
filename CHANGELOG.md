@@ -12,6 +12,82 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **`command`-Parameter für Funktions-Templates:** Neuer Manifest-Param-Typ
+  `command` (nur als einziges Argument von `shell('${param}')` erlaubt, kein
+  `default`/`secret`, einzeilig, max. 2000 Zeichen). Der Wert wird base64-kodiert
+  ins Template geschrieben und erst bei der Ausführung dekodiert, damit
+  Quotes, Backslashes und Template-Syntax den Befehl nicht ausbrechen.
+- **Vorlage `shell-command` („Eigener Shell-Befehl“):** Legt pro Fähigkeit
+  genau einen frei wählbaren Shell-Befehl als `${cap}_run` an
+  (`sideEffect: write`, Regeln `shell`/`write`, Modi `deterministic`+`hybrid`).
+  Beschreibung und Befehl sind fähigkeitsbezogene Parameter (`scope:
+  "capability"`): die Vorlage wird ohne sie installiert und vererbt sie nicht;
+  `minGatewayVersion` ist 0.11.0.
+- **Gefahren-Ack beim Anlegen/Ändern von Fähigkeiten:** `POST
+  /admin/api/capabilities` lehnt gefährliche Manifeste (z. B. `shell()`) ohne
+  `dangerousAck: true` mit HTTP 400 und `code: dangerous_ack` ab, ohne etwas
+  anzulegen; die Antwort nennt den vollständigen Befehl und die Gründe.
+  `PATCH /admin/api/capabilities/:id` verlangt ein neues Ack nur bei
+  geändertem Gefahreninhalt (z. B. Befehl) und liefert alt → neu; Titel-,
+  Beschreibungs- oder Regeländerungen ohne Befehlswechsel bleiben ohne neues
+  Command-Ack. Die Fähigkeiten-UI zeigt Befehl und Warnbox mit Checkbox,
+  hält den Dialog bei `dangerous_ack` offen und zeigt bei Änderungen alt → neu.
+  Parameter mit `scope: "capability"` oder `type: "command"` werden beim
+  Vorlagen-Install/-Konfig nicht abgefragt oder gespeichert.
+
+### Geändert
+
+- **`shell()` läuft mit minimaler Umgebung:** `exec` erbt `process.env` nicht
+  mehr; gesetzt sind nur `PATH`, `HOME`, `LANG`/`LC_ALL` (`C.UTF-8`) und
+  `TMPDIR`.
+- **Doku zum Shell-Befehl:** `doc/REFERENCE.md`, `doc/CONCEPTS.md`,
+  `doc/ARCHITECTURE.md` und `packages/README.md` beschreiben die
+  `command`/`scope`-Parameter (Wertregeln, `spcmd64:`-Kodierung, kein
+  Vererben), den Fähigkeiten-Ack (`dangerousAck`/`dangerous_ack`,
+  `commands`/`changes`) und die Shell-Ausführung (reduzierte Umgebung,
+  Timeout/Cap, keine Sandbox, Klartext in DB/Trace).
+- **Vorlagen-Install ohne Gefahren-Ack:** `installPackage` verlangt für reine
+  Vorlagen (`kind=template`, Install und Konfig/Update) kein `dangerousAck`
+  mehr; Vorlagen speichern nur ihr Manifest, legen keine Funktionen/Items an
+  und speichern keine `command`-Werte. Die Vorschau-/Diff-API liefert
+  `installAckRequired` artabhängig (`false` für Vorlagen) und die
+  Paketdialoge zeigen bei Vorlagen nur einen unverbindlichen Hinweis statt
+  Checkbox/gesperrtem Install-Button. Treiber-Install/Update sowie
+  Fähigkeiten-Anlegen und Befehlsänderungen bleiben ack-pflichtig.
+- **Paket `system-info` (1.0.5, übernimmt 1.0.3 aus `fix/template-review`):**
+  Kurzbeschreibung und Hinweistexte allgemeiner formuliert (Shell-Kommandos
+  im Gateway-Container, allgemeiner Sicherheitshinweis) statt Anlege-/
+  Bestätigungs-Prozedur im Kurztext; `setupDocs` nennt die daraus angelegten
+  Funktionen. Enthält die Uptime-Präzisierung (System-/Host-Uptime des
+  Kernels, im Container nicht zwingend die Gateway-Laufzeit), die
+  CPU-Fehlermeldungs-Korrektur und die Render-Tests aus 1.0.3; die
+  Rezept-Tabelle in `doc/RECIPES.md` nennt die aktuellen `${cap}`-Namen;
+  README-Hinweis zu Trace und fehlenden Nutzerargumenten klargestellt.
+- **Vorlage `system-info` (1.0.6):** Anzeigename „Shell-Aufrufe“;
+  technische ID, Slug und Funktionsnamen (`${cap}_uptime`, `${cap}_cpu_type`)
+  bleiben unverändert.
+- **Paket `shell-command` (1.0.2):** Kurzbeschreibung und Beschreibung
+  allgemeiner formuliert (eigener Shell-Befehl im Gateway-Container,
+  allgemeiner Sicherheitshinweis); technische Doku beschreibt das Anlege-/
+  Änderungs-Ack weiterhin.
+- **Vorlagen-Hinweis im Paketdialog:** Der Shell-Hinweis bei Vorlagen nennt
+  allgemein den sicherheitskritischen Shell-Zugriff im Gateway-Container
+  statt der Anlege-/Installations-Prozedur.
+
+### Behoben
+
+- **Vorlagen-Paketdialog:** Die `dangerItems`-Liste wird bei Vorlagen nicht
+  mehr gerendert (dort erschienen unaufgelöste `${cap}`-Hinweise wie
+  `Funktion "${cap}_uptime" nutzt shell()`); Vorlagen zeigen nur den
+  allgemeinen Sicherheitshinweis. Treiber behalten Gefahrliste und
+  Bestätigung, der Fähigkeiten-Dialog weiterhin Befehle mit aufgelösten
+  Namen. Keine Änderung an Manifest-/Backend-/Ack-Verhalten.
+- **Paket `system-info` (in 1.0.5 enthalten):** Grammatik der CPU-Fehlermeldung
+  korrigiert; leere oder unerwartete Ausgabe wird sauber abgefangen;
+  Render-Tests für beide Vorlagen ergänzt.
+
 ## [0.10.2] – 2026-12-27
 
 ### Hinzugefügt

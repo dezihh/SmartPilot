@@ -14,6 +14,7 @@ import {
   capabilityEffectLines,
   capabilityPreviewModel,
   clampRulesToTemplate,
+  commandRiskHtml,
   configDangerHtml,
   configSaveControl,
   confirmSimilarSatisfied,
@@ -32,12 +33,14 @@ import {
   guideHtml,
   initialFor,
   installPreview,
+  isCapabilityOnlyParam,
   isDangerAckRejection,
   isLogoDataUri,
   localDeviationCount,
   newDangerItems,
   normalizeFollowUpKeywords,
   normalizeRuleInput,
+  packageGuideHtml,
   packageKindOf,
   packageKindLabel,
   paramForm,
@@ -48,6 +51,9 @@ import {
   ruleSummary,
   rulesSelectionError,
   similarHints,
+  TEMPLATE_DIALOG_HINT,
+  TEMPLATE_SHELL_HINT,
+  templateParamList,
   tileStatusText,
   updateNotice,
   updatePreview,
@@ -347,13 +353,17 @@ test('Install-Vorschau: Report-Listen, behaltene verwaiste Items und Neustart', 
   assert.match(preview.restartHint, /pkg-npm/);
 });
 
-test('dangerAckRequired: Gefahr oder Gefahrenliste verlangt Bestaetigung', () => {
+test('dangerAckRequired: Treiber verlangen Bestaetigung, Vorlagen nicht', () => {
   assert.equal(dangerAckRequired({ dangerous: true }), true);
   assert.equal(dangerAckRequired({ dangerous: false, dangerousItems: ['shell()'] }), true);
   assert.equal(dangerAckRequired({ dangerous: false, dangerousItems: [] }), false);
   assert.equal(dangerAckRequired({}), false);
   assert.equal(dangerAckRequired(null), false);
   assert.equal(dangerAckRequired(undefined), false);
+  assert.equal(dangerAckRequired({ dangerous: true }, 'driver'), true);
+  assert.equal(dangerAckRequired({ dangerous: true, dangerousItems: ['shell()'] }, 'driver'), true);
+  assert.equal(dangerAckRequired({ dangerous: true }, 'template'), false, 'Vorlage: kein Install-Ack');
+  assert.equal(dangerAckRequired({ dangerous: true, dangerousItems: ['shell()'] }, 'template'), false);
 });
 
 test('dangerAckSatisfied: ohne Pflicht erlaubt, mit Pflicht nur bei checked=true', () => {
@@ -927,6 +937,77 @@ test('guideHtml mit open-Option bleibt maskiert und klappt sonst zu', () => {
   assert.equal(guideHtml('<b>x</b>', { open: true }).includes('<b>'), false);
 });
 
+test('Paketdialog-Leitlinien: Vorlagen zeigen keinen guide-Block, Treiber schon', () => {
+  const guide = 'Entscheidungen und Rückfragen';
+  assert.equal(packageGuideHtml('template', guide), '', 'Vorlage: kein guide-Block im Paketdialog');
+  assert.equal(packageGuideHtml('template', undefined), '');
+  assert.equal(packageGuideHtml('driver', guide), guideHtml(guide), 'Treiber: Leitlinien wie bisher');
+  assert.match(packageGuideHtml('driver', guide), /^<details class="pkg-guide">/);
+  assert.match(packageGuideHtml('capability', guide), /<details class="pkg-guide">/, 'unbekannte Art wie Treiber');
+  assert.equal(packageGuideHtml(undefined, guide), guideHtml(guide));
+  assert.equal(packageGuideHtml('driver', ''), '');
+});
+
+test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog behaelt guide', () => {
+  assert.match(TEMPLATE_DIALOG_HINT, /nur das Rezept/);
+  assert.match(TEMPLATE_DIALOG_HINT, /legt noch keine Funktion an/);
+  assert.match(TEMPLATE_DIALOG_HINT, /Seite „Fähigkeiten“/);
+  assert.match(TEMPLATE_DIALOG_HINT, /Leitlinien der Vorlage gelten für diese Fähigkeit/);
+  assert.match(TEMPLATE_SHELL_HINT, /Sicherheitshinweis/);
+  assert.match(TEMPLATE_SHELL_HINT, /Gateway-Container/);
+  assert.match(TEMPLATE_SHELL_HINT, /sicherheitskritisch/);
+  assert.doesNotMatch(TEMPLATE_SHELL_HINT, /beim Anlegen|beim Installieren/);
+  const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  assert.equal(packagesSrc.includes('guideHtml('), false, 'kein direkter guide-Aufruf in den Paketdialogen');
+  assert.equal(packagesSrc.split('packageGuideHtml(').length - 1, 2, 'beide Paketdialoge nutzen packageGuideHtml');
+  assert.match(packagesSrc, /packageGuideHtml\(m\.kind \?\? tile\?\.kind, m\.guide\)/, 'Verfuegbar-Dialog');
+  assert.match(packagesSrc, /packageGuideHtml\(tile\.kind \?\? row\?\.kind, cfg\?\.guide \?\? m\.guide\)/, 'installierter Dialog');
+  assert.equal(packagesSrc.split('${TEMPLATE_DIALOG_HINT}').length - 1, 2, 'Hinweis in beiden Dialogen');
+  assert.match(packagesSrc, /dangerAckRequired\(preview, kindRaw\)/, 'Verfuegbar-Dialog: Art beruecksichtigt');
+  assert.match(packagesSrc, /dangerAckRequired\(manifestPreview, kindRaw\)/, 'Diff-Dialog: Art beruecksichtigt');
+  assert.match(packagesSrc, /esc\(TEMPLATE_SHELL_HINT\)/, 'Vorlagen-Hinweis statt Zwangs-Ack');
+  const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.equal(capabilitiesSrc.split('guideHtml(cfg.guide, { open: true })').length - 1, 2, 'Faehigkeiten-Dialog zeigt guide weiterhin');
+});
+
+test('Vorlagen-Paketdialog: kein dangerItems-Block/unaufgeloestes ${cap}, Treiber und Faehigkeiten behalten ihn', () => {
+  const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  const availStart = packagesSrc.indexOf('const dangerHtml = preview.dangerous');
+  const availInfo = packagesSrc.indexOf('const infoHtml =', availStart);
+  assert.ok(availStart > 0 && availInfo > availStart, 'Verfuegbar-Dialog: dangerHtml gefunden');
+  const availDanger = packagesSrc.slice(availStart, availInfo);
+  const templateStart = availDanger.indexOf('? (isTemplate');
+  const driverStart = availDanger.indexOf(': `<div class="error-text pkg-danger">', templateStart);
+  assert.ok(templateStart >= 0 && driverStart > templateStart, 'Vorlagen- und Treiber-Zweig getrennt');
+  const templateBranch = availDanger.slice(templateStart, driverStart);
+  assert.match(templateBranch, /TEMPLATE_SHELL_HINT/, 'Vorlage zeigt den allgemeinen Sicherheitshinweis');
+  assert.equal(templateBranch.includes('dangerItems'), false, 'Vorlage rendert keine dangerItems-Liste');
+  assert.equal(templateBranch.includes('pkg-danger-list'), false, 'Vorlage rendert keine Gefahrenliste');
+  assert.equal(templateBranch.includes('${cap}'), false, 'keine unaufgeloesten ${cap}-Hinweise');
+  assert.equal(TEMPLATE_SHELL_HINT.includes('${cap}'), false);
+  const driverBranch = availDanger.slice(driverStart);
+  assert.match(driverBranch, /pkg-danger-list/, 'Treiber behalten die Gefahrenliste');
+  assert.match(driverBranch, /dangerItems\.map/, 'Treiber zeigen die konkreten Gefahrenpunkte');
+  assert.match(packagesSrc, /dangerAckRequired\(preview, kindRaw\)/, 'Treiber-Checkbox bleibt artabhaengig');
+
+  const diffStart = packagesSrc.indexOf('const dangerHtml = isTemplate');
+  const diffEnd = packagesSrc.indexOf('const linesHtml =', diffStart);
+  const diffDanger = packagesSrc.slice(diffStart, diffEnd);
+  const diffTemplateBranch = diffDanger.slice(0, diffDanger.indexOf(': (required'));
+  assert.ok(diffTemplateBranch.length > 0, 'Diff-Dialog: Vorlagen-Zweig gefunden');
+  assert.match(diffTemplateBranch, /TEMPLATE_SHELL_HINT/);
+  assert.equal(diffTemplateBranch.includes('dangerItems'), false, 'Diff-Dialog: Vorlage ohne dangerItems');
+  assert.equal(diffTemplateBranch.includes('pkg-danger-list'), false, 'Diff-Dialog: Vorlage ohne Gefahrenliste');
+  assert.match(diffDanger.slice(diffDanger.indexOf(': (required')), /nextDangers\.map/, 'Diff-Dialog: Treiber behalten die Gefahrenliste');
+
+  const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.match(
+    capabilitiesSrc,
+    /commandRiskHtml\(\{ commands, reasons: model\.dangerousItems, ackId: 'cap-danger-ack' \}\)/,
+    'Faehigkeiten-Dialog zeigt weiterhin Befehle samt aufgeloester Namen',
+  );
+});
+
 test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () => {
   const css = readFileSync(join(process.cwd(), 'web', 'css', 'style.css'), 'utf8');
   const rule = (selector: string) => {
@@ -944,4 +1025,60 @@ test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () =
 test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () => {
   const html = paramForm({ params: [{ key: 'host', label: 'Host', default: 'a.example' }] }, {});
   assert.match(html, /value="a\.example"/);
+});
+
+
+// ---- Shell-Befehl: Warnbox, Parameter-Scope, Create-Ack ----
+
+test('commandRiskHtml: vollstaendiger Befehl, alt -> neu, alles HTML-maskiert', () => {
+  const html = commandRiskHtml({
+    commands: [{ name: 'cmd_run', command: `echo "<b>&'"` }],
+    reasons: ['Funktion "cmd_run" nutzt shell()'],
+  });
+  assert.match(html, /<code>echo &quot;&lt;b&gt;&amp;&#39;&quot;<\/code>/);
+  assert.match(html, /id="cap-danger-ack"/);
+  assert.match(html, /shell\(\)/);
+  assert.equal(html.includes('<b>'), false);
+
+  const changed = commandRiskHtml({
+    changes: [{ name: 'cmd_run', from: 'df -h', to: 'df -h -P' }],
+    ackId: 'cap-command-ack',
+  });
+  assert.match(changed, /<code>df -h<\/code> → <code>df -h -P<\/code>/);
+  assert.match(changed, /id="cap-command-ack"/);
+  assert.equal(changed.includes('alt'), false);
+});
+
+test('Parameter-Scope: capability-only Parameter werden fuer Vorlagen gefiltert', () => {
+  assert.equal(isCapabilityOnlyParam({ key: 'command', type: 'command' }), true);
+  assert.equal(isCapabilityOnlyParam({ key: 'description', type: 'text', scope: 'capability' }), true);
+  assert.equal(isCapabilityOnlyParam({ key: 'host', type: 'text' }), false);
+  assert.equal(isCapabilityOnlyParam(null), false);
+  const list = templateParamList([
+    { key: 'host' },
+    { key: 'description', scope: 'capability' },
+    { key: 'command', type: 'command' },
+  ]) as { key?: string }[];
+  assert.deepEqual(list.map((p) => p.key ?? ''), ['host']);
+});
+
+test('capabilityPreviewModel: commands werden abgebildet; Create-Body dangerousAck nur explizit', () => {
+  const model = capabilityPreviewModel({
+    ok: true,
+    dangerous: true,
+    dangerousItems: ['nutzt shell()'],
+    commands: [{ name: 'speicher_run', command: 'df -h' }],
+  });
+  assert.equal(model.dangerous, true);
+  assert.deepEqual(model.commands, [{ name: 'speicher_run', command: 'df -h' }]);
+  assert.deepEqual(capabilityPreviewModel({ ok: true }).commands, []);
+
+  assert.deepEqual(
+    buildCapabilityCreateBody({ templateId: 't', title: 'X', params: { command: 'df -h' }, dangerousAck: true }),
+    { templateId: 't', title: 'X', params: { command: 'df -h' }, dangerousAck: true }
+  );
+  assert.deepEqual(
+    buildCapabilityCreateBody({ templateId: 't', title: 'X', dangerousAck: 'ja' }),
+    { templateId: 't', title: 'X', params: {} }
+  );
 });

@@ -24,7 +24,7 @@ Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
 | `open-meteo-wetter` | `wetter` | keine (öffentliche API) |
 | `autobahn` | `autobahn` (Region anpassen!) | keine (öffentliche API) |
-| `system-info` | `gateway_uptime`, `cpu_type` (gefährlich, `shell()`) | keine |
+| `system-info` | `${cap}_uptime`, `${cap}_cpu_type` (gefährlich, `shell()`) | keine |
 | `beispiel-home-assistant` | `hausstatus` (deterministisch, `sun.sun` + `zone.home`) | `home-assistant` |
 | `beispiel-http` | `meine_ip` (deterministisch) + `luftqualitaet` (hybrid, `http()`) | keine (öffentliche API) |
 | `beispiel-llm` | `erklaeren` (reiner LLM-Vorgang, ohne Tools) | keine |
@@ -38,9 +38,12 @@ funktioniert auch ohne.
 Vorgehen:
 
 1. **Paketmanagement** → Kachel unter „Verfügbar" anklicken → Beschreibung,
-   „Enthält", Sicherheits-/Gefahrenhinweise und Parameter prüfen. Ein Paket mit
-   `shell()` verlangt eine ausdrückliche Bestätigung per Checkbox; bis dahin
-   bleibt „Installieren" gesperrt.
+   „Enthält", Sicherheits-/Gefahrenhinweise und Parameter prüfen. Ein **Treiber**
+   mit `shell()`/stdio verlangt eine ausdrückliche Bestätigung per Checkbox;
+   bis dahin bleibt „Installieren" gesperrt. Eine **Vorlage** (z. B.
+   `system-info`, `shell-command`) wird ohne Installationsbestätigung
+   installiert; die Bestätigung mit vollständiger Befehlsanzeige erfolgt erst
+   beim Anlegen einer Fähigkeit.
 2. Die Gegenseiten-Schritte aus `packages/de/<id>/README.md` ausführen.
 3. Betroffene Artefakte prüfen: **Tool-Registry** → **Tools abfragen**,
    **Index-Quellen** → Probe, **Funktionen** → **Ausführen**.

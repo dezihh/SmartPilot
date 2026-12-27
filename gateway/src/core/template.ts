@@ -9,7 +9,7 @@ import { extractLiterals, splitTopLevelArgs } from './extract.js';
 import { httpCacheGet, httpCacheSet } from './httpCache.js';
 import { fetchUrl } from './http.js';
 import { runConnectionRequest } from './httpConnections.js';
-import { runShell } from './shell.js';
+import { decodeShellCommand, runShell } from './shell.js';
 
 
 // Kontext fuer Templates. Zeitstempel kommen aus einer expliziten Zeitzone,
@@ -369,7 +369,7 @@ async function preheat(
 
   for (const cmd of shells) {
     if (shellMap.has(cmd)) continue;
-    shellMap.set(cmd, await runShell(cmd, trace));
+    shellMap.set(cmd, await runShell(decodeShellCommand(cmd), trace));
   }
 
   return {

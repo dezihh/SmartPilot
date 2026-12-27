@@ -173,8 +173,10 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
    den Parametern steht.
 4. Ungültiges Manifest — der Validator nennt die betroffenen Felder im
    Klartext.
-5. Pakete mit `shell()` verlangen eine ausdrückliche Bestätigung per Checkbox
-   im Detail-Dialog (`dangerousAck`).
+5. Treiber mit `shell()`/stdio verlangen eine ausdrückliche Bestätigung per
+   Checkbox im Detail-Dialog (`dangerousAck`). Vorlagen werden ohne
+   Installations-Ack installiert; ihre Bestätigung erfolgt erst beim Anlegen
+   einer Fähigkeit (`dangerous_ack`).
 
 ### Nach der Installation greift nichts
 

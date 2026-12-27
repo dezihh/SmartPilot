@@ -10,10 +10,12 @@ import {
   buildCapabilityPatchBody,
   capabilityPreviewModel,
   clampRulesToTemplate,
+  commandRiskHtml,
   confirmSimilarSatisfied,
   deriveCapabilityTiles,
   filterCapabilities,
   guideHtml,
+  isDangerAckRejection,
   paramForm,
   parseFollowUpKeywords,
   previewCreateLines,
@@ -334,7 +336,10 @@ function renderPreviewPreview(el, model) {
   if ((model.similar ?? []).length) {
     parts.push(`<h4 class="pkg-danger">Ähnliche Einträge</h4><ul class="pkg-items-list">${model.similar.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
-  if ((model.dangerousItems ?? []).length) {
+  const commands = model.commands ?? [];
+  if (model.dangerous || commands.length) {
+    parts.push(commandRiskHtml({ commands, reasons: model.dangerousItems, ackId: 'cap-danger-ack' }));
+  } else if ((model.dangerousItems ?? []).length) {
     parts.push(`<h4>Hinweis</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
   if ((model.infoItems ?? []).length) {
@@ -366,6 +371,22 @@ function collectCreateForm(body, templateId, templateRules) {
   return { payload, rules };
 }
 
+function commandSignature(commands) {
+  return JSON.stringify((Array.isArray(commands) ? commands : []).map((c) => [String(c?.name ?? ''), String(c?.command ?? '')]));
+}
+
+function bindCreateDangerAck(root, sig) {
+  const cb = root?.querySelector('#cap-danger-ack');
+  if (!cb) return;
+  const dialog = capState.dialog;
+  cb.checked = Boolean(dialog && dialog.dangerSig === sig && dialog.dangerAck === true);
+  cb.addEventListener('change', () => {
+    if (!capState.dialog) return;
+    capState.dialog.dangerSig = sig;
+    capState.dialog.dangerAck = cb.checked === true;
+  });
+}
+
 async function handleCreate(body, templateId, templateRules, doCreate) {
   const previewEl = body.querySelector('#cap-preview');
   const status = body.querySelector('#cap-create-status');
@@ -382,6 +403,7 @@ async function handleCreate(body, templateId, templateRules, doCreate) {
     const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
     const model = capabilityPreviewModel(preview);
     renderPreviewPreview(previewEl, model);
+    bindCreateDangerAck(previewEl, commandSignature(model.commands));
     if (!model.ok) {
       if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
       return;
@@ -392,12 +414,34 @@ async function handleCreate(body, templateId, templateRules, doCreate) {
       if (status) status.textContent = 'Es gibt ähnliche Einträge — bitte den Bestätigungshaken setzen und erneut anlegen.';
       return;
     }
-    const res = await api('/capabilities', { method: 'POST', body: payload });
+    if (model.dangerous) {
+      const dangerAck = previewEl?.querySelector('#cap-danger-ack');
+      if (!(dangerAck && dangerAck.checked === true)) {
+        if (status) status.textContent = 'Bitte die Warnung zum Shell-Befehl lesen und bestätigen.';
+        return;
+      }
+    }
+    const createBody = model.dangerous ? { ...payload, dangerousAck: true } : payload;
+    const res = await api('/capabilities', { method: 'POST', body: createBody });
     alert(`Fähigkeit „${res?.title ?? payload.title}“ angelegt.`);
     closeCapDialog();
     await loadCapabilities();
   } catch (e) {
     const data = e?.data;
+    if (isDangerAckRejection(e)) {
+      const cmds = Array.isArray(data?.commands) ? data.commands : [];
+      if (previewEl) {
+        previewEl.innerHTML = commandRiskHtml({
+          commands: cmds,
+          reasons: data?.dangerousItems ?? [],
+          changes: data?.changes ?? [],
+          ackId: 'cap-danger-ack',
+        });
+        bindCreateDangerAck(previewEl, commandSignature(cmds));
+      }
+      if (status) status.textContent = data?.error ?? 'Bestätigung erforderlich (dangerous_ack).';
+      return;
+    }
     if (data && (data.similar || data.exact)) {
       const model = capabilityPreviewModel({
         ok: false,
@@ -461,6 +505,7 @@ async function openCapabilityDialog(id) {
     ${params.length
       ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>`
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
+    <div id="cap-command-warning"></div>
     ${guideHtml(cfg.guide, { open: true })}
     <h4>Regeln</h4>
     <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; die Nachfrage-Einstellung ist frei wählbar.</p>
@@ -476,6 +521,31 @@ async function openCapabilityDialog(id) {
     <div id="cap-edit-status" class="field-help"></div>`;
   showCapDialog(cap.title ?? id, html);
   bindShellToggle(body);
+
+  const commandParams = params.filter((p) => p?.type === 'command');
+  const initialCommands = {};
+  for (const p of commandParams) initialCommands[p.key] = String(cfg.values?.[p.key] ?? '');
+  const commandWarningEl = body.querySelector('#cap-command-warning');
+  const commandChangesNow = () => commandParams
+    .map((p) => ({
+      name: p.label ?? p.key,
+      from: initialCommands[p.key],
+      to: String(body.querySelector(`[data-param="${p.key}"]`)?.value ?? ''),
+    }))
+    .filter((c) => c.from !== c.to)
+    .map(({ name, from, to }) => ({ name, from, to }));
+  const renderCommandWarning = (changes, reasons = []) => {
+    if (!commandWarningEl) return;
+    if (!changes.length) {
+      commandWarningEl.innerHTML = '';
+      return;
+    }
+    commandWarningEl.innerHTML = commandRiskHtml({ changes, reasons, ackId: 'cap-command-ack' });
+  };
+  for (const p of commandParams) {
+    const input = body.querySelector(`[data-param="${p.key}"]`);
+    input?.addEventListener('input', () => renderCommandWarning(commandChangesNow()));
+  }
 
   body.querySelector('#cap-edit-expert')?.addEventListener('click', () => {
     openExpert(id, { items: cap.items ?? [] });
@@ -508,12 +578,14 @@ async function openCapabilityDialog(id) {
     const saveBtn = body.querySelector('#cap-edit-save');
     if (saveBtn) saveBtn.disabled = true;
     try {
+      const commandAck = body.querySelector('#cap-command-ack');
+      const dangerousAck = commandChangesNow().length > 0 && commandAck?.checked === true;
       const payload = buildCapabilityPatchBody({
         title,
         params: collectParams(body),
         rules,
         confirmSimilar: ack ? ack.checked === true : false,
-        dangerousAck: rules.shell === true,
+        dangerousAck,
       });
       await api(`/capabilities/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
       alert('Fähigkeit gespeichert.');
@@ -521,6 +593,17 @@ async function openCapabilityDialog(id) {
       await loadCapabilities();
     } catch (e) {
       const data = e?.data;
+      if (isDangerAckRejection(e)) {
+        const serverChanges = Array.isArray(data?.changes) ? data.changes : [];
+        const fallback = serverChanges.length
+          ? serverChanges
+          : Array.isArray(data?.commands)
+            ? data.commands.map((c) => ({ name: c?.name ?? '', from: '', to: c?.command ?? '' }))
+            : commandChangesNow();
+        renderCommandWarning(fallback, Array.isArray(data?.dangerousItems) ? data.dangerousItems : []);
+        if (status) status.textContent = 'Der Befehl wurde geändert — bitte die Warnung alt → neu bestätigen und erneut speichern.';
+        return;
+      }
       const previewEl = body.querySelector('#cap-edit-preview');
       if (previewEl && data && data.similar?.length) {
         previewEl.innerHTML = `<h4 class="pkg-danger">Ähnliche Einträge</h4>

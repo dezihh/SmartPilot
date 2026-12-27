@@ -13,10 +13,14 @@ import {
   guideHtml,
   isDangerAckRejection,
   newDangerItems,
+  packageGuideHtml,
   packageKindOf,
   paramForm,
+  TEMPLATE_DIALOG_HINT,
+  TEMPLATE_SHELL_HINT,
   restartHint,
   ruleSummary,
+  templateParamList,
   tileStatusText,
   updateNotice,
   updatePreview,
@@ -330,13 +334,19 @@ function renderAvailableDialog(id, preview, offlineManifest) {
   const m = preview.manifest ?? {};
   const tile = (pkgState.view?.available ?? []).find((t) => t.id === id) ?? null;
   const blocked = tile?.state === 'blocked';
-  const required = dangerAckRequired(preview);
+  const kindRaw = m.kind ?? tile?.kind;
+  const isTemplate = packageKindOf(kindRaw) === 'template';
+  const required = dangerAckRequired(preview, kindRaw);
   const dangerItems = Array.isArray(preview.dangerousItems) ? preview.dangerousItems : [];
   const securityText = preview.dangerous
-    ? '⚠️ führt Befehle im Container aus (Bestätigung nötig)'
+    ? (isTemplate
+      ? 'enthält shell()-Bausteine — Shell-Befehle im Gateway-Container, sicherheitskritisch'
+      : '⚠️ führt Befehle im Container aus (Bestätigung nötig)')
     : (preview.infoItems ?? []).length ? 'ruft externe Dienste auf (Info)' : 'nur lesend / unkritisch';
   const dangerHtml = preview.dangerous
-    ? `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion — Bestätigung erforderlich:<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`
+    ? (isTemplate
+      ? `<div class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}</div>`
+      : `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion — Bestätigung erforderlich:<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`)
     : '';
   const infoHtml = (preview.infoItems ?? []).length
     ? `<p class="field-help">${preview.infoItems.map((i) => esc(i)).join(' · ')}</p>`
@@ -355,10 +365,9 @@ function renderAvailableDialog(id, preview, offlineManifest) {
           </select></li>`;
       }).join('')}</ul>
     </div>` : '';
-  const params = m.params ?? [];
-  const isTemplate = packageKindOf(m.kind ?? tile?.kind) === 'template';
+  const params = isTemplate ? templateParamList(m.params ?? []) : (m.params ?? []);
   const templateHint = isTemplate
-    ? '<p class="field-help">Eine Vorlage legt noch nichts Funktionierendes an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus.</p>'
+    ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
     : '';
   const html = `
     <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${kindChip(m.kind ?? tile?.kind)}<span class="pkg-state">${esc(blocked ? tileStatusText(tile) : 'verfügbar')}</span></div>
@@ -371,7 +380,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     ${dangerHtml}${infoHtml}
     ${collisionsHtml}
     ${readmeLinkHtml(id)}
-    ${guideHtml(m.guide)}
+    ${packageGuideHtml(m.kind ?? tile?.kind, m.guide)}
     ${isTemplate ? rulesLinesHtml(manifestRulesOf(m), 'Regeln der Vorlage (Vorgabe)') : ''}
     <h4>Enthält</h4>
     ${itemsListHtml(preview.items ?? [])}
@@ -457,10 +466,12 @@ async function loadDiffSection(container, ctx) {
   }
   if (pkgState.dialog?.id !== id || !pkgState.dialog?.installed) return;
   const preview = updatePreview(diff);
+  const kindRaw = tile.kind ?? m.kind;
+  const isTemplate = packageKindOf(kindRaw) === 'template';
   const currentDangers = Array.isArray(cfg?.dangerousItems) ? cfg.dangerousItems : [];
   const nextDangers = Array.isArray(manifestPreview.dangerousItems) ? manifestPreview.dangerousItems : [];
   const newDangers = newDangerItems(currentDangers, nextDangers);
-  const required = dangerAckRequired(manifestPreview);
+  const required = dangerAckRequired(manifestPreview, kindRaw);
   const conflictHtml = preview.conflicts.length ? `
     <div class="diff-block pkg-conflicts">
       <h4>Lokale Änderungen erkannt <span class="chip update">${preview.conflicts.length}</span></h4>
@@ -471,7 +482,9 @@ async function loadDiffSection(container, ctx) {
           <option value="take">Paket-Version übernehmen</option>
         </select></li>`).join('')}</ul>
     </div>` : '';
-  const dangerHtml = (required || newDangers.length) ? `
+  const dangerHtml = isTemplate
+    ? (manifestPreview.dangerous ? `<p class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}</p>` : '')
+    : (required || newDangers.length) ? `
     <div class="error-text pkg-danger">⚠️ ${newDangers.length
     ? `${newDangers.length} neue Gefahr${newDangers.length === 1 ? '' : 'en'} gegenüber der installierten Version`
     : 'Dieses Paket führt Befehle im Container aus'}:
@@ -480,7 +493,6 @@ async function loadDiffSection(container, ctx) {
   const linesHtml = preview.lines.length
     ? `<ul class="pkg-preview-lines">${preview.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
     : '<div class="field-help">Keine inhaltlichen Änderungen — bereits auf Registry-Stand.</div>';
-  const isTemplate = packageKindOf(tile.kind ?? m.kind) === 'template';
   const templateHint = isTemplate && mode === 'update'
     ? '<p class="field-help">Vorlage aktualisieren ändert nur die Vorlage. Bestehende Fähigkeiten bleiben unverändert; die neue Vorlage wirkt erst bei neu angelegten Fähigkeiten.</p>'
     : '';
@@ -555,9 +567,10 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
       ? `<p class="field-help pkg-state-unknown">${esc(tileStatusText(tile))}</p>`
       : '';
   const description = m.description || tile.summary || '';
-  const params = cfg?.params ?? m.params ?? [];
-  const hasParams = params.length > 0;
   const isTemplate = packageKindOf(tile.kind ?? row?.kind) === 'template';
+  const rawParams = cfg?.params ?? m.params ?? [];
+  const params = isTemplate ? templateParamList(rawParams) : rawParams;
+  const hasParams = params.length > 0;
   const configHeading = isTemplate ? 'Parameter der Vorlage' : 'Konfiguration';
   const configHelp = isTemplate
     ? 'Neue Fähigkeiten übernehmen diese Werte, solange du sie beim Anlegen nicht änderst. Sie gelten nur für die Vorlage, nicht rückwirkend für bestehende Fähigkeiten.'
@@ -592,7 +605,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ? '<button id="pkg-dialog-create-cap" class="btn primary" type="button">Fähigkeit erstellen</button>'
     : '';
   const templateHint = isTemplate
-    ? '<p class="field-help">Eine Vorlage legt nichts Funktionierendes an. Mit „Fähigkeit erstellen“ entsteht daraus eine Fähigkeit in der Anwender-Sicht.</p>'
+    ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
     : '';
   const rulesHtml = isTemplate ? rulesLinesHtml(manifestRulesOf(cfg), 'Regeln der Vorlage (Vorgabe)') : '';
   const updateSection = tile.state === 'update'
@@ -609,7 +622,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">Registry: ${esc(tile.registryName)}</p>` : ''}
     ${blockedHtml}
     ${readmeLinkHtml(id)}
-    ${guideHtml(cfg?.guide ?? m.guide)}
+    ${packageGuideHtml(tile.kind ?? row?.kind, cfg?.guide ?? m.guide)}
     ${rulesHtml}
     <div class="pkg-dialog-actions">${createCapHtml}${testHtml}${reinstallHtml}<button id="pkg-dialog-expert" class="btn" type="button">Experten-Sicht</button><button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
     ${testHintHtml}

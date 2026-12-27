@@ -1,0 +1,444 @@
+// Vorlage shell-command: ein Befehl pro Faehigkeit, command-Parameter erst
+// beim Anlegen/Aendern, Gefahren-Ack (HTTP 400 dangerous_ack) fuer Anlegen und
+// Befehlsaenderung. Keine echten Shell-Aufrufe (nur DB/Manifest-Pruefung).
+import { test, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { PackageManifest } from '../src/core/packages.js';
+
+process.env.ADMIN_TOKEN = 'shell-admin-token';
+process.env.API_TOKEN = 'shell-api-token';
+process.env.LLM_BASE_URL = 'http://127.0.0.1:9/v1';
+process.env.LLM_API_KEY = 'shell-llm-key';
+process.env.LLM_MODEL = 'shell-model';
+process.env.PACKAGES_REGISTRY_URL = 'https://registry.example/packages';
+
+const { tmpDb } = await import('./_tmpdb.js');
+const { initDb, closeDb, getDb } = await import('../src/db/schema.js');
+const { deleteSetting } = await import('../src/db/settings.js');
+const {
+  installPackage,
+  getInstalledPackage,
+  listPackageItems,
+} = await import('../src/db/packages.js');
+const { createApp } = await import('../src/app.js');
+const {
+  validateManifest,
+  shellCommandsOf,
+  shellCommandChanges,
+  COMMAND_PARAM_MAX_LENGTH,
+} = await import('../src/core/packages.js');
+const { decodeShellCommand } = await import('../src/core/shell.js');
+const { extractLiterals } = await import('../src/core/extract.js');
+
+const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
+const MANIFEST_PATH = resolve(ROOT, 'de', 'shell-command', 'manifest.json');
+const SKIP = existsSync(MANIFEST_PATH) ? false : `Paketverzeichnis ${ROOT} fehlt (PACKAGES_DIR setzen)`;
+
+function loadManifest(id: string): PackageManifest {
+  const file = resolve(ROOT, 'de', id, 'manifest.json');
+  const parsed = validateManifest(JSON.parse(readFileSync(file, 'utf8')));
+  assert.equal(parsed.ok, true, parsed.ok ? '' : parsed.errors.join('; '));
+  if (!parsed.ok) throw new Error('Manifest ungueltig');
+  return parsed.manifest;
+}
+
+const DB_PATH = tmpDb('shell-command-capability');
+closeDb();
+initDb(DB_PATH, true);
+
+const app = createApp();
+const server = app.listen(0);
+await new Promise<void>((resolveListen) => server.once('listening', () => resolveListen()));
+const PORT = (server.address() as AddressInfo).port;
+const AUTH = { Authorization: `Bearer ${process.env.ADMIN_TOKEN}` };
+
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (async () => {
+  throw new Error('Netz im Test gesperrt');
+}) as typeof fetch;
+after(() => {
+  globalThis.fetch = originalFetch;
+  server.close();
+  closeDb();
+});
+
+function call(method: string, path: string, body?: unknown): Promise<{ status: number; json: unknown; text: string }> {
+  return new Promise((resolveCall, reject) => {
+    const payload = body === undefined ? null : JSON.stringify(body);
+    const req = request(
+      {
+        host: '127.0.0.1',
+        port: PORT,
+        path,
+        method,
+        headers: {
+          ...AUTH,
+          'Content-Type': 'application/json',
+          ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}),
+        },
+      },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (c: string) => (text += c));
+        res.on('end', () => {
+          let json: unknown = null;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            /* kein JSON */
+          }
+          resolveCall({ status: res.statusCode ?? 0, json, text });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end(payload ?? undefined);
+  });
+}
+
+const MANIFEST = loadManifest('shell-command');
+
+function cleanup(): void {
+  const db = getDb();
+  db.exec(`
+    DELETE FROM packages;
+    DELETE FROM package_items;
+    DELETE FROM tpl_functions;
+    DELETE FROM actions;
+    DELETE FROM mcp_servers;
+    DELETE FROM http_connections;
+    DELETE FROM settings WHERE key IN ('agent_tools', 'entity_index') OR key LIKE 'entity_index_%';
+  `);
+  deleteSetting('agent_tools');
+}
+
+function installTemplate(): void {
+  installPackage(MANIFEST, {
+    source: 'registry',
+    registryUrl: 'https://registry.example/packages/de',
+  });
+}
+
+function functionTemplate(name: string): string {
+  const row = getDb().prepare('SELECT template FROM tpl_functions WHERE name = ?').get(name) as
+    | { template: string }
+    | undefined;
+  assert.ok(row, `Funktion ${name} fehlt`);
+  return row.template;
+}
+
+function decodedCommands(name: string): string[] {
+  const row = getDb().prepare('SELECT template FROM tpl_functions WHERE name = ?').get(name) as
+    | { template: string }
+    | undefined;
+  if (!row) return [];
+  return extractLiterals(row.template).shells.map((c) => decodeShellCommand(c));
+}
+
+function createBody(title: string, command: string, description = 'Beschreibung der Ausgabe'): Record<string, unknown> {
+  return {
+    templateId: MANIFEST.id,
+    title,
+    params: { description, command },
+  };
+}
+
+beforeEach(() => {
+  cleanup();
+});
+
+test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, () => {
+  assert.equal(MANIFEST.version, '1.0.2');
+  assert.equal(MANIFEST.servers, undefined);
+  const byKey = new Map((MANIFEST.params ?? []).map((p) => [p.key, p]));
+  const desc = byKey.get('description');
+  assert.equal(desc?.required, true);
+  assert.equal(desc?.type ?? 'text', 'text');
+  assert.equal(desc?.default, undefined);
+  const cmd = byKey.get('command');
+  assert.equal(cmd?.type, 'command');
+  assert.equal(cmd?.required, true);
+  assert.equal(cmd?.default, undefined);
+  assert.equal(cmd?.secret, undefined);
+  assert.equal(desc?.scope, 'capability');
+  assert.equal(cmd?.scope, 'capability');
+  const fn = MANIFEST.functions?.[0];
+  assert.equal(fn?.name, '${cap}_run');
+  assert.equal(fn?.sideEffect, 'write');
+  assert.equal(fn?.template, "{{ shell('${command}') }}");
+  assert.deepEqual(MANIFEST.rules?.modes, ['deterministic', 'hybrid']);
+  assert.equal(MANIFEST.rules?.shell, true);
+  assert.equal(MANIFEST.rules?.write, true);
+  assert.deepEqual(MANIFEST.allowTools, ['fn_${cap}_run']);
+});
+
+test('Vorlagen-Install: kein command und kein Ack noetig, command nicht gespeichert', { skip: SKIP }, async () => {
+  const preview = await call('POST', '/admin/api/packages/preview', { manifest: MANIFEST });
+  assert.equal(preview.status, 200, preview.text);
+  assert.equal((preview.json as { dangerous?: boolean }).dangerous, true);
+  assert.equal((preview.json as { installAckRequired?: boolean }).installAckRequired, false, 'Vorlage: kein Install-Ack');
+
+  const res = await call('POST', `/admin/api/packages/${MANIFEST.id}/install`, { manifest: MANIFEST });
+  assert.equal(res.status, 200, res.text);
+  assert.equal((res.json as { report: { dangerous: boolean } }).report.dangerous, true);
+  const row = getInstalledPackage(MANIFEST.id)!;
+  assert.equal(row.kind, 'template');
+  const stored = JSON.parse(row.params) as Record<string, string>;
+  assert.equal(stored.command, undefined, 'command haengt nicht an der Vorlage');
+  assert.equal(stored.description, undefined, 'description haengt nicht an der Vorlage');
+  assert.equal(row.manifest?.includes('${command}'), true);
+  assert.deepEqual(listPackageItems(MANIFEST.id), []);
+  assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
+
+  // Konfigurationsansicht der Vorlage: Werte ohne command, Definitionen fuer
+  // die Faehigkeitsanlage bleiben sichtbar.
+  const cfg = await call('GET', `/admin/api/packages/${MANIFEST.id}/config`);
+  assert.equal(cfg.status, 200, cfg.text);
+  const cj = cfg.json as { params: { key: string; type?: string }[]; values: Record<string, string> };
+  assert.ok(cj.params.some((p) => p.key === 'command' && p.type === 'command'));
+  assert.equal(cj.values.command, undefined);
+  assert.equal(cj.values.description, undefined);
+});
+
+test('Anlegen ohne dangerousAck -> 400 dangerous_ack, kein DB-Eintrag; mit Ack Faehigkeit + ${cap}_run', { skip: SKIP }, async () => {
+  installTemplate();
+  const preview = await call('POST', '/admin/api/capabilities/preview', createBody('Speicherplatz', 'df -h', 'Freier Speicher'));
+  assert.equal(preview.status, 200, preview.text);
+  const pv = preview.json as Record<string, unknown>;
+  assert.equal(pv.ok, true);
+  assert.deepEqual(pv.functions, ['speicherplatz_run']);
+  assert.equal(pv.dangerous, true);
+  assert.deepEqual(pv.commands, [{ name: 'speicherplatz_run', command: 'df -h' }]);
+  assert.ok((pv.dangerousItems as string[]).some((i) => /shell\(\)/.test(i)));
+  assert.equal((pv.rules as Record<string, unknown>).shell, true);
+  assert.equal((pv.rules as Record<string, unknown>).write, true);
+  assert.equal(getInstalledPackage('cap_speicherplatz'), undefined, 'Vorschau schreibt nichts');
+
+  const denied = await call('POST', '/admin/api/capabilities', createBody('Speicherplatz', 'df -h', 'Freier Speicher'));
+  assert.equal(denied.status, 400, denied.text);
+  const dj = denied.json as Record<string, unknown>;
+  assert.equal(dj.code, 'dangerous_ack');
+  assert.equal(dj.dangerous, true);
+  assert.deepEqual(dj.commands, [{ name: 'speicherplatz_run', command: 'df -h' }]);
+  assert.ok((dj.dangerousItems as string[]).length > 0);
+  assert.equal(getInstalledPackage('cap_speicherplatz'), undefined, 'kein Paket angelegt');
+  assert.equal(
+    (getDb().prepare('SELECT count(*) c FROM package_items WHERE package_id = ?').get('cap_speicherplatz') as { c: number }).c,
+    0
+  );
+  const fnRow = getDb().prepare('SELECT name FROM tpl_functions WHERE name = ?').get('speicherplatz_run');
+  assert.equal(fnRow, undefined, 'keine Funktion angelegt');
+
+  const created = await call('POST', '/admin/api/capabilities', {
+    ...createBody('Speicherplatz', 'df -h', 'Freier Speicher'),
+    dangerousAck: true,
+  });
+  assert.equal(created.status, 200, created.text);
+  const cj = created.json as { id: string; slug: string };
+  assert.equal(cj.id, 'cap_speicherplatz');
+  assert.equal(cj.slug, 'speicherplatz');
+  const row = getInstalledPackage('cap_speicherplatz')!;
+  assert.equal(row.kind, 'capability');
+  assert.equal(row.template_id, MANIFEST.id);
+  assert.equal((JSON.parse(row.params) as Record<string, string>).command, 'df -h');
+  assert.equal((JSON.parse(row.params) as Record<string, string>).description, 'Freier Speicher');
+  assert.equal(decodedCommands('speicherplatz_run')[0], 'df -h');
+  assert.equal(functionTemplate('speicherplatz_run').includes('df -h'), false, 'Befehl base64-kodiert im Template');
+  const fn = getDb()
+    .prepare('SELECT description, inventory_prompt, side_effect FROM tpl_functions WHERE name = ?')
+    .get('speicherplatz_run') as { description: string; inventory_prompt: string; side_effect: string };
+  assert.equal(fn.description, 'Freier Speicher');
+  assert.match(fn.inventory_prompt, /Freier Speicher/);
+  assert.match(fn.inventory_prompt, /speicherplatz_run/);
+  assert.equal(fn.side_effect, 'write');
+  const rules = JSON.parse(row.rules ?? '{}') as Record<string, unknown>;
+  assert.equal(rules.shell, true);
+  assert.equal(rules.write, true);
+  assert.deepEqual(rules.modes, ['deterministic', 'hybrid']);
+  assert.ok(
+    listPackageItems('cap_speicherplatz').some((i) => i.kind === 'function' && i.name === 'speicherplatz_run')
+  );
+  assert.ok(
+    listPackageItems('cap_speicherplatz').some((i) => i.kind === 'allowTools' && i.name.includes('fn_speicherplatz_run'))
+  );
+});
+
+test('Ungueltige Befehle/Beschreibung werden abgelehnt und schreiben nichts', { skip: SKIP }, async () => {
+  installTemplate();
+  const cases: { name: string; body: Record<string, unknown> }[] = [
+    { name: 'leer', body: createBody('Leer', '   ') },
+    { name: 'mehrzeilig', body: createBody('Mehrzeilig', 'echo a\necho b') },
+    { name: 'zu lang', body: createBody('Lang', 'a'.repeat(COMMAND_PARAM_MAX_LENGTH + 1)) },
+    { name: 'Beschreibung leer', body: createBody('Ohne Beschreibung', 'df -h', '   ') },
+  ];
+  for (const c of cases) {
+    const preview = await call('POST', '/admin/api/capabilities/preview', c.body);
+    assert.equal(preview.status, 200, preview.text);
+    assert.equal((preview.json as { ok: boolean }).ok, false, `${c.name}: Vorschau muss ablehnen`);
+    const created = await call('POST', '/admin/api/capabilities', { ...c.body, dangerousAck: true });
+    assert.equal(created.status, 400, `${c.name}: ${created.text}`);
+    assert.equal(
+      (getDb().prepare('SELECT count(*) c FROM packages WHERE kind = ?').get('capability') as { c: number }).c,
+      0,
+      `${c.name}: nichts angelegt`
+    );
+  }
+});
+
+test('Zwei Faehigkeiten aus derselben Vorlage: getrennte ${cap}-Namen und Befehle', { skip: SKIP }, async () => {
+  installTemplate();
+  const first = await call('POST', '/admin/api/capabilities', {
+    ...createBody('Speicher', 'df -h', 'Speicherplatz'),
+    dangerousAck: true,
+  });
+  assert.equal(first.status, 200, first.text);
+  const second = await call('POST', '/admin/api/capabilities', {
+    ...createBody('App-Liste', 'ls -la /app', 'Inhalt von /app'),
+    dangerousAck: true,
+  });
+  assert.equal(second.status, 200, second.text);
+  assert.equal(getInstalledPackage('cap_speicher')?.kind, 'capability');
+  assert.equal(getInstalledPackage('cap_app_liste')?.kind, 'capability');
+  assert.deepEqual(decodedCommands('speicher_run'), ['df -h']);
+  assert.deepEqual(decodedCommands('app_liste_run'), ['ls -la /app']);
+});
+
+test('Bearbeiten: Titel/Beschreibung/Regeln ohne Ack; Befehlsaenderung verlangt Ack und zeigt alt -> neu', { skip: SKIP }, async () => {
+  installTemplate();
+  const created = await call('POST', '/admin/api/capabilities', {
+    ...createBody('Speicherplatz', 'df -h', 'Freier Speicher'),
+    dangerousAck: true,
+  });
+  assert.equal(created.status, 200, created.text);
+  const base = '/admin/api/capabilities/cap_speicherplatz';
+
+  // Titel aendern: kein Ack.
+  const titleOnly = await call('PATCH', base, { title: 'Speicherplatz Gateway' });
+  assert.equal(titleOnly.status, 200, titleOnly.text);
+  assert.equal(getInstalledPackage('cap_speicherplatz')!.title, 'Speicherplatz Gateway');
+
+  // Beschreibung aendern (Befehl unveraendert): kein Ack, kein Warnwechsel.
+  const descOnly = await call('PATCH', base, {
+    params: { description: 'Freier Speicher im Container', command: 'df -h' },
+  });
+  assert.equal(descOnly.status, 200, descOnly.text);
+  const descFn = getDb()
+    .prepare('SELECT description FROM tpl_functions WHERE name = ?')
+    .get('speicherplatz_run') as { description: string };
+  assert.equal(descFn.description, 'Freier Speicher im Container');
+  assert.deepEqual(decodedCommands('speicherplatz_run'), ['df -h']);
+
+  // Regeln aendern (Befehl unveraendert): kein Ack.
+  const rulesOnly = await call('PATCH', base, { rules: { shell: true, write: false } });
+  assert.equal(rulesOnly.status, 200, rulesOnly.text);
+
+  // Befehl aendern ohne Ack: 400 dangerous_ack mit alt -> neu, DB unveraendert.
+  const denied = await call('PATCH', base, {
+    params: { description: 'Freier Speicher im Container', command: 'df -h -P' },
+  });
+  assert.equal(denied.status, 400, denied.text);
+  const dj = denied.json as Record<string, unknown>;
+  assert.equal(dj.code, 'dangerous_ack');
+  assert.equal(dj.dangerous, true);
+  assert.deepEqual(dj.changes, [{ name: 'speicherplatz_run', from: 'df -h', to: 'df -h -P' }]);
+  assert.deepEqual(dj.commands, [{ name: 'speicherplatz_run', command: 'df -h -P' }]);
+  assert.ok((dj.dangerousItems as string[]).some((i) => /shell\(\)/.test(i)));
+  assert.deepEqual(decodedCommands('speicherplatz_run'), ['df -h'], 'ohne Ack keine Aenderung');
+  assert.equal((JSON.parse(getInstalledPackage('cap_speicherplatz')!.params) as Record<string, string>).command, 'df -h');
+
+  // Mit Ack: Aenderung wird angewandt.
+  const patched = await call('PATCH', base, {
+    params: { description: 'Freier Speicher im Container', command: 'df -h -P' },
+    dangerousAck: true,
+  });
+  assert.equal(patched.status, 200, patched.text);
+  assert.deepEqual(decodedCommands('speicherplatz_run'), ['df -h -P']);
+  assert.equal((JSON.parse(getInstalledPackage('cap_speicherplatz')!.params) as Record<string, string>).command, 'df -h -P');
+
+  // Danach wieder nur Beschreibung aendern: kein Ack noetig.
+  const descAgain = await call('PATCH', base, {
+    params: { description: 'Speicherbericht', command: 'df -h -P' },
+  });
+  assert.equal(descAgain.status, 200, descAgain.text);
+  assert.deepEqual(decodedCommands('speicherplatz_run'), ['df -h -P']);
+});
+
+test('system-info: Vorlagen-Install ohne Ack; Faehigkeit nur mit Ack', { skip: SKIP }, async () => {
+  const sys = loadManifest('system-info');
+  const install = await call('POST', `/admin/api/packages/${sys.id}/install`, { manifest: sys });
+  assert.equal(install.status, 200, install.text);
+  const tplRow = getInstalledPackage(sys.id)!;
+  assert.equal(tplRow.kind, 'template');
+  assert.deepEqual(listPackageItems(sys.id), []);
+  assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
+
+  const preview = await call('POST', '/admin/api/capabilities/preview', { templateId: sys.id, title: 'Systeminfo' });
+  assert.equal(preview.status, 200, preview.text);
+  const pj = preview.json as { ok: boolean; dangerous: boolean; commands: { name: string; command: string }[] };
+  assert.equal(pj.ok, true);
+  assert.equal(pj.dangerous, true);
+  assert.ok(pj.commands.length >= 2, 'beide Shell-Befehle werden angezeigt');
+
+  const denied = await call('POST', '/admin/api/capabilities', { templateId: sys.id, title: 'Systeminfo' });
+  assert.equal(denied.status, 400, denied.text);
+  assert.equal((denied.json as { code?: string }).code, 'dangerous_ack');
+  assert.equal(getInstalledPackage('cap_systeminfo'), undefined);
+  assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
+
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: sys.id,
+    title: 'Systeminfo',
+    dangerousAck: true,
+  });
+  assert.equal(created.status, 200, created.text);
+  const row = getInstalledPackage('cap_systeminfo')!;
+  assert.equal(row.kind, 'capability');
+  assert.equal(row.template_id, sys.id);
+  const functions = listPackageItems('cap_systeminfo').filter((i) => i.kind === 'function').map((i) => i.name).sort();
+  assert.deepEqual(functions, ['systeminfo_cpu_type', 'systeminfo_uptime']);
+});
+
+test('Template-Varianten: kaputte command-Nutzung und ungueltiger scope werden abgelehnt', () => {
+  const withDefault = structuredClone(MANIFEST);
+  const cmd = withDefault.params?.find((p) => p.key === 'command');
+  assert.ok(cmd);
+  cmd.default = 'df -h';
+  assert.equal(validateManifest(withDefault).ok, false);
+
+  const leaked = structuredClone(MANIFEST);
+  leaked.functions = [{ ...leaked.functions![0]!, inventory_prompt: 'Befehl ${command}' }];
+  assert.equal(validateManifest(leaked).ok, false);
+
+  const concat = structuredClone(MANIFEST);
+  concat.functions = [{ ...concat.functions![0]!, template: "{{ shell('${command}' ~ args.x) }}" }];
+  assert.equal(validateManifest(concat).ok, false);
+
+  const badScope = structuredClone(MANIFEST);
+  const desc = badScope.params?.find((p) => p.key === 'description') as unknown as Record<string, unknown>;
+  assert.ok(desc);
+  desc.scope = 'template';
+  const res = validateManifest(badScope);
+  assert.equal(res.ok, false);
+  assert.match(res.ok ? '' : res.errors.join('; '), /scope muss capability sein/);
+});
+
+test('shellCommandsOf/shellCommandChanges: kodierte Befehle werden dekodiert verglichen', () => {
+  const mk = (cmd: string): PackageManifest => ({
+    id: 'x',
+    version: '1.0.0',
+    name: 'X',
+    summary: 's',
+    description: 'd',
+    functions: [{ name: 'f', template: `{{ shell('spcmd64:${Buffer.from(cmd).toString('base64')}') }}` }],
+  });
+  assert.deepEqual(shellCommandsOf(mk('echo alt')), [{ name: 'f', command: 'echo alt' }]);
+  assert.deepEqual(shellCommandChanges(mk('echo alt'), mk('echo neu')), [
+    { name: 'f', from: 'echo alt', to: 'echo neu' },
+  ]);
+  assert.deepEqual(shellCommandChanges(mk('echo alt'), mk('echo alt')), []);
+});

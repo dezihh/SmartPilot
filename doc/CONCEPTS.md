@@ -15,7 +15,11 @@ Für die Einrichtung genügen vier Bausteine:
 
 Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
 Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
-Eine Vorlage legt nichts Funktionierendes an. Auf der Seite **Paketmanagement**
+Eine Vorlage legt nichts Funktionierendes an und wird **ohne**
+Installationsbestätigung installiert. Gefährliche Bausteine wie `shell()`
+bestätigt erst das Anlegen (und bei Befehlsänderungen das Ändern) einer
+Fähigkeit mit vollständiger Befehlsanzeige; Treiber verlangen beim
+Install/Update weiterhin eine Bestätigung. Auf der Seite **Paketmanagement**
 werden Treiber und Vorlagen gemeinsam angezeigt (Art-Chip und
 Filter „Treiber“/„Vorlagen“); installierte Vorlagen lassen sich dort
 aktualisieren.
@@ -133,6 +137,41 @@ Ergebnis sowie Trace-Schritte; ungültiges JSON in den Test-Argumenten meldet
 einen Fehler, ohne einen Request zu senden. Die Trace-Schritte zeigen je
 MCP-Schritt Werkzeug und Fehler; ist ein MCP-Werkzeug fehlgeschlagen,
 erscheint ein Warnbanner.
+
+## Shell-Funktionen und eigener Befehl
+
+`shell(...)` führt Befehle im **Gateway-Container** aus — ohne Sandbox, mit
+reduzierter Umgebung (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL`, `TMPDIR=/tmp`),
+Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
+Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
+Read-only-Zusage. Die festen Systemabfragen (Uptime, CPU-Typ) bleiben im
+eigenen Rezept **`system-info`** („Shell-Aufrufe“) und sind von freien
+Befehlen getrennt. Die Vorlage wird ohne Installationsbestätigung installiert;
+die daraus angelegten Funktionen entstehen erst beim Anlegen einer Fähigkeit
+und werden dort bestätigt.
+
+Die Vorlage **`shell-command`** („Eigener Shell-Befehl“) ist ein Rezept und
+legt pro Fähigkeit genau **einen** frei wählbaren Befehl an (`${cap}_run`,
+`sideEffect: write`, Regeln `shell`/`write`). Beschreibung und Befehl sind
+fähigkeitsbezogene Parameter (`scope: "capability"`/`type: "command"`): Die
+Vorlage wird ohne sie und ohne Installationsbestätigung installiert und
+vererbt sie nicht. Der Befehl ist einzeilig, max. 2000 Zeichen, wird
+base64-kodiert (`spcmd64:`) ins Template geschrieben und erst bei der
+Ausführung dekodiert (keine Quotes-/Template-Ausbrüche); keine Secrets oder
+Tokens hineinschreiben.
+
+**Nur Admins, nie aus Modell- oder Sprachargumenten:** Beliebig gewählte
+Befehle entstehen ausschließlich über die Fähigkeits-Konfiguration
+(anlegen/ändern mit vollständiger Anzeige und Bestätigung `dangerousAck`;
+sonst HTTP 400 `dangerous_ack`, bei Änderungen mit alt → neu). Die Funktion
+hat ein leeres Argument-Schema; das LLM und gesprochene Eingaben können
+keinen Befehl einschleusen, sondern nur die festgelegte Fähigkeit aufrufen.
+Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug. Die
+spätere KI-Unterstützung (Phase 4) füllt höchstens dieses Befehl-Feld mit
+derselben Vorschau, demselben Ack und Testlauf — kein eigener Schreibweg.
+Manuelle Shell-Funktionen im Tab **Funktionen** bleiben der Expertenweg: Sie
+unterliegen denselben Laufzeitgrenzen, aber **nicht** den Fähigkeitsregeln
+oder dem Anlege-/Änderungs-Ack.
 
 ## Antwort und Display
 

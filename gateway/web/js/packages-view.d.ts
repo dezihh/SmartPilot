@@ -90,13 +90,24 @@ export function derivePackageTiles(input?: {
 }): PackagesView;
 export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean; kind?: string }): PackageTile[];
 export function paramForm(manifest: { params?: unknown[] }, current?: Record<string, string>): string;
+export function isCapabilityOnlyParam(param: unknown): boolean;
+export function templateParamList(params: unknown): unknown[];
+export function commandRiskHtml(opts?: {
+  commands?: { name?: unknown; command?: unknown }[] | unknown;
+  reasons?: unknown;
+  changes?: { name?: unknown; from?: unknown; to?: unknown }[] | unknown;
+  ackId?: unknown;
+}): string;
 export function guideHtml(guide: unknown, opts?: { open?: boolean }): string;
+export const TEMPLATE_DIALOG_HINT: string;
+export const TEMPLATE_SHELL_HINT: string;
+export function packageGuideHtml(kind: unknown, guide: unknown): string;
 export function dependentLines(info?: {
   stops?: { kind?: string; name?: string }[];
   shared?: { kind?: string; name?: string; packages?: string[] }[];
   dependents?: { action?: string; via?: string; target?: string }[];
 } | null): { stops: string[]; shared: string[]; dependents: string[] };
-export function dangerAckRequired(danger?: { dangerous?: unknown; dangerousItems?: unknown } | null): boolean;
+export function dangerAckRequired(danger?: { dangerous?: unknown; dangerousItems?: unknown } | null, kind?: unknown): boolean;
 export function dangerAckSatisfied(required: unknown, checked: unknown): boolean;
 export function newDangerItems(installedItems: unknown, nextItems: unknown): string[];
 export function configDangerHtml(cfg?: { dangerous?: unknown; dangerousItems?: unknown } | null): string;
@@ -232,6 +243,7 @@ export interface CapabilityPreviewModel {
   dangerous: boolean;
   dangerousItems: string[];
   infoItems: string[];
+  commands: { name: string; command: string }[];
 }
 
 export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
@@ -243,6 +255,7 @@ export function buildCapabilityCreateBody(opts?: {
   params?: Record<string, unknown>;
   rules?: Partial<PackageRules>;
   confirmSimilar?: unknown;
+  dangerousAck?: unknown;
 }): Record<string, unknown>;
 export function buildCapabilityPatchBody(opts?: {
   title?: unknown;
