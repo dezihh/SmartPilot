@@ -71,6 +71,13 @@ export function setPackageEnabled(id: string, enabled: boolean): boolean {
   return info.changes > 0;
 }
 
+// Hinweismarkierung (attention) setzen/zuruecksetzen, z. B. nach einem
+// Treiber-Update (betroffene Faehigkeiten) oder "erledigt".
+export function setPackageAttention(id: string, attention: boolean | number): boolean {
+  const info = getDb().prepare('UPDATE packages SET attention = ? WHERE id = ?').run(attention ? 1 : 0, id);
+  return info.changes > 0;
+}
+
 export function listPackageItems(id: string): PackageItemRow[] {
   return getDb().prepare('SELECT * FROM package_items WHERE package_id = ? ORDER BY kind, name').all(id) as PackageItemRow[];
 }

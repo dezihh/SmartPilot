@@ -117,6 +117,20 @@ export interface PackageHttpConnection {
   enabled?: boolean;
 }
 
+/**
+ * Optionale Deklaration einer Vorlage, welche Bausteine eines Treibers sie
+ * erwartet (z. B. MCP-Tools, Index-Keys). Der Live-Scan bleibt massgeblich;
+ * `uses` ergaenzt die Warnung bei Treiber-Updates/Deaktivierung.
+ */
+export interface PackageUse {
+  /** Treiber-ID. */
+  driver: string;
+  /** MCP-Tool-Namen des Treibers. */
+  tools?: string[];
+  /** Index-Keys ('' = Standard-Index). */
+  indexes?: string[];
+}
+
 export type PackageKind = 'driver' | 'template' | 'capability';
 
 export type PackageRuleMode = 'deterministic' | 'llm' | 'hybrid';
@@ -323,6 +337,8 @@ export interface PackageManifest {
   guide?: string;
   /** Regel-Vorgaben der Vorlage (fehlende Felder -> sichere Defaults). */
   rules?: Partial<PackageRules>;
+  /** Optionale Treiber-Abhaengigkeiten einer Vorlage (Live-Scan bleibt massgeblich). */
+  uses?: PackageUse[];
   /**
    * Explizite Gefahrenhinweise (z. B. destruktive MCP-Tools ohne shell()).
    * Sie erzwingen wie shell()/stdio eine Bestaetigung bei der Installation.
@@ -633,6 +649,44 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
   if (m.rules !== undefined) {
     const rules = normalizeRules(m.rules);
     if (!rules.ok) errors.push(...rules.errors);
+  }
+  if (m.uses !== undefined) {
+    if ((m.servers?.length ?? 0) > 0) {
+      errors.push('uses ist nur fuer Vorlagen erlaubt (Treiber duerfen es nicht fuehren)');
+    }
+    if (!Array.isArray(m.uses)) {
+      errors.push('uses muss ein Array sein');
+    } else {
+      for (const entry of m.uses) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          errors.push('uses-Eintrag muss ein Objekt sein');
+          continue;
+        }
+        const e = entry as unknown as Record<string, unknown>;
+        for (const key of Object.keys(e)) {
+          if (key !== 'driver' && key !== 'tools' && key !== 'indexes') {
+            errors.push(`uses: unbekanntes Feld "${key}"`);
+          }
+        }
+        if (typeof e.driver !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(e.driver)) {
+          errors.push('uses.driver fehlt oder ungueltig');
+        }
+        if (
+          e.tools !== undefined &&
+          (!Array.isArray(e.tools) ||
+            e.tools.some((t) => typeof t !== 'string' || !/^[a-z0-9_*]{1,60}$/.test(t)))
+        ) {
+          errors.push('uses.tools muss ein Array aus Tool-Namen sein');
+        }
+        if (
+          e.indexes !== undefined &&
+          (!Array.isArray(e.indexes) ||
+            e.indexes.some((k) => typeof k !== 'string' || !/^[a-z0-9_]{0,30}$/.test(k)))
+        ) {
+          errors.push('uses.indexes muss ein Array aus Index-Keys sein');
+        }
+      }
+    }
   }
   if (hasCap && (m.params ?? []).some((p) => p.key === 'cap')) {
     errors.push('param-key "cap" ist fuer den Platzhalter ${cap} reserviert');

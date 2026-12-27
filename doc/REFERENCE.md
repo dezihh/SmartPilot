@@ -152,8 +152,31 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
   bestätigten Ausgangsversion; weicht sie von der installierten Version ab
   (oder ist das Paket nicht installiert), antwortet die Route mit HTTP 409.
   `report` führt `removed`, `keptLocal`, `keptShared` und `restored` getrennt.
+  Die Antwort enthält zusätzlich `effects` (`changes`, `capabilities`,
+  `other`, `attentionCapabilityIds`): betroffene Fähigkeiten mit Kategorie
+  (`warn` = warnen, `stays_usable` = bleibt nutzbar, `hint` = Hinweis) und
+  Klartext „was ändert sich". Nach einem erfolgreichen Treiber-Update wird bei
+  betroffenen aktiven Fähigkeiten `attention = 1` gesetzt; `dangerousAck` und
+  `decisions` gelten unverändert. `dryRun` schreibt nichts (auch kein
+  `attention`).
 - `POST /admin/api/packages/:id/diff` — Vorschau mit `params` (optional);
   Status `new`, `changed`, `unchanged`, `conflict`, `removed`, `restored`.
+  Enthält wie `install` das Feld `effects` für Treiber/Vorlagen.
+- `GET /admin/api/packages/:id/dependents` — Abhängigkeiten vor
+  Deaktivieren/Entfernen: `stops`, `shared`, `dependents` (wie bisher) plus
+  `capabilities` (je Fähigkeit `id`, `title`, `enabled`, `category`,
+  `references` mit `via`/`target`/`key`/`status`/`source`, `changes`,
+  `reason?`) sowie `changes` (was sich ändert) und `other` (manuelle oder
+  andere Paket-Referenzen). `via` deckt `uses`, `function_ref`, `mcp.call`,
+  `tools`, `allowTools`, `httpConnection`, `index`, `function_args` und
+  `tool_params` ab. Kategorien: `warn` (warnen), `stays_usable` (bleibt
+  nutzbar, mit anderem aktiven Besitzer geteilt), `hint` (Hinweis, Fähigkeit
+  deaktiviert). Bei geändertem MCP-Server-Eintrag werden alle Nutzer des
+  Treibers mit `reason` („Server geändert – Tool-Namen nach dem Update live
+  prüfen") gemeldet.
+- `POST /admin/api/packages/:id/uninstall` — Antwort enthält `effects` (wie
+  `dependents`, Modus „entfernt"); `attention` der Fähigkeiten bleibt
+  unverändert.
 - `GET /admin/api/packages/:id/config` — Parameter eines installierten Pakets
   (`values` mit maskierten Secrets, `params` aus dem Manifest,
   `manifestSource`: `stored` oder `registry`).
@@ -166,7 +189,9 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
   400 bei ungültigem Body. Gesperrte Artefakte werden sofort aus MCP-Cache und
   Index entfernt. `GET /admin/api/packages` und `GET …/:id/config` liefern das
   Flag als `enabled` mit. Funktioniert auch für Fähigkeits-IDs
-  (`cap_<slug>`).
+  (`cap_<slug>`). Beim Deaktivieren wird bei betroffenen aktiven Fähigkeiten
+  `attention = 1` gesetzt (die Warnung liefert
+  `GET …/:id/dependents`); die Antwort bleibt `{ "id", "enabled" }`.
 - `GET /admin/api/packages?kind=driver|template|capability` — filtert die
   installierte Liste nach Art (z. B. `?kind=template` für die
   Vorlagen-Auswahl). Ungültige Werte ergeben 400.
@@ -190,14 +215,20 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
 - `GET /admin/api/capabilities` — Fähigkeiten mit `id`, `title`,
   `template_id`, `kind`, `enabled`, `attention`, `rules`, `version`, `params`
   (maskiert), `items` und Vorlagenzustand (`template_installed`,
-  `template_version`, `template_update_available`).
+  `template_version`, `template_update_available`). `attention` (`0`/`1`) zeigt
+  an, dass ein Treiber-Update oder Deaktivieren die Fähigkeit betroffen hat;
+  `GET /admin/api/packages?kind=capability` liefert es ebenfalls.
 - `PATCH /admin/api/capabilities/:id` — Body `{ title?, params?, rules?,
   confirmSimilar?, decisions?, dangerousAck?, expectedManifestHash? }`. Ändert
   Parameter (configOnly-Manifest-Hash-Mechanik, optional optimistic per
   `expectedManifestHash` → 409), Titel (Slug/ID/technische Namen bleiben) und
   Regeln. Verwendet immer den gespeicherten Snapshot, nie die aktuelle
   Vorlage; Antwort enthält `report` (`kept`/`updated`/…), `manifestHash`,
-  `restartRequired`/`restartHint`.
+  `restartRequired`/`restartHint`, `attention: 0`.
+- `POST /admin/api/capabilities/:id/ack` — „erledigt": setzt `attention = 0`
+  einer Fähigkeit (404 unbekannt, 409 wenn keine Fähigkeit); Antwort
+  `{ "id", "attention": 0 }`. Auch jedes erfolgreiche `PATCH` setzt
+  `attention` zurück.
 - `DELETE /admin/api/capabilities/:id` — nur `kind=capability` (sonst 409);
   nutzt die Uninstall-Mechanik, lokal geänderte Items bleiben als `kept`.
 - Regeln: Vorlage liefert Vorgaben/Erlaubtes. `write`, `ssml`,

@@ -33,6 +33,27 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   beim Anlegen werden fremde Zeilen weder überschrieben noch geteilt.
 - **Paketlisten-Filter:** `GET /admin/api/packages?kind=driver|template|capability`
   filtert die installierten Einträge nach Art.
+- **Treiber-Warnungen für Fähigkeiten:** Ein zentraler Live-Scan
+  (`packageEffects`) ermittelt bei Treiber-Änderungen, -Deaktivierung und
+  -Entfernung, welche Fähigkeiten und sonstigen Elemente betroffen sind.
+  Abgedeckt sind `uses`, `function_ref`, `mcp.call` (Vorgänge und Funktionen),
+  `tools`/`allowTools`, HTTP-Verbindungsnamen, Index-Keys sowie feste
+  Tool-Namen in `function_args`/`tool_params`. Ergebnis je Fähigkeit:
+  `warn` (warnen), `stays_usable` (bleibt nutzbar, mit anderem aktiven
+  Besitzer geteilt) oder `hint` (Hinweis, Fähigkeit deaktiviert), dazu „was
+  ändert sich". Bei geändertem MCP-Server-Eintrag werden alle Nutzer des
+  Treibers als betroffen gemeldet (Tool-Namen nach dem Update live prüfen).
+  `GET /admin/api/packages/:id/dependents` liefert `capabilities`, `changes`
+  und `other`; `POST …/:id/diff`, `POST …/:id/install` und
+  `POST …/:id/uninstall` enthalten `effects`.
+- **`attention`-Kennzeichen:** Nach erfolgreichem Treiber-Update und beim
+  Deaktivieren erhalten betroffene aktive Fähigkeiten `attention = 1`
+  (Entfernen lässt es unverändert). `GET /admin/api/capabilities` zeigt es;
+  `POST /admin/api/capabilities/:id/ack` oder `PATCH` setzt es auf `0`
+  („erledigt").
+- **`uses` in Vorlagen-Manifesten:** optionales
+  `uses: [{ driver, tools?, indexes? }]` mit Validierung (nur Vorlagen);
+  ergänzt den Live-Scan, der maßgeblich bleibt.
 
 ## [0.8.0] – 2026-12-27
 

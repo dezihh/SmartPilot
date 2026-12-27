@@ -14,6 +14,7 @@ import {
   maskInstalledPackageParams,
   getInstalledPackage,
   setPackageEnabled,
+  setPackageAttention,
   packageDependents,
   parseStoredManifest,
   deriveCategory,
@@ -36,6 +37,7 @@ import {
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
+import { packageEffects } from '../db/packageEffects.js';
 import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, substituteTemplateCap } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
@@ -50,7 +52,7 @@ function manifestView(m: PackageManifest) {
     description: m.description, requires: m.requires, setupDocs: m.setupDocs, params: m.params ?? [],
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
     minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo, guide: m.guide,
-    rules: m.rules,
+    rules: m.rules, uses: m.uses,
   };
 }
 
@@ -272,6 +274,7 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
       }
     }
     const values = paramValues(manifest, merged);
+    const effects = packageEffects(manifest.id, { mode: 'update', candidate: { manifest, values } });
     const report = installPackage(manifest, {
       source: body.manifest ? 'import' : 'registry',
       registryUrl: body.manifest ? null : registryUrl(),
@@ -281,10 +284,13 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
       dryRun: body.dryRun,
     });
     if (!body.dryRun) {
+      if (kind === 'driver') {
+        for (const capId of effects.attentionCapabilityIds) setPackageAttention(capId, true);
+      }
       invalidateMcpCache();
       invalidateIndex();
     }
-    res.json({ report });
+    res.json({ report, effects });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }
@@ -292,7 +298,9 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
 
 packagesRoutes.post('/admin/api/packages/:id/uninstall', requireAdminAuth, (req, res) => {
   try {
-    res.json({ report: uninstallPackage(String(req.params.id)) });
+    const id = String(req.params.id ?? '');
+    const effects = getInstalledPackage(id) ? packageEffects(id, { mode: 'remove' }) : null;
+    res.json({ report: uninstallPackage(id), effects });
     invalidateMcpCache();
     invalidateIndex();
   } catch (e) {
@@ -304,7 +312,11 @@ packagesRoutes.patch('/admin/api/packages/:id/enabled', requireAdminAuth, (req, 
   const id = String(req.params.id ?? '');
   const enabled = ((req.body ?? {}) as { enabled?: unknown }).enabled;
   if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled muss boolean sein' });
+  const effects = !enabled && getInstalledPackage(id) ? packageEffects(id, { mode: 'deactivate' }) : null;
   if (!setPackageEnabled(id, enabled)) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
+  if (effects) {
+    for (const capId of effects.attentionCapabilityIds) setPackageAttention(capId, true);
+  }
   // Gesperrte Items sofort aus MCP-Cache und Index entfernen (stoppt auch
   // stdio-Clients deaktivierter Server).
   invalidateMcpCache();
@@ -312,12 +324,21 @@ packagesRoutes.patch('/admin/api/packages/:id/enabled', requireAdminAuth, (req, 
   res.json({ id, enabled });
 });
 
-// Abhaengigkeiten vor dem Deaktivieren: was wird gesperrt, was bleibt geteilt
-// aktiv, welche eigenen Vorgaenge referenzieren Funktionen/Tools des Pakets.
+// Abhaengigkeiten vor dem Deaktivieren/Entfernen: was wird gesperrt, was bleibt
+// geteilt aktiv, welche eigenen Vorgaenge referenzieren Funktionen/Tools des
+// Pakets und welche Faehigkeiten sind betroffen (mit Kategorien + was sich
+// aendert).
 packagesRoutes.get('/admin/api/packages/:id/dependents', requireAdminAuth, (req, res) => {
   const id = String(req.params.id ?? '');
   if (!getInstalledPackage(id)) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
-  res.json({ id, ...packageDependents(id) });
+  const effects = packageEffects(id, { mode: 'deactivate' });
+  res.json({
+    id,
+    ...packageDependents(id),
+    capabilities: effects.capabilities,
+    changes: effects.changes,
+    other: effects.other,
+  });
 });
 
 // Installierte Pakete inkl. Items. ?kind=driver|template|capability filtert
@@ -388,7 +409,16 @@ packagesRoutes.post('/admin/api/packages/:id/diff', requireAdminAuth, async (req
     const npmServers = (manifest.servers ?? [])
       .filter((s) => s.transport === 'stdio' && s.npmSpec)
       .map((s) => s.name);
-    res.json({ diffs: packageDiff(manifest, body.params ?? {}), restartRequired: npmServers.length > 0, npmServers });
+    const effects = packageEffects(manifest.id, {
+      mode: 'update',
+      candidate: { manifest, values: body.params ?? {} },
+    });
+    res.json({
+      diffs: packageDiff(manifest, body.params ?? {}),
+      restartRequired: npmServers.length > 0,
+      npmServers,
+      effects,
+    });
   } catch (e) {
     res.status(502).json({ error: `Diff nicht moeglich (${errMsg(e)})` });
   }

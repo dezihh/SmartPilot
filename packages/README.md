@@ -103,6 +103,45 @@ Vorlagen-Default; unbekannte Felder oder falsche Typen ergeben HTTP 400.
 Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft, nicht gegen
 einen späteren Vorlagenstand.
 
+### Treiber-Warnungen und `uses`
+
+Ändert oder deaktiviert man einen Treiber, ermittelt das Gateway live (Scan
+der Datenbank), welche **Fähigkeiten** und sonstigen Elemente seine Bausteine
+nutzen. Erfasst werden alle Referenzpfade: `function_ref` in Vorgängen,
+`tools`/`allowTools` (MCP-Tools und `fn_*`), `mcp.call` in Vorgangs- **und**
+Funktions-Templates, HTTP-Verbindungsnamen (`http('name:…')` und
+`http.request('name', …)`), Index-Keys (`index.*`), feste Tool-Namen in
+`function_args`/`tool_params` sowie das optionale Manifest-Feld `uses`.
+Trigger-Phrasen allein begründen keine Treiber-Abhängigkeit.
+
+Je Fähigkeit gibt es eine Ergebnis-Kategorie:
+
+| Kategorie | Bedeutung |
+|---|---|
+| **warnen** | Fähigkeit ist aktiv und keine andere aktive Quelle nutzt denselben Treiber-Baustein. |
+| **bleibt nutzbar** | Baustein ist mit einem anderen aktiven Besitzer geteilt (Fähigkeit bleibt nutzbar). |
+| **Hinweis** | Fähigkeit ist deaktiviert; sie wird nur informativ aufgeführt. |
+
+Ohne Referenz erscheint die Fähigkeit nicht. Bei einer Änderung am
+MCP-Server-Eintrag eines Treibers werden alle Nutzer dieses Treibers als
+betroffen gemeldet (Tool-Namen stehen nicht im Manifest und müssen nach dem
+Update live geprüft werden; Item-Diff, Version und Changelog erklären die
+Änderung). Nach einem erfolgreichen Treiber-Update wird bei betroffenen
+aktiven Fähigkeiten `attention` gesetzt; `POST
+/admin/api/capabilities/:id/ack` oder Bearbeiten (`PATCH`) setzt es wieder
+zurück.
+
+Optional darf eine Vorlage ihre Treiber-Abhängigkeiten deklarieren (der
+Live-Scan bleibt maßgeblich):
+
+```json
+"uses": [{ "driver": "home-assistant", "tools": ["ha_get_todo"], "indexes": [""] }]
+```
+
+`driver` ist die Treiber-ID (Pflicht), `tools` MCP-Tool-Namen, `indexes`
+Index-Keys (`""` = Standard-Index). Das Feld ist nur für Vorlagen erlaubt;
+unbekannte Felder oder falsche Typen werden abgelehnt.
+
 **Namens- und Ähnlichkeitsprüfung:** Verglichen werden Fähigkeits-Titel
 (gegen andere Fähigkeiten und Vorgänge), Vorgangsnamen, Funktionsnamen und
 Auslöse-Sätze (Trigger) mit der bestehenden Router-Normalisierung und
@@ -211,6 +250,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `language` | optional | Sprachkuerzel, Default `de` |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
 | `rules` | optional | Regel-Vorgaben der Vorlage (`write`, `confirm`, `ssml`, `askWhenUnsure`, `index`, `internet`, `shell`, `modes`); fehlende Felder → sichere Defaults |
+| `uses` | optional | Treiber-Abhängigkeiten einer Vorlage: `[{ driver, tools?, indexes? }]`; validiert, ergänzt den Live-Scan (siehe unten) |
 | `requires`, `setupDocs` | optional | benoetigte Gegenseite / Einrichtungshinweise |
 | `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**; steht im Registry-Index, damit die Paketliste zu alte Gateways vorab markieren kann) |
 | `logo` | optional | Paket-Logo als Data-URI (`data:image/svg+xml;base64,…` oder `data:image/png;base64,…`), max. 16.384 Zeichen; wird fuer den Index aus `logo.svg`/`logo.png` erzeugt |
@@ -316,6 +356,10 @@ Verstoesse im Klartext:
 - `rules`: optionales Objekt mit den oben genannten Schaltern (boolean) und
   `modes` als nicht-leerem Array aus `deterministic`, `llm`, `hybrid`;
   unbekannte Felder und falsche Typen werden abgelehnt.
+- `uses`: nur bei Vorlagen (Manifeste mit `servers` dürfen es nicht führen);
+  Array aus Objekten mit `driver` (Pflicht, `a-z0-9_-`), optional `tools`
+  (Array aus Tool-Namen) und `indexes` (Array aus Index-Keys `a-z0-9_`, leer =
+  Standard); unbekannte Felder und falsche Typen werden abgelehnt.
 - `${cap}`: Platzhalter für den Fähigkeits-Slug in Vorlagen; Validierung mit
   Dummy `demo`. Treiber/Manifeste mit `servers` dürfen ihn nicht führen.
   Param-Key `cap` ist reserviert.
@@ -351,8 +395,11 @@ Im Detail-Dialog eines installierten Pakets lässt sich ein Paket
   deaktivierter Trigger kann gegebenenfalls an den Agenten durchfallen.
 - Vor dem Deaktivieren zeigt die UI eine Warnung mit den abhängigen Elementen
   (was gesperrt wird, was geteilt aktiv bleibt, welche eigenen Vorgänge
-  Funktionen/Tools referenzieren). Die Bestätigung erfolgt ausdrücklich per
-  Checkbox.
+  Funktionen/Tools referenzieren) und den betroffenen Fähigkeiten inklusive
+  Kategorie (warnen, bleibt nutzbar, Hinweis) und „was ändert sich". Die
+  Bestätigung erfolgt ausdrücklich per Checkbox. Beim Deaktivieren wird bei
+  betroffenen aktiven Fähigkeiten `attention` gesetzt; beim Entfernen bleibt es
+  unverändert (Rückweg: Sicherung).
 - **Entfernen ist hart:** Die Paket-Konfiguration und unveränderte Zeilen
   werden gelöscht; den Rückweg bildet die Sicherung (`Backup/Restore`).
 - **Ältere Gateways:** Stände ohne Paket-Deaktivierung kennen das Feld

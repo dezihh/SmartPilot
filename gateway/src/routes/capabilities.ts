@@ -11,6 +11,7 @@ import {
   installPackage,
   localCollisions,
   parseStoredManifest,
+  setPackageAttention,
   uninstallPackage,
   type InstalledPackageRow,
 } from '../db/packages.js';
@@ -458,6 +459,8 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
         snapshot: updatedSnapshot,
       },
     });
+    // Eine bearbeitete Faehigkeit gilt als gesichtet: Hinweismarkierung aus.
+    setPackageAttention(id, false);
     invalidateMcpCache();
     invalidateIndex();
     const row = getInstalledPackage(id);
@@ -468,6 +471,7 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       template_id: pkg.template_id,
       kind: 'capability',
       enabled: row?.enabled !== 0,
+      attention: 0,
       rules,
       manifestHash: row?.manifest_hash ?? null,
       report,
@@ -478,6 +482,19 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     });
   } catch (e) {
     if (e instanceof PackageConflictError) return res.status(409).json({ error: errMsg(e) });
+    res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// "Erledigt": Hinweismarkierung (attention) einer Faehigkeit zuruecksetzen,
+// z. B. nach einem Treiber-Update ohne Neu-Anlage.
+capabilitiesRoutes.post('/admin/api/capabilities/:id/ack', requireAdminAuth, (req, res) => {
+  try {
+    const loaded = loadCapability(req.params.id);
+    if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
+    setPackageAttention(loaded.id, false);
+    res.json({ id: loaded.id, attention: 0 });
+  } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }
 });

@@ -63,6 +63,7 @@ export {
   healthToolForServer,
   parseStoredManifest,
   setPackageEnabled,
+  setPackageAttention,
   packageDependents,
 } from './db/packages.js';
 export { isItemPackageActive } from './db/packageFilter.js';
