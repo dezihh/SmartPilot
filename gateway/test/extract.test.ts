@@ -54,6 +54,14 @@ test('mcp.call mit Fallback (dynamische Args)', () => {
   assert.equal(x.mcpCallDyn[0]!.fallback, 'brave_web_search');
 });
 
+test('mcp.call mit when-Bedingung wird extrahiert (Literal + dynamisch)', () => {
+  const lit = extractLiterals("{{ mcp.call('x', {'query': 'a'}, { fallback: 'y', when: \"args.on\" }) }}");
+  assert.deepEqual(lit.calls, [{ tool: 'x', args: "{'query': 'a'}", fallback: 'y', when: 'args.on' }]);
+  const dyn = extractLiterals("{{ mcp.call('x', {'query': args.q}, { when: \"args.q | trim\" }) }}");
+  assert.equal(dyn.calls.length, 0);
+  assert.deepEqual(dyn.mcpCallDyn, [{ tool: 'x', expr: "{'query': args.q}", when: 'args.q | trim' }]);
+});
+
 test('shell- und fn-Abrufe', () => {
   const x = extractLiterals("{{ shell('uptime') }} {{ fn('find_entities') }}");
   assert.deepEqual(x.shells, ['uptime']);

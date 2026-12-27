@@ -11,7 +11,10 @@ Call, mit langer Auswertungs-Regel).
 > Feed-Inhalt vorliegen. Bleibt die Suche leer oder sind die Suchwerkzeuge
 > nicht verfügbar, liefert die Funktion einen kurzen Hinweis
 > („recherche: keine Treffer oder Suchwerkzeuge nicht verfügbar.“) statt der
-> LLM-Anweisung.
+> LLM-Anweisung. Fehlt der Suchbegriff (`query`) oder ist er leer, ruft die
+> Funktion keine Suchwerkzeuge auf und meldet
+> „recherche: Suchbegriff fehlt. Bitte einen Suchbegriff angeben (query).“ —
+> außer `url` ist gesetzt, dann liest sie nur den Feed.
 
 ## Was es braucht (Gegenseite)
 

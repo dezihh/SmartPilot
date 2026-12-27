@@ -92,6 +92,50 @@ test('recherche: Treffer -> Treffer und Auswertungs-Regel', { skip: SKIP }, asyn
   assert.deepEqual(calls[0]?.args, { query: 'wetter heute' });
 });
 
+test('recherche: fehlender/leerer Suchbegriff ohne url -> Hinweis, keine Tool-Aufrufe', { skip: SKIP }, async () => {
+  for (const args of [{}, { query: '' }, { query: '   ' }]) {
+    const { mcp, calls } = mcpWith({
+      searxng_web_search: () => 'Treffer',
+      brave_web_search: () => 'Treffer',
+      web_url_read: () => 'Feed',
+    });
+    const trace: TraceEvent[] = [];
+    const r = await renderActionTemplate(manifestTemplate(), mcp, trace, args);
+    assert.match(r.speech, /recherche: Suchbegriff fehlt\. Bitte einen Suchbegriff angeben \(query\)\./);
+    assert.equal(r.speech.includes('[Auswertung:'), false);
+    assert.equal(calls.length, 0, 'keine Tool-Aufrufe bei leerem Suchbegriff');
+    assert.equal(
+      trace.some((t) => t.step.startsWith('template.mcp')),
+      false,
+      'keine Fehler-/Fallback-Events'
+    );
+  }
+});
+
+test('recherche: url ohne query -> nur Feed-Lese, Trefferpfad', { skip: SKIP }, async () => {
+  const { mcp, calls } = mcpWith({
+    searxng_web_search: () => 'Treffer',
+    web_url_read: () => 'Feed-Inhalt',
+  });
+  const r = await renderActionTemplate(manifestTemplate(), mcp, [], { url: 'heise.de' });
+  assert.deepEqual(calls.map((c) => c.name), ['web_url_read']);
+  assert.deepEqual(calls[0]?.args, { url: 'https://heise.de/rss', maxLength: 6000 });
+  assert.match(r.speech, /--- FEED-PROBE ---/);
+  assert.match(r.speech, /Feed-Inhalt/);
+  assert.match(r.speech, /\[Auswertung: /);
+});
+
+test('recherche: query + url -> Suchkette und Feed-Lese', { skip: SKIP }, async () => {
+  const { mcp, calls } = mcpWith({
+    searxng_web_search: (args) => `Treffer zu ${String(args.query)}`,
+    web_url_read: () => 'Feed-Inhalt',
+  });
+  const r = await renderActionTemplate(manifestTemplate(), mcp, [], { query: 'wetter', url: 'heise.de' });
+  assert.deepEqual(calls.map((c) => c.name), ['searxng_web_search', 'web_url_read']);
+  assert.match(r.speech, /Treffer zu wetter/);
+  assert.match(r.speech, /Feed-Inhalt/);
+});
+
 test('recherche: Primaer leer -> Fallback-Treffer zaehlt als Ergebnis', { skip: SKIP }, async () => {
   const { mcp, calls } = mcpWith({
     searxng_web_search: () => '',

@@ -40,6 +40,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **`recherche` (Paket `brave-search` 1.1.4):** Fehlt der Suchbegriff oder ist
+  er leer/nur Leerzeichen (und keine `url` angegeben), ruft die Funktion keine
+  Suchwerkzeuge auf und antwortet mit einem klaren Hinweis statt der Fehlerkette
+  aus SearXNG/Brave. Die Feed-Lese (`args.url`) läuft auch ohne `query`, aber
+  nur bei gesetztem `url`. Template-Aufrufe unterstützen dafür die optionale
+  Bedingung `{ when: '…' }` am `mcp.call`.
 - **Funktionstest in der Admin-UI:** Der Editor für Funktionen hat ein Feld
   **Test-Argumente (JSON)** (Monospace, `?`-Hilfe), vorbelegt aus dem
   Parameterschema der Funktion (Pflichtfelder und Defaults, sonst `{}`).

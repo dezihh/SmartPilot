@@ -148,6 +148,24 @@ test('mcp.call: Fallback mit dynamischen Args (args.x)', async () => {
   assert.match(r.speech, /fb_tool/);
 });
 
+test('mcp.call: when-Bedingung steuert den Aufruf (Literal + dynamisch)', async () => {
+  const lit = await renderActionTemplate(`{{ mcp.call('tool_x', {'q': 'a'}, {when: 'args.on'}) }}`, mcp, [], { on: false });
+  assert.equal(lit.speech, '');
+  const litOn = await renderActionTemplate(`{{ mcp.call('tool_x', {'q': 'a'}, {when: 'args.on'}) }}`, mcp, [], { on: true });
+  assert.match(litOn.speech, /tool_x/);
+  const dyn = await renderActionTemplate(`{{ mcp.call('tool_x', {'q': args.q}, {when: 'args.q | trim'}) }}`, mcp, [], { q: '   ' });
+  assert.equal(dyn.speech, '');
+  const dynOn = await renderActionTemplate(`{{ mcp.call('tool_x', {'q': args.q}, {when: 'args.q | trim'}) }}`, mcp, [], { q: 'wetter' });
+  assert.match(dynOn.speech, /"q":"wetter"/);
+});
+
+test('mcp.call: ungueltige when-Bedingung -> Aufruf ausgelassen + Trace', async () => {
+  const trace: TraceEvent[] = [];
+  const r = await renderActionTemplate(`{{ mcp.call('tool_x', {'q': 'a'}, {when: 'args.q | nosuchfilter'}) }}`, mcp, trace, { q: 'x' });
+  assert.equal(r.speech, '');
+  assert.ok(findStep(trace, 'template.mcp.when.error'));
+});
+
 test('http: Literal-URL wird gefetcht und JSON geparst', async () => {
   stubFetch();
   const r = await renderActionTemplate(`{{ http('https://api.example.org/v1/data') | dump }}`, mcp, []);

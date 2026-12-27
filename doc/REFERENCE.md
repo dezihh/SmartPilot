@@ -90,6 +90,16 @@ des Ersatz-Tools.
 {{ mcp.call('searxng_web_search', {'query': args.query}, { fallback: 'brave_web_search' }) }}
 ```
 
+Das dritte Argument erlaubt zusätzlich `when: '<Bedingung>'` (Nunjucks-Ausdruck
+über `args`/`now`): Der Aufruf wird nur vorbereitet und ausgeführt, wenn die
+Bedingung wahr ist; sonst liefert `mcp.call` `null`. So lassen sich optionale
+Werkzeugaufrufe ohne `if`-Zweig absichern (Aufrufe in Kontrollblöcken werden
+nicht vorgewärmt):
+
+```jinja
+{{ mcp.call('searxng_web_search', {'query': args.query}, { fallback: 'brave_web_search', when: 'args.query and (args.query | trim)' }) }}
+```
+
 Eine vollständige Übersicht über Entity-Index, HTTP-, MCP- und Paketcache
 steht unter [Cache und Aktualität](CACHE.md).
 
