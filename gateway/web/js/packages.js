@@ -340,7 +340,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
   const dangerItems = Array.isArray(preview.dangerousItems) ? preview.dangerousItems : [];
   const securityText = preview.dangerous
     ? (isTemplate
-      ? 'enthält shell()-Bausteine — Bestätigung erst beim Anlegen einer Fähigkeit'
+      ? 'enthält shell()-Bausteine — Shell-Befehle im Gateway-Container, sicherheitskritisch'
       : '⚠️ führt Befehle im Container aus (Bestätigung nötig)')
     : (preview.infoItems ?? []).length ? 'ruft externe Dienste auf (Info)' : 'nur lesend / unkritisch';
   const dangerHtml = preview.dangerous

@@ -953,8 +953,10 @@ test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog beha
   assert.match(TEMPLATE_DIALOG_HINT, /legt noch keine Funktion an/);
   assert.match(TEMPLATE_DIALOG_HINT, /Seite „Fähigkeiten“/);
   assert.match(TEMPLATE_DIALOG_HINT, /Leitlinien der Vorlage gelten für diese Fähigkeit/);
-  assert.match(TEMPLATE_SHELL_HINT, /erst beim Anlegen einer Fähigkeit aktiv/);
-  assert.match(TEMPLATE_SHELL_HINT, /nicht beim Installieren der Vorlage/);
+  assert.match(TEMPLATE_SHELL_HINT, /Sicherheitshinweis/);
+  assert.match(TEMPLATE_SHELL_HINT, /Gateway-Container/);
+  assert.match(TEMPLATE_SHELL_HINT, /sicherheitskritisch/);
+  assert.doesNotMatch(TEMPLATE_SHELL_HINT, /beim Anlegen|beim Installieren/);
   const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
   assert.equal(packagesSrc.includes('guideHtml('), false, 'kein direkter guide-Aufruf in den Paketdialogen');
   assert.equal(packagesSrc.split('packageGuideHtml(').length - 1, 2, 'beide Paketdialoge nutzen packageGuideHtml');

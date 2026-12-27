@@ -153,7 +153,7 @@ beforeEach(() => {
 });
 
 test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, () => {
-  assert.equal(MANIFEST.version, '1.0.1');
+  assert.equal(MANIFEST.version, '1.0.2');
   assert.equal(MANIFEST.servers, undefined);
   const byKey = new Map((MANIFEST.params ?? []).map((p) => [p.key, p]));
   const desc = byKey.get('description');

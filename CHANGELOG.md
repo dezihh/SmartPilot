@@ -56,22 +56,26 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Paketdialoge zeigen bei Vorlagen nur einen unverbindlichen Hinweis statt
   Checkbox/gesperrtem Install-Button. Treiber-Install/Update sowie
   Fähigkeiten-Anlegen und Befehlsänderungen bleiben ack-pflichtig.
-- **Paket `system-info` (1.0.4, übernimmt 1.0.3 aus `fix/template-review`):**
-  Texte auf Rezept-Charakter umgestellt (Vorlage legt erst beim Anlegen einer
-  Fähigkeit Funktionen an; Bestätigung beim Anlegen der Fähigkeit, nicht beim
-  Installieren der Vorlage), `setupDocs` nennt die daraus angelegten
+- **Paket `system-info` (1.0.5, übernimmt 1.0.3 aus `fix/template-review`):**
+  Kurzbeschreibung und Hinweistexte allgemeiner formuliert (Shell-Kommandos
+  im Gateway-Container, allgemeiner Sicherheitshinweis) statt Anlege-/
+  Bestätigungs-Prozedur im Kurztext; `setupDocs` nennt die daraus angelegten
   Funktionen. Enthält die Uptime-Präzisierung (System-/Host-Uptime des
   Kernels, im Container nicht zwingend die Gateway-Laufzeit), die
   CPU-Fehlermeldungs-Korrektur und die Render-Tests aus 1.0.3; die
   Rezept-Tabelle in `doc/RECIPES.md` nennt die aktuellen `${cap}`-Namen;
   README-Hinweis zu Trace und fehlenden Nutzerargumenten klargestellt.
-- **Paket `shell-command` (1.0.1):** Zusammenfassung, Beschreibung und README
-  auf Rezept-Charakter geschärft (Vorlage wird ohne Bestätigung installiert;
-  Bestätigung beim Anlegen und Ändern der Fähigkeit).
+- **Paket `shell-command` (1.0.2):** Kurzbeschreibung und Beschreibung
+  allgemeiner formuliert (eigener Shell-Befehl im Gateway-Container,
+  allgemeiner Sicherheitshinweis); technische Doku beschreibt das Anlege-/
+  Änderungs-Ack weiterhin.
+- **Vorlagen-Hinweis im Paketdialog:** Der Shell-Hinweis bei Vorlagen nennt
+  allgemein den sicherheitskritischen Shell-Zugriff im Gateway-Container
+  statt der Anlege-/Installations-Prozedur.
 
 ### Behoben
 
-- **Paket `system-info` (in 1.0.4 enthalten):** Grammatik der CPU-Fehlermeldung
+- **Paket `system-info` (in 1.0.5 enthalten):** Grammatik der CPU-Fehlermeldung
   korrigiert; leere oder unerwartete Ausgabe wird sauber abgefangen;
   Render-Tests für beide Vorlagen ergänzt.
 

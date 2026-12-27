@@ -271,7 +271,7 @@ export function guideHtml(guide, opts = {}) {
 export const TEMPLATE_DIALOG_HINT = 'Eine Vorlage ist nur das Rezept und legt noch keine Funktion an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus. Die Leitlinien der Vorlage gelten für diese Fähigkeit.';
 
 // Unverbindlicher Hinweis bei gefaehrlichen Vorlagen: kein Install-Ack.
-export const TEMPLATE_SHELL_HINT = 'Shell-Funktionen werden erst beim Anlegen einer Fähigkeit aktiv und dort ausdrücklich bestätigt — nicht beim Installieren der Vorlage.';
+export const TEMPLATE_SHELL_HINT = 'Sicherheitshinweis: Shell-Befehle laufen im Gateway-Container und sind grundsätzlich sicherheitskritisch.';
 
 // Leitlinien in den Paketdialogen: nur fuer Treiber-Pakete. Bei Vorlagen
 // gehoeren sie zur daraus angelegten Faehigkeit und werden im
