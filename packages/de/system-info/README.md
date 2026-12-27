@@ -1,7 +1,8 @@
 # System-Info (Shell) — ⚠️ gefährliche Aktion
 
-Legt zwei **Shell-Funktionen** an: `${cap}_uptime` (Laufzeit in Tagen via
-`/proc/uptime`) und `${cap}_cpu_type` (CPU-Modell via `/proc/cpuinfo`).
+Legt zwei **Shell-Funktionen** an: `${cap}_uptime` (System-/Host-Uptime des
+Kernels in Tagen via `/proc/uptime`; im Container nicht zwingend die
+Gateway-Laufzeit) und `${cap}_cpu_type` (CPU-Modell via `/proc/cpuinfo`).
 
 > **Antwortweg:** deterministisch — Funktion liefert den Messwert direkt.
 
@@ -19,6 +20,10 @@ den betroffenen Funktionen, die Installation verlangt eine Bestätigung.
 
 ## Nach der Installation
 
-1. Monitor/Test: „wie lange läuft das Gateway schon" / „welche CPU hat der Server".
+1. Monitor/Test: „wie lange läuft das System schon" (Kernel-Uptime; im
+   Container nicht zwingend die Gateway-Laufzeit) / „welche CPU hat der
+   Server".
 2. Eigene Shell-Funktionen: Tab **Funktionen** → mit `{{ shell('...') }}`
-   bauen — mit Bedacht: kein Logging, keine Interaktion, kurze Befehle.
+   bauen — mit Bedacht: kein Logging, keine Interaktion, kurze Befehle. Die
+   beiden festen Befehle dieses Pakets erwarten **keine Nutzerargumente** und
+   sind nicht frei wählbar; ihre Ausführung kann aber im Trace erscheinen.

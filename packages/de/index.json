@@ -48,13 +48,13 @@
     {
       "id": "system-info",
       "name": "System-Info (Shell)",
-      "summary": "Gateway-Uptime und CPU-Typ via shell() - als gefaehrliche Aktion markiert.",
-      "version": "1.0.2",
+      "summary": "System-Uptime (Kernel) und CPU-Typ via shell() - als gefaehrliche Aktion markiert.",
+      "version": "1.0.3",
       "kind": "template",
       "category": "function",
       "minGatewayVersion": "0.1.0",
       "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9InN5c3RlbS1pbmZvIj4KICA8cmVjdCB4PSIyIiB5PSIyIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHJ4PSIxNCIgZmlsbD0iIzQ3NTU2OSIvPgogIDx0ZXh0IHg9IjMyIiB5PSIzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9ImNlbnRyYWwiIGZvbnQtZmFtaWx5PSJzeXN0ZW0tdWksIC1hcHBsZS1zeXN0ZW0sICdTZWdvZSBVSScsIFJvYm90bywgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSIyNCIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI0Y4RkFGQyIgbGV0dGVyLXNwYWNpbmc9IjAuNSI+U0k8L3RleHQ+Cjwvc3ZnPgo=",
-      "sha256": "c34e7e3a8a940b4f964e46463e1971dc9f4297ef0209b594cbc0e923d3d91b45"
+      "sha256": "0f7f9d2b6b7f65a801a8210e3fa00a62c76ff44041504f198010ccffa070c164"
     },
     {
       "id": "open-meteo-wetter",

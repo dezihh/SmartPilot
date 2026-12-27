@@ -48,6 +48,18 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Vererben), den Fähigkeiten-Ack (`dangerousAck`/`dangerous_ack`,
   `commands`/`changes`) und die Shell-Ausführung (reduzierte Umgebung,
   Timeout/Cap, keine Sandbox, Klartext in DB/Trace).
+- **Paket `system-info` (1.0.3):** Uptime-Beschreibung präzisiert —
+  `/proc/uptime` liefert die System-/Host-Uptime des Kernels, im Container
+  nicht zwingend die Gateway-Laufzeit. Frage/Antwort in Manifest und README
+  angepasst; die Rezept-Tabelle in `doc/RECIPES.md` nennt die aktuellen
+  `${cap}`-Namen; README-Hinweis zu Trace und fehlenden Nutzerargumenten
+  klargestellt.
+
+### Behoben
+
+- **Paket `system-info` (1.0.3):** Grammatik der CPU-Fehlermeldung korrigiert;
+  leere oder unerwartete Ausgabe wird sauber abgefangen; Render-Tests für beide
+  Vorlagen ergänzt.
 
 ## [0.10.2] – 2026-12-27
 
