@@ -26,7 +26,7 @@ und die Funktion **`ma_players`** (Player-Liste in einem Call) an.
 
 | Parameter | Bedeutung | Default |
 |---|---|---|
-| `ma_url` | Vollständige MCP-URL (mit Schema, ggf. Port) | — (erforderlich) |
+| `ma_url` | Vollständige MCP-URL mit `http://` oder `https://`, Host und ggf. Port | — (erforderlich) |
 | `ma_token` | Bearer-Token aus dem Wizard | — (erforderlich) |
 | `ma_default_player` | player_id, auf die sich Befehle **ohne** genannte Geräte beziehen (optional) | leer → der gerade spielende Player |
 
@@ -35,16 +35,48 @@ TLS: `https://<host>/mcp/v1`.
 
 ## Nach der Installation
 
-1. Tool-Registry → **Tools abfragen** — `search_tools`, `get_tool_schema`,
-   `call_tool` erscheinen.
-2. Monitor/Test: „spiele Musik von …" bzw. „nächster Titel".
+1. Tool-Registry → **Tools abfragen** — die direkten MA-Werkzeuge aus der
+   Allowlist erscheinen: `library_search_tracks`, `library_search_albums`,
+   `library_search_artists`, `library_get_artist_albums`,
+   `library_list_library_playlists`, `library_list_library_radio`,
+   `queue_get_active_queue`, `playback_*`, `players_list_players`,
+   `players_set_power`, `volume_*` — dazu die Funktion `fn_ma_players`.
+   `search_tools`, `get_tool_schema` und `call_tool` bietet das MCP-Plugin
+   nicht mehr.
+2. Monitor/Test: „spiele Musik von …", „spiele <Titel>" bzw.
+   „nächster Titel".
 
-**Player-Wahl (generisch):** Ohne genanntes Gerät verwendet der Agent den
-**gerade spielenden** Player und fragt **nicht** nach. Nur wenn mehrere
-gleichzeitig spielen, fragt er nach. Wer einen festen Standard will, setzt
-`ma_default_player` (z. B. die player_id der Hauptanlage). Wiedergabe-Steuerung
-läuft über die `queue_id` (via `queue_get_active_queue`), Lautstärke/Ein-Aus
-über die `player_id`.
+**Player-Liste (`fn_ma_players`):** Liefert alle MA-nativen Player als Zeilen
+`player_id=<ID> | <Name> | <State> | vol=<Lautstärke>` — auch inaktive Player;
+`media_player.*`-HA-Kopien werden ausgeblendet. Ist die Antwort leer oder
+fehlerhaft, meldet die Funktion `kein Player`.
+
+**Player-Wahl (generisch):** Ist ein Gerät genannt (Name oder ID), wird dessen
+`player_id` genommen. Sonst hat ein gesetzter `ma_default_player` Vorrang; nur
+wenn er leer ist, nimmt der Agent den Player mit `state=playing` (bei mehreren
+den mit gesetzter Lautstärke, `volume_level` nicht `null`; sonst fragt er
+nach). Auf „Soll ich <Player> nutzen?" folgt oft nur „ja" — dann diesen Player
+nehmen und **nicht** erneut fragen. Ist die Antwort unbrauchbar (z. B. „ja" auf
+„Welchen Player?"), wird nicht dieselbe Frage wiederholt, sondern der
+angebotene bzw. naheliegendste Player genommen und in der Antwort genannt.
+
+**Wiedergabe und Lautstärke:** `queue_id` ist in MA identisch mit der
+`player_id`. `queue_get_active_queue(player_id=<player_id>)` dient nur zur
+Ermittlung; meldet es „keine aktive Queue" oder einen Fehler, wird direkt
+`playback_play_media(queue_id=<player_id>, ...)` aufgerufen. Nächster/vorheriger
+Titel, Pause, Weiter und Stopp laufen über `playback_next_track`,
+`playback_previous_track`, `playback_pause`, `playback_resume` bzw.
+`playback_stop`. Lautstärke/Ein-Aus über die `player_id`: „auf 30" →
+`volume_volume_set(level=30)`, „lauter"/„leiser" → `volume_volume_up` bzw.
+`volume_volume_down` **ohne** `level`, „stumm" → `volume_volume_mute`,
+„ein/aus" → `players_set_power`.
+
+**Musik starten:** „Spiele Musik von <Künstler>" → `library_search_artists` →
+`library_get_artist_albums` → ein Album wählen (bei „Best of"/„Greatest Hits"
+dieses, sonst das erste; leere Albumliste → `library_search_albums`) →
+`playback_play_media(queue_id=<player_id>, uri=<Album-URI>)` ohne `radio`.
+„Spiele <Titel>" → `library_search_tracks` → `playback_play_media(...)`. Eine
+passende Playlist wird bevorzugt.
 
 ## Echo-Geräte
 

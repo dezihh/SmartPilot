@@ -33,6 +33,16 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **Paket `music-assistant` (1.1.9):** `ma_players` parst die MCP-Antwort
+  strukturiert (keine fragilen String-Splits mehr) und bleibt bei Leerzeichen,
+  abweichender Feldreihenfolge oder fehlenden Feldern stabil; listet alle
+  MA-nativen Player inkl. inaktiver und meldet bei leerer/fehlerhafter Antwort
+  „kein Player". `ma_url` hat einen Hilfetext; README/Beschreibung nennen die
+  tatsächlichen direkten MA-Tools (`library_search_*`, `playback_*`,
+  `players_*`, `volume_*`; kein `search_tools`/`get_tool_schema`/`call_tool`)
+  und die Rückfrage-/Lautstärke-Regeln.
+- **Paket `searxng` (1.0.4):** Parameter `searxng_url` hat einen Hilfetext
+  (vollständige Basis-URL mit Schema und ggf. Port, ohne `/search`).
 - **Paket `strompreis` (1.0.1):** Slot-Zeiten werden DST-fähig auf
   `Europe/Berlin` umgerechnet (CET/CEST statt fest `+1 h`); leere oder
   fehlgeschlagene Abrufe ergeben eine klare Meldung („gerade nicht abrufbar“)
