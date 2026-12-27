@@ -320,7 +320,7 @@ function diffFieldDetailsHtml(diff) {
   const withFields = (Array.isArray(diff?.diffs) ? diff.diffs : []).filter((d) => d.fields?.length);
   if (!withFields.length) return '';
   const rows = withFields.map((d) => `<li class="diff-item"><div class="diff-item-head"><span class="kind">${esc(KIND_LABELS[d.kind] ?? d.kind)}</span> <strong>${esc(d.name)}</strong></div><ul class="diff-fields">${d.fields.map((f) => `<li><span class="diff-field-name">${esc(labelField(f.field))}</span> ${diffValue(f.from, f.to)}</li>`).join('')}</ul></li>`).join('');
-  return `<details><summary>Felddetails (${withFields.length})</summary><ul class="diff-list">${rows}</ul></details>`;
+  return `<details><summary>Abweichungen anzeigen (${withFields.length})</summary><ul class="diff-list">${rows}</ul></details>`;
 }
 
 function renderAvailableDialog(id, preview, offlineManifest) {

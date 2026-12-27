@@ -438,6 +438,12 @@ test('Konfigdialog: Hinweis, Liste und Checkbox anfangs verborgen, Lazy-Ack verd
   assert.match(src, /if \(isDangerAckRejection\(e\)\)/);
 });
 
+test('Diff-Details: aufklappbare Beschriftung nennt Abweichungen statt Felddetails', () => {
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  assert.match(src, /<details><summary>Abweichungen anzeigen \(\$\{withFields\.length\}\)<\/summary>/);
+  assert.equal(src.includes('Felddetails'), false);
+});
+
 test('updateNotice: Version plus Anzahl lokal abweichender Elemente', () => {
   const none = { counts: { keptLocal: 0, keptShared: 0, kept: 0 } };
   assert.equal(updateNotice('1.2.0', none), 'v1.2.0 installiert');

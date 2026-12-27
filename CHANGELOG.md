@@ -23,6 +23,10 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Geändert
 
+- **Paketdialog: „Abweichungen anzeigen“ statt „Felddetails“:** Der
+  aufklappbare Bereich der Update-Vorschau kennzeichnet die Liste der
+  abweichenden Elemente jetzt als Abweichungen; Zählung und Inhalt bleiben
+  unverändert.
 - **MQTT-Paket (1.0.2):** Beispiel-Topic und -Präfix neutralisiert (`haus/`
   bzw. `haus/smartpilot/` statt eines personenbezogenen Namens); Verhalten
   unverändert.
