@@ -911,3 +911,25 @@ test('Loeschen entfernt Faehigkeit, lokal geaenderte Items bleiben und werden ge
   assert.equal((await call('DELETE', '/admin/api/capabilities/cap_fehlt')).status, 404);
   assert.equal((await call('DELETE', `/admin/api/capabilities/${TEMPLATE.id}`)).status, 409);
 });
+
+test('Konfigurationsansicht liefert die Regeln des Manifests (Vorlagen-Rahmen fuer die UI)', async () => {
+  installTemplate();
+  const tplCfg = await call('GET', `/admin/api/packages/${TEMPLATE.id}/config`);
+  assert.equal(tplCfg.status, 200, tplCfg.text);
+  const tplBody = tplCfg.json as { manifestRules: Record<string, unknown> };
+  assert.deepEqual(tplBody.manifestRules, TEMPLATE.rules);
+
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: TEMPLATE.id,
+    title: 'Wetter Berlin',
+    params: { host: 'a.example' },
+    rules: { internet: false, modes: ['hybrid'] },
+  });
+  assert.equal(created.status, 200, created.text);
+  const capCfg = await call('GET', '/admin/api/packages/cap_wetter_berlin/config');
+  assert.equal(capCfg.status, 200, capCfg.text);
+  const capBody = capCfg.json as { manifestRules: Record<string, unknown>; rules: string };
+  assert.deepEqual(capBody.manifestRules, TEMPLATE.rules, 'Rahmen kommt vom gespeicherten Vorlagen-Snapshot');
+  assert.equal(JSON.parse(capBody.rules).internet, false);
+  assert.deepEqual(JSON.parse(capBody.rules).modes, ['hybrid']);
+});

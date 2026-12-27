@@ -38,7 +38,7 @@ import {
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { packageEffects } from '../db/packageEffects.js';
-import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, substituteTemplateCap } from '../core/packages.js';
+import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap } from '../core/packages.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -449,6 +449,9 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       safeValues[p.key] = isSecretParam(p) ? (v ? '(gesetzt)' : '') : (v ?? '');
     }
     const danger = manifestDangerous(manifest);
+    // Regeln des gespeicherten Manifests (bei Vorlagen die erlaubten Vorgaben,
+    // bei Faehigkeiten der Rahmen, in dem die Regeln geaendert werden duerfen).
+    const manifestRulesRes = normalizeRules(manifest.rules);
     res.json({
       id,
       version: pkg.version,
@@ -457,6 +460,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       template_id: pkg.template_id,
       title: pkg.title ?? manifest.name ?? id,
       rules: pkg.rules,
+      manifestRules: manifestRulesRes.ok ? manifestRulesRes.rules : null,
       attention: pkg.attention,
       enabled: pkg.enabled !== 0,
       manifestSource,
