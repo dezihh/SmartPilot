@@ -267,6 +267,17 @@ export function guideHtml(guide, opts = {}) {
   return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
 }
 
+// Hinweis fuer Vorlagen in den Paketdialogen (verfuegbar und installiert).
+export const TEMPLATE_DIALOG_HINT = 'Eine Vorlage ist nur das Rezept und legt noch keine Funktion an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus. Die Leitlinien der Vorlage gelten für diese Fähigkeit.';
+
+// Leitlinien in den Paketdialogen: nur fuer Treiber-Pakete. Bei Vorlagen
+// gehoeren sie zur daraus angelegten Faehigkeit und werden im
+// Faehigkeiten-Dialog gezeigt.
+export function packageGuideHtml(kind, guide) {
+  if (packageKindOf(kind) === 'template') return '';
+  return guideHtml(guide);
+}
+
 const DEPENDENT_KIND_LABELS = {
   server: 'Server',
   function: 'Funktion',

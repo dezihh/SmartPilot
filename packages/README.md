@@ -436,8 +436,11 @@ welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
 `victoriametrics-telegraf`, `aufgabenliste`, `shell-command`, `system-info`) füllen das Feld;
 Beispiele und Treiber können es leer lassen.
 
-Die Admin-UI zeigt `guide` im Detail-Dialog (installiert und verfügbar) als
-einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit maskiertem Text an.
+Die Admin-UI zeigt `guide` im Detail-Dialog eines Treibers (installiert und
+verfügbar) als einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit
+maskiertem Text an. Bei Vorlagen erscheinen die Leitlinien im
+Fähigkeiten-Dialog (Anlegen/Bearbeiten der daraus erzeugten Fähigkeit), nicht
+im Paketdialog.
 Das Feld ist **nur UI**: Es fließt weder in Agent-Prompt noch in Inventory
 oder Tool-Beschreibungen ein (keine Prompt-Injection-Fläche). Alte Gateways
 ignorieren unbekannte Manifest-Felder; deshalb ist kein `minGatewayVersion`

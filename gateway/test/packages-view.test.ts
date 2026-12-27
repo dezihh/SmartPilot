@@ -40,6 +40,7 @@ import {
   newDangerItems,
   normalizeFollowUpKeywords,
   normalizeRuleInput,
+  packageGuideHtml,
   packageKindOf,
   packageKindLabel,
   paramForm,
@@ -50,6 +51,7 @@ import {
   ruleSummary,
   rulesSelectionError,
   similarHints,
+  TEMPLATE_DIALOG_HINT,
   templateParamList,
   tileStatusText,
   updateNotice,
@@ -928,6 +930,32 @@ test('guideHtml mit open-Option bleibt maskiert und klappt sonst zu', () => {
   assert.match(guideHtml('Hinweis', { open: true }), /^<details class="pkg-guide" open><summary>/);
   assert.doesNotMatch(guideHtml('Hinweis'), /open>/);
   assert.equal(guideHtml('<b>x</b>', { open: true }).includes('<b>'), false);
+});
+
+test('Paketdialog-Leitlinien: Vorlagen zeigen keinen guide-Block, Treiber schon', () => {
+  const guide = 'Entscheidungen und Rückfragen';
+  assert.equal(packageGuideHtml('template', guide), '', 'Vorlage: kein guide-Block im Paketdialog');
+  assert.equal(packageGuideHtml('template', undefined), '');
+  assert.equal(packageGuideHtml('driver', guide), guideHtml(guide), 'Treiber: Leitlinien wie bisher');
+  assert.match(packageGuideHtml('driver', guide), /^<details class="pkg-guide">/);
+  assert.match(packageGuideHtml('capability', guide), /<details class="pkg-guide">/, 'unbekannte Art wie Treiber');
+  assert.equal(packageGuideHtml(undefined, guide), guideHtml(guide));
+  assert.equal(packageGuideHtml('driver', ''), '');
+});
+
+test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog behaelt guide', () => {
+  assert.match(TEMPLATE_DIALOG_HINT, /nur das Rezept/);
+  assert.match(TEMPLATE_DIALOG_HINT, /legt noch keine Funktion an/);
+  assert.match(TEMPLATE_DIALOG_HINT, /Seite „Fähigkeiten“/);
+  assert.match(TEMPLATE_DIALOG_HINT, /Leitlinien der Vorlage gelten für diese Fähigkeit/);
+  const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  assert.equal(packagesSrc.includes('guideHtml('), false, 'kein direkter guide-Aufruf in den Paketdialogen');
+  assert.equal(packagesSrc.split('packageGuideHtml(').length - 1, 2, 'beide Paketdialoge nutzen packageGuideHtml');
+  assert.match(packagesSrc, /packageGuideHtml\(m\.kind \?\? tile\?\.kind, m\.guide\)/, 'Verfuegbar-Dialog');
+  assert.match(packagesSrc, /packageGuideHtml\(tile\.kind \?\? row\?\.kind, cfg\?\.guide \?\? m\.guide\)/, 'installierter Dialog');
+  assert.equal(packagesSrc.split('${TEMPLATE_DIALOG_HINT}').length - 1, 2, 'Hinweis in beiden Dialogen');
+  const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.equal(capabilitiesSrc.split('guideHtml(cfg.guide, { open: true })').length - 1, 2, 'Faehigkeiten-Dialog zeigt guide weiterhin');
 });
 
 test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () => {

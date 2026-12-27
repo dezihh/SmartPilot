@@ -99,6 +99,8 @@ export function commandRiskHtml(opts?: {
   ackId?: unknown;
 }): string;
 export function guideHtml(guide: unknown, opts?: { open?: boolean }): string;
+export const TEMPLATE_DIALOG_HINT: string;
+export function packageGuideHtml(kind: unknown, guide: unknown): string;
 export function dependentLines(info?: {
   stops?: { kind?: string; name?: string }[];
   shared?: { kind?: string; name?: string; packages?: string[] }[];

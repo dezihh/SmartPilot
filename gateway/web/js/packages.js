@@ -13,8 +13,10 @@ import {
   guideHtml,
   isDangerAckRejection,
   newDangerItems,
+  packageGuideHtml,
   packageKindOf,
   paramForm,
+  TEMPLATE_DIALOG_HINT,
   restartHint,
   ruleSummary,
   templateParamList,
@@ -359,7 +361,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
   const isTemplate = packageKindOf(m.kind ?? tile?.kind) === 'template';
   const params = isTemplate ? templateParamList(m.params ?? []) : (m.params ?? []);
   const templateHint = isTemplate
-    ? '<p class="field-help">Eine Vorlage legt noch nichts Funktionierendes an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus.</p>'
+    ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
     : '';
   const html = `
     <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${kindChip(m.kind ?? tile?.kind)}<span class="pkg-state">${esc(blocked ? tileStatusText(tile) : 'verfügbar')}</span></div>
@@ -372,7 +374,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     ${dangerHtml}${infoHtml}
     ${collisionsHtml}
     ${readmeLinkHtml(id)}
-    ${guideHtml(m.guide)}
+    ${packageGuideHtml(m.kind ?? tile?.kind, m.guide)}
     ${isTemplate ? rulesLinesHtml(manifestRulesOf(m), 'Regeln der Vorlage (Vorgabe)') : ''}
     <h4>Enthält</h4>
     ${itemsListHtml(preview.items ?? [])}
@@ -594,7 +596,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ? '<button id="pkg-dialog-create-cap" class="btn primary" type="button">Fähigkeit erstellen</button>'
     : '';
   const templateHint = isTemplate
-    ? '<p class="field-help">Eine Vorlage legt nichts Funktionierendes an. Mit „Fähigkeit erstellen“ entsteht daraus eine Fähigkeit in der Anwender-Sicht.</p>'
+    ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
     : '';
   const rulesHtml = isTemplate ? rulesLinesHtml(manifestRulesOf(cfg), 'Regeln der Vorlage (Vorgabe)') : '';
   const updateSection = tile.state === 'update'
@@ -611,7 +613,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">Registry: ${esc(tile.registryName)}</p>` : ''}
     ${blockedHtml}
     ${readmeLinkHtml(id)}
-    ${guideHtml(cfg?.guide ?? m.guide)}
+    ${packageGuideHtml(tile.kind ?? row?.kind, cfg?.guide ?? m.guide)}
     ${rulesHtml}
     <div class="pkg-dialog-actions">${createCapHtml}${testHtml}${reinstallHtml}<button id="pkg-dialog-expert" class="btn" type="button">Experten-Sicht</button><button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
     ${testHintHtml}
