@@ -552,15 +552,48 @@ export function manifestDangerous(m: PackageManifest): { dangerous: boolean; ite
   return { dangerous: items.length > 0, items, info };
 }
 
+const EXACT_PARAM_PLACEHOLDER_RE = /^\$\{([a-z0-9_]+)\}$/;
+const ENV_SECRET_NAME_RE = /(?:KEY|TOKEN|PASSWORD|SECRET)$/i;
+
+// env-Wert fuer die Gefahrensignatur: Bei einem Secret-Parameter, der exakt
+// als ${param} in einer passend benannten env-Variable steht, zaehlt der
+// Platzhalter statt des aufgeloesten Werts. So loest ein reiner Key-Wechsel
+// kein neues Ack aus; alles andere (Nicht-Secret, Praefix/Suffix, andere
+// env-Namen wie NODE_OPTIONS) bleibt mit dem aufgeloesten Wert in der Signatur.
+function envSignatureValue(
+  envName: string,
+  resolved: string | undefined,
+  rawValue: string | undefined,
+  rawParams: PackageParam[] | undefined
+): string | undefined {
+  const match = typeof rawValue === 'string' ? EXACT_PARAM_PLACEHOLDER_RE.exec(rawValue) : null;
+  if (!match || !ENV_SECRET_NAME_RE.test(envName)) return resolved;
+  const param = (rawParams ?? []).find((p) => p.key === match[1]);
+  if (!param || !isSecretParam(param)) return resolved;
+  return rawValue;
+}
+
 // Signatur der aufgeloesten, gefaehrlichen Bestandteile. Aendert sich der
 // Inhalt (z. B. ein Parameter fliesst in ein shell()-Kommando), muss der
 // Nutzer die Konfiguration neu bestaetigen - die blosse Anzahl der
-// Gefahrenpunkte reicht als Vergleich nicht aus.
-export function dangerSignature(m: PackageManifest): string {
+// Gefahrenpunkte reicht als Vergleich nicht aus. `raw` ist das unsubstituierte
+// Manifest (fuer die env-Secret-Ausnahme).
+export function dangerSignature(m: PackageManifest, raw?: PackageManifest): string {
   return JSON.stringify({
     servers: (m.servers ?? [])
       .filter((s) => s.transport === 'stdio')
-      .map((s) => [s.name, s.command ?? null, s.args ?? null, s.env ?? null, s.npmSpec ?? null]),
+      .map((s) => {
+        const rawServer = raw?.servers?.find((rs) => rs.transport === 'stdio' && rs.name === s.name);
+        const env = s.env
+          ? Object.fromEntries(
+              Object.entries(s.env).map(([name, value]) => [
+                name,
+                envSignatureValue(name, value, rawServer?.env?.[name], raw?.params),
+              ])
+            )
+          : null;
+        return [s.name, s.command ?? null, s.args ?? null, env, s.npmSpec ?? null];
+      }),
     functions: (m.functions ?? [])
       .filter((f) => /\bshell\s*\(/.test(f.template))
       .map((f) => [f.name, f.template]),

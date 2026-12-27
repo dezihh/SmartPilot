@@ -90,6 +90,16 @@ des Ersatz-Tools.
 {{ mcp.call('searxng_web_search', {'query': args.query}, { fallback: 'brave_web_search' }) }}
 ```
 
+Das dritte Argument erlaubt zusätzlich `when: '<Bedingung>'` (Nunjucks-Ausdruck
+über `args`/`now`): Der Aufruf wird nur vorbereitet und ausgeführt, wenn die
+Bedingung wahr ist; sonst liefert `mcp.call` `null`. So lassen sich optionale
+Werkzeugaufrufe ohne `if`-Zweig absichern (Aufrufe in Kontrollblöcken werden
+nicht vorgewärmt):
+
+```jinja
+{{ mcp.call('searxng_web_search', {'query': args.query}, { fallback: 'brave_web_search', when: 'args.query and (args.query | trim)' }) }}
+```
+
 Eine vollständige Übersicht über Entity-Index, HTTP-, MCP- und Paketcache
 steht unter [Cache und Aktualität](CACHE.md).
 
@@ -223,7 +233,11 @@ Klartext.
 - `PATCH /admin/api/packages/:id/config` — `{ "params": { … },
   "dangerousAck": true }`. Ändert nur Parameter (`configOnly`); leere Werte
   behalten den bisherigen Stand. Ein Ack ist nötig, sobald sich der Inhalt
-  eines gefährlichen Feldes ändert.
+  eines gefährlichen Feldes ändert — Ausnahme: reiner Wertwechsel eines
+  Secret-Parameters, der exakt als `${param}` in einer `env`-Variable mit
+  Namen auf `KEY`/`TOKEN`/`PASSWORD`/`SECRET` steht (Details:
+  [`packages/README.md`](../packages/README.md)). Ohne erforderliches Ack
+  antwortet die Route mit HTTP 400 und `code: dangerous_ack`.
 - `PATCH /admin/api/packages/:id/enabled` — `{ "enabled": boolean }`.
   Deaktiviert oder aktiviert ein installiertes Paket; 404 bei unbekannter ID,
   400 bei ungültigem Body. Gesperrte Artefakte werden sofort aus MCP-Cache und

@@ -12,6 +12,75 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Home-Assistant-Paket (1.1.0): optionale Authentifizierung.** Neue
+  Parameter `ha_scheme` (`http`/`https`, Default `http`), `ha_path`
+  (MCP-Pfad, Default `mcp`, z. B. geheimer Pfad bei `ha-mcp-web`) und
+  `ha_token` (optionaler Bearer-Token, Secret, Default leer). Die
+  Standardwerte ergeben weiter `http://<host>:8086/mcp` ohne
+  `Authorization`-Header; README und `setupDocs` erklären die drei Wege.
+
+### Geändert
+
+- **Treiber-/Doku-Abgleich:** Brave-Search-README auf den provisionierten
+  stdio-Bin samt `npmSpec` korrigiert; Ack-Hinweise zur env-Secret-Ausnahme in
+  `doc/CONFIGURATION.md`, `doc/REFERENCE.md` und `doc/ARCHITECTURE.md`
+  präzisiert; `mcp.call`-Signatur und Funktionstest in `doc/CONCEPTS.md`
+  ergänzt. Keine Code-Änderung.
+- **Paketdialog: „Abweichungen anzeigen“ statt „Felddetails“:** Der
+  aufklappbare Bereich der Update-Vorschau kennzeichnet die Liste der
+  abweichenden Elemente jetzt als Abweichungen; Zählung und Inhalt bleiben
+  unverändert.
+- **MQTT-Paket (1.0.2):** Beispiel-Topic und -Präfix neutralisiert (`haus/`
+  bzw. `haus/smartpilot/` statt eines personenbezogenen Namens); Verhalten
+  unverändert.
+- **Experten-Sicht springt zum konkreten Eintrag:** „Im Expertenmenü
+  bearbeiten“ scrollt den passenden Editor in den Blick, fokussiert das erste
+  Feld und hebt ihn kurz hervor. Der Sprung ist als Deep-Link teilbar
+  (`#tab=…&ref=…`, Standard-Index mit leerem `ref=`); fehlende oder gelöschte
+  Einträge öffnen kein leeres „Neu“-Formular, sondern zeigen einen Hinweis und
+  entfernen die Ref aus der URL.
+- **Gefahrenhinweise im Paket-Konfigurationsdialog konkreter und nur bei
+  Bedarf:** Der Konfigurationsdialog zeigt zunächst keinen Warnblock; erst wenn
+  das Backend eine Änderung mit `dangerous_ack` ablehnt, erscheinen die
+  konkreten `dangerousItems` aus dem Manifest als Liste (z. B. bei Brave den
+  stdio-Server bzw. die Umgebung) unter der Überschrift „Sicherheitsrelevante
+  Einstellungen“ (ohne Einzelpunkte der allgemeine Hinweis) zusammen mit der
+  Checkbox „Ich bestätige diese Änderung ausdrücklich“; bis zum Haken bleibt
+  Speichern gesperrt. Installations-/Update-Vorschauen zeigen die Liste
+  unverändert. Die Konfig-Route liefert den stabilen Fehlercode
+  `dangerous_ack`.
+- **Gefahrensignatur: reiner Secret-Wechsel in `env`:** Steht ein
+  Secret-Parameter exakt als `${param}` in einer `env`-Variable mit Namen auf
+  `KEY`, `TOKEN`, `PASSWORD` oder `SECRET` (case-insensitive), löst ein reiner
+  Wertwechsel (z. B. Brave- oder MQTT-Schlüssel) keine neue Bestätigung aus.
+  Nicht-Secrets in `env`, Secrets mit Präfix/Suffix, Secrets in
+  `args`/`command`/`shell()`-Templates sowie anders benannte Variablen (z. B.
+  `NODE_OPTIONS`) bleiben ack-pflichtig.
+
+### Behoben
+
+- **`recherche` (Paket `brave-search` 1.1.4):** Fehlt der Suchbegriff oder ist
+  er leer/nur Leerzeichen (und keine `url` angegeben), ruft die Funktion keine
+  Suchwerkzeuge auf und antwortet mit einem klaren Hinweis statt der Fehlerkette
+  aus SearXNG/Brave. Die Feed-Lese (`args.url`) läuft auch ohne `query`, aber
+  nur bei gesetztem `url`. Template-Aufrufe unterstützen dafür die optionale
+  Bedingung `{ when: '…' }` am `mcp.call`.
+- **Funktionstest in der Admin-UI:** Der Editor für Funktionen hat ein Feld
+  **Test-Argumente (JSON)** (Monospace, `?`-Hilfe), vorbelegt aus dem
+  Parameterschema der Funktion (Pflichtfelder und Defaults, sonst `{}`).
+  „Test“ sendet die Argumente als `args` an `/admin/api/functions/preview`;
+  ungültiges JSON meldet einen Fehler ohne Request. Die Vorschau zeigt jeden
+  Trace-Schritt, bei `template.mcp`/`template.mcp.error` zusätzlich Werkzeug
+  und Fehler (escaped), und warnt per Banner, wenn ein Werkzeug nicht
+  erreichbar/fehlgeschlagen ist.
+- **`recherche` (Paket `brave-search` 1.1.3):** Die Auswertungs-Regel hängt
+  die Funktion nur noch an, wenn Treffer oder Feed-Inhalt vorliegen; bleibt
+  die Suche leer oder fehlen die Suchwerkzeuge, folgt ein kurzer Hinweis statt
+  der LLM-Anweisung. Die Inventory-Zeile ergänzt „keine Treffer ehrlich
+  nennen“.
+
 ## [0.10.1] – 2026-12-27
 
 ### Geändert

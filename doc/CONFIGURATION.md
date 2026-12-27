@@ -218,6 +218,12 @@ bisherigen Wert.
 Lokal geänderte Zeilen bleiben beim Speichern erhalten (Konflikt „keep“).
 Ändert ein Parameter den Inhalt eines gefährlichen Feldes (`shell()`,
 `command`, `args`, `env`), verlangt das Speichern erneut eine Bestätigung.
+Ausnahme: Ein Secret-Parameter, der exakt als `${param}` in einer
+`env`-Variable mit Namen auf `KEY`/`TOKEN`/`PASSWORD`/`SECRET` steht, löst bei
+reinem Wertwechsel kein Ack aus ([`packages/README.md`](../packages/README.md)).
+Im Konfigurationsdialog erscheinen Gefahrliste, Hinweis und
+Bestätigungs-Checkbox erst, nachdem das Speichern ohne Bestätigung abgelehnt
+wurde (`dangerous_ack`).
 
 Werte, die bewusst kein Parameter sind (z. B. eine Region), werden weiterhin
 im jeweiligen Editor (MCP-Server, Funktion, Index) angepasst.

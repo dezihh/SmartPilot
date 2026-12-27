@@ -8,8 +8,9 @@ import { state } from './state.js';
 import { renderIndexes, openIndexEditor, saveIndexUi, deleteIndexUi, previewIndex } from './indexes.js';
 import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, healthServer, deleteServer, setServerContext } from './servers.js';
 import { setExpertContext } from './expert.js';
-import { expertGroupOpenState } from './expert-view.js';
+import { expertGroupOpenState, expertTargetExists, formatExpertHash, parseExpertHash } from './expert-view.js';
 import { llmStatusLabel, llmStatusSymbol, llmStatusTone, llmStatusHint, llmTaskRows, llmTaskSummary, llmCheckMeta } from './llm-check-view.js';
+import { prefillArgs, parseArgsJson, previewHtml } from './function-test.js';
 
 
 function applyBrand() {
@@ -37,19 +38,38 @@ async function loadBootstrap() {
   }
 }
 
-function showTab(name) {
+function replaceHash(hash) {
+  if (typeof window === 'undefined' || !window.history || typeof window.history.replaceState !== 'function') return;
+  if (window.location.hash === hash) return;
+  window.history.replaceState(null, '', hash || `${window.location.pathname}${window.location.search}`);
+}
+
+function showExpertTargetHint(message) {
+  const el = $('expert-target-hint');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
+function showTab(name, opts = {}) {
+  const { reload = true, updateHash = true } = opts;
   const expertGroup = $('nav-expert-group');
   if (expertGroup && expertGroupOpenState(name, expertGroup.open)) expertGroup.open = true;
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
   const titles = { settings: 'Basiseinstellungen', 'settings-advanced': 'Erweiterte Einstellungen', monitor: 'Monitor / Test', actions: 'Vorgänge', functions: 'Funktionen', indexes: 'Index-Quellen', mcp: 'Tool-Registry', maintenance: 'Paketmanagement', capabilities: 'Fähigkeiten', logs: 'Logs' };
   $('tab-title').textContent = titles[name] ?? '';
+  showExpertTargetHint('');
+  // Manueller Tab-Wechsel setzt den Hash ohne alte Ref, damit sie nicht klebt.
+  if (updateHash) replaceHash(`#tab=${name}`);
+  if (!reload) return Promise.resolve();
   // Sicht beim Wechsel immer frisch aus dem Backend laden - sonst sind
   // Aenderungen (z. B. durch Pakete) erst nach manuellem Browser-Reload sichtbar.
-  if (name === 'logs') loadLogs();
-  else if (name === 'maintenance') loadMaintenance();
-  else if (name === 'capabilities') loadCapabilities();
-  else if (name !== 'monitor') loadBootstrap();
+  if (name === 'logs') return loadLogs();
+  if (name === 'maintenance') return loadMaintenance();
+  if (name === 'capabilities') return loadCapabilities();
+  if (name !== 'monitor') return loadBootstrap();
+  return Promise.resolve();
 }
 
 const SETTINGS_FIELDS = [
@@ -524,8 +544,11 @@ function renderFunctions() {
   }
 }
 
+let currentFunctionParameters = null;
+
 function openFunctionEditor(id) {
   const f = id ? (state.bootstrap.functions ?? []).find((x) => x.id === id) : null;
+  currentFunctionParameters = f?.parameters ?? null;
   $('fn-editor').classList.remove('hidden');
   $('fn-preview-out').classList.add('hidden');
   $('fn-editor-title').textContent = f ? `Funktion: ${f.name}` : 'Neue Funktion';
@@ -535,6 +558,7 @@ function openFunctionEditor(id) {
   $('fn-inventory-prompt').value = f?.inventory_prompt ?? '';
   $('fn-side-effect').value = f?.side_effect ?? 'write';
   $('fn-template').value = f?.template ?? '';
+  $('fn-test-args').value = prefillArgs(f);
   $('fn-enabled').checked = f ? !!f.enabled : true;
 }
 
@@ -543,6 +567,7 @@ function functionPayload() {
     name: $('fn-name').value.trim(),
     description: $('fn-description').value.trim() || null,
     template: $('fn-template').value.trim(),
+    parameters: currentFunctionParameters,
     inventory_prompt: $('fn-inventory-prompt').value.trim() || null,
     side_effect: $('fn-side-effect').value === 'read' ? 'read' : 'write',
     enabled: $('fn-enabled').checked,
@@ -573,14 +598,18 @@ async function deleteFunctionUi() {
 async function previewFunction() {
   const out = $('fn-preview-out');
   out.classList.remove('hidden');
+  const parsed = parseArgsJson($('fn-test-args').value);
+  if (!parsed.ok) {
+    out.innerHTML = `<div class="preview-warn" role="alert">${esc(parsed.error)}</div>`;
+    return;
+  }
   out.textContent = 'Rendere …';
   try {
     const d = await api('/functions/preview', {
       method: 'POST',
-      body: JSON.stringify({ template: $('fn-template').value.trim() }),
+      body: JSON.stringify({ template: $('fn-template').value.trim(), args: parsed.args }),
     });
-    const steps = (d.trace ?? []).map((t) => t.step).join(' → ');
-    out.textContent = `${d.rendered?.speech ?? ''}\n\n[trace] ${steps || '(keine Datenabrufe)'}`;
+    out.innerHTML = previewHtml(d.rendered, d.trace);
   } catch (e) {
     out.textContent = `Fehler: ${e.message}`;
   }
@@ -602,8 +631,32 @@ function fillFunctionSelect(selected) {
   }
 }
 
+let expertHighlightTimer = null;
+
+// Editor-Container in den Blick ruecken, erstes Eingabefeld fokussieren
+// (sonst Ueberschrift/Container) und kurz hervorheben.
+function revealExpertEditor(containerId) {
+  const container = $(containerId);
+  if (!container) return;
+  container.scrollIntoView({ block: 'start' });
+  const field = container.querySelector('input:not([type="hidden"]), select, textarea');
+  let focusTarget = field;
+  if (!focusTarget) {
+    focusTarget = container.querySelector('h2');
+    if (focusTarget) focusTarget.setAttribute('tabindex', '-1');
+  }
+  if (!focusTarget) {
+    container.setAttribute('tabindex', '-1');
+    focusTarget = container;
+  }
+  focusTarget.focus({ preventScroll: true });
+  container.classList.add('expert-target-highlight');
+  if (expertHighlightTimer) clearTimeout(expertHighlightTimer);
+  expertHighlightTimer = setTimeout(() => container.classList.remove('expert-target-highlight'), 1500);
+}
+
 // Sprung aus der Experten-Sicht in den passenden Experten-Tab und Editor.
-async function openExpertTarget(target) {
+async function openExpertTarget(target, opts = {}) {
   if (!target) return;
   const tab = String(target.tab ?? '');
   const ref = target.ref;
@@ -613,20 +666,43 @@ async function openExpertTarget(target) {
     const dlg = $(dialogId);
     if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
   }
-  showTab(tab);
-  if (tab === 'functions') {
-    await loadBootstrap();
-    if (ref !== undefined && ref !== null && ref !== '') openFunctionEditor(Number(ref));
-  } else if (tab === 'actions') {
-    await loadBootstrap();
-    if (ref !== undefined && ref !== null && ref !== '') openActionEditor(Number(ref));
-  } else if (tab === 'indexes') {
-    await renderIndexes();
-    openIndexEditor(String(ref ?? ''));
-  } else if (tab === 'mcp') {
-    await loadBootstrap();
-    if (ref !== undefined && ref !== null && ref !== '') openServerEditor(Number(ref));
+  await showTab(tab, { reload: opts.reload !== false });
+  if (ref === undefined || ref === null) {
+    replaceHash(formatExpertHash({ tab, ref: null }));
+    return;
   }
+  const editors = { functions: 'fn-editor', actions: 'action-editor', indexes: 'idx-editor', mcp: 'mcp-editor' };
+  const editorId = editors[tab];
+  if (!editorId) return;
+  let exists = false;
+  if (tab === 'indexes') {
+    const indexes = await renderIndexes();
+    exists = expertTargetExists({ tab, ref: String(ref) }, { indexes });
+    if (exists) openIndexEditor(String(ref));
+  } else {
+    exists = expertTargetExists({ tab, ref: Number(ref) }, state.bootstrap);
+    if (exists) {
+      if (tab === 'functions') openFunctionEditor(Number(ref));
+      else if (tab === 'actions') openActionEditor(Number(ref));
+      else openServerEditor(Number(ref));
+    }
+  }
+  if (!exists) {
+    // Kein leeres "Neu"-Formular: Uebersicht stehen lassen, Hinweis zeigen,
+    // Ref aus der URL entfernen.
+    $(editorId).classList.add('hidden');
+    showExpertTargetHint('Der gewählte Eintrag ist nicht mehr vorhanden. Die Übersicht bleibt geöffnet.');
+    replaceHash(formatExpertHash({ tab, ref: null }));
+    return;
+  }
+  replaceHash(formatExpertHash({ tab, ref: tab === 'indexes' ? String(ref) : Number(ref) }));
+  revealExpertEditor(editorId);
+}
+
+async function applyInitialHash() {
+  const target = parseExpertHash(window.location.hash);
+  if (!target) return;
+  await openExpertTarget(target, { reload: false });
 }
 
 function openActionEditor(id) {
@@ -797,7 +873,7 @@ async function runLlmCheckUi() {
   }
 }
 
-function init() {
+async function init() {
   document.querySelectorAll('.sidebar nav a').forEach((a) => (a.onclick = () => showTab(a.dataset.tab)));
   $('llm-check-run').onclick = runLlmCheckUi;
   $('token').value = token();
@@ -876,12 +952,13 @@ $('mcp-health').onclick = healthServer;
 $('mcp-delete').onclick = deleteServer;
 $('mcp-transport').onchange = () => toggleMcpTransportFields($('mcp-transport').value);
   $('logs-refresh').onclick = loadLogs;
-  loadBootstrap();
+  await loadBootstrap();
+  await applyInitialHash();
 }
 
 setServerContext({ reload: loadBootstrap });
 setExpertContext({ openTarget: openExpertTarget });
-init();
+void init();
 initMonitor({ showTab, openFunctionEditor, previewFunction, getBootstrap: () => state.bootstrap, getPackageForTest });
 setTestPackageHandler(testPackage);
 setBootstrapRefreshHandler(loadBootstrap);

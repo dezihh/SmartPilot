@@ -282,12 +282,12 @@ test('handleRequest: mqtt_snapshot meldet Verbindungs- und Abofehler', async () 
   assert.equal((empty?.result as { isError?: boolean }).isError, true);
 
   const cache = new LastValueCache();
-  cache.set('netfreq/f', '50.0');
+  cache.set('haus/smartpilot/f', '50.0');
   const filled = await handleRequest(
     { id: 21, method: 'tools/call', params: { name: 'mqtt_snapshot', arguments: {} } },
     deps({ cache, status: () => 'Verbindung getrennt' })
   );
-  assert.match(text(filled), /^\[MQTT\] Verbindung\/Abonnement fehlgeschlagen: Verbindung getrennt\n\[MQTT\] netfreq\/f=50\.0$/);
+  assert.match(text(filled), /^\[MQTT\] Verbindung\/Abonnement fehlgeschlagen: Verbindung getrennt\n\[MQTT\] smartpilot\/f=50\.0$/);
 });
 
 test('handleRequest: mqtt_set ohne Freigabe wird abgelehnt (kein Publish)', async () => {

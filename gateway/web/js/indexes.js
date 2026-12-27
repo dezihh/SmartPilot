@@ -32,6 +32,7 @@ export async function renderIndexes() {
     tr.querySelector('button').onclick = () => openIndexEditor(ix.key);
     tbody.append(tr);
   }
+  return indexesCache;
 }
 
 export function openIndexEditor(key) {

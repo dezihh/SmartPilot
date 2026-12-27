@@ -4,13 +4,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RuleMode } from '../web/js/packages-view.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
+  CONFIG_DANGER_ACK_LABEL,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   buildInstallBody,
   capabilityEffectLines,
   capabilityPreviewModel,
   clampRulesToTemplate,
+  configDangerHtml,
+  configSaveControl,
   confirmSimilarSatisfied,
   dangerAckRequired,
   dangerAckSatisfied,
@@ -27,6 +32,7 @@ import {
   guideHtml,
   initialFor,
   installPreview,
+  isDangerAckRejection,
   isLogoDataUri,
   localDeviationCount,
   newDangerItems,
@@ -365,6 +371,77 @@ test('newDangerItems markiert nur Gegenueber-neue Gefahrenhinweise', () => {
   assert.deepEqual(newDangerItems(['a'], ['a']), []);
   assert.deepEqual(newDangerItems(null, ['a']), ['a']);
   assert.deepEqual(newDangerItems(['a'], null), []);
+});
+
+test('configDangerHtml: konkrete dangerousItems als maskierte Liste', () => {
+  const html = configDangerHtml({
+    dangerous: true,
+    dangerousItems: [
+      'Server "Brave" laeuft als stdio-Prozess (command "npx") - fuehrt Programme im Gateway-Container aus',
+      'Token <script> fliesst in env',
+    ],
+  });
+  assert.match(html, /⚠️ Sicherheitsrelevante Einstellungen:<ul class="pkg-danger-list">/);
+  assert.match(html, /<li>Server &quot;Brave&quot; laeuft als stdio-Prozess/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.equal(html.includes('<script>'), false, 'Manifest-Texte werden maskiert');
+  assert.match(html, /Beim Ändern dieser Felder \(z\. B\. Befehl oder Umgebung\)/);
+  assert.equal(html.includes('— Bestätigung erforderlich'), false, 'Ueberschrift neutral');
+  assert.equal(html.includes('API-Key'), false, 'kein API-Key-Zusatz im Hilfetext');
+  assert.equal(html.includes('Dieses Paket führt Befehle im Container aus'), false);
+});
+
+test('configDangerHtml: Fallback ohne Liste und leer bei ungefaehrlich', () => {
+  for (const cfg of [{ dangerous: true, dangerousItems: [] }, { dangerous: true }, { dangerous: true, dangerousItems: ['  ', ''] }]) {
+    const html = configDangerHtml(cfg);
+    assert.match(html, /Dieses Paket führt Befehle im Container aus/);
+    assert.equal(html.includes('pkg-danger-list'), false, 'keine leere Liste');
+  }
+  assert.equal(configDangerHtml({ dangerous: false, dangerousItems: ['x'] }), '');
+  assert.equal(configDangerHtml(null), '');
+  assert.equal(configDangerHtml(undefined), '');
+});
+
+test('isDangerAckRejection erkennt danger_ack-Code und -Meldung', () => {
+  assert.equal(isDangerAckRejection({ data: { code: 'dangerous_ack' } }), true);
+  assert.equal(isDangerAckRejection({ code: 'dangerous_ack' }), true);
+  assert.equal(isDangerAckRejection({ data: { error: 'Gefaehrliche Aktion (dangerous_ack)' } }), true);
+  assert.equal(isDangerAckRejection({ message: '400: {"error":"... (dangerous_ack)"}' }), true);
+  assert.equal(isDangerAckRejection({ data: { code: 'other' }, message: '400: kaputt' }), false);
+  assert.equal(isDangerAckRejection({ data: { error: 'andere Ablehnung' }, message: '400' }), false);
+  assert.equal(isDangerAckRejection(new Error('x')), false);
+  assert.equal(isDangerAckRejection(null), false);
+  assert.equal(isDangerAckRejection(undefined), false);
+});
+
+test('configSaveControl: Checkbox erst nach Ablehnung, Speichern bis zum Haken gesperrt', () => {
+  assert.deepEqual(configSaveControl(false, false), { showAck: false, saveDisabled: false });
+  assert.deepEqual(configSaveControl(false, true), { showAck: false, saveDisabled: false });
+  assert.deepEqual(configSaveControl(true, false), { showAck: true, saveDisabled: true });
+  assert.deepEqual(configSaveControl(true, true), { showAck: true, saveDisabled: false });
+  assert.deepEqual(configSaveControl(undefined, undefined), { showAck: false, saveDisabled: false });
+  assert.deepEqual(configSaveControl(true, 'true'), { showAck: true, saveDisabled: true }, 'nur echtes true zaehlt');
+});
+
+test('Konfigdialog: Hinweis, Liste und Checkbox anfangs verborgen, Lazy-Ack verdrahtet', () => {
+  assert.equal(CONFIG_DANGER_ACK_LABEL, 'Ich bestätige diese Änderung ausdrücklich');
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  const boxStart = src.indexOf('<div id="pkg-config-ack-box" class="hidden">');
+  const boxEnd = src.indexOf('<div class="pkg-dialog-actions">', boxStart);
+  assert.ok(boxStart > 0 && boxEnd > boxStart, 'verborgener Ack-Block vorhanden');
+  const box = src.slice(boxStart, boxEnd);
+  assert.match(box, /\$\{configDangerHtml\(cfg\)\}/, 'Gefahrenliste im verborgenen Block');
+  assert.match(box, /Sicherheitsrelevante Änderung erkannt/);
+  assert.match(box, /<input id="pkg-config-ack" type="checkbox"> \$\{esc\(CONFIG_DANGER_ACK_LABEL\)\}/);
+  assert.equal(src.split('configDangerHtml(cfg)').length, 2, 'Gefahrenhinweis nur im verborgenen Block');
+  assert.match(src, /configSaveControl\(ackRequired, ackBox \? ackBox\.checked === true : false\)/);
+  assert.match(src, /if \(isDangerAckRejection\(e\)\)/);
+});
+
+test('Diff-Details: aufklappbare Beschriftung nennt Abweichungen statt Felddetails', () => {
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  assert.match(src, /<details><summary>Abweichungen anzeigen \(\$\{withFields\.length\}\)<\/summary>/);
+  assert.equal(src.includes('Felddetails'), false);
 });
 
 test('updateNotice: Version plus Anzahl lokal abweichender Elemente', () => {
@@ -848,6 +925,20 @@ test('guideHtml mit open-Option bleibt maskiert und klappt sonst zu', () => {
   assert.match(guideHtml('Hinweis', { open: true }), /^<details class="pkg-guide" open><summary>/);
   assert.doesNotMatch(guideHtml('Hinweis'), /open>/);
   assert.equal(guideHtml('<b>x</b>', { open: true }).includes('<b>'), false);
+});
+
+test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () => {
+  const css = readFileSync(join(process.cwd(), 'web', 'css', 'style.css'), 'utf8');
+  const rule = (selector: string) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  };
+  const body = rule('.pkg-dialog-body');
+  assert.match(body, /overflow-y:\s*auto/, 'vertikales Scrollen bleibt erlaubt');
+  assert.match(body, /overflow-x:\s*hidden/, 'kein horizontaler Scrollbalken');
+  assert.match(body, /overflow-wrap:\s*anywhere/, 'lange Tokens umbrechen');
+  assert.match(rule('.pkg-docs'), /overflow-wrap:\s*anywhere/, 'pre-Bloecke ohne horizontales Ueberlaufen');
+  assert.match(rule('.form-grid > *'), /min-width:\s*0/, 'Grid-Kinder schrumpfen koennen');
 });
 
 test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () => {

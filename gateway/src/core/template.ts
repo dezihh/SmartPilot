@@ -308,7 +308,20 @@ async function preheat(
     }
   }
 
+  // Optionale Bedingung am mcp.call ({ when: 'args.x' }): nur vorwaermen,
+  // wenn sie mit den aktuellen args/now wahr ist. Fehler -> Aufruf auslassen.
+  const whenAllows = (when: string | undefined): boolean => {
+    if (!when) return true;
+    try {
+      return env.renderString(`{% if ${when} %}1{% endif %}`, { args, now: nowCtx }).trim() === '1';
+    } catch (e) {
+      trace.push({ ts: Date.now(), step: 'template.mcp.when.error', detail: { when, error: String(e).slice(0, 200) } });
+      return false;
+    }
+  };
+
   for (const call of calls) {
+    if (!whenAllows(call.when)) continue;
     // Normalisierter Key (geparste Args) = Lookup-Schluessel im Template-ctx;
     // identische Aufrufe mit gleichem Tool+Args werden dedupliziert.
     const parsedArgs = parseCallArgs(call.args);
@@ -322,6 +335,7 @@ async function preheat(
   // (nunjucks '| dump'), live gecallt und unter dem normalisierten Key
   // gecacht - der Render lookup trifft denselben Key.
   for (const dyn of mcpCallDyn) {
+    if (!whenAllows(dyn.when)) continue;
     let parsedArgs: Record<string, unknown> | null = null;
     try {
       const json = env.renderString(`{{ (${dyn.expr}) | dump }}`, { args, now: nowCtx }).trim();

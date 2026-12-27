@@ -156,6 +156,7 @@ tr:hover td { background: rgba(255, 255, 255, 0.03); }
 td.actions { text-align: right; white-space: nowrap; }
 
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.5rem 1.5rem; }
+.form-grid > * { min-width: 0; }
 
 .form-grid .span-full { grid-column: 1 / -1; }
 
@@ -226,6 +227,10 @@ td.actions { text-align: right; white-space: nowrap; }
 }
 
 .test-meta { color: var(--text-muted); font-size: 0.82rem; margin-top: 0.5rem; }
+.preview-warn { border: 1px solid var(--danger); border-radius: 0.35rem; padding: 0.5rem 0.7rem; margin-bottom: 0.6rem; color: var(--danger); background: rgba(231, 76, 60, 0.12); white-space: normal; }
+.preview-result { margin: 0 0 0.6rem; white-space: pre-wrap; font-family: inherit; }
+.preview-trace-line { color: var(--text-muted); font-size: 0.82rem; }
+.preview-trace { margin: 0.3rem 0 0; padding-left: 1.2rem; font-family: ui-monospace, "SF Mono", Consolas, monospace; }
 .llm-check-head-side { display: flex; align-items: center; gap: 0.5rem; }
 .llm-check-details { margin-top: 0.5rem; }
 .llm-check-details > summary { cursor: pointer; color: var(--text-muted); font-size: 0.85rem; }
@@ -273,7 +278,7 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-id { color: var(--muted, #888); font-size: 0.8em; margin-left: 6px; font-family: ui-monospace, monospace; }
 .pkg-danger { border-left: 3px solid #c0392b; padding: 6px 10px; margin: 8px 0; }
 .pkg-items ul { margin: 4px 0 0 18px; }
-.pkg-docs { font-family: ui-monospace, monospace; font-size: 0.85em; white-space: pre-wrap; }
+.pkg-docs { font-family: ui-monospace, monospace; font-size: 0.85em; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .pkg-installed-item ul { margin: 4px 0 8px 18px; color: var(--muted, #666); }
 .pkg-url-label { align-self: center; }
 
@@ -338,9 +343,10 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .pkg-dialog[open] { display: flex; flex-direction: column; }
 .pkg-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-.pkg-dialog-head h3 { font-size: 1.05rem; font-weight: 600; }
-.pkg-dialog-head .btn { margin-top: 0; }
-.pkg-dialog-body { padding: 0.9rem 1.1rem 1.1rem; overflow-y: auto; }
+.pkg-dialog-head h3 { font-size: 1.05rem; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.pkg-dialog-head .btn { margin-top: 0; flex-shrink: 0; }
+.pkg-dialog-body { padding: 0.9rem 1.1rem 1.1rem; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; min-width: 0; }
+.pkg-dialog-body input, .pkg-dialog-body select, .pkg-dialog-body textarea { max-width: 100%; }
 .pkg-dialog-body h4 { margin: 0.9rem 0 0.4rem; font-size: 0.92rem; font-weight: 600; }
 .pkg-dialog-body .btn { margin-top: 0.5rem; }
 .pkg-dialog-meta { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0.35rem 0; }
@@ -391,6 +397,15 @@ main a:visited { color: #7fb5f7; }
 .expert-block { margin-top: 0.55rem; }
 .expert-block h6 { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.2rem; }
 .expert-code { background: var(--bg); border: 1px solid var(--border); border-radius: 0.35rem; padding: 0.55rem 0.65rem; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.82rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; max-height: 360px; }
+/* Experten-Sprung: Ziel-Editor kurz hervorheben */
+.expert-target-highlight { animation: expert-target-flash 1.5s ease-out; }
+@keyframes expert-target-flash {
+  0% { box-shadow: 0 0 0 2px rgba(127, 181, 247, 0.75); }
+  100% { box-shadow: 0 0 0 2px rgba(127, 181, 247, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .expert-target-highlight { animation: none; outline: 2px solid rgba(127, 181, 247, 0.75); outline-offset: 2px; }
+}
 
 /* Schmale Fenster/Tablet: fluides Grid fuer die Seitenleiste, kein Umbau der Seiten */
 @media (max-width: 760px) {

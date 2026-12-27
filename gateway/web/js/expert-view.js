@@ -25,6 +25,52 @@ export function expertGroupOpenState(tab, currentOpen = false) {
   return currentOpen === true || sidebarGroupOf(tab) === 'expert';
 }
 
+// Tabs mit Editor-Ziel fuer Deep-Links und Experten-Sprung.
+export const EXPERT_TARGET_TABS = ['functions', 'actions', 'indexes', 'mcp'];
+
+// Deep-Link-Hash (#tab=functions&ref=7; Index: ref=<key>, leer = Standard)
+// in ein Zielobjekt parsen. Unbekannte Tabs -> null; fehlende/ungueltige
+// numerische Refs -> ref null (nur Tab). Index-Ref bleibt String, '' ist gueltig.
+export function parseExpertHash(hash) {
+  const raw = String(hash ?? '').replace(/^#/, '');
+  if (!raw) return null;
+  const params = new URLSearchParams(raw);
+  const tab = params.get('tab') ?? '';
+  if (!EXPERT_TARGET_TABS.includes(tab)) return null;
+  if (!params.has('ref')) return { tab, ref: null };
+  const rawRef = params.get('ref') ?? '';
+  if (tab === 'indexes') return { tab, ref: rawRef };
+  if (!/^\d+$/.test(rawRef)) return { tab, ref: null };
+  const id = Number(rawRef);
+  if (!Number.isSafeInteger(id) || id <= 0) return { tab, ref: null };
+  return { tab, ref: id };
+}
+
+// Zielobjekt als Deep-Link-Hash serialisieren (unbekannter Tab -> '').
+export function formatExpertHash(target) {
+  const tab = String(target?.tab ?? '');
+  if (!EXPERT_TARGET_TABS.includes(tab)) return '';
+  const ref = target?.ref;
+  if (ref === null || ref === undefined) return `#tab=${encodeURIComponent(tab)}`;
+  return `#tab=${encodeURIComponent(tab)}&ref=${encodeURIComponent(String(ref))}`;
+}
+
+// Prueft anhand der Live-Daten, ob das Ziel (noch) existiert.
+export function expertTargetExists(target, data = {}) {
+  const tab = String(target?.tab ?? '');
+  const ref = target?.ref;
+  if (ref === null || ref === undefined) return false;
+  if (tab === 'functions' || tab === 'actions' || tab === 'mcp') {
+    const list = tab === 'mcp' ? data?.servers : data?.[tab];
+    return (Array.isArray(list) ? list : []).some((row) => String(row?.id) === String(ref));
+  }
+  if (tab === 'indexes') {
+    const key = String(ref);
+    return (Array.isArray(data?.indexes) ? data.indexes : []).some((row) => String(row?.key ?? '') === key);
+  }
+  return false;
+}
+
 export const EXPERT_KIND_LABELS = { driver: 'Treiber', template: 'Vorlage', capability: 'Fähigkeit' };
 
 export function expertKindLabel(kind) {

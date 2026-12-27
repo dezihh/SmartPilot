@@ -61,10 +61,14 @@ sowie die enthaltenen Bausteine als Monospace-Text: Funktionen mit
 Nunjucks-Template, Vorgänge mit Trigger-Phrasen, Modus, `function_ref`,
 System-Prompt und Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen,
 MCP-Server und Tool-Allowlist. „Im Expertenmenü bearbeiten“ springt in den
-passenden Tab und öffnet den vorhandenen Editor (Funktion, Vorgang,
-Index-Quelle, MCP-Server); einen eigenen Schreibweg an der Validierung vorbei
-gibt es nicht. Manifest-Änderungen laufen weiter über Vorlagen-Update/Import
-bzw. das Fähigkeiten-Formular.
+passenden Tab, öffnet den vorhandenen Editor (Funktion, Vorgang,
+Index-Quelle, MCP-Server), scrollt ihn in den Blick, fokussiert das erste
+Feld und hebt ihn kurz hervor; einen eigenen Schreibweg an der Validierung
+vorbei gibt es nicht. Der Sprung ist als Deep-Link teilbar
+(`#tab=functions&ref=7`; Index-Quelle `ref=<key>`, leer = Standard). Fehlt
+der Eintrag (z. B. gelöscht), bleibt die Übersicht stehen, ein Hinweis
+erscheint und die Ref wird aus der URL entfernt. Manifest-Änderungen laufen
+weiter über Vorlagen-Update/Import bzw. das Fähigkeiten-Formular.
 
 ## Werkzeug
 
@@ -114,7 +118,7 @@ ist ihr Ergebnis.
 | `index.find(...)` | passende Einträge lokal suchen |
 | `index.state(...)` | Zustand eines Eintrags lesen |
 | `index.get(...)` | Eintrag samt Zusatzdaten lesen |
-| `mcp.call(tool, args, { fallback }?)` | ein MCP-Werkzeug aufrufen (optional mit Ersatz-Tool) |
+| `mcp.call(tool, args, { fallback?, when? }?)` | ein MCP-Werkzeug aufrufen (optional mit Ersatz-Tool und Bedingung) |
 | `http(...)` | eine HTTP-Quelle lesen |
 | `shell(...)` | kurzen Befehl im Gateway-Container ausführen |
 | `fn(...)` | eine andere Funktion einbetten |
@@ -123,7 +127,12 @@ ist ihr Ergebnis.
 
 Eine Funktion kann von einem Vorgang ausgeführt werden. Außerdem sieht der
 Agent aktive Funktionen als Werkzeuge namens `fn_<name>`. Ein Parameter-Schema
-beschreibt dann deren Argumente.
+beschreibt dann deren Argumente. Im Funktions-Editor rendert **Test** das
+Template mit den Test-Argumenten (JSON, vorbelegt aus dem Schema) und zeigt
+Ergebnis sowie Trace-Schritte; ungültiges JSON in den Test-Argumenten meldet
+einen Fehler, ohne einen Request zu senden. Die Trace-Schritte zeigen je
+MCP-Schritt Werkzeug und Fehler; ist ein MCP-Werkzeug fehlgeschlagen,
+erscheint ein Warnbanner.
 
 ## Antwort und Display
 

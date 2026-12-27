@@ -40,6 +40,7 @@
           <button id="token-save" class="btn">Speichern</button>
         </div>
       </header>
+      <div id="expert-target-hint" class="field-help hidden" role="status"></div>
 
       <section id="tab-settings" class="tab">
         <div class="card">
@@ -251,6 +252,11 @@
               Jinja-Logik und Filter erlaubt. Das gerenderte Ergebnis ist der Rückgabewert der Funktion.
             </div>
             <textarea id="fn-template" rows="8"></textarea>
+          </div>
+          <div class="field">
+            <div class="field-head"><label>Test-Argumente (JSON)</label><button type="button" class="help" data-help="Argumente fuer den Testlauf als JSON-Objekt, z. B. {&quot;query&quot;: &quot;aktuelle Nachrichten&quot;}. Vorbelegt aus dem Parameter-Schema der Funktion, wird nicht gespeichert." aria-label="Hilfe zu Test-Argumenten">?</button></div>
+            <div class="field-help hidden">Argumente fuer den Testlauf als JSON-Objekt. Vorbelegt aus dem Parameter-Schema der Funktion (Pflichtfelder und Defaults); beim Klick auf „Test“ als <code>args</code> an die Vorschau gesendet. Leer oder <code>{}</code> = keine Argumente. Wird nicht gespeichert.</div>
+            <textarea id="fn-test-args" rows="4" spellcheck="false" placeholder='{"query": ""}'></textarea>
           </div>
           <label class="check"><input id="fn-enabled" type="checkbox" checked> Aktiv</label>
           <div class="toolbar">

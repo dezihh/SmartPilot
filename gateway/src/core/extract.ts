@@ -12,9 +12,11 @@ export interface LiteralCalls {
   indexAll: boolean;
   // fallback = optionales Ersatz-Tool (3. Arg: { fallback: 'tool' }), das nur
   // aufgerufen wird, wenn der Primaer-Aufruf leer bleibt oder fehlschlaegt.
-  calls: { tool: string; args: string | null; fallback?: string }[];
+  // when = optionale Nunjucks-Bedingung (3. Arg: { when: 'args.x | trim' });
+  // der Aufruf wird nur vorgewaermt, wenn sie mit args/now wahr ist.
+  calls: { tool: string; args: string | null; fallback?: string; when?: string }[];
   // mcp.call('tool', {…args.x…}) - Args-Expression wird im preheat evaluiert
-  mcpCallDyn: { tool: string; expr: string; fallback?: string }[];
+  mcpCallDyn: { tool: string; expr: string; fallback?: string; when?: string }[];
   // http('url') bzw. http('url', ttlMs) - ttl > 0 aktiviert den Antwort-Cache
   httpCalls: { url: string; ttl: number }[];
   // http(<nunjucks-Expression>) - URL wird aus args/now berechnet 
@@ -185,18 +187,25 @@ export function extractLiterals(rawTemplate: string): LiteralCalls {
   const fns: string[] = [];
   const httpCalls: { url: string; ttl: number }[] = [];
   const httpDyn: { expr: string; ttl: number }[] = [];
+  const callOpts = (raw: string | undefined): { fallback?: string; when?: string } => {
+    if (!raw) return {};
+    const fb = /\bfallback\s*:\s*["']([^"']+)["']/.exec(raw);
+    const wh = /\bwhen\s*:\s*(?:"([^"]*)"|'([^']*)')/.exec(raw);
+    const out: { fallback?: string; when?: string } = {};
+    if (fb) out.fallback = fb[1] as string;
+    if (wh) out.when = (wh[1] ?? wh[2]) as string;
+    return out;
+  };
   // mcp.call('tool') bzw. mcp.call('tool', {flaches JSON-Literal, eine Zeile});
   // Literal-Args mit args./now. sind NICHT literal (die laufen als dynamisch).
-  // Optionales 3. Argument { fallback: 'ersatz_tool' } fuer eine Kaskade.
-  for (const m of sideEffectSrc.matchAll(/(?<![\w.])mcp\.call\(\s*["']([^"']+)["']\s*(?:,\s*(\{(?![^{}]*\b(?:args|now)\.)[^\n]*?\}))?\s*(?:,\s*\{\s*fallback\s*:\s*["']([^"']+)["']\s*\})?\s*\)/g)) {
-    const fb = m[3] as string | undefined;
-    calls.push({ tool: m[1] as string, args: (m[2] as string | undefined) ?? null, ...(fb ? { fallback: fb } : {}) });
+  // Optionales 3. Argument { fallback: 'ersatz_tool', when: 'bedingung' }.
+  for (const m of sideEffectSrc.matchAll(/(?<![\w.])mcp\.call\(\s*["']([^"']+)["']\s*(?:,\s*(\{(?![^{}]*\b(?:args|now)\.)[^\n]*?\}))?\s*(?:,\s*\{((?=\s*(?:fallback|when)\b)[^{}]*)\})?\s*\)/g)) {
+    calls.push({ tool: m[1] as string, args: (m[2] as string | undefined) ?? null, ...callOpts(m[3] as string | undefined) });
   }
   // dynamische mcp.call-Args: {…args.x…} (keine verschachtelten Objekte),
-  // optional + { fallback: 'ersatz_tool' }.
-  for (const m of sideEffectSrc.matchAll(/(?<![\w.])mcp\.call\(\s*["']([^"']+)["']\s*,\s*\{([^{}]*?(?:\bargs\.|\bnow\.)[^{}]*?)\}\s*(?:,\s*\{\s*fallback\s*:\s*["']([^"']+)["']\s*\})?\s*\)/g)) {
-    const fb = m[3] as string | undefined;
-    mcpCallDyn.push({ tool: m[1] as string, expr: `{${m[2] as string}}`, ...(fb ? { fallback: fb } : {}) });
+  // optional + { fallback: 'ersatz_tool', when: 'bedingung' }.
+  for (const m of sideEffectSrc.matchAll(/(?<![\w.])mcp\.call\(\s*["']([^"']+)["']\s*,\s*\{([^{}]*?(?:\bargs\.|\bnow\.)[^{}]*?)\}\s*(?:,\s*\{((?=\s*(?:fallback|when)\b)[^{}]*)\})?\s*\)/g)) {
+    mcpCallDyn.push({ tool: m[1] as string, expr: `{${m[2] as string}}`, ...callOpts(m[3] as string | undefined) });
   }
   // Argument erst als Ganzes lesen, dann als Literal pruefen: so bleiben innere
   // Quotes (grep "model name") im Kommando erhalten.
