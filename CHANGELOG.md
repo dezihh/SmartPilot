@@ -14,15 +14,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Geändert
 
-- **Gefahrenhinweise im Paket-Konfigurationsdialog konkreter:** Bei Paketen mit
-  sicherheitsrelevanten Bestandteilen zeigt der Konfigurationsdialog die
+- **Gefahrenhinweise im Paket-Konfigurationsdialog konkreter und nur bei
+  Bedarf:** Der Konfigurationsdialog zeigt zunächst keinen Warnblock; erst wenn
+  das Backend eine Änderung mit `dangerous_ack` ablehnt, erscheinen die
   konkreten `dangerousItems` aus dem Manifest als Liste (z. B. bei Brave den
   stdio-Server bzw. die Umgebung) unter der Überschrift „Sicherheitsrelevante
-  Einstellungen“ statt nur eines allgemeinen Satzes; ohne Einzelpunkte bleibt
-  der allgemeine Hinweis. Die Bestätigungs-Checkbox erscheint erst, wenn das
-  Backend eine Änderung mit `dangerous_ack` ablehnt, und heißt knapp „Ich
-  bestätige diese Änderung ausdrücklich“; bis zum Haken bleibt Speichern
-  gesperrt. Die Konfig-Route liefert dafür den stabilen Fehlercode
+  Einstellungen“ (ohne Einzelpunkte der allgemeine Hinweis) zusammen mit der
+  Checkbox „Ich bestätige diese Änderung ausdrücklich“; bis zum Haken bleibt
+  Speichern gesperrt. Installations-/Update-Vorschauen zeigen die Liste
+  unverändert. Die Konfig-Route liefert den stabilen Fehlercode
   `dangerous_ack`.
 - **Gefahrensignatur: reiner Secret-Wechsel in `env`:** Steht ein
   Secret-Parameter exakt als `${param}` in einer `env`-Variable mit Namen auf

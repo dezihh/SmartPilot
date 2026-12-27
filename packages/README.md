@@ -212,7 +212,9 @@ Secret-Parameter exakt als `${param}` (ohne Präfix/Suffix) in einer
 (case-insensitive), löst ein reiner Wertwechsel keine Bestätigung aus. Alles
 andere — Nicht-Secrets in `env`, Secrets mit Präfix/Suffix, Secrets in
 `args`/`command`/`shell()` oder in anders benannten Variablen wie
-`NODE_OPTIONS` — bleibt bestätigungspflichtig.
+`NODE_OPTIONS` — bleibt bestätigungspflichtig. Ein Gefahrenhinweis mit
+Bestätigungs-Checkbox erscheint im Konfigurationsdialog erst, wenn das
+Speichern ohne Bestätigung abgelehnt wird.
 
 Was bewusst kein Parameter ist (z. B. die Region im `autobahn`-Paket), wird
 nach dem Install direkt im Editor angepasst — die Paket-README sagt, wo und

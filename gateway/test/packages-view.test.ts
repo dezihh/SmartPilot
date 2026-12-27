@@ -423,12 +423,17 @@ test('configSaveControl: Checkbox erst nach Ablehnung, Speichern bis zum Haken g
   assert.deepEqual(configSaveControl(true, 'true'), { showAck: true, saveDisabled: true }, 'nur echtes true zaehlt');
 });
 
-test('Konfigdialog: Checkbox anfangs verborgen, Lazy-Ack verdrahtet', () => {
+test('Konfigdialog: Hinweis, Liste und Checkbox anfangs verborgen, Lazy-Ack verdrahtet', () => {
   assert.equal(CONFIG_DANGER_ACK_LABEL, 'Ich bestätige diese Änderung ausdrücklich');
   const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
-  assert.match(src, /configDangerHtml\(cfg\)/);
-  assert.match(src, /<div id="pkg-config-ack-box" class="hidden">/);
-  assert.match(src, /<input id="pkg-config-ack" type="checkbox"> \$\{esc\(CONFIG_DANGER_ACK_LABEL\)\}/);
+  const boxStart = src.indexOf('<div id="pkg-config-ack-box" class="hidden">');
+  const boxEnd = src.indexOf('<div class="pkg-dialog-actions">', boxStart);
+  assert.ok(boxStart > 0 && boxEnd > boxStart, 'verborgener Ack-Block vorhanden');
+  const box = src.slice(boxStart, boxEnd);
+  assert.match(box, /\$\{configDangerHtml\(cfg\)\}/, 'Gefahrenliste im verborgenen Block');
+  assert.match(box, /Sicherheitsrelevante Änderung erkannt/);
+  assert.match(box, /<input id="pkg-config-ack" type="checkbox"> \$\{esc\(CONFIG_DANGER_ACK_LABEL\)\}/);
+  assert.equal(src.split('configDangerHtml(cfg)').length, 2, 'Gefahrenhinweis nur im verborgenen Block');
   assert.match(src, /configSaveControl\(ackRequired, ackBox \? ackBox\.checked === true : false\)/);
   assert.match(src, /if \(isDangerAckRejection\(e\)\)/);
 });

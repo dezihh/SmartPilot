@@ -567,9 +567,9 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
       <h4>${esc(configHeading)}</h4>
       ${configHelp ? `<p class="field-help">${esc(configHelp)}</p>` : ''}
       <p class="field-help">${esc(id)} · Quelle: ${esc(cfg.source ?? row?.source ?? tile.source ?? '')}${cfg.manifestSource === 'registry' ? ' · Manifest aus der Registry geladen (kein lokales)' : ''}</p>
-      ${configDangerHtml(cfg)}
       ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : `<p class="field-help">${isTemplate ? 'Diese Vorlage hat keine einstellbaren Werte.' : 'Dieses Paket hat keine konfigurierbaren Parameter.'}</p>`}
       <div id="pkg-config-ack-box" class="hidden">
+        ${configDangerHtml(cfg)}
         <div class="error-text pkg-danger">⚠️ Sicherheitsrelevante Änderung erkannt — Bestätigung erforderlich.</div>
         <label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> ${esc(CONFIG_DANGER_ACK_LABEL)}</label>
       </div>
