@@ -1,9 +1,9 @@
 {
   "id": "beispiel-home-assistant",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Beispiel: Home Assistant",
   "summary": "Beispiel-Rezept: generischer Hausstatus aus sun.sun und zone.home.",
-  "description": "Legt eine Beispiel-Funktion an: ein fertiger Bericht aus zwei Entities, die in jeder Home-Assistant-Installation existieren (Sonnenstand sun.sun, Anwesenheit zone.home). Zeigt das Muster 'Index-Entities lesen und deterministisch formulieren' und dient als Vorlage fuer eigene Rezepte.",
+  "description": "Beispiel-Rezept für eine Funktion: ein fertiger Bericht aus zwei Entities, die in jeder Home-Assistant-Installation existieren (Sonnenstand sun.sun, Anwesenheit zone.home). Zeigt das Muster 'Index-Entities lesen und deterministisch formulieren' und dient als Vorlage fuer eigene Rezepte.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -42,8 +42,8 @@
   "allowTools": [
     "fn_${cap}"
   ],
-  "setupDocs": "Keine Gegenseite - nutzt zwei Entities, die es in jeder Home-Assistant-Installation gibt: sun.sun (above_horizon/below_horizon) und zone.home (Anzahl Personen). Voraussetzung: das Paket 'home-assistant' ist installiert (Entity-Index). Legt Funktion fn_${cap} und einen passenden Vorgang an; im Funktionen-Editor anpassbar (z. B. weitere Entities ergaenzen).",
-  "changelog": "1.0.0: Erste Fassung (Beispiel-Funktion hausstatus + Vorgang aus sun.sun + zone.home).",
+  "setupDocs": "Keine Gegenseite - nutzt zwei Entities, die es in jeder Home-Assistant-Installation gibt: sun.sun (above_horizon/below_horizon) und zone.home (Anzahl Personen). Voraussetzung: das Paket 'home-assistant' ist installiert (Entity-Index). Beim Anlegen einer Faehigkeit entstehen die Funktion fn_${cap} und ein passender Vorgang; im Funktionen-Editor anpassbar (z. B. weitere Entities ergaenzen).",
+  "changelog": "1.0.1: Texte auf Rezept-Charakter umgestellt (Fragen beim Anlegen einer Faehigkeit statt Parameter beim Install). 1.0.0: Erste Fassung (Beispiel-Funktion hausstatus + Vorgang aus sun.sun + zone.home).",
   "rules": {
     "write": false,
     "confirm": true,

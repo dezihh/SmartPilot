@@ -19,7 +19,7 @@ Todo-Werkzeuge.
   wurden. Fehlen die Werkzeuge, bleibt der Vorgang ohne Ergebnis — eine
   Fehlermeldung gibt es dann nicht.
 
-## Was das Paket anlegt
+## Was beim Anlegen einer Fähigkeit entsteht
 
 | Artefakt | Inhalt |
 |---|---|
@@ -52,10 +52,14 @@ Details: <https://homeassistant-ai.github.io/ha-mcp/tools> (Kategorie „Todo Li
 ## Sicherheitshinweis
 
 Das Paket ist als **gefährlich** markiert: Der Vorgang ändert und entfernt
-Todo-Einträge (`ha_set_todo_item`, `ha_remove_todo_item`). Er ist als
-schreibend mit Bestätigung deklariert — das Gateway fragt vor dem Ausführen
-nach und startet erst nach einem „ja". Die Installation verlangt zusätzlich
-eine ausdrückliche Bestätigung.
+Todo-Einträge (`ha_set_todo_item`, `ha_remove_todo_item`). Als **Vorlage**
+(Rezept) wird es ohne Installationsbestätigung installiert und legt noch keine
+Funktionen an; beim **Anlegen einer Fähigkeit** verlangt das Gateway wegen der
+Gefahrenhinweise eine ausdrückliche Bestätigung (`dangerous_ack`). Der Vorgang
+„Aufgabenliste“ ist schreibend mit Bestätigung deklariert — bei Auslösung über
+den Vorgang fragt das Gateway vor dem Ausführen nach und startet erst nach
+einem „ja“. Bei freien Agent-Fragen über `agent_tools` (siehe oben) greift
+diese Bestätigung nicht; dort gilt die Rückfrage-Regel im System-Prompt.
 
 ## Beispiele
 
@@ -63,8 +67,10 @@ eine ausdrückliche Bestätigung.
 - „Setz Milch und Brot auf die Einkaufsliste.“ → zwei Einträge anlegen.
 - „Hak Milch ab.“ → `status=completed`.
 - „Streiche Brot von der Liste.“ → entfernen.
-- „Lösche alle erledigten Punkte.“ → `remove_completed=true` (nur nach
-  ausdrücklicher Bestätigung).
+- „Streiche alle erledigten Punkte.“ → erledigte Punkte mit
+  `ha_get_todo(status='completed')` auflisten und anschließend jeden Eintrag
+  einzeln mit `ha_remove_todo_item` entfernen (nur nach ausdrücklicher
+  Bestätigung).
 
 ## Grenzen
 

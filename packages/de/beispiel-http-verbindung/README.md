@@ -1,14 +1,16 @@
 # Beispiel: HTTP mit Verbindung
 
-Zeigt, wie ein Paket eine **benannte HTTP-Verbindung** mitbringt und darüber
-GET- und POST-Aufrufe macht. Die Verbindung `${cap}_api` zeigt auf eine
-öffentliche Demo-API; die Funktionen sind reine Beispiele.
+Beispiel-Rezept: Zeigt, wie eine Vorlage eine **benannte HTTP-Verbindung**
+mitbringt und darüber GET- und POST-Aufrufe macht. Die Verbindung `${cap}_api`
+zeigt auf eine öffentliche Demo-API; die Funktionen sind reine Beispiele und
+entstehen erst beim Anlegen einer Fähigkeit.
 
-## Was das Paket anlegt
+## Was beim Anlegen einer Fähigkeit entsteht
 
 - HTTP-Verbindung `${cap}_api` (Base-URL `https://jsonplaceholder.typicode.com`)
 - Funktion `${cap}_posts` — GET `/posts?_limit=3`
 - Funktion `${cap}_neuer_post` — POST `/posts` mit `title` und `body`
+  (die Demo-API nimmt den Beitrag an und speichert ihn nicht)
 
 ## Muster
 
@@ -28,9 +30,10 @@ Header und Secrets bleiben in der Verbindung. Für Pakete, die eine eigene
 API mit Key ansprechen, wird im Manifest `httpConnections` mit
 `headers` und ggf. `allowPrivate` deklariert.
 
-## Nach der Installation
+## Nach dem Anlegen der Fähigkeit
 
 1. `${cap}_posts` ausführen.
-2. `${cap}_neuer_post` mit Titel und Text ausführen.
+2. `${cap}_neuer_post` mit Titel und Text ausführen; die Demo-API bestätigt
+die Annahme, speichert den Beitrag aber nicht.
 3. Die Verbindung im Admin-Bereich unter „HTTP-Verbindungen“ ansehen
    (Header bleiben maskiert).

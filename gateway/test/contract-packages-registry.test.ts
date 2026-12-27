@@ -315,6 +315,39 @@ t('Secrets stehen nie literal im Manifest', () => {
   }
 });
 
+t('Vorlagen: jede Funktion steht in allowTools und allowTools enthaelt nur deklarierte Funktionen', () => {
+  for (const s of ALL.filter((x) => derivePackageKind(x.manifest) === 'template')) {
+    const allow = new Set(s.manifest.allowTools ?? []);
+    const fnTools = (s.manifest.functions ?? []).map((f) => `fn_${f.name}`);
+    for (const tool of fnTools) {
+      assert.ok(allow.has(tool), `${s.id}: ${tool} fehlt in allowTools`);
+    }
+    for (const tool of allow) {
+      if (tool.startsWith('fn_')) {
+        assert.ok(
+          fnTools.includes(tool),
+          `${s.id}: allowTools enthaelt unbekannte Funktion ${tool}`,
+        );
+      }
+    }
+  }
+});
+
+t('Vorlagen: Texte beschreiben den Rezept-Charakter statt Installation/Anlage', () => {
+  for (const s of ALL.filter((x) => derivePackageKind(x.manifest) === 'template')) {
+    const texts = [s.manifest.description ?? '', s.manifest.setupDocs ?? ''];
+    for (const text of texts) {
+      assert.doesNotMatch(text, /\bLegt\s+(?:eine|einen|zwei|die)\b/i, `${s.id}: Alt-Text "Legt ... an"`);
+      assert.doesNotMatch(text, /\bbeim Install\b/i, `${s.id}: Alt-Text "beim Install"`);
+      assert.doesNotMatch(text, /\bnach der Installation\b/i, `${s.id}: Alt-Text "nach der Installation"`);
+    }
+    const readme = readFileSync(join(ROOT, s.lang, s.id, 'README.md'), 'utf8');
+    assert.doesNotMatch(readme, /## Parameter beim Install/, `${s.id}: Alt-Überschrift "Parameter beim Install"`);
+    assert.doesNotMatch(readme, /## Nach der Installation/, `${s.id}: Alt-Überschrift "Nach der Installation"`);
+    assert.doesNotMatch(readme, /Das Paket legt /, `${s.id}: README "Das Paket legt ... an"`);
+  }
+});
+
 t('version und changelog sind konsistent', () => {
   for (const s of ALL) {
     const changelog = s.manifest.changelog ?? '';

@@ -12,6 +12,55 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Geändert
+
+- **Paket-Vorlagen (`packages/de/`):** Texte auf Rezept-Charakter umgestellt
+  (Vorlage/Rezept; Funktionen/Vorgänge entstehen erst beim Anlegen einer
+  Fähigkeit, Fragen/Parameter werden dort erhoben) und Manifest-Versionen
+  patchmäßig erhöht: `aufgabenliste`, `autobahn`, `beispiel-home-assistant`,
+  `beispiel-http`, `beispiel-http-verbindung`, `beispiel-llm`,
+  `open-meteo-wetter`, `portainer`, `strompreis`,
+  `victoriametrics-telegraf`.
+- **Paket `beispiel-http-verbindung` (1.0.2):** `allowTools` für beide
+  Funktionen (`fn_${cap}_posts`, `fn_${cap}_neuer_post`) und `setupDocs`
+  ergänzt; die POST-Ausgabe macht deutlich, dass die Demo-API den Beitrag nur
+  annimmt und nicht speichert.
+- **`doc/RECIPES.md`:** Paket-Tabelle um alle Vorlagen/Treiber ergänzt
+  (`strompreis`, `victoriametrics-telegraf`, `aufgabenliste`,
+  `beispiel-http-verbindung`, `portainer`, `shell-command`, Anzeigename
+  „Shell-Aufrufe“ für `system-info`); feste Funktionsnamen durch `${cap}`
+  bzw. „aus dem Fähigkeits-Titel abgeleitet“ ersetzt.
+
+### Behoben
+
+- **Paket `music-assistant` (1.1.9):** `ma_players` parst die MCP-Antwort
+  strukturiert (keine fragilen String-Splits mehr) und bleibt bei Leerzeichen,
+  abweichender Feldreihenfolge oder fehlenden Feldern stabil; listet alle
+  MA-nativen Player inkl. inaktiver und meldet bei leerer/fehlerhafter Antwort
+  „kein Player". `ma_url` hat einen Hilfetext; README/Beschreibung nennen die
+  tatsächlichen direkten MA-Tools (`library_search_*`, `playback_*`,
+  `players_*`, `volume_*`; kein `search_tools`/`get_tool_schema`/`call_tool`)
+  und die Rückfrage-/Lautstärke-Regeln.
+- **Paket `searxng` (1.0.4):** Parameter `searxng_url` hat einen Hilfetext
+  (vollständige Basis-URL mit Schema und ggf. Port, ohne `/search`).
+- **Paket `strompreis` (1.0.1):** Slot-Zeiten werden DST-fähig auf
+  `Europe/Berlin` umgerechnet (CET/CEST statt fest `+1 h`); leere oder
+  fehlgeschlagene Abrufe ergeben eine klare Meldung („gerade nicht abrufbar“)
+  statt einer Exception.
+- **Paket `victoriametrics-telegraf` (1.0.1):** Fehlende Metriken werden
+  einzeln als „nicht verfügbar“ gemeldet bzw. bei komplett leerem Ergebnis
+  „keine Werte verfügbar“ statt 0; der konkrete LAN-Default für `metrics_url`
+  entfernt (nur neutraler Platzhalter).
+- **Paket `autobahn` (1.0.2):** Fehlgeschlagene `http()`-Abrufe (`null`)
+  werden als „konnte nicht geprüft werden“ gemeldet statt als „alle
+  Heimautobahnen frei“ (auch Teilerfolge).
+- **Paket `beispiel-http` (1.0.2):** Fehlendes `pm2_5` erzeugt keine leere
+  Einheit mehr, sondern lässt das Feld weg.
+- **Paket `aufgabenliste` (1.0.5):** README nennt keinen nicht vorhandenen
+  Parameter `remove_completed` mehr und beschreibt den Sicherheitshinweis
+  korrekt (Vorlage ohne Installationsbestätigung, Bestätigung beim Anlegen der
+  Fähigkeit und im Vorgang, freie Agent-Fragen über `agent_tools` beachten).
+
 ## [0.11.0] – 2026-12-27
 
 ### Hinzugefügt

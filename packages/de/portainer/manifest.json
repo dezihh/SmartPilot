@@ -1,16 +1,16 @@
 {
   "id": "portainer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "Portainer",
   "summary": "Container, Stacks, Images und Systemstatus direkt aus Portainer lesen.",
-  "description": "Nutzt die Portainer-REST-API direkt (ohne MCP-Sidecar). Das Paket legt eine benannte HTTP-Verbindung mit URL und API-Key an; alle Funktionen lesen nur. Die Verbindung darf ausdruecklich ins private Netz, weil Portainer typischerweise im LAN laeuft.",
+  "description": "Rezept für den direkten Lesezugriff auf die Portainer-REST-API (ohne MCP-Sidecar): Beim Anlegen einer Fähigkeit entsteht eine benannte HTTP-Verbindung mit URL und API-Key; alle Funktionen lesen nur. Die Verbindung darf ausdruecklich ins private Netz, weil Portainer typischerweise im LAN laeuft.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
   "homepage": "https://github.com/dezihh/SmartPilot",
   "requires": "Erreichbare Portainer-Instanz (REST-API, Port 9000/9443) und ein API-Key mit Lesezugriff. Der Gateway-Container muss die Instanz erreichen.",
   "minGatewayVersion": "0.6.0",
-  "changelog": "1.0.1 — Containers/Images/Inspect nehmen optional eine Endpoint-ID (Standard aus der Konfiguration); portainer_endpoints nennt die ID; nicht erreichbare Umgebungen werden benannt; alle Portainer-Funktionen stehen in der Agent-Allowlist.\n1.0.0 — Erstveroeffentlichung: direkte Portainer-REST-Anbindung ueber eine benannte HTTP-Verbindung (ohne MCP-Sidecar).",
+  "changelog": "1.0.2: Texte auf Rezept-Charakter umgestellt (Fragen beim Anlegen einer Faehigkeit, Bearbeiten der Faehigkeit statt Neu-Installation). 1.0.1 — Containers/Images/Inspect nehmen optional eine Endpoint-ID (Standard aus der Konfiguration); portainer_endpoints nennt die ID; nicht erreichbare Umgebungen werden benannt; alle Portainer-Funktionen stehen in der Agent-Allowlist.\n1.0.0 — Erstveroeffentlichung: direkte Portainer-REST-Anbindung ueber eine benannte HTTP-Verbindung (ohne MCP-Sidecar).",
   "category": "function",
   "params": [
     {
