@@ -47,5 +47,6 @@
     "fn_wetter"
   ],
   "setupDocs": "Keine Gegenseite - Open-Meteo ist eine oeffentliche API (https://open-meteo.com). Die Koordinaten kommen aus den Install-Parametern; die Standard-Koordinaten stehen fuer das Referenz-Haus - bitte eigene Koordinaten eintragen.",
-  "changelog": "1.0.1: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.0: Erste Fassung (wetter-Funktion mit Koordinaten-Parametern)."
+  "changelog": "1.0.1: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.0: Erste Fassung (wetter-Funktion mit Koordinaten-Parametern).",
+  "guide": "Leitlinien für die spätere KI:\n- Wetterfragen mit der Funktion wetter beantworten; der Ort ist über die Koordinaten-Parameter vorgegeben (Standard: Zuhause).\n- Für andere Orte nachfragen oder klar sagen, dass nur der konfigurierte Standort abgedeckt ist.\n- Temperaturen, Regenrisiko und Wind in gesprochener Form nennen; Quelle [Open-Meteo] nennen.\n- Bei fehlenden Daten ehrlich sagen, dass das Wetter gerade nicht abrufbar ist; keine Werte erfinden."
 }

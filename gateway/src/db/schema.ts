@@ -166,6 +166,7 @@ db.exec(`
     registry_url TEXT,
     params TEXT,
     manifest_hash TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
     installed_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -595,6 +596,12 @@ function applyHttpConnections(db: Database.Database): void {
   `);
 }
 
+// Migration 12: Pakete aktivieren/deaktivieren. Bestands-DBs bekommen die
+// Spalte mit Default 1 (alle bestehenden Pakete bleiben aktiv).
+function applyPackageEnabled(db: Database.Database): void {
+  addColumnIfMissing(db, 'packages', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: 'base-schema', up: applySchema },
   { version: 2, name: 'data-repairs', up: applyRepairs },
@@ -607,6 +614,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 9, name: 'action-tool-params', up: applyActionToolParams },
   { version: 10, name: 'rebase-package-item-hashes-action-security', up: applyActionHashRebase },
   { version: 11, name: 'http-connections', up: applyHttpConnections },
+  { version: 12, name: 'package-enabled', up: applyPackageEnabled },
 ];
 
 // Aktuelle Zielversion (letzter Migrationsschritt). Tests und Aufrufer sollen

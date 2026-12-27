@@ -1,4 +1,5 @@
 import { getDb } from './schema.js';
+import { itemPackageActiveSql } from './packageFilter.js';
 import type { SideEffect } from '../types.js';
 
 export interface ParsedFunction {
@@ -58,7 +59,11 @@ function parseFunction(row: FunctionRow): ParsedFunction {
 
 export function listFunctions(enabledOnly: boolean): ParsedFunction[] {
   const rows = enabledOnly
-    ? (getDb().prepare('SELECT * FROM tpl_functions WHERE enabled = 1 ORDER BY name').all() as FunctionRow[])
+    ? (getDb()
+        .prepare(
+          `SELECT * FROM tpl_functions WHERE enabled = 1 AND ${itemPackageActiveSql('function', 'tpl_functions.name')} ORDER BY name`
+        )
+        .all() as FunctionRow[])
     : (getDb().prepare('SELECT * FROM tpl_functions ORDER BY name').all() as FunctionRow[]);
   return rows.map(parseFunction);
 }
@@ -69,7 +74,11 @@ export function getFunction(id: number): ParsedFunction | undefined {
 }
 
 export function getFunctionByName(name: string): ParsedFunction | undefined {
-  const row = getDb().prepare('SELECT * FROM tpl_functions WHERE name = ? AND enabled = 1').get(name) as FunctionRow | undefined;
+  const row = getDb()
+    .prepare(
+      `SELECT * FROM tpl_functions WHERE name = ? AND enabled = 1 AND ${itemPackageActiveSql('function', 'tpl_functions.name')}`
+    )
+    .get(name) as FunctionRow | undefined;
   return row ? parseFunction(row) : undefined;
 }
 

@@ -147,6 +147,12 @@ export interface PackageManifest {
   setupDocs?: string;
   changelog?: string;
   /**
+   * Rezept-Leitlinien fuer die spaetere KI (Entscheidungen, Fragen, Annahmen,
+   * Sicherheits-/Nutzungshinweise). Nur UI-Anzeige, max. 4000 Zeichen; fliesst
+   * nicht in Agent-Prompt oder Inventory ein.
+   */
+  guide?: string;
+  /**
    * Explizite Gefahrenhinweise (z. B. destruktive MCP-Tools ohne shell()).
    * Sie erzwingen wie shell()/stdio eine Bestaetigung bei der Installation.
    */
@@ -320,6 +326,7 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
   if (m.minGatewayVersion !== undefined && (typeof m.minGatewayVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(m.minGatewayVersion))) errors.push('minGatewayVersion muss semver (x.y.z) sein');
   if (m.category !== undefined && m.category !== 'driver' && m.category !== 'function' && m.category !== 'mixed') errors.push('category muss driver, function oder mixed sein');
   if (m.logo !== undefined && !isValidLogo(m.logo)) errors.push('logo muss eine data:image/(svg+xml|png);base64-URI mit max. 16384 Zeichen sein');
+  if (m.guide !== undefined && (typeof m.guide !== 'string' || m.guide.length > 4000)) errors.push('guide muss ein String mit max. 4000 Zeichen sein');
   if (m.servers !== undefined) {
     if (!Array.isArray(m.servers)) errors.push('servers muss ein Array sein');
     else {

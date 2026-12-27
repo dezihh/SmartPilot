@@ -13,6 +13,8 @@ import {
   existingParams,
   maskInstalledPackageParams,
   getInstalledPackage,
+  setPackageEnabled,
+  packageDependents,
   parseStoredManifest,
   deriveCategory,
   parseManifest,
@@ -46,7 +48,7 @@ function manifestView(m: PackageManifest) {
     id: m.id, version: m.version, name: m.name, summary: m.summary,
     description: m.description, requires: m.requires, setupDocs: m.setupDocs, params: m.params ?? [],
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
-    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo,
+    minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo, guide: m.guide,
   };
 }
 
@@ -278,6 +280,26 @@ packagesRoutes.post('/admin/api/packages/:id/uninstall', requireAdminAuth, (req,
   }
 });
 
+packagesRoutes.patch('/admin/api/packages/:id/enabled', requireAdminAuth, (req, res) => {
+  const id = String(req.params.id ?? '');
+  const enabled = ((req.body ?? {}) as { enabled?: unknown }).enabled;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled muss boolean sein' });
+  if (!setPackageEnabled(id, enabled)) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
+  // Gesperrte Items sofort aus MCP-Cache und Index entfernen (stoppt auch
+  // stdio-Clients deaktivierter Server).
+  invalidateMcpCache();
+  invalidateIndex();
+  res.json({ id, enabled });
+});
+
+// Abhaengigkeiten vor dem Deaktivieren: was wird gesperrt, was bleibt geteilt
+// aktiv, welche eigenen Vorgaenge referenzieren Funktionen/Tools des Pakets.
+packagesRoutes.get('/admin/api/packages/:id/dependents', requireAdminAuth, (req, res) => {
+  const id = String(req.params.id ?? '');
+  if (!getInstalledPackage(id)) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
+  res.json({ id, ...packageDependents(id) });
+});
+
 // Installierte Pakete inkl. Items.
 packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => {
   // Manifest nicht in die Liste aufnehmen (Groesse); Name/Kategorie daraus
@@ -287,6 +309,7 @@ packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => 
     const parsed = manifest ? parseStoredManifest(manifest) : null;
     return {
       ...p,
+      enabled: p.enabled !== 0,
       params: maskInstalledPackageParams(row),
       name: parsed?.name ?? p.id,
       category: parsed?.category ?? (parsed ? deriveCategory(parsed) : undefined),
@@ -367,9 +390,11 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       id,
       version: pkg.version,
       source: pkg.source,
+      enabled: pkg.enabled !== 0,
       manifestSource,
       params: manifest.params ?? [],
       values: safeValues,
+      guide: manifest.guide,
       dangerous: danger.dangerous,
       dangerousItems: danger.items,
     });
@@ -545,9 +570,10 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
     }
     for (const p of (backup.packages as Record<string, unknown>[] | undefined) ?? []) {
       if (!p.id) continue;
+      const pkgEnabled = p.enabled === false || p.enabled === 0 || p.enabled === '0' ? 0 : 1;
       db.prepare(
-        'INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, installed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(p.id as string, (p.version as string) ?? '', (p.source as string) ?? 'registry', (p.registry_url as string | null) ?? null, (p.params as string | null) ?? null, (p.manifest as string | null) ?? null, (p.manifest_hash as string | null) ?? null, (p.installed_at as string) ?? new Date().toISOString());
+        'INSERT INTO packages (id, version, source, registry_url, params, manifest, manifest_hash, enabled, installed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(p.id as string, (p.version as string) ?? '', (p.source as string) ?? 'registry', (p.registry_url as string | null) ?? null, (p.params as string | null) ?? null, (p.manifest as string | null) ?? null, (p.manifest_hash as string | null) ?? null, pkgEnabled, (p.installed_at as string) ?? new Date().toISOString());
     }
     for (const i of (backup.package_items as Record<string, unknown>[] | undefined) ?? []) {
       if (!i.package_id || !i.kind || !i.name) continue;

@@ -5,5 +5,6 @@ export function setBootstrapRefreshHandler(fn: () => Promise<void> | void): void
 export function getPackageForTest(id: string): { id: string } | null;
 export function diffValue(from: unknown, to: unknown): string;
 export function paramForm(manifest: { params?: unknown[] }, current?: Record<string, string>): string;
+export function guideHtml(guide: unknown): string;
 export function cmpVersion(a: unknown, b: unknown): number;
 export function loadMaintenance(force?: boolean): Promise<void>;

@@ -18,6 +18,7 @@ export interface PackageTile {
   installed: boolean;
   installedAt: string | null;
   items: { kind: string; name: string; hash?: string }[];
+  enabled: boolean;
   state: PackageState;
   stateLabel: string;
   updateAvailable: boolean;
@@ -81,6 +82,11 @@ export function derivePackageTiles(input?: {
   gatewayVersion?: string;
 }): PackagesView;
 export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean }): PackageTile[];
+export function dependentLines(info?: {
+  stops?: { kind?: string; name?: string }[];
+  shared?: { kind?: string; name?: string; packages?: string[] }[];
+  dependents?: { action?: string; via?: string; target?: string }[];
+} | null): { stops: string[]; shared: string[]; dependents: string[] };
 export function dangerAckRequired(danger?: { dangerous?: unknown; dangerousItems?: unknown } | null): boolean;
 export function dangerAckSatisfied(required: unknown, checked: unknown): boolean;
 export function newDangerItems(installedItems: unknown, nextItems: unknown): string[];

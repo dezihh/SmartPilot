@@ -44,5 +44,6 @@
     "fn_vm_host_status"
   ],
   "setupDocs": "Parameter metrics_url (ohne /api/v1/query) und host eintragen; die Standardwerte sind Beispiele und müssen angepasst werden. Prüfen mit \"Wie geht es dem Server?\" oder \"Wie voll ist die Platte?\". Die PromQL-Abfragen sind URL-kodiert; das ist Absicht, damit der statische http()-Pfad für private LAN-URLs greift. Für Prometheus/node_exporter die Metriknamen im Template anpassen.",
-  "changelog": "1.0.0: Erste Fassung (Funktion vm_host_status, VictoriaMetrics/Telegraf, Quellen-Label [VictoriaMetrics], Parameter metrics_url und host)."
+  "changelog": "1.0.0: Erste Fassung (Funktion vm_host_status, VictoriaMetrics/Telegraf, Quellen-Label [VictoriaMetrics], Parameter metrics_url und host).",
+  "guide": "Leitlinien für die spätere KI:\n- Host-Statusfragen (CPU, RAM, Disk, Uptime) mit vm_host_status beantworten; Quelle [VictoriaMetrics] nennen.\n- Standardannahme: der konfigurierte Hostname; bei einem anderen Hostnamen kurz nachfragen.\n- Auslastungen in Prozent und Uptime in Tagen nennen; keine Schwellenwerte oder Alarme erfinden.\n- Nicht mit Home Assistant, MQTT oder anderen Quellen verwechseln; bei fehlenden Metriken ehrlich melden, dass keine Werte vorliegen."
 }

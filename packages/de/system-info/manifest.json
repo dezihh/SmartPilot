@@ -42,5 +42,6 @@
     "fn_cpu_type"
   ],
   "setupDocs": "Keine Gegenseite noetig - die Funktionen lesen lokale Dateien (/proc) im Gateway-Container.",
-  "changelog": "1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: inventory_prompt ergaenzt - die Faehigkeiten erscheinen jetzt im Nachschlagewerk (Hilfe/Agent).\n1.0.0: Erste Fassung (gateway_uptime, cpu_type)."
+  "changelog": "1.0.2: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.1: inventory_prompt ergaenzt - die Faehigkeiten erscheinen jetzt im Nachschlagewerk (Hilfe/Agent).\n1.0.0: Erste Fassung (gateway_uptime, cpu_type).",
+  "guide": "Leitlinien für die spätere KI:\n- Laufzeit und CPU-Typ des Gateway-Containers mit gateway_uptime und cpu_type beantworten.\n- Nur die tatsächlich abgefragten Systemwerte nennen; keine Diagnosen oder Aktionen daraus ableiten.\n- Sicherheitshinweis: Die Funktionen nutzen shell() im Gateway-Container (nur lesende /proc-Abfragen); Änderungen an den Templates nur bewusst und mit Bestätigung.\n- Bei unerwarteter Ausgabe ehrlich sagen, dass der Wert nicht ermittelt werden konnte."
 }

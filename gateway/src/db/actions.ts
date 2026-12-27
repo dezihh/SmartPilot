@@ -1,4 +1,5 @@
 import { getDb } from './schema.js';
+import { itemPackageActiveSql } from './packageFilter.js';
 import type { ActionMode, ActionRow, ParsedAction, SideEffect } from '../types.js';
 
 export function parseAction(row: ActionRow): ParsedAction {
@@ -55,7 +56,7 @@ export function parseAction(row: ActionRow): ParsedAction {
 
 export function listActions(enabledOnly: boolean): ParsedAction[] {
   const rows = enabledOnly
-    ? (getDb().prepare('SELECT * FROM actions WHERE enabled = 1 ORDER BY id').all() as ActionRow[])
+    ? (getDb().prepare(`SELECT * FROM actions WHERE enabled = 1 AND ${itemPackageActiveSql('action', 'actions.name')} ORDER BY id`).all() as ActionRow[])
     : (getDb().prepare('SELECT * FROM actions ORDER BY id').all() as ActionRow[]);
   return rows.map(parseAction);
 }

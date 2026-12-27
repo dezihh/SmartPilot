@@ -1,4 +1,5 @@
 import { getDb } from './schema.js';
+import { itemPackageActiveSql } from './packageFilter.js';
 import type { McpServerRow, SideEffect } from '../types.js';
 
 export interface McpServerInput {
@@ -25,7 +26,11 @@ export function maskMcpServerSecrets(row: McpServerRow): McpServerRow {
 
 export function listMcpServers(enabledOnly: boolean, reveal = false): McpServerRow[] {
   const rows = enabledOnly
-    ? (getDb().prepare('SELECT * FROM mcp_servers WHERE enabled = 1 ORDER BY name').all() as McpServerRow[])
+    ? (getDb()
+        .prepare(
+          `SELECT * FROM mcp_servers WHERE enabled = 1 AND ${itemPackageActiveSql('server', 'mcp_servers.name')} ORDER BY name`
+        )
+        .all() as McpServerRow[])
     : (getDb().prepare('SELECT * FROM mcp_servers ORDER BY name').all() as McpServerRow[]);
   return reveal ? rows : rows.map(maskMcpServerSecrets);
 }

@@ -1,5 +1,5 @@
 import nunjucks from 'nunjucks';
-import { getSetting, getSettings } from '../db.js';
+import { getSetting, getSettings, isItemPackageActive } from '../db.js';
 import { getMcpContext } from '../mcp/registry.js';
 import { logError } from './logger.js';
 import { TEST_HOOKS_ENABLED } from './testEnv.js';
@@ -200,9 +200,11 @@ export function indexInvalidationsForTests(): number {
 // Alle konfigurierten Index-Keys ('' = Standard + benannte). Benutzt vom
 // Template-Preheat, wenn der Index-Key zur Renderzeit erst aus args faellt.
 export function listIndexKeys(): string[] {
-  const keys = [''];
+  const keys: string[] = [];
+  // Standard-Index und benannte Quellen: deaktivierte Paket-Items ausblenden.
+  if (isItemPackageActive('index', 'entity_index')) keys.push('');
   for (const k of Object.keys(getSettings())) {
-    if (k.startsWith('entity_index_') && k.length > 'entity_index_'.length) {
+    if (k.startsWith('entity_index_') && k.length > 'entity_index_'.length && isItemPackageActive('index', k)) {
       keys.push(k.slice('entity_index_'.length));
     }
   }
@@ -246,6 +248,7 @@ export function staleFallbackLimitMs(ttlMs: number): number {
 
 export async function getIndexSnapshot(indexKey = '', force = false): Promise<IndexEntry[]> {
   const settingName = settingNameFor(indexKey);
+  if (!isItemPackageActive('index', settingName)) return [];
   const cfg = loadConfig(indexKey);
   if (!cfg.tool) return []; // kein Index konfiguriert -> Basis-Werkzeuge melden das
   const cached = cache.get(settingName);

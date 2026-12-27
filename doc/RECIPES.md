@@ -47,7 +47,8 @@ Vorgehen:
 4. Erst danach einen **Vorgang** oder Trigger darauf setzen.
 
 Die Kachel einer Installation öffnet den Detail-Dialog: Übersicht,
-Parameter-Konfiguration, **Testen** (nur bei Paketen mit MCP-Server),
+Leitlinien/Hinweise (falls im Manifest hinterlegt), Parameter-Konfiguration,
+**Testen** (nur bei Paketen mit MCP-Server), **Deaktivieren/Aktivieren**,
 **Update prüfen/aktualisieren** mit Klartext-Vorschau (neu, geändert, entfernt,
 wiederhergestellt, lokal behalten, von anderen Paketen genutzt), Konflikt-
 Entscheidung keep/take (Standard: keep), Neustart-Hinweis und ausdrückliche
@@ -56,6 +57,16 @@ lokal abweichende Elemente. **„Neu installieren"** steht bei gleicher Version
 im Detail-Dialog und arbeitet als Upsert: lokal geänderte Zeilen werden
 erkannt und pro Element zur Entscheidung angezeigt. Steht der Update-Status
 wegen nicht erreichbarer Registry auf „unbekannt", wird nie „aktuell" gemeldet.
+
+**Deaktivieren ist weich, Entfernen ist hart:** Ein deaktiviertes Paket bleibt
+konfiguriert und lässt sich mit einem Klick wieder aktivieren; seine Tools,
+Funktionen, Vorgänge und Indizes stehen dem Agenten so lange nicht zur
+Verfügung (geteilte Items anderer aktiver Pakete bleiben aktiv, ein
+deaktivierter Trigger fällt gegebenenfalls an den Agenten durch). Vor dem
+Deaktivieren warnt die UI mit den betroffenen Elementen und verlangt eine
+Bestätigung. „Entfernen" löscht die Konfiguration dagegen endgültig — den
+Rückweg bildet die Sicherung. Ältere Gateways ohne Deaktivierungs-Feld stellen
+deaktivierte Pakete beim Restore wieder als aktiv her.
 
 ## Eigene Funktionen erweitern
 

@@ -1,4 +1,5 @@
 import { getDb } from './schema.js';
+import { itemPackageActiveSql } from './packageFilter.js';
 import type { HttpConnectionRow } from '../types.js';
 
 export interface HttpConnectionInput {
@@ -19,7 +20,7 @@ export function maskHttpConnectionSecrets(row: HttpConnectionRow): HttpConnectio
 
 export function listHttpConnections(enabledOnly: boolean, reveal = false): HttpConnectionRow[] {
   const rows = enabledOnly
-    ? (getDb().prepare('SELECT * FROM http_connections WHERE enabled = 1 ORDER BY name').all() as HttpConnectionRow[])
+    ? (getDb().prepare(`SELECT * FROM http_connections WHERE enabled = 1 AND ${itemPackageActiveSql('httpConnection', 'http_connections.name')} ORDER BY name`).all() as HttpConnectionRow[])
     : (getDb().prepare('SELECT * FROM http_connections ORDER BY name').all() as HttpConnectionRow[]);
   return reveal ? rows : rows.map(maskHttpConnectionSecrets);
 }
@@ -30,7 +31,7 @@ export function getHttpConnection(id: number): HttpConnectionRow | undefined {
 
 /** Laufzeitpfad: Header im Klartext, nur fuer den Request selbst. */
 export function getHttpConnectionByName(name: string): HttpConnectionRow | undefined {
-  return getDb().prepare('SELECT * FROM http_connections WHERE name = ?').get(name) as HttpConnectionRow | undefined;
+  return getDb().prepare(`SELECT * FROM http_connections WHERE name = ? AND ${itemPackageActiveSql('httpConnection', 'http_connections.name')}`).get(name) as HttpConnectionRow | undefined;
 }
 
 export function createHttpConnection(data: HttpConnectionInput): HttpConnectionRow {

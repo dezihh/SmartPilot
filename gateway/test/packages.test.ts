@@ -1231,6 +1231,61 @@ test('packageDiff: Platzhalter substituiert, Secrets maskiert, removed/restored'
   }
 });
 
+test('Manifest-Validierung: guide ist optionaler String mit max. 4000 Zeichen', () => {
+  const base = { id: 'guide-v', version: '1.0.0', name: 'Guide', summary: 's', description: 'd' };
+  assert.equal(validateManifest(base).ok, true, 'ohne guide weiterhin gueltig');
+  assert.equal(validateManifest({ ...base, guide: 'Zeile 1\nZeile 2' }).ok, true);
+  assert.equal(validateManifest({ ...base, guide: '' }).ok, true);
+  assert.equal(validateManifest({ ...base, guide: 'x'.repeat(4000) }).ok, true);
+  assert.equal(validateManifest({ ...base, guide: 'x'.repeat(4001) }).ok, false, 'zu lang');
+  assert.equal(validateManifest({ ...base, guide: 123 }).ok, false, 'falscher Typ');
+  assert.equal(validateManifest({ ...base, guide: ['x'] }).ok, false, 'Array ist kein String');
+  assert.equal(validateManifest({ ...base, guide: null }).ok, false, 'null ist kein String');
+});
+
+test('Manifest-View und Konfigurations-API reichen guide durch (nur UI, kein Prompt)', async () => {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(packagesRoutes);
+  const server = app.listen(0);
+  const port = (server.address() as AddressInfo).port;
+  const auth = { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' };
+  const base = {
+    id: 'guide-api',
+    version: '1.0.0',
+    name: 'Guide API',
+    summary: 'S',
+    description: 'D',
+    guide: 'Leitlinie mit <markup> & ${host}',
+  };
+  try {
+    const preview = await fetch(`http://127.0.0.1:${port}/admin/api/packages/preview`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ manifest: base }),
+    });
+    assert.equal(preview.status, 200);
+    const previewBody = (await preview.json()) as { manifest?: { guide?: string } };
+    assert.equal(previewBody.manifest?.guide, base.guide, 'Vorschau reicht guide roh durch (UI escaped)');
+    const install = await fetch(`http://127.0.0.1:${port}/admin/api/packages/guide-api/install`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ manifest: base }),
+    });
+    assert.equal(install.status, 200);
+    const cfg = await fetch(`http://127.0.0.1:${port}/admin/api/packages/guide-api/config`, { headers: auth });
+    assert.equal(cfg.status, 200);
+    const cfgBody = (await cfg.json()) as { guide?: string };
+    assert.equal(cfgBody.guide, base.guide, 'Konfigurationsansicht liefert guide fuer den Dialog');
+    // `${host}` im guide bleibt unberuehrt und erzeugt keinen Pflichtparameter.
+    const row = getDb().prepare("SELECT manifest FROM packages WHERE id = 'guide-api'").get() as { manifest: string };
+    assert.match(row.manifest, /\$\{host\}/, 'guide wird nicht substituiert');
+  } finally {
+    try { db_cleanup('guide-api'); } catch { /* nicht installiert */ }
+    server.close();
+  }
+});
+
 test('Install expectedVersion: passend ok, Abweichung 409, fehlt kompatibel', async () => {
   const app = express();
   app.use(express.json({ limit: '1mb' }));

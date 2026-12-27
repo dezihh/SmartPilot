@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, 'document', {
   configurable: true,
   value: { getElementById: () => stubElement, body: { dataset: {} } },
 });
-const { cmpVersion, diffValue, paramForm } = await import('../web/js/packages.js');
+const { cmpVersion, diffValue, paramForm, guideHtml } = await import('../web/js/packages.js');
 
 test('esc maskiert alle HTML-Sonderzeichen', () => {
   assert.equal(esc(`<a href="x">&'`), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
@@ -111,4 +111,15 @@ test('paramForm setzt den Pflicht-Stern nicht bei schon gesetztem Passwort', () 
   );
   assert.match(html, /<label for="param-secret">Geheim<\/label>/);
   assert.match(html, /\(gesetzt – leer lassen zum Behalten\)/);
+});
+
+test('guideHtml: leerer guide ergibt nichts, Text wird einklappbar und maskiert gerendert', () => {
+  assert.equal(guideHtml(undefined), '');
+  assert.equal(guideHtml(''), '');
+  assert.equal(guideHtml('   '), '');
+  assert.equal(guideHtml(42), '');
+  const html = guideHtml('Zeile 1\n<b>Hinweis</b> & ${x}');
+  assert.match(html, /^<details class="pkg-guide"><summary>Leitlinien \/ Hinweise<\/summary><pre class="pkg-docs">/);
+  assert.match(html, /Zeile 1\n&lt;b&gt;Hinweis&lt;\/b&gt; &amp; \$\{x\}/);
+  assert.equal(html.includes('<b>'), false, 'kein rohes HTML aus dem Manifest');
 });

@@ -62,7 +62,10 @@ export {
   maskInstalledPackageParams,
   healthToolForServer,
   parseStoredManifest,
+  setPackageEnabled,
+  packageDependents,
 } from './db/packages.js';
+export { isItemPackageActive } from './db/packageFilter.js';
 export {
   parseManifest,
   validateManifest,
