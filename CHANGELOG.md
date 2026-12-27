@@ -12,6 +12,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Geändert
+
+- **KI-Akzeptanztest-Karte kompakter:** Der Status (Symbol und Text) steht in
+  derselben Zeile wie die Kartenüberschrift **KI-Akzeptanztest**; der Hinweis
+  zu den Komfortfunktionen steht nur noch in der `?`-Hilfe statt auf der
+  Kartenfläche. Die Testaufgaben erscheinen hinter einem standardmäßig
+  zugeklappten Aufklapp-Dreieck („Aufgaben anzeigen (5)“) und nur, wenn
+  Ergebnisse vorliegen.
+
 ## [0.10.0] – 2026-12-27
 
 ### Hinzugefügt

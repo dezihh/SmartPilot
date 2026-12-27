@@ -22,5 +22,6 @@ export interface LlmCheckResultLike {
 }
 
 export function llmTaskRows(result: LlmCheckResultLike | null | undefined): LlmTaskRow[];
+export function llmTaskSummary(count: unknown): string;
 export function formatLlmDate(testedAt: unknown): string;
 export function llmCheckMeta(status: { result?: LlmCheckResultLike | null } | null | undefined): string;

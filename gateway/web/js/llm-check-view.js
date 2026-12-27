@@ -72,6 +72,10 @@ export function llmTaskRows(result) {
   }));
 }
 
+export function llmTaskSummary(count) {
+  return Number.isInteger(count) && count > 0 ? `Aufgaben anzeigen (${count})` : '';
+}
+
 export function formatLlmDate(testedAt) {
   const raw = String(testedAt ?? '').trim();
   if (!raw) return '';
