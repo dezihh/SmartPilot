@@ -118,7 +118,7 @@ ist ihr Ergebnis.
 | `index.find(...)` | passende Einträge lokal suchen |
 | `index.state(...)` | Zustand eines Eintrags lesen |
 | `index.get(...)` | Eintrag samt Zusatzdaten lesen |
-| `mcp.call(tool, args, { fallback }?)` | ein MCP-Werkzeug aufrufen (optional mit Ersatz-Tool) |
+| `mcp.call(tool, args, { fallback?, when? }?)` | ein MCP-Werkzeug aufrufen (optional mit Ersatz-Tool und Bedingung) |
 | `http(...)` | eine HTTP-Quelle lesen |
 | `shell(...)` | kurzen Befehl im Gateway-Container ausführen |
 | `fn(...)` | eine andere Funktion einbetten |
@@ -129,8 +129,10 @@ Eine Funktion kann von einem Vorgang ausgeführt werden. Außerdem sieht der
 Agent aktive Funktionen als Werkzeuge namens `fn_<name>`. Ein Parameter-Schema
 beschreibt dann deren Argumente. Im Funktions-Editor rendert **Test** das
 Template mit den Test-Argumenten (JSON, vorbelegt aus dem Schema) und zeigt
-Ergebnis sowie Trace-Schritte; fehlgeschlagene MCP-Werkzeuge erscheinen als
-Warnung.
+Ergebnis sowie Trace-Schritte; ungültiges JSON in den Test-Argumenten meldet
+einen Fehler, ohne einen Request zu senden. Die Trace-Schritte zeigen je
+MCP-Schritt Werkzeug und Fehler; ist ein MCP-Werkzeug fehlgeschlagen,
+erscheint ein Warnbanner.
 
 ## Antwort und Display
 

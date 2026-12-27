@@ -1,7 +1,8 @@
 # Websuche Brave
 
 Legt den Registry-Eintrag für die **Brave-Search**-stdio-Brücke (offizielles
-`@brave/brave-search-mcp-server`-Paket, läuft via `npx` im Gateway-Container)
+`@brave/brave-search-mcp-server`-Paket, provisioniert als stdio-Bin
+`node_modules/.bin/brave-search-mcp-server` im Gateway-Container)
 und die Funktion **`recherche`** an (Websuche + optionaler Feed-Lese in einem
 Call, mit langer Auswertungs-Regel).
 
@@ -29,10 +30,12 @@ reicht für den Anfang).
 | `brave_api_key` | Brave-Search-API-Key | — (erforderlich) |
 
 > Die übrigen Registry-Felder setzt das Paket automatisch: Transport `stdio`,
-> Befehl `npx`, Argumente `-y @brave/brave-search-mcp-server` und
-> `BRAVE_API_KEY` unter den Umgebungsvariablen. Ändern bei Bedarf im
-> MCP-Server-Editor (Tool-Registry) — Befehl, Argumente und
-> Umgebungsvariablen erscheinen beim Transport `stdio`.
+> Befehl `node_modules/.bin/brave-search-mcp-server`, `npmSpec`
+> `@brave/brave-search-mcp-server@2.1.4` (der Provisioner installiert das
+> Paket einmalig, kein Laufzeit-`npx`) und `BRAVE_API_KEY` unter den
+> Umgebungsvariablen. Ändern bei Bedarf im MCP-Server-Editor
+> (Tool-Registry) — Befehl und Umgebungsvariablen erscheinen beim Transport
+> `stdio`.
 
 ## Nach der Installation
 

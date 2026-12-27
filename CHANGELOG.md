@@ -23,6 +23,11 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Geändert
 
+- **Treiber-/Doku-Abgleich:** Brave-Search-README auf den provisionierten
+  stdio-Bin samt `npmSpec` korrigiert; Ack-Hinweise zur env-Secret-Ausnahme in
+  `doc/CONFIGURATION.md`, `doc/REFERENCE.md` und `doc/ARCHITECTURE.md`
+  präzisiert; `mcp.call`-Signatur und Funktionstest in `doc/CONCEPTS.md`
+  ergänzt. Keine Code-Änderung.
 - **Paketdialog: „Abweichungen anzeigen“ statt „Felddetails“:** Der
   aufklappbare Bereich der Update-Vorschau kennzeichnet die Liste der
   abweichenden Elemente jetzt als Abweichungen; Zählung und Inhalt bleiben

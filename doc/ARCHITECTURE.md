@@ -317,6 +317,11 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
   (inkl. persistiertem Manifest). Ein `configOnly`-Speichern verlangt erneut
   ein Ack, sobald sich der Inhalt eines gefährlichen Feldes ändert
   (`dangerSignature`), nicht erst bei geänderter Anzahl der Gefahrenpunkte.
+  Ausnahme in der Signatur: Steht ein Secret-Parameter exakt als `${param}`
+  in einer `env`-Variable, deren Name auf `KEY`, `TOKEN`, `PASSWORD` oder
+  `SECRET` endet, zählt der Platzhalter statt des Rohwerts — ein reiner
+  Wertwechsel ändert die Signatur nicht
+  ([`packages/README.md`](../packages/README.md)).
 
 ## Externe Dienste und Konfiguration
 
