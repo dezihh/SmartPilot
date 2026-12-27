@@ -48,6 +48,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Trace-Schritt, bei `template.mcp`/`template.mcp.error` zusätzlich Werkzeug
   und Fehler (escaped), und warnt per Banner, wenn ein Werkzeug nicht
   erreichbar/fehlgeschlagen ist.
+- **`recherche` (Paket `brave-search` 1.1.3):** Die Auswertungs-Regel hängt
+  die Funktion nur noch an, wenn Treffer oder Feed-Inhalt vorliegen; bleibt
+  die Suche leer oder fehlen die Suchwerkzeuge, folgt ein kurzer Hinweis statt
+  der LLM-Anweisung. Die Inventory-Zeile ergänzt „keine Treffer ehrlich
+  nennen“.
+
 ## [0.10.1] – 2026-12-27
 
 ### Geändert

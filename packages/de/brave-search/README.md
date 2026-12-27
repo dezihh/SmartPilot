@@ -6,6 +6,12 @@ und die Funktion **`recherche`** an (Websuche + optionaler Feed-Lese in einem
 Call, mit langer Auswertungs-Regel).
 
 > **Antwortweg:** Agent (LLM) — der Agent ruft `fn_recherche` selbst.
+>
+> Die Auswertungs-Regel hängt `recherche` nur an, wenn Treffer oder
+> Feed-Inhalt vorliegen. Bleibt die Suche leer oder sind die Suchwerkzeuge
+> nicht verfügbar, liefert die Funktion einen kurzen Hinweis
+> („recherche: keine Treffer oder Suchwerkzeuge nicht verfügbar.“) statt der
+> LLM-Anweisung.
 
 ## Was es braucht (Gegenseite)
 
