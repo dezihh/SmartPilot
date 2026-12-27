@@ -2,6 +2,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
+import type { PackageManifest, PackageParam } from '../src/core/packages.js';
 import { initDb, closeDb, getDb } from '../src/db/schema.js';
 import {
   installPackage,
@@ -21,6 +22,7 @@ import {
   parseManifest,
   validateManifest,
   substituteParams,
+  substituteManifest,
   meetsMinVersion,
   manifestDangerous,
   dangerSignature,
@@ -745,6 +747,214 @@ test('configOnly: Bestaetigung nur bei geaendertem gefaehrlichem Inhalt', () => 
     installPackage(manifest, { values: { cmd: 'echo neu', note: 'b' }, configOnly: true, dangerousAck: true })
   );
   db_cleanup('ack-test');
+});
+
+const ENV_ACK_PARAMS: PackageParam[] = [
+  { key: 'api_key', label: 'API-Key', secret: true },
+  { key: 'note', label: 'Notiz' },
+];
+
+function envAckManifest(
+  id: string,
+  serverExtra: { env?: Record<string, string>; args?: string[]; command?: string },
+  functions: PackageManifest['functions'] = [],
+  params: PackageParam[] = ENV_ACK_PARAMS
+): PackageManifest {
+  return {
+    id,
+    version: '1.0.0',
+    name: id,
+    summary: 's',
+    description: 'd',
+    params,
+    servers: [
+      {
+        name: `${id} Srv`,
+        transport: 'stdio',
+        command: serverExtra.command ?? 'node',
+        ...(serverExtra.args ? { args: serverExtra.args } : {}),
+        ...(serverExtra.env ? { env: serverExtra.env } : {}),
+      },
+    ],
+    functions,
+    indexes: [],
+    allowTools: [],
+  };
+}
+
+function cleanupEnvAck(id: string, fnName?: string): void {
+  try {
+    uninstallPackage(id);
+  } catch {
+    /* nicht installiert */
+  }
+  getDb().prepare('DELETE FROM mcp_servers WHERE name = ?').run(`${id} Srv`);
+  if (fnName) getDb().prepare('DELETE FROM tpl_functions WHERE name = ?').run(fnName);
+  getDb().prepare('DELETE FROM packages WHERE id = ?').run(id);
+  getDb().prepare('DELETE FROM package_items WHERE package_id = ?').run(id);
+}
+
+function storedEnv(id: string): Record<string, string> {
+  const row = getDb().prepare('SELECT env FROM mcp_servers WHERE name = ?').get(`${id} Srv`) as { env: string };
+  return JSON.parse(row.env) as Record<string, string>;
+}
+
+test('configOnly: Secret exakt in env…_KEY braucht kein Ack; neuer Wert landet in DB', () => {
+  for (const [id, envName] of [['env-ack-secret', 'BRAVE_API_KEY'], ['env-ack-lower', 'my_token']] as const) {
+    const manifest = envAckManifest(id, { env: { [envName]: '${api_key}' } });
+    try {
+      installPackage(manifest, { source: 'import', values: { api_key: 'alt' }, dangerousAck: true });
+      assert.doesNotThrow(
+        () => installPackage(manifest, { source: 'import', values: { api_key: 'neu' }, configOnly: true }),
+        id
+      );
+      assert.equal(storedEnv(id)[envName], 'neu');
+    } finally {
+      cleanupEnvAck(id);
+    }
+  }
+});
+
+test('configOnly: ungefaehrliche Aenderung ohne Gefahrenfolge braucht kein Ack', () => {
+  const id = 'env-ack-harmless';
+  const manifest = envAckManifest(id, { env: { BRAVE_API_KEY: '${api_key}' } });
+  try {
+    installPackage(manifest, { source: 'import', values: { api_key: 'alt', note: 'a' }, dangerousAck: true });
+    assert.doesNotThrow(() =>
+      installPackage(manifest, { source: 'import', values: { api_key: 'alt', note: 'b' }, configOnly: true })
+    );
+    assert.equal(storedEnv(id).BRAVE_API_KEY, 'alt');
+  } finally {
+    cleanupEnvAck(id);
+  }
+});
+
+test('configOnly: env-Secret-Ausnahme nur bei exakt + Secret + env-Schluesselwort', () => {
+  const reject = (id: string, manifest: PackageManifest, initial: Record<string, string>, changed: Record<string, string>, fnName?: string): void => {
+    try {
+      installPackage(manifest, { source: 'import', values: initial, dangerousAck: true });
+      const beforeEnv = storedEnv(id);
+      assert.throws(
+        () => installPackage(manifest, { source: 'import', values: { ...initial, ...changed }, configOnly: true }),
+        /dangerous_ack/,
+        id
+      );
+      assert.deepEqual(storedEnv(id), beforeEnv, `${id}: DB bleibt unveraendert`);
+      if (fnName) {
+        const row = getDb().prepare('SELECT template FROM tpl_functions WHERE name = ?').get(fnName) as { template: string };
+        assert.match(row.template, /alt/, `${id}: Template unveraendert`);
+      }
+    } finally {
+      cleanupEnvAck(id, fnName);
+    }
+  };
+
+  // Nicht-Secret in env: auch bei passendem env-Namen (API_KEY) kein Freibrief.
+  reject(
+    'env-ack-nonsecret',
+    envAckManifest('env-ack-nonsecret', { env: { BRAVE_API_KEY: '${note}' } }),
+    { note: 'alt' },
+    { note: 'neu' }
+  );
+  // Secret mit Praefix bzw. Suffix: nicht exakt ${param}.
+  for (const [id, raw] of [
+    ['env-ack-prefix', 'Bearer ${api_key}'],
+    ['env-ack-suffix', '${api_key}-suffix'],
+  ] as const) {
+    reject(
+      id,
+      envAckManifest(id, { env: { BRAVE_API_KEY: raw, BRAVE_TOKEN: raw } }),
+      { api_key: 'alt' },
+      { api_key: 'neu' }
+    );
+  }
+  // Secret exakt, aber unter einem env-Namen ohne Schluesselwort.
+  reject(
+    'env-ack-nodeopts',
+    envAckManifest('env-ack-nodeopts', { env: { NODE_OPTIONS: '${api_key}', BRAVE_API_KEY: '${api_key}' } }),
+    { api_key: 'alt' },
+    { api_key: 'neu' }
+  );
+  reject(
+    'env-ack-no-keyword',
+    envAckManifest('env-ack-no-keyword', { env: { BRAVE_HOME: '${api_key}', BRAVE_API_KEY: '${api_key}' } }),
+    { api_key: 'alt' },
+    { api_key: 'neu' }
+  );
+  // Secret in args, command oder shell()-Template bleibt ack-pflichtig.
+  reject(
+    'env-ack-args',
+    envAckManifest('env-ack-args', { args: ['--key', '${api_key}'], env: { BRAVE_API_KEY: '${api_key}' } }),
+    { api_key: 'alt' },
+    { api_key: 'neu' }
+  );
+  reject(
+    'env-ack-command',
+    envAckManifest('env-ack-command', { command: 'node --key=${api_key}', env: { BRAVE_API_KEY: '${api_key}' } }),
+    { api_key: 'alt' },
+    { api_key: 'neu' }
+  );
+  const fnName = 'env_ack_shell_fn';
+  reject(
+    'env-ack-shell',
+    envAckManifest(
+      'env-ack-shell',
+      { env: { BRAVE_API_KEY: '${api_key}' } },
+      [{ name: fnName, template: "{{ shell('echo ${api_key}') }}" }]
+    ),
+    { api_key: 'alt' },
+    { api_key: 'neu' },
+    fnName
+  );
+});
+
+test('dangerSignature: env-Platzhalter nur bei qualifizierendem Secret-env', () => {
+  const raw = envAckManifest('sig-env', { env: { BRAVE_API_KEY: '${api_key}', my_token: '${api_key}' } });
+  const resolved = (key: string): PackageManifest => substituteManifest(raw, { api_key: key });
+  assert.equal(dangerSignature(resolved('eins'), raw), dangerSignature(resolved('zwei'), raw));
+  const rawNonSecret = envAckManifest('sig-env', { env: { BRAVE_API_KEY: '${note}' } });
+  const resolvedNote = (note: string): PackageManifest => substituteManifest(rawNonSecret, { note });
+  assert.notEqual(dangerSignature(resolvedNote('eins'), rawNonSecret), dangerSignature(resolvedNote('zwei'), rawNonSecret));
+  const rawNode = envAckManifest('sig-env', { env: { NODE_OPTIONS: '${api_key}', BRAVE_API_KEY: '${api_key}' } });
+  assert.notEqual(
+    dangerSignature(substituteManifest(rawNode, { api_key: 'eins' }), rawNode),
+    dangerSignature(substituteManifest(rawNode, { api_key: 'zwei' }), rawNode)
+  );
+});
+
+test('Konfig-Route: fehlendes Ack liefert code dangerous_ack', async () => {
+  const id = 'env-ack-route';
+  const manifest = envAckManifest(id, { env: { NODE_OPTIONS: '${api_key}', BRAVE_API_KEY: '${api_key}' } });
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(packagesRoutes);
+  const server = app.listen(0);
+  const port = (server.address() as AddressInfo).port;
+  const auth = { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' };
+  const base = `http://127.0.0.1:${port}/admin/api/packages`;
+  try {
+    installPackage(manifest, { source: 'import', values: { api_key: 'alt' }, dangerousAck: true });
+    const rejected = await fetch(`${base}/${id}/config`, {
+      method: 'PATCH',
+      headers: auth,
+      body: JSON.stringify({ params: { api_key: 'neu' } }),
+    });
+    assert.equal(rejected.status, 400);
+    const body = (await rejected.json()) as { error?: string; code?: string };
+    assert.equal(body.code, 'dangerous_ack');
+    assert.match(body.error ?? '', /dangerous_ack/);
+    assert.equal(storedEnv(id).BRAVE_API_KEY, 'alt', 'abgelehnt ohne DB-Aenderung');
+    const accepted = await fetch(`${base}/${id}/config`, {
+      method: 'PATCH',
+      headers: auth,
+      body: JSON.stringify({ params: { api_key: 'neu' }, dangerousAck: true }),
+    });
+    assert.equal(accepted.status, 200, await accepted.text());
+    assert.equal(storedEnv(id).BRAVE_API_KEY, 'neu');
+  } finally {
+    cleanupEnvAck(id);
+    server.close();
+  }
 });
 
 test('headers: Manifest-Header werden substituiert, gespeichert und gehasht', () => {

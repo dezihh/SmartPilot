@@ -20,6 +20,23 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   (`#tab=…&ref=…`, Standard-Index mit leerem `ref=`); fehlende oder gelöschte
   Einträge öffnen kein leeres „Neu“-Formular, sondern zeigen einen Hinweis und
   entfernen die Ref aus der URL.
+- **Gefahrenhinweise im Paket-Konfigurationsdialog konkreter und nur bei
+  Bedarf:** Der Konfigurationsdialog zeigt zunächst keinen Warnblock; erst wenn
+  das Backend eine Änderung mit `dangerous_ack` ablehnt, erscheinen die
+  konkreten `dangerousItems` aus dem Manifest als Liste (z. B. bei Brave den
+  stdio-Server bzw. die Umgebung) unter der Überschrift „Sicherheitsrelevante
+  Einstellungen“ (ohne Einzelpunkte der allgemeine Hinweis) zusammen mit der
+  Checkbox „Ich bestätige diese Änderung ausdrücklich“; bis zum Haken bleibt
+  Speichern gesperrt. Installations-/Update-Vorschauen zeigen die Liste
+  unverändert. Die Konfig-Route liefert den stabilen Fehlercode
+  `dangerous_ack`.
+- **Gefahrensignatur: reiner Secret-Wechsel in `env`:** Steht ein
+  Secret-Parameter exakt als `${param}` in einer `env`-Variable mit Namen auf
+  `KEY`, `TOKEN`, `PASSWORD` oder `SECRET` (case-insensitive), löst ein reiner
+  Wertwechsel (z. B. Brave- oder MQTT-Schlüssel) keine neue Bestätigung aus.
+  Nicht-Secrets in `env`, Secrets mit Präfix/Suffix, Secrets in
+  `args`/`command`/`shell()`-Templates sowie anders benannte Variablen (z. B.
+  `NODE_OPTIONS`) bleiben ack-pflichtig.
 
 ## [0.10.1] – 2026-12-27
 
