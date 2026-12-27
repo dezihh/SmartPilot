@@ -332,12 +332,12 @@ t('Sicherheitswirkung der ausgelieferten Pakete ist bekannt', () => {
   const dangerous = ALL.filter((s) => manifestDangerous(s.manifest).dangerous)
     .map((s) => s.id)
     .sort();
-  assert.deepEqual(dangerous, ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'system-info']);
+  assert.deepEqual(dangerous, ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command', 'system-info']);
 
   const shells = ALL.filter((s) => /(?<![\w.])shell\s*\(/.test(JSON.stringify(s.manifest)))
     .map((s) => s.id)
     .sort();
-  assert.deepEqual(shells, ['system-info'], 'shell() darf nur system-info nutzen');
+  assert.deepEqual(shells, ['shell-command', 'system-info'], 'shell() darf nur system-info und shell-command nutzen');
 
   for (const s of ALL) {
     for (const tool of s.manifest.allowTools ?? []) {

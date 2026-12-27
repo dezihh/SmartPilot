@@ -19,6 +19,23 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   `default`/`secret`, einzeilig, max. 2000 Zeichen). Der Wert wird base64-kodiert
   ins Template geschrieben und erst bei der Ausführung dekodiert, damit
   Quotes, Backslashes und Template-Syntax den Befehl nicht ausbrechen.
+- **Vorlage `shell-command` („Eigener Shell-Befehl“):** Legt pro Fähigkeit
+  genau einen frei wählbaren Shell-Befehl als `${cap}_run` an
+  (`sideEffect: write`, Regeln `shell`/`write`, Modi `deterministic`+`hybrid`).
+  Beschreibung und Befehl sind fähigkeitsbezogene Parameter (`scope:
+  "capability"`): die Vorlage wird ohne sie installiert und vererbt sie nicht;
+  `minGatewayVersion` ist 0.11.0.
+- **Gefahren-Ack beim Anlegen/Ändern von Fähigkeiten:** `POST
+  /admin/api/capabilities` lehnt gefährliche Manifeste (z. B. `shell()`) ohne
+  `dangerousAck: true` mit HTTP 400 und `code: dangerous_ack` ab, ohne etwas
+  anzulegen; die Antwort nennt den vollständigen Befehl und die Gründe.
+  `PATCH /admin/api/capabilities/:id` verlangt ein neues Ack nur bei
+  geändertem Gefahreninhalt (z. B. Befehl) und liefert alt → neu; Titel-,
+  Beschreibungs- oder Regeländerungen ohne Befehlswechsel bleiben ohne neues
+  Command-Ack. Die Fähigkeiten-UI zeigt Befehl und Warnbox mit Checkbox,
+  hält den Dialog bei `dangerous_ack` offen und zeigt bei Änderungen alt → neu.
+  Parameter mit `scope: "capability"` oder `type: "command"` werden beim
+  Vorlagen-Install/-Konfig nicht abgefragt oder gespeichert.
 
 ### Geändert
 

@@ -1,0 +1,59 @@
+# Eigener Shell-Befehl — ⚠️ gefährliche Aktion
+
+Legt **eine** Fähigkeit mit **einem** frei wählbaren Shell-Befehl an:
+`${cap}_run` führt den beim Anlegen hinterlegten Befehl im Gateway-Container
+aus.
+
+> **Antwortweg:** deterministisch — die Funktion liefert die Ausgabe des
+> Befehls direkt (bis 4000 Zeichen, Timeout 5 s).
+
+## Was es braucht (Gegenseite)
+
+Nichts — der Befehl läuft im **Gateway-Container**. Es gibt **keine Sandbox**:
+Der Befehl kann Dateien lesen und verändern sowie den Containerzustand
+beeinflussen. Die Umgebung ist reduziert (`PATH`, `HOME`, `LANG`/`LC_ALL`,
+`TMPDIR`); Dateien im Container bleiben trotzdem lesbar. **Keine Secrets,
+Tokens oder Passwörter in den Befehl schreiben** — er ist vollständig sichtbar
+und wird in der Fähigkeit gespeichert.
+
+## Parameter beim Anlegen einer Fähigkeit
+
+- **Beschreibung** (Pflicht): wofür Befehl bzw. Ausgabe gut sind; geht in
+  Funktionsbeschreibung und Nachschlagewerk ein.
+- **Shell-Befehl** (Pflicht): einzeilig, max. 2000 Zeichen. Er wird **nicht**
+  an der Vorlage gespeichert, sondern erst beim Anlegen einer Fähigkeit
+  erhoben und mit ausdrücklicher Bestätigung gesichert.
+
+Die Vorlage selbst wird **ohne** Befehl installiert (Installationsbestätigung
+wegen `shell()` bleibt). Ein Befehl gehört immer zu genau einer Fähigkeit;
+für einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
+
+## ⚠️ Gefährliche Aktion und Bestätigung
+
+- Beim **Anlegen** zeigt der Dialog den vollständigen Befehl und verlangt
+  einen Bestätigungshaken. Ohne Bestätigung lehnt der Server die Anlage ab
+  (`dangerous_ack`) und legt nichts an.
+- Beim **Ändern** ist der Befehl sichtbar bearbeitbar; eine Befehlsänderung
+  zeigt **alt → neu** und verlangt erneut eine Bestätigung. Nur Titel,
+  Beschreibung oder Regeln zu ändern braucht keine neue Befehlsbestätigung.
+
+## Nach der Installation
+
+1. Auf der Seite **Fähigkeiten** → **Neue Fähigkeit** die Vorlage
+   „Eigener Shell-Befehl“ wählen.
+2. Titel, Beschreibung und Befehl eintragen, z. B. `df -h` für freien
+   Speicher oder `ls -la /app` für das Arbeitsverzeichnis. Die Warnung mit
+   dem vollständigen Befehl bestätigen.
+3. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ — die Antwort
+   kommt aus `df -h`.
+
+Standard-Systeminfo (Uptime, CPU-Typ) bleibt die eigene Vorlage
+**System-Info (Shell)**. `systemctl` oder andere Host-Werkzeuge sind im
+Container meist nicht verfügbar; Befehle vorher im Container testen.
+
+## Änderungen
+
+Den Befehl änderst du über die **Fähigkeits-Konfiguration** (mit Warnung und
+Bestätigung alt → neu). Ein neuer Titel erzeugt keinen neuen Befehl; der
+technische Name bleibt stabil. Für einen anderen Zweck lieber eine neue
+Fähigkeit anlegen.

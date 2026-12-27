@@ -79,14 +79,19 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
    technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, Artefakte
    und Namensprüfung — ohne zu schreiben.
 2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
-   params, rules?, confirmSimilar? }` legt die Paket-Zeile (`kind=capability`,
+   params, rules?, confirmSimilar?, dangerousAck? }` legt die Paket-Zeile (`kind=capability`,
    `id=cap_<slug>`, `template_id`, `title`, `rules`) sowie die Artefakte über
    den bestehenden Install-Mechanismus an; Eigentümer ist die Fähigkeit.
+   Enthält das aufgelöste Manifest Gefahren (z. B. `shell()`), lehnt der
+   Server ohne `dangerousAck: true` mit HTTP 400 und `code: "dangerous_ack"`
+   ab (Antwort mit vollständigem Befehl/`commands` und `dangerousItems`).
 3. **Bearbeiten** (`PATCH /admin/api/capabilities/:id`) ändert Parameter,
    Titel (Slug/ID bleiben unverändert) und Regeln. Es wird immer der beim
    Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates werden nie
    automatisch übernommen; lokal geänderte Items bleiben erhalten und stehen
-   als `kept` im Bericht.
+   als `kept` im Bericht. Ein neues `dangerousAck` verlangt die Route nur,
+   wenn sich der Gefahreninhalt ändert (z. B. der Befehl); die Ablehnung nennt
+   `changes` (alt → neu).
 4. **Löschen** (`DELETE /admin/api/capabilities/:id`) nutzt die bestehende
    Uninstall-Mechanik (lokal geänderte Items bleiben und werden gemeldet).
 5. **Deaktivieren** läuft über `PATCH /admin/api/packages/:id/enabled`
@@ -199,7 +204,8 @@ Jeder Parameter kann die Darstellung steuern:
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `help` | Hilfetext unter dem Feld (optional) |
-| `type` | `text`, `password` oder `number` (optional; `password` und `secret: true` gelten als Secret) |
+| `type` | `text`, `password`, `number` oder `command` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl nur für `shell('${param}')` in Funktions-Templates, kein `default`/`secret`) |
+| `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"`) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
 
 Nach dem Install lassen sich die Werte über **Konfigurieren** in der
@@ -391,7 +397,7 @@ Verstoesse im Klartext:
 Entscheidungen und Rückfragen es gibt, welche Standardannahmen gelten und
 welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
 (`portainer`, `open-meteo-wetter`, `autobahn`, `strompreis`,
-`victoriametrics-telegraf`, `aufgabenliste`, `system-info`) füllen das Feld;
+`victoriametrics-telegraf`, `aufgabenliste`, `shell-command`, `system-info`) füllen das Feld;
 Beispiele und Treiber können es leer lassen.
 
 Die Admin-UI zeigt `guide` im Detail-Dialog (installiert und verfügbar) als

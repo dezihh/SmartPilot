@@ -1,0 +1,60 @@
+{
+  "id": "shell-command",
+  "version": "1.0.0",
+  "name": "Eigener Shell-Befehl",
+  "summary": "Ein frei wählbarer Shell-Befehl im Gateway-Container als Funktion - mit Warnung und Bestätigung.",
+  "description": "Legt genau eine Shell-Funktion an, die den beim Anlegen angegebenen Befehl im Gateway-Container ausführt (Timeout 5 s, Ausgabe max. 4000 Zeichen). GEFÄHRLICHE AKTION: Der Befehl läuft ohne Sandbox im Container und kann Dateien oder den Container verändern; Anlegen und Ändern des Befehls verlangen eine ausdrückliche Bestätigung.",
+  "author": "dezihh",
+  "license": "MIT",
+  "language": "de",
+  "homepage": "https://github.com/dezihh/SmartPilot",
+  "requires": "Nichts (führt den Befehl im Gateway-Container aus).",
+  "minGatewayVersion": "0.11.0",
+  "params": [
+    {
+      "key": "description",
+      "label": "Beschreibung (wofür ist der Befehl gut?)",
+      "type": "text",
+      "required": true,
+      "scope": "capability",
+      "help": "Wird als Funktionsbeschreibung und im Nachschlagewerk verwendet, damit der Assistent weiß, wann der Befehl passt."
+    },
+    {
+      "key": "command",
+      "label": "Shell-Befehl",
+      "type": "command",
+      "required": true,
+      "scope": "capability",
+      "help": "Wird im Gateway-Container ausgeführt (keine Sandbox, Timeout 5 s, Ausgabe max. 4000 Zeichen). Der Befehl ist vollständig sichtbar und nur für Admins gedacht; keine Secrets, Tokens oder Passwörter in den Befehl schreiben."
+    }
+  ],
+  "rules": {
+    "write": true,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": false,
+    "internet": false,
+    "shell": true,
+    "modes": ["deterministic", "hybrid"]
+  },
+  "functions": [
+    {
+      "name": "${cap}_run",
+      "description": "${description}",
+      "template": "{{ shell('${command}') }}",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "inventory_prompt": "${description}: fn_${cap}_run (führt einen festen Shell-Befehl im Gateway-Container aus).",
+      "budget": 1,
+      "sideEffect": "write"
+    }
+  ],
+  "allowTools": ["fn_${cap}_run"],
+  "setupDocs": "Keine Gegenseite nötig. Der Befehl läuft im Gateway-Container; angelegt wird er als Fähigkeit aus dieser Vorlage (ein Befehl pro Fähigkeit).",
+  "changelog": "1.0.0: Erste Fassung - ein frei wählbarer Shell-Befehl pro Fähigkeit (${cap}_run), Bestätigung beim Anlegen und Ändern des Befehls.",
+  "guide": "Leitlinien für die spätere KI:\n- Die Funktion führt genau den beim Anlegen festgelegten Befehl im Gateway-Container aus; sie ist eine freie Shell und keine feste Systemabfrage (dafür bleibt die Vorlage System-Info zuständig).\n- Beschreibung und Ergebnis nur für den tatsächlich gefragten Zweck nennen; keine Befehle erfinden, ändern oder kombinieren, die nicht in der Fähigkeit hinterlegt sind.\n- Bei Fehlern oder leerer Ausgabe ehrlich sagen, dass der Befehl nicht ermittelt werden konnte; keine Ursachen raten.\n- Sicherheitshinweis: Befehle laufen ohne Sandbox im Container, mit reduzierter Umgebung (nur PATH, HOME, LANG/LC_ALL, TMPDIR), Timeout 5 s und maximal 4000 Zeichen Ausgabe. Trotzdem sind Dateien im Container lesbar; keine Secrets in den Befehl schreiben und Ausgaben nicht ungeprüft weitergeben.\n- Der Befehl wird nur über die Fähigkeits-Konfiguration (mit Bestätigung alt → neu) oder durch eine neue Fähigkeit mit eigenem Titel/Slug geändert; mehrere Befehle brauchen mehrere Fähigkeiten.",
+  "category": "function"
+}
