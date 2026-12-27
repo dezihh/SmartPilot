@@ -84,6 +84,14 @@
     "shell": false,
     "modes": [
       "llm"
+    ],
+    "followUp": "yes",
+    "followUpKeywords": [
+      "aufgaben",
+      "liste",
+      "einkaufsliste",
+      "erledigt",
+      "offen"
     ]
   }
 }
