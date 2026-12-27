@@ -1,9 +1,9 @@
 {
   "id": "beispiel-http",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "Beispiel: HTTP-Abruf",
   "summary": "Beispiel-Rezepte: öffentliche IP (deterministisch) und Luftqualität (hybrid) über öffentliche APIs.",
-  "description": "Legt zwei Beispiel-Funktionen an: oeffentliche IP-Adresse (ueber ifconfig.me) und Luftqualitaet (europaeischer AQI und PM2,5 ueber die Open-Meteo-Luftqualitaets-API). Zeigt die Muster 'http()-Abruf deterministisch formulieren' und 'Rohwert holen, LLM ordnet ein (hybrid)' und dient als Vorlage fuer eigene Rezepte.",
+  "description": "Beispiel-Rezept mit zwei Funktionen: oeffentliche IP-Adresse (ueber ifconfig.me) und Luftqualitaet (europaeischer AQI und PM2,5 ueber die Open-Meteo-Luftqualitaets-API). Zeigt die Muster 'http()-Abruf deterministisch formulieren' und 'Rohwert holen, LLM ordnet ein (hybrid)' und dient als Vorlage fuer eigene Rezepte.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
@@ -27,7 +27,7 @@
     {
       "name": "${cap}_luftqualitaet",
       "description": "Luftqualität: europäischer AQI und PM2,5 (Open-Meteo Air Quality). Koordinaten im Template anpassen.",
-      "template": "{%- set d = http('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=53.5511&longitude=9.9937&current=european_aqi,pm2_5') -%}\n{%- if d and d.current and d.current.european_aqi is defined -%}Luftqualitaet (europaeischer AQI): {{ d.current.european_aqi }}; PM2,5: {{ d.current.pm2_5 }} µg/m³.{%- else -%}Die Luftqualitaet konnte ich gerade nicht ermitteln.{%- endif -%}",
+      "template": "{%- set d = http('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=53.5511&longitude=9.9937&current=european_aqi,pm2_5') -%}\n{%- if d and d.current and (d.current.european_aqi is defined and d.current.european_aqi is not none or d.current.pm2_5 is defined and d.current.pm2_5 is not none) -%}Luftqualitaet{% if d.current.european_aqi is defined and d.current.european_aqi is not none %} (europaeischer AQI): {{ d.current.european_aqi }}{% endif %}{% if d.current.pm2_5 is defined and d.current.pm2_5 is not none %}{% if d.current.european_aqi is defined and d.current.european_aqi is not none %}; {% endif %}PM2,5: {{ d.current.pm2_5 }} µg/m³{% endif %}.{%- else -%}Die Luftqualitaet konnte ich gerade nicht ermitteln.{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -68,8 +68,8 @@
     "fn_${cap}_meine_ip",
     "fn_${cap}_luftqualitaet"
   ],
-  "setupDocs": "Keine Gegenseite - beide Dienste sind oeffentlich und ohne Key. Der Gateway-Container braucht Internetzugang. Legt die Funktionen fn_${cap}_meine_ip und fn_${cap}_luftqualitaet sowie die passenden Vorgaenge (oeffentliche IP deterministisch, Luftqualitaet hybrid mit LLM-Einordnung) an; Koordinaten fuer die Luftqualitaet im Funktionen-Editor anpassen.",
-  "changelog": "1.0.1: Anzeigename praezisiert (Abruf mit dynamischen URLs), damit die Abgrenzung zur benannten Verbindung klar ist.\n1.0.0: Erste Fassung (Beispiel-Funktionen meine_ip [deterministisch] und luftqualitaet [hybrid]).",
+  "setupDocs": "Keine Gegenseite - beide Dienste sind oeffentlich und ohne Key. Der Gateway-Container braucht Internetzugang. Beim Anlegen einer Faehigkeit entstehen die Funktionen fn_${cap}_meine_ip und fn_${cap}_luftqualitaet sowie die passenden Vorgaenge (oeffentliche IP deterministisch, Luftqualitaet hybrid mit LLM-Einordnung); Koordinaten fuer die Luftqualitaet im Funktionen-Editor anpassen.",
+  "changelog": "1.0.2: Luftqualitaets-Ausgabe laesst fehlendes PM2,5 weg statt einer leeren Einheit; Texte auf Rezept-Charakter umgestellt. 1.0.1: Anzeigename praezisiert (Abruf mit dynamischen URLs), damit die Abgrenzung zur benannten Verbindung klar ist.\n1.0.0: Erste Fassung (Beispiel-Funktionen meine_ip [deterministisch] und luftqualitaet [hybrid]).",
   "rules": {
     "write": false,
     "confirm": true,
