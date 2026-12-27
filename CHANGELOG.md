@@ -133,7 +133,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   aus). Beide Schalter wirken ohne Neuladen.
 - **Expertenmenü und Experten-Sicht (Oberfläche):** Die Seitenleiste gliedert
   sich in zwei sichtbare Gruppen: **Anwenderbereich** (Monitor / Test,
-  Fähigkeiten, Wartung und Pakete) und **Expertenmenü** (alle bisherigen
+  Fähigkeiten, Paketmanagement) und **Expertenmenü** (alle bisherigen
   technischen Tabs, standardmäßig eingeklappt, bei aktivem Experten-Tab
   automatisch aufgeklappt; keine Funktion entfernt, Tab-IDs unverändert). Schmale Fenster nutzen ein
   fluides Seitenleisten-Grid. Der kleine Knopf **„Experten“** an Kacheln
