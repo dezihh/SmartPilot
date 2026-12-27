@@ -23,6 +23,9 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Geändert
 
+- **MQTT-Paket (1.0.2):** Beispiel-Topic und -Präfix neutralisiert (`haus/`
+  bzw. `haus/smartpilot/` statt eines personenbezogenen Namens); Verhalten
+  unverändert.
 - **Experten-Sicht springt zum konkreten Eintrag:** „Im Expertenmenü
   bearbeiten“ scrollt den passenden Editor in den Blick, fokussiert das erste
   Feld und hebt ihn kurz hervor. Der Sprung ist als Deep-Link teilbar
