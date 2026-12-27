@@ -7,6 +7,7 @@ export interface SidebarGroup {
 
 export const SIDEBAR_GROUPS: SidebarGroup[];
 export function sidebarGroupOf(tab: unknown): string | null;
+export function expertGroupOpenState(tab: unknown, currentOpen?: boolean): boolean;
 
 export const EXPERT_KIND_LABELS: Record<string, string>;
 export function expertKindLabel(kind: unknown): string;

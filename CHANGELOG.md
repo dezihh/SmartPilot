@@ -83,10 +83,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Anwender-Sicht sowie `manifest` (Manifest-JSON read-only, Secrets maskiert)
   und `templateVersion` (bei Fähigkeiten die Version der installierten
   Vorlage, bei Vorlagen die eigene Version) für die Experten-Sicht.
+- **Monitor / Test (Oberfläche):** Der Tab steht jetzt ganz oben im
+  Anwenderbereich. Antworten werden standardmäßig bereinigt angezeigt
+  (SSML-/XML-Tags und Steuerzeichen entfernt, `display.text` bevorzugt);
+  die Checkbox **„Rohdaten (raw)“** zeigt den Originaltext mit Tags, die
+  Checkbox **„Trace anzeigen“** blendet den Trace-Container ein (Standard
+  aus). Beide Schalter wirken ohne Neuladen.
 - **Expertenmenü und Experten-Sicht (Oberfläche):** Die Seitenleiste gliedert
-  sich in zwei sichtbare Gruppen: **Anwenderbereich** (Fähigkeiten, Wartung
-  und Pakete) und **Expertenmenü** (alle bisherigen technischen Tabs, keine
-  Funktion entfernt, Tab-IDs unverändert). Schmale Fenster nutzen ein
+  sich in zwei sichtbare Gruppen: **Anwenderbereich** (Monitor / Test,
+  Fähigkeiten, Wartung und Pakete) und **Expertenmenü** (alle bisherigen
+  technischen Tabs, standardmäßig eingeklappt, bei aktivem Experten-Tab
+  automatisch aufgeklappt; keine Funktion entfernt, Tab-IDs unverändert). Schmale Fenster nutzen ein
   fluides Seitenleisten-Grid. Der kleine Knopf **„Experten“** an Kacheln
   (nicht in den Kachel-Button verschachtelt) und **„Experten-Sicht“** in den
   Detail-Dialogen von Vorlagen, Treibern und Fähigkeiten öffnen eine

@@ -13,18 +13,20 @@
       <nav id="nav">
         <div class="nav-group nav-group-user">
           <div class="nav-group-title">Anwenderbereich</div>
+          <a data-tab="monitor">Monitor / Test</a>
           <a data-tab="capabilities">Fähigkeiten</a>
           <a data-tab="maintenance">Wartung und Pakete</a>
         </div>
         <div class="nav-group nav-group-expert">
-          <div class="nav-group-title">Expertenmenü</div>
-          <a data-tab="settings" class="active">Grundeinstellungen</a>
-          <a data-tab="monitor">Monitor / Test</a>
-          <a data-tab="actions">Vorgänge</a>
-          <a data-tab="functions">Funktionen</a>
-          <a data-tab="indexes">Index-Quellen</a>
-          <a data-tab="mcp">Tool-Registry</a>
-          <a data-tab="logs">Logs</a>
+          <details id="nav-expert-group" class="nav-expert-details">
+            <summary class="nav-group-title">Expertenmenü</summary>
+            <a data-tab="settings" class="active">Grundeinstellungen</a>
+            <a data-tab="actions">Vorgänge</a>
+            <a data-tab="functions">Funktionen</a>
+            <a data-tab="indexes">Index-Quellen</a>
+            <a data-tab="mcp">Tool-Registry</a>
+            <a data-tab="logs">Logs</a>
+          </details>
         </div>
       </nav>
       <div class="sidebar-version" id="app-version"></div>
@@ -71,9 +73,13 @@
             <input id="test-text" type="text" placeholder="z. B. Wie ist der Hausstatus?">
             <button id="test-send" class="btn primary">Senden</button>
           </div>
+          <div class="monitor-options">
+            <label class="check" title="Antwort unverändert mit SSML-/XML-Tags anzeigen"><input id="test-raw" type="checkbox"> Rohdaten (raw)</label>
+            <label class="check" title="Technische Schritte der letzten Anfrage einblenden"><input id="test-trace-toggle" type="checkbox"> Trace anzeigen</label>
+          </div>
           <div id="test-result"></div>
         </div>
-        <div class="card">
+        <div class="card hidden" id="test-trace-card">
           <h2>Trace</h2>
           <ul id="test-trace" class="trace"></ul>
         </div>

@@ -2,12 +2,13 @@ import { $, api, esc, token, brandTitle } from './lib.js';
 import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
 import { loadCapabilities } from './capabilities.js';
 import { loadLogs } from './logs.js';
-import { initMonitor, testInMonitor, testPackage, sendTest } from './monitor.js';
+import { initMonitor, testInMonitor, testPackage, sendTest, refreshMonitorView } from './monitor.js';
 
 import { state } from './state.js';
 import { renderIndexes, openIndexEditor, saveIndexUi, deleteIndexUi, previewIndex } from './indexes.js';
 import { renderServers, toggleMcpTransportFields, openServerEditor, saveServer, healthServer, deleteServer, setServerContext } from './servers.js';
 import { setExpertContext } from './expert.js';
+import { expertGroupOpenState } from './expert-view.js';
 
 
 function applyBrand() {
@@ -35,6 +36,8 @@ async function loadBootstrap() {
 }
 
 function showTab(name) {
+  const expertGroup = $('nav-expert-group');
+  if (expertGroup && expertGroupOpenState(name, expertGroup.open)) expertGroup.open = true;
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
   const titles = { settings: 'Grundeinstellungen', monitor: 'Monitor / Test', actions: 'Vorgänge', functions: 'Funktionen', indexes: 'Index-Quellen', mcp: 'Tool-Registry', maintenance: 'Wartung und Pakete', capabilities: 'Fähigkeiten', logs: 'Logs' };
@@ -723,6 +726,8 @@ function init() {
   };
   $('test-send').onclick = sendTest;
   $('test-text').onkeydown = (e) => { if (e.key === 'Enter') sendTest(); };
+  $('test-raw').addEventListener('change', refreshMonitorView);
+  $('test-trace-toggle').addEventListener('change', refreshMonitorView);
 $('action-new').onclick = () => openActionEditor(null);
 $('action-save').onclick = saveAction;
 $('action-delete').onclick = deleteActionUi;

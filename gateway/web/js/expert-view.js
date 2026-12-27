@@ -3,11 +3,11 @@
 // Node testbar.
 
 export const SIDEBAR_GROUPS = [
-  { id: 'user', title: 'Anwenderbereich', tabs: ['capabilities', 'maintenance'] },
+  { id: 'user', title: 'Anwenderbereich', tabs: ['monitor', 'capabilities', 'maintenance'] },
   {
     id: 'expert',
     title: 'Expertenmenü',
-    tabs: ['settings', 'monitor', 'actions', 'functions', 'indexes', 'mcp', 'logs'],
+    tabs: ['settings', 'actions', 'functions', 'indexes', 'mcp', 'logs'],
   },
 ];
 
@@ -18,6 +18,11 @@ export function sidebarGroupOf(tab) {
     if (group.tabs.includes(t)) return group.id;
   }
   return null;
+}
+
+// Expertenmenue ist standardmaessig zu; ein Experten-Tab oeffnet die Gruppe.
+export function expertGroupOpenState(tab, currentOpen = false) {
+  return currentOpen === true || sidebarGroupOf(tab) === 'expert';
 }
 
 export const EXPERT_KIND_LABELS = { driver: 'Treiber', template: 'Vorlage', capability: 'Fähigkeit' };

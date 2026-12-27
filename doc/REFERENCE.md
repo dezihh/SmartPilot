@@ -7,8 +7,8 @@ der [Installation](INSTALLATION.md).
 
 | Tab | Aufgabe |
 |---|---|
+| Monitor / Test | Anfrage ohne Alexa ausführen; Antwort bereinigt oder als Rohdaten, Trace nur per Schalter |
 | Grundeinstellungen | Laufzeitwerte, Darstellung und Agent-Vorgaben (das Modell steht in der `.env`) |
-| Monitor / Test | Anfrage ohne Alexa ausführen und Trace ansehen |
 | Vorgänge | Trigger und Antwortmodus konfigurieren |
 | Funktionen | wiederverwendbare Templates erstellen und testen |
 | Index-Quellen | gecachte Lesesichten konfigurieren |

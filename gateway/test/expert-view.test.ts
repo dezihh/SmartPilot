@@ -9,6 +9,7 @@ import {
   EXPERT_KIND_LABELS,
   SIDEBAR_GROUPS,
   expertContextLines,
+  expertGroupOpenState,
   expertItemLabel,
   expertItemsList,
   expertKindLabel,
@@ -25,16 +26,34 @@ test('Seitenleiste: Anwenderbereich und Expertenmenue decken alle Tabs ab', () =
   for (const tab of tabs) {
     assert.ok(sidebarGroupOf(tab), `${tab} ist einer Gruppe zugeordnet`);
   }
-  assert.deepEqual(
-    SIDEBAR_GROUPS.find((g) => g.id === 'user')?.tabs.slice().sort(),
-    ['capabilities', 'maintenance'],
-  );
-  for (const expertTab of ['settings', 'monitor', 'actions', 'functions', 'indexes', 'mcp', 'logs']) {
+  assert.deepEqual(SIDEBAR_GROUPS.find((g) => g.id === 'user')?.tabs, ['monitor', 'capabilities', 'maintenance']);
+  assert.equal(sidebarGroupOf('monitor'), 'user');
+  assert.equal(sidebarGroupOf('capabilities'), 'user');
+  assert.equal(sidebarGroupOf('maintenance'), 'user');
+  for (const expertTab of ['settings', 'actions', 'functions', 'indexes', 'mcp', 'logs']) {
     assert.equal(sidebarGroupOf(expertTab), 'expert');
   }
   assert.equal(sidebarGroupOf('unbekannt'), null);
   assert.match(html, /Expertenmenü/);
   assert.match(html, /Anwenderbereich/);
+  const firstTab = html.match(/data-tab="([^"]+)"/);
+  assert.equal(firstTab?.[1], 'monitor', 'Monitor / Test steht ganz oben');
+  assert.match(html, /<a data-tab="settings" class="active">/, 'Standard-Tab bleibt Grundeinstellungen');
+});
+
+test('Expertenmenue: Default zu, Aufklappen bei aktivem Experten-Tab', () => {
+  const html = readFileSync(join(process.cwd(), 'web', 'index.html'), 'utf8');
+  assert.match(html, /<details id="nav-expert-group" class="nav-expert-details">/);
+  assert.doesNotMatch(html, /<details[^>]*id="nav-expert-group"[^>]*\bopen\b/);
+  assert.match(html, /<summary class="nav-group-title">Expertenmenü<\/summary>/);
+
+  assert.equal(expertGroupOpenState('monitor'), false);
+  assert.equal(expertGroupOpenState('capabilities', false), false);
+  assert.equal(expertGroupOpenState(undefined), false);
+  assert.equal(expertGroupOpenState('settings'), true);
+  assert.equal(expertGroupOpenState('actions', false), true);
+  assert.equal(expertGroupOpenState('logs', false), true);
+  assert.equal(expertGroupOpenState('monitor', true), true, 'manuelles Aufklappen bleibt erhalten');
 });
 
 test('Labels fuer Art und Elemente mit Fallback', () => {
