@@ -16,11 +16,17 @@ import {
   derivePackageKind,
   isValidLogo,
   manifestDangerous,
+  manifestItems,
   meetsMinVersion,
+  paramValues,
   sha256Hex,
+  substituteManifest,
+  substituteTemplateCap,
+  validateCapabilityRules,
   validateManifest,
   type PackageManifest,
 } from '../src/core/packages.js';
+import { selectFunctions } from '../src/core/functionSelection.js';
 import { GATEWAY_VERSION } from '../src/version.js';
 
 const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
@@ -365,12 +371,12 @@ t('Sicherheitswirkung der ausgelieferten Pakete ist bekannt', () => {
   const dangerous = ALL.filter((s) => manifestDangerous(s.manifest).dangerous)
     .map((s) => s.id)
     .sort();
-  assert.deepEqual(dangerous, ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command', 'system-info']);
+  assert.deepEqual(dangerous, ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command']);
 
   const shells = ALL.filter((s) => /(?<![\w.])shell\s*\(/.test(JSON.stringify(s.manifest)))
     .map((s) => s.id)
     .sort();
-  assert.deepEqual(shells, ['shell-command', 'system-info'], 'shell() darf nur system-info und shell-command nutzen');
+  assert.deepEqual(shells, ['shell-command'], 'shell() darf nur shell-command nutzen');
 
   for (const s of ALL) {
     for (const tool of s.manifest.allowTools ?? []) {
@@ -378,3 +384,59 @@ t('Sicherheitswirkung der ausgelieferten Pakete ist bekannt', () => {
     }
   }
 });
+
+function resolvedExample(s: Shipped, example: NonNullable<PackageManifest['examples']>[number]): PackageManifest {
+  const selection = selectFunctions(s.manifest, example.functions);
+  assert.equal(selection.ok, true, `${s.id}/${example.id}: ${selection.ok ? '' : selection.errors.join('; ')}`);
+  if (!selection.ok) throw new Error('Auswahl fehlgeschlagen');
+  const rules = validateCapabilityRules(selection.manifest.rules, example.rules);
+  assert.equal(rules.ok, true, `${s.id}/${example.id}: ${rules.ok ? '' : rules.errors.join('; ')}`);
+  const values = paramValues(selection.manifest, example.params ?? {});
+  const base = { ...selection.manifest };
+  delete base.examples;
+  const withCap = substituteTemplateCap(base, 'demo');
+  const applied = substituteManifest(withCap, values);
+  const valid = validateManifest(applied);
+  assert.equal(valid.ok, true, `${s.id}/${example.id}: ${valid.ok ? '' : valid.errors.join('; ')}`);
+  return applied;
+}
+
+t('Vorlagen: jedes Beispiel ist instanziierbar und erzeugt genau seine Items', () => {
+  for (const s of ALL.filter((x) => derivePackageKind(x.manifest) === 'template')) {
+    for (const example of s.manifest.examples ?? []) {
+      const applied = resolvedExample(s, example);
+      const expectedFunctions = example.functions
+        ? example.functions.map((name) => name.split('${cap}').join('demo')).sort()
+        : (s.manifest.functions ?? []).map((f) => f.name.split('${cap}').join('demo')).sort();
+      assert.deepEqual(
+        (applied.functions ?? []).map((f) => f.name).sort(),
+        expectedFunctions,
+        `${s.id}/${example.id}: Funktionen`
+      );
+      const allowFns = (applied.allowTools ?? []).filter((tool) => tool.startsWith('fn_')).sort();
+      assert.deepEqual(
+        allowFns,
+        expectedFunctions.map((name) => `fn_${name}`),
+        `${s.id}/${example.id}: allowTools`
+      );
+      const connectionNames = (applied.httpConnections ?? []).map((c) => c.name);
+      assert.equal(new Set(connectionNames).size, connectionNames.length, `${s.id}/${example.id}: doppelte Verbindung`);
+      for (const action of applied.actions ?? []) {
+        assert.ok(
+          action.function_ref === undefined || expectedFunctions.includes(action.function_ref),
+          `${s.id}/${example.id}: Vorgang ${action.name} verweist auf abgewaehlte Funktion`
+        );
+      }
+      const items = manifestItems(applied).map((item) => `${item.kind}:${item.name}`).sort();
+      const expectedItems = [
+        ...expectedFunctions.map((name) => `function:${name}`),
+        ...connectionNames.map((name) => `httpConnection:${name}`),
+        ...(applied.actions ?? []).map((a) => `action:${a.name}`),
+        ...(applied.indexes ?? []).map((ix) => `index:${ix.key || '(Standard)'}`),
+        ...(applied.allowTools?.length ? [`allowTools:${applied.allowTools.join(',')}`] : []),
+      ].sort();
+      assert.deepEqual(items, expectedItems, `${s.id}/${example.id}: Items`);
+    }
+  }
+});
+

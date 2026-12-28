@@ -1,4 +1,0 @@
-Paket: system-info
-Quelle: selbst erstellt (neutraler Platzhalter, keine fremde Marke)
-Datei: logo.svg
-Hinweis: Marke des jeweiligen Herstellers, keine Verbindung zu SmartPilot.

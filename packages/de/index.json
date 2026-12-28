@@ -46,17 +46,6 @@
       "sha256": "7f52708107dead9e40dbc7d4129f6929826e6e519bae01ee739f5a763abce281"
     },
     {
-      "id": "system-info",
-      "name": "Shell-Aufrufe",
-      "summary": "Shell-Vorlage: befähigt zu Shell-Kommandos im Gateway-Container – z. B. System-/Host-Uptime und CPU-Typ. Sicherheitskritisch.",
-      "version": "1.0.6",
-      "kind": "template",
-      "category": "function",
-      "minGatewayVersion": "0.1.0",
-      "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9InN5c3RlbS1pbmZvIj4KICA8cmVjdCB4PSIyIiB5PSIyIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHJ4PSIxNCIgZmlsbD0iIzQ3NTU2OSIvPgogIDx0ZXh0IHg9IjMyIiB5PSIzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9ImNlbnRyYWwiIGZvbnQtZmFtaWx5PSJzeXN0ZW0tdWksIC1hcHBsZS1zeXN0ZW0sICdTZWdvZSBVSScsIFJvYm90bywgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSIyNCIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI0Y4RkFGQyIgbGV0dGVyLXNwYWNpbmc9IjAuNSI+U0k8L3RleHQ+Cjwvc3ZnPgo=",
-      "sha256": "ea60cc6148cb8fa758a4eedac50e1e99da4f1de0b1c5ffd971377e526f37f4e5"
-    },
-    {
       "id": "open-meteo-wetter",
       "name": "Wetter (Open-Meteo)",
       "summary": "Aktuelles Wetter und 3-Tage-Vorhersage via Open-Meteo (oeffentliche API, ohne Key), Koordinaten-Parameter.",
@@ -179,14 +168,14 @@
     },
     {
       "id": "shell-command",
-      "name": "Eigener Shell-Befehl",
-      "summary": "Shell-Vorlage: befähigt zu einem eigenen Shell-Befehl im Gateway-Container – z. B. freien Speicher oder Verzeichnisse abfragen. Sicherheitskritisch.",
-      "version": "1.0.2",
+      "name": "Shell-Aufrufe",
+      "summary": "Shell-Vorlage: befähigt zu einem eigenen Shell-Befehl im Gateway-Container – Beispiele für Uptime, CPU-Typ und Speicherplatz. Sicherheitskritisch.",
+      "version": "1.1.0",
       "kind": "template",
       "category": "function",
       "minGatewayVersion": "0.11.0",
       "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9InNoZWxsLWNvbW1hbmQiPgogIDxyZWN0IHg9IjIiIHk9IjIiIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCIgcng9IjE0IiBmaWxsPSIjMUYyOTM3Ii8+CiAgPHRleHQgeD0iMzIiIHk9IjM0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBkb21pbmFudC1iYXNlbGluZT0iY2VudHJhbCIgZm9udC1mYW1pbHk9InVpLW1vbm9zcGFjZSwgU0ZNb25vLVJlZ3VsYXIsIE1lbmxvLCBDb25zb2xhcywgbW9ub3NwYWNlIiBmb250LXNpemU9IjI0IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjRjhGQUZDIiBsZXR0ZXItc3BhY2luZz0iMC41Ij4mZ3Q7XzwvdGV4dD4KPC9zdmc+Cg==",
-      "sha256": "ff2f0cbbc54db15b2fa8c6d3c9797642a172155f0d7b6a2433a942e458c1d4ee"
+      "sha256": "a8f437d84601be7e4df022e1a642329c1e3692a33c12cc05a85aec23f99ec618"
     }
   ]
 }

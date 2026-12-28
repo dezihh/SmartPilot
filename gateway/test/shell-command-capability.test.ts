@@ -153,7 +153,9 @@ beforeEach(() => {
 });
 
 test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, () => {
-  assert.equal(MANIFEST.version, '1.0.2');
+  assert.equal(MANIFEST.version, '1.1.0');
+  assert.equal(MANIFEST.name, 'Shell-Aufrufe');
+  assert.deepEqual(MANIFEST.examples?.map((e) => e.id), ['uptime', 'cpu-type', 'speicherplatz']);
   assert.equal(MANIFEST.servers, undefined);
   const byKey = new Map((MANIFEST.params ?? []).map((p) => [p.key, p]));
   const desc = byKey.get('description');
@@ -368,39 +370,42 @@ test('Bearbeiten: Titel/Beschreibung/Regeln ohne Ack; Befehlsaenderung verlangt 
   assert.deepEqual(decodedCommands('speicherplatz_run'), ['df -h -P']);
 });
 
-test('system-info: Vorlagen-Install ohne Ack; Faehigkeit nur mit Ack', { skip: SKIP }, async () => {
-  const sys = loadManifest('system-info');
-  const install = await call('POST', `/admin/api/packages/${sys.id}/install`, { manifest: sys });
+test('Shell-Aufrufe-Beispiel: Vorlagen-Install ohne Ack; Faehigkeit mit Beispielbefehl nur mit Ack', { skip: SKIP }, async () => {
+  const ex = MANIFEST.examples?.find((e) => e.id === 'uptime');
+  assert.ok(ex, 'Beispiel uptime fehlt');
+  const install = await call('POST', `/admin/api/packages/${MANIFEST.id}/install`, { manifest: MANIFEST });
   assert.equal(install.status, 200, install.text);
-  const tplRow = getInstalledPackage(sys.id)!;
+  const tplRow = getInstalledPackage(MANIFEST.id)!;
   assert.equal(tplRow.kind, 'template');
-  assert.deepEqual(listPackageItems(sys.id), []);
+  assert.deepEqual(listPackageItems(MANIFEST.id), []);
   assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
 
-  const preview = await call('POST', '/admin/api/capabilities/preview', { templateId: sys.id, title: 'Systeminfo' });
+  const body = {
+    templateId: MANIFEST.id,
+    title: 'System-Uptime',
+    params: ex.params,
+    rules: ex.rules,
+  };
+  const preview = await call('POST', '/admin/api/capabilities/preview', body);
   assert.equal(preview.status, 200, preview.text);
   const pj = preview.json as { ok: boolean; dangerous: boolean; commands: { name: string; command: string }[] };
   assert.equal(pj.ok, true);
   assert.equal(pj.dangerous, true);
-  assert.ok(pj.commands.length >= 2, 'beide Shell-Befehle werden angezeigt');
+  assert.deepEqual(pj.commands, [{ name: 'system_uptime_run', command: ex.params?.command }]);
 
-  const denied = await call('POST', '/admin/api/capabilities', { templateId: sys.id, title: 'Systeminfo' });
+  const denied = await call('POST', '/admin/api/capabilities', body);
   assert.equal(denied.status, 400, denied.text);
   assert.equal((denied.json as { code?: string }).code, 'dangerous_ack');
-  assert.equal(getInstalledPackage('cap_systeminfo'), undefined);
+  assert.equal(getInstalledPackage('cap_system_uptime'), undefined);
   assert.equal((getDb().prepare('SELECT count(*) c FROM tpl_functions').get() as { c: number }).c, 0);
 
-  const created = await call('POST', '/admin/api/capabilities', {
-    templateId: sys.id,
-    title: 'Systeminfo',
-    dangerousAck: true,
-  });
+  const created = await call('POST', '/admin/api/capabilities', { ...body, dangerousAck: true });
   assert.equal(created.status, 200, created.text);
-  const row = getInstalledPackage('cap_systeminfo')!;
+  const row = getInstalledPackage('cap_system_uptime')!;
   assert.equal(row.kind, 'capability');
-  assert.equal(row.template_id, sys.id);
-  const functions = listPackageItems('cap_systeminfo').filter((i) => i.kind === 'function').map((i) => i.name).sort();
-  assert.deepEqual(functions, ['systeminfo_cpu_type', 'systeminfo_uptime']);
+  assert.equal(row.template_id, MANIFEST.id);
+  assert.equal((JSON.parse(row.rules ?? '{}') as { write?: boolean }).write, false);
+  assert.deepEqual(decodedCommands('system_uptime_run'), [ex.params?.command]);
 });
 
 test('Template-Varianten: kaputte command-Nutzung und ungueltiger scope werden abgelehnt', () => {
