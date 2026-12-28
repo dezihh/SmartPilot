@@ -64,7 +64,6 @@ export {
   healthToolForServer,
   parseStoredManifest,
   capabilityManifestNameView,
-  updateCapabilityTitleRules,
   setPackageEnabled,
   setPackageAttention,
   packageDependents,
