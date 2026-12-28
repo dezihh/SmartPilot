@@ -87,6 +87,70 @@ export function listAllPackageItems(): PackageItemRow[] {
   return getDb().prepare('SELECT * FROM package_items ORDER BY package_id, kind, name').all() as PackageItemRow[];
 }
 
+export interface CapabilityManifestNameView {
+  id: string;
+  name: string;
+  servers: { name: string }[];
+  httpConnections: { name: string }[];
+  functions: { name: string }[];
+  actions: { name: string }[];
+  indexes: { key: string }[];
+  allowTools: string[];
+}
+
+// Namens-Ansicht einer Alt-Faehigkeit ohne lesbares Manifest, damit die
+// Experten-Sicht Abschnitte und Editor-Ziele findet. Enthaelt nur Namen aus
+// package_items, keine Inhalte, und darf nie gespeichert oder an
+// installPackage/substituteManifest gegeben werden.
+export function capabilityManifestNameView(pkg: InstalledPackageRow): CapabilityManifestNameView {
+  const items = listPackageItems(pkg.id);
+  const named = (kind: string): { name: string }[] =>
+    items.filter((i) => i.kind === kind).map((i) => ({ name: i.name }));
+  return {
+    id: pkg.id,
+    name: pkg.title ?? pkg.id,
+    servers: named('server'),
+    httpConnections: named('httpConnection'),
+    functions: named('function'),
+    actions: named('action'),
+    indexes: items
+      .filter((i) => i.kind === 'index')
+      .map((i) => ({
+        key:
+          i.name === 'entity_index'
+            ? ''
+            : i.name.startsWith('entity_index_')
+              ? i.name.slice('entity_index_'.length)
+              : i.name,
+      })),
+    allowTools: items
+      .filter((i) => i.kind === 'allowTools')
+      .flatMap((i) => i.name.split(',').map((t) => t.trim()).filter(Boolean)),
+  };
+}
+
+// Legacy-PATCH: aktualisiert nur Titel und/oder Regeln. Manifest, Hash,
+// Parameter und Items bleiben unberuehrt.
+export function updateCapabilityTitleRules(
+  id: string,
+  fields: { title?: string; rules?: PackageRules }
+): boolean {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  if (fields.title !== undefined) {
+    sets.push('title = ?');
+    values.push(fields.title);
+  }
+  if (fields.rules !== undefined) {
+    sets.push('rules = ?');
+    values.push(JSON.stringify(fields.rules));
+  }
+  if (!sets.length) return getInstalledPackage(id) !== undefined;
+  values.push(id);
+  const info = getDb().prepare(`UPDATE packages SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+  return info.changes > 0;
+}
+
 export interface PackageDependents {
   /** Eigene Artefakte, die beim Deaktivieren gesperrt werden. */
   stops: { kind: string; name: string }[];

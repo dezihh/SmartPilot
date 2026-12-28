@@ -1,6 +1,6 @@
 // Faehigkeiten aus Vorlagen: Vorschau, Anlegen, Bearbeiten/Umbenennen,
 // Loeschen. Deaktivieren laeuft ueber die bestehende Paket-enabled-Route.
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { requireAdminAuth } from '../auth.js';
 import { errMsg } from './helpers.js';
 import { getDb } from '../db.js';
@@ -14,7 +14,9 @@ import {
   parseStoredManifest,
   setPackageAttention,
   uninstallPackage,
+  updateCapabilityTitleRules,
   type InstalledPackageRow,
+  type PackageReport,
 } from '../db/packages.js';
 import { existingNameCandidates, listCapabilities, parseCapabilityRules } from '../db/capabilities.js';
 import {
@@ -439,8 +441,9 @@ function titleCheck(id: string, title: string) {
   return checkCapabilityNames([{ kind: 'capability', value: title, id }], existingNameCandidates(id));
 }
 
-function loadCapability(rawId: unknown):
-  | { ok: true; id: string; pkg: InstalledPackageRow; snapshot: PackageManifest }
+// Zeilen-/Art-Pruefung ohne Manifest (fuer DELETE, ACK und PATCH-Einstieg).
+function loadCapabilityRow(rawId: unknown):
+  | { ok: true; id: string; pkg: InstalledPackageRow }
   | { ok: false; status: number; error: string } {
   const id = String(rawId ?? '');
   const pkg = getInstalledPackage(id);
@@ -448,18 +451,165 @@ function loadCapability(rawId: unknown):
   if (pkg.kind !== 'capability') {
     return { ok: false, status: 409, error: `"${id}" ist keine Faehigkeit (kind=${pkg.kind})` };
   }
-  const snapshot = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
-  if (!snapshot) return { ok: false, status: 400, error: `Manifest der Faehigkeit "${id}" ist nicht lesbar` };
-  return { ok: true, id, pkg, snapshot };
+  return { ok: true, id, pkg };
+}
+
+function emptyReport(): PackageReport {
+  return {
+    created: [],
+    updated: [],
+    unchanged: [],
+    conflicts: [],
+    kept: [],
+    removed: [],
+    keptLocal: [],
+    keptShared: [],
+    restored: [],
+    dangerous: false,
+    dangerousItems: [],
+    infoItems: [],
+    restartRequired: false,
+    npmServers: [],
+  };
+}
+
+// PATCH fuer Alt-Faehigkeiten ohne lesbares Manifest: nur Titel und Regeln
+// innerhalb des sicheren Regelrahmens; nichts Ausfuehrbares wird geschrieben.
+function patchLegacyCapability(
+  res: Response,
+  id: string,
+  pkg: InstalledPackageRow,
+  rawBody: unknown
+): void {
+  const body =
+    rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : null;
+  if (!body) {
+    res.status(400).json({ error: 'Body muss ein JSON-Objekt sein' });
+    return;
+  }
+  if (
+    body.expectedManifestHash !== undefined &&
+    body.expectedManifestHash !== null &&
+    String(body.expectedManifestHash) !== (pkg.manifest_hash ?? '')
+  ) {
+    res.status(409).json({
+      error: `Manifest-Hash weicht ab (erwartet ${String(body.expectedManifestHash)}, aktuell ${pkg.manifest_hash ?? ''})`,
+    });
+    return;
+  }
+  const paramsRes = parseParamInput(body.params);
+  if (!paramsRes.ok) {
+    res.status(400).json({ error: paramsRes.error });
+    return;
+  }
+  if (Object.keys(paramsRes.value).length > 0) {
+    res.status(400).json({
+      error: 'Parameter koennen bei einer Faehigkeit ohne gespeichertes Manifest nicht geaendert werden',
+    });
+    return;
+  }
+  if (body.allowPrivate !== undefined && (!Array.isArray(body.allowPrivate) || body.allowPrivate.length > 0)) {
+    res.status(400).json({
+      error: 'LAN-Freigaben koennen bei einer Faehigkeit ohne gespeichertes Manifest nicht geaendert werden',
+    });
+    return;
+  }
+  const decisionsRes = parseDecisions(body.decisions);
+  if (!decisionsRes.ok) {
+    res.status(400).json({ error: decisionsRes.error });
+    return;
+  }
+  if (decisionsRes.value && Object.keys(decisionsRes.value).length > 0) {
+    res.status(400).json({
+      error: 'Entscheidungen sind bei einer Faehigkeit ohne gespeichertes Manifest nicht erlaubt',
+    });
+    return;
+  }
+  const oldTitle = pkg.title ?? id;
+  let title = oldTitle;
+  if (body.title !== undefined) {
+    if (typeof body.title !== 'string' || !body.title.trim()) {
+      res.status(400).json({ error: 'title darf nicht leer sein' });
+      return;
+    }
+    title = body.title.trim();
+  }
+  const slug = id.startsWith('cap_') ? id.slice('cap_'.length) : id;
+  let rules = parseCapabilityRules(pkg.rules);
+  let rulesToWrite: PackageRules | undefined;
+  if (body.rules !== undefined) {
+    const rulesRes = validateCapabilityRules(undefined, body.rules);
+    if (!rulesRes.ok) {
+      res.status(400).json({ error: rulesRes.errors.join('; '), errors: rulesRes.errors });
+      return;
+    }
+    rules = rulesRes.rules;
+    rulesToWrite = rulesRes.rules;
+  } else if (!rules) {
+    const fallback = validateCapabilityRules(undefined, undefined);
+    if (!fallback.ok) {
+      res.status(400).json({ error: fallback.errors.join('; '), errors: fallback.errors });
+      return;
+    }
+    rules = fallback.rules;
+  }
+  if (title !== oldTitle) {
+    const check = titleCheck(id, title);
+    if (check.exact.length) {
+      res.status(409).json({
+        error: check.exact.map(describeMatch).join('; '),
+        exact: check.exact,
+        similar: check.similar,
+      });
+      return;
+    }
+    if (check.similar.length && body.confirmSimilar !== true) {
+      res.status(409).json({
+        error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+        needsConfirmation: true,
+        similar: check.similar,
+      });
+      return;
+    }
+  }
+  updateCapabilityTitleRules(id, {
+    ...(title !== oldTitle ? { title } : {}),
+    ...(rulesToWrite !== undefined ? { rules: rulesToWrite } : {}),
+  });
+  setPackageAttention(id, false);
+  invalidateMcpCache();
+  invalidateIndex();
+  const row = getInstalledPackage(id);
+  res.json({
+    id,
+    slug,
+    title,
+    template_id: pkg.template_id,
+    kind: 'capability',
+    enabled: row?.enabled !== 0,
+    attention: 0,
+    rules,
+    manifestHash: row?.manifest_hash ?? null,
+    report: emptyReport(),
+    restartRequired: false,
+    restartHint: null,
+  });
 }
 
 // Bearbeiten: Parameter, Titel (Slug/ID bleibt) und Regeln. Nutzt immer den
 // gespeicherten Snapshot, nie die aktuelle Vorlage.
 capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, res) => {
   try {
-    const loaded = loadCapability(req.params.id);
+    const loaded = loadCapabilityRow(req.params.id);
     if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
-    const { id, pkg, snapshot } = loaded;
+    const { id, pkg } = loaded;
+    const snapshot = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
+    if (!snapshot) {
+      patchLegacyCapability(res, id, pkg, req.body);
+      return;
+    }
     const body =
       req.body && typeof req.body === 'object' && !Array.isArray(req.body)
         ? (req.body as Record<string, unknown>)
@@ -612,7 +762,7 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
 // z. B. nach einem Treiber-Update ohne Neu-Anlage.
 capabilitiesRoutes.post('/admin/api/capabilities/:id/ack', requireAdminAuth, (req, res) => {
   try {
-    const loaded = loadCapability(req.params.id);
+    const loaded = loadCapabilityRow(req.params.id);
     if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
     setPackageAttention(loaded.id, false);
     res.json({ id: loaded.id, attention: 0 });
@@ -625,7 +775,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/:id/ack', requireAdminAuth, (re
 // (lokal geaenderte Items bleiben erhalten und werden gemeldet).
 capabilitiesRoutes.delete('/admin/api/capabilities/:id', requireAdminAuth, (req, res) => {
   try {
-    const loaded = loadCapability(req.params.id);
+    const loaded = loadCapabilityRow(req.params.id);
     if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
     const report = uninstallPackage(loaded.id);
     invalidateMcpCache();

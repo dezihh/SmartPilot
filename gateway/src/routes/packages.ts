@@ -18,6 +18,7 @@ import {
   setPackageAttention,
   packageDependents,
   parseStoredManifest,
+  capabilityManifestNameView,
   deriveCategory,
   parseManifest,
   validateManifest,
@@ -39,7 +40,7 @@ import {
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { packageEffects } from '../db/packageEffects.js';
-import { meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam } from '../core/packages.js';
+import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam } from '../core/packages.js';
 import { extractLiterals } from '../core/extract.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
@@ -519,6 +520,36 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
     const pkg = getInstalledPackage(id);
     if (!pkg) return res.status(404).json({ error: `Paket "${id}" ist nicht installiert` });
     let manifest = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
+    // Alt-Faehigkeiten ohne lesbares Manifest: Legacy-Antwort ohne Registry-
+    // oder Vorlagen-Fallback. Die Namens-Ansicht bleibt reine Antwortdaten.
+    if (pkg.kind === 'capability' && !manifest) {
+      const view = capabilityManifestNameView(pkg);
+      const manifestRulesRes = normalizeRules(DEFAULT_PACKAGE_RULES);
+      let templateVersion: string | null = null;
+      if (pkg.template_id) templateVersion = getInstalledPackage(pkg.template_id)?.version ?? null;
+      res.json({
+        id,
+        version: pkg.version,
+        source: pkg.source,
+        kind: pkg.kind,
+        template_id: pkg.template_id,
+        templateVersion,
+        title: pkg.title ?? id,
+        rules: pkg.rules,
+        manifestRules: manifestRulesRes.ok ? manifestRulesRes.rules : null,
+        attention: pkg.attention,
+        enabled: pkg.enabled !== 0,
+        legacy: true,
+        manifestSource: 'none',
+        manifest: view,
+        params: [],
+        values: {},
+        examples: [],
+        functions: view.functions.map((f) => ({ name: f.name, description: '', params: [] })),
+        allowPrivate: [],
+      });
+      return;
+    }
     let manifestSource: 'stored' | 'registry' = 'stored';
     if (!manifest) {
       manifest = await fetchManifest(id);
