@@ -10,6 +10,7 @@ import {
   buildCapabilityPatchBody,
   capabilityAckSignature,
   capabilityPreviewModel,
+  capabilityQuestionsHtml,
   clampRulesToTemplate,
   commandRiskHtml,
   confirmSimilarSatisfied,
@@ -666,10 +667,7 @@ async function openCapabilityDialog(id) {
       <input id="cap-edit-title" type="text" value="${esc(cap.title ?? cfg.title ?? id)}">
       <div class="field-help">Umbenennen ändert nur den sichtbaren Titel; der feste Name bleibt unverändert.</div>
     </div>
-    <h4>Fragen der Vorlage</h4>
-    ${params.length
-      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {}, { allowPrivate: cfg.allowPrivate ?? [] })}</div>`
-      : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
+    ${capabilityQuestionsHtml(cfg)}
     <div id="cap-command-warning"></div>
     ${guideHtml(cfg.guide, { open: true })}
     <h4>Regeln</h4>

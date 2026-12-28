@@ -107,6 +107,13 @@ export function guideHtml(guide: unknown, opts?: { open?: boolean }): string;
 export const TEMPLATE_DIALOG_HINT: string;
 export const TEMPLATE_SHELL_HINT: string;
 export function packageGuideHtml(kind: unknown, guide: unknown): string;
+export const LEGACY_CAPABILITY_HINT: string;
+export function capabilityQuestionsHtml(cfg?: {
+  legacy?: unknown;
+  params?: unknown[];
+  values?: Record<string, string>;
+  allowPrivate?: unknown;
+} | null): string;
 export function dependentLines(info?: {
   stops?: { kind?: string; name?: string }[];
   shared?: { kind?: string; name?: string; packages?: string[] }[];

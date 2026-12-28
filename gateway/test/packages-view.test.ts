@@ -14,6 +14,7 @@ import {
   capabilityAckSignature,
   capabilityEffectLines,
   capabilityPreviewModel,
+  capabilityQuestionsHtml,
   clampRulesToTemplate,
   commandRiskHtml,
   configDangerHtml,
@@ -38,6 +39,7 @@ import {
   isCapabilityOnlyParam,
   isDangerAckRejection,
   isLogoDataUri,
+  LEGACY_CAPABILITY_HINT,
   localDeviationCount,
   newDangerItems,
   normalizeFollowUpKeywords,
@@ -949,6 +951,37 @@ test('Paketdialog-Leitlinien: Vorlagen zeigen keinen guide-Block, Treiber schon'
   assert.match(packageGuideHtml('capability', guide), /<details class="pkg-guide">/, 'unbekannte Art wie Treiber');
   assert.equal(packageGuideHtml(undefined, guide), guideHtml(guide));
   assert.equal(packageGuideHtml('driver', ''), '');
+  // Alt-Faehigkeit: GET config liefert weder guide noch params.
+  assert.equal(packageGuideHtml('capability', undefined), '', 'fehlender guide ergibt keinen Block');
+  assert.equal(paramForm({ params: [] }, {}), '', 'leere params ergeben keine Felder');
+});
+
+test('Faehigkeiten-Dialog: Legacy zeigt Hinweis statt Parameterfelder', () => {
+  const legacy = capabilityQuestionsHtml({
+    legacy: true,
+    params: [{ key: 'host', label: 'Host' }],
+    values: { host: 'alt.example' },
+    allowPrivate: ['host'],
+  });
+  assert.match(legacy, /Fragen der Vorlage/);
+  assert.ok(legacy.includes(LEGACY_CAPABILITY_HINT));
+  assert.match(LEGACY_CAPABILITY_HINT, /Alt-Fähigkeit ohne gespeicherte Konfiguration/);
+  assert.match(LEGACY_CAPABILITY_HINT, /Experten-Sicht bearbeiten/);
+  assert.match(LEGACY_CAPABILITY_HINT, /Neuanlage nur möglich, wenn eine passende Vorlage existiert/);
+  assert.equal(legacy.includes('data-param'), false, 'keine Parameterfelder bei Legacy');
+  assert.equal(legacy.includes('form-grid'), false);
+  assert.equal(legacy.includes('param-host'), false);
+
+  const normal = capabilityQuestionsHtml({
+    params: [{ key: 'host', label: 'Host' }],
+    values: { host: 'alt.example' },
+    allowPrivate: [],
+  });
+  assert.match(normal, /data-param="host"/);
+  assert.equal(normal.includes(LEGACY_CAPABILITY_HINT), false, 'kein Legacy-Hinweis bei normaler Faehigkeit');
+  assert.match(capabilityQuestionsHtml({ params: [] }), /Diese Vorlage stellt keine Fragen/);
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.equal(src.split('${capabilityQuestionsHtml(cfg)}').length - 1, 1, 'Bearbeiten-Dialog nutzt den Legacy-Zweig');
 });
 
 test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog behaelt guide', () => {

@@ -304,6 +304,23 @@ export function packageGuideHtml(kind, guide) {
   return guideHtml(guide);
 }
 
+// Hinweis im Faehigkeiten-Dialog fuer Alt-Faehigkeiten ohne lesbares Manifest:
+// Parameter sind dort nicht aenderbar, weil die gespeicherte Vorlage fehlt.
+export const LEGACY_CAPABILITY_HINT = 'Alt-Fähigkeit ohne gespeicherte Konfiguration. Parameter sind hier nicht änderbar; Inhalte kannst du in der Experten-Sicht bearbeiten. Beim Entfernen ist eine Neuanlage nur möglich, wenn eine passende Vorlage existiert.';
+
+// Abschnitt „Fragen der Vorlage“ im Faehigkeiten-Dialog: bei Legacy nur der
+// Hinweis, sonst die Parameterfelder der Vorlage (oder der Leer-Hinweis).
+export function capabilityQuestionsHtml(cfg) {
+  const heading = '<h4>Fragen der Vorlage</h4>';
+  if (cfg?.legacy) {
+    return `${heading}\n    <p class="field-help">${esc(LEGACY_CAPABILITY_HINT)}</p>`;
+  }
+  const params = cfg?.params ?? [];
+  return `${heading}\n    ${params.length
+    ? `<div class="form-grid">${paramForm({ params }, cfg?.values ?? {}, { allowPrivate: cfg?.allowPrivate ?? [] })}</div>`
+    : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}`;
+}
+
 const DEPENDENT_KIND_LABELS = {
   server: 'Server',
   function: 'Funktion',
