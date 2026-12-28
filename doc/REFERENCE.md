@@ -308,7 +308,14 @@ Klartext.
   unverändert.
 - `GET /admin/api/packages/:id/config` — Parameter eines installierten Pakets
   (`values` mit maskierten Secrets, `params` aus dem Manifest,
-  `manifestSource`: `stored` oder `registry`).
+  `manifestSource`: `stored`, `registry` oder bei Fähigkeiten ohne lesbares
+  Manifest `none`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
+  und `legacy: true`, `params: []`, `values: {}`, `examples: []`,
+  `allowPrivate: []`, ohne `guide`/`dangerous`/`dangerousItems`,
+  `functions` aus den Items (`{ name, description: '', params: [] }`),
+  `manifestRules` = Standardvorgaben und `manifest` als Namens-Ansicht aus
+  den `package_items`; kein Registry-Aufruf und kein Vorlagen-Fallback
+  (gilt nur für `kind=capability`, Treiber nicht).
 - `PATCH /admin/api/packages/:id/config` — `{ "params": { … },
   "dangerousAck": true }`. Ändert nur Parameter (`configOnly`); leere Werte
   behalten den bisherigen Stand. Bei Treibern ist ein Ack nötig, sobald sich
@@ -354,7 +361,8 @@ Klartext.
   fremden Zeilen.
 - `GET /admin/api/capabilities` — Fähigkeiten mit `id`, `title`,
   `template_id`, `kind`, `enabled`, `attention`, `rules`, `version`, `params`
-  (maskiert), `items` und Vorlagenzustand (`template_installed`,
+  (maskiert; bei Alt-Fähigkeiten ohne lesbares Manifest jeder nichtleere Wert
+  als `(gesetzt)`), `items` und Vorlagenzustand (`template_installed`,
   `template_version`, `template_update_available`). `attention` (`0`/`1`) zeigt
   an, dass ein Treiber-Update oder Deaktivieren die Fähigkeit betroffen hat;
   `GET /admin/api/packages?kind=capability` liefert es ebenfalls.
@@ -369,13 +377,21 @@ Klartext.
   Shell-Befehl); sonst antwortet der Server mit HTTP 400 und `code:
   "dangerous_ack"` sowie `commands`, `dangerousItems`, `infoItems` und
   `changes` (`[{ name, from, to }]`, alt → neu). Titel-, Beschreibungs- oder
-  Regeländerungen ohne Befehlswechsel brauchen kein neues Command-Ack.
+  Regeländerungen ohne Befehlswechsel brauchen kein neues Command-Ack. Bei
+  Alt-Fähigkeiten ohne lesbares Manifest ändert `PATCH` nur `title` und
+  `rules` (Regeln fail-closed auf die Standardvorgaben: `write`, `shell` und
+  `internet` nicht aktivierbar, `confirm` bleibt an; `followUp` und
+  Weiter-Wörter frei); nichtleere `params`, `allowPrivate` oder `decisions`
+  antworten mit 400, ohne etwas zu schreiben; `manifest`, Hash, `params` und
+  Items bleiben unberührt (`report` leer, `restartRequired: false`).
 - `POST /admin/api/capabilities/:id/ack` — „erledigt": setzt `attention = 0`
   einer Fähigkeit (404 unbekannt, 409 wenn keine Fähigkeit); Antwort
   `{ "id", "attention": 0 }`. Auch jedes erfolgreiche `PATCH` setzt
-  `attention` zurück.
+  `attention` zurück. Bei Alt-Fähigkeiten ohne Manifest entfällt die
+  Manifest-Prüfung.
 - `DELETE /admin/api/capabilities/:id` — nur `kind=capability` (sonst 409);
   nutzt die Uninstall-Mechanik, lokal geänderte Items bleiben als `kept`.
+  Bei Alt-Fähigkeiten ohne Manifest entfällt die Manifest-Prüfung.
 - Regeln: Vorlage liefert Vorgaben/Erlaubtes. `write`, `ssml`,
   `askWhenUnsure`, `index`, `internet`, `shell` nur von `true` auf `false`;
   `modes` nur nicht-leere Teilmenge der Vorlagen-Modi; `confirm` darf nur

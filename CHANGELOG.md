@@ -84,6 +84,20 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   jeder Formularänderung (Beispiel, Funktionen, URL, Haken); `allowPrivate`
   wird für Create und PATCH korrekt durchgereicht und in der Vorschau mit
   Name, URL und „LAN“ angezeigt.
+- **Alt-Fähigkeiten ohne Manifest:** Fähigkeiten mit fehlendem oder
+  unlesbarem Manifest (`manifest = NULL`) lassen sich wieder öffnen,
+  umbenennen, über die Experten-Sicht bearbeiten, deaktivieren und entfernen.
+  Der Bearbeiten-Dialog zeigt statt der Parameterfelder einen Hinweis; keine
+  Migration und kein Backfill. `GET /admin/api/packages/:id/config` liefert
+  `legacy: true`, `manifestSource: "none"`, leere `params`/`values`/
+  `examples`/`allowPrivate` und eine Namens-Ansicht aus den `package_items`
+  ohne Registry-/Vorlagen-Fallback; `PATCH /admin/api/capabilities/:id`
+  ändert nur Titel und Regeln (fail-closed auf die Standardvorgaben),
+  nichtleere `params`/`allowPrivate`/`decisions` ergeben 400; `DELETE` und
+  `ACK` brauchen kein Manifest. Paketliste und Sicherung ohne Tokens
+  maskieren bei diesen Fähigkeiten jeden nichtleeren Parameterwert als
+  `(gesetzt)`. Eine Neuanlage mit Parameterfeldern ist nur nach dem Entfernen
+  und nur mit passender installierter Vorlage möglich.
 
 ### Hinweis zu bestehenden Installationen
 

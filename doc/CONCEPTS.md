@@ -46,6 +46,19 @@ weich (bleibt gespeichert), Entfernen ist endgültig; lokal geänderte Elemente
 bleiben erhalten. Vorlagen-Updates ändern bestehende Fähigkeiten nicht — sie
 zeigt höchstens einen Hinweis, dass die Vorlage neuer ist.
 
+**Alt-Fähigkeiten** aus früheren Versionen ohne gespeichertes oder mit
+unlesbarem Manifest bleiben erhalten und laufen weiter. Im
+Bearbeiten-Dialog gibt es dafür keine Parameterfelder; stattdessen erklärt
+ein Hinweis, dass die gespeicherte Konfiguration fehlt. Änderbar sind Titel
+und Regeln (Regeln fail-closed auf die Standardvorgaben: `write`, `shell`
+und `internet` nicht aktivierbar, Nachfragen bleibt an), die Inhalte lassen
+sich in der Experten-Sicht bearbeiten; Deaktivieren und Entfernen bleiben
+möglich. Es gibt keine Migration und kein Nachbefüllen des Manifests. Eine
+Neuanlage mit Parameterfeldern ist nur nach dem Entfernen und nur aus einer
+passenden installierten Vorlage möglich (fehlt sie, bleibt die
+Experten-Sicht). Paketliste und Sicherung ohne Tokens maskieren bei
+Alt-Fähigkeiten jeden nichtleeren Parameterwert als `(gesetzt)`.
+
 **Freie URL-Felder** (`type: "url"`, z. B. in `beispiel-http`): Eine URL aus
 dem Formular landet nie im Template-Code, sondern nur in
 `httpConnections[].baseUrl`; damit gelten IP-Pinning, Same-Origin,
