@@ -28,10 +28,13 @@ import {
   isCapabilityOnlyParam,
   shellCommandsOf,
   shellCommandChanges,
+  connectionUrlChanges,
   type PackageManifest,
   type PackageRules,
   type ShellCommandChange,
+  type ConnectionUrlChange,
 } from '../core/packages.js';
+import { selectFunctions, applyLanTargets } from '../core/functionSelection.js';
 import {
   capabilityNameCandidates,
   checkCapabilityNames,
@@ -49,6 +52,36 @@ const KIND_LABEL: Record<NameMatch['kind'], string> = {
   function: 'Funktion',
   trigger: 'Ausloeser',
 };
+
+function connectionView(m: PackageManifest | null): { name: string; baseUrl: string; allowPrivate: boolean }[] {
+  return (m?.httpConnections ?? []).map((c) => ({
+    name: c.name,
+    baseUrl: c.baseUrl,
+    allowPrivate: c.allowPrivate === true,
+  }));
+}
+
+// Funktionsnamen im Body duerfen sich auf die aufgeloesten Namen (mit Slug)
+// beziehen; fuer selectFunctions werden sie auf die Manifest-Namen ({cap})
+// abgebildet.
+function mapFunctionSelection(raw: unknown, m: PackageManifest, slug: string): unknown {
+  if (!Array.isArray(raw)) return raw;
+  return raw.map((name) => {
+    if (typeof name !== 'string') return name;
+    if ((m.functions ?? []).some((f) => f.name === name)) return name;
+    if (slug) {
+      const match = (m.functions ?? []).find((f) => substituteTemplateCap(f.name, slug) === name);
+      if (match) return match.name;
+    }
+    return name;
+  });
+}
+
+function stripExamples(m: PackageManifest): PackageManifest {
+  const copy: PackageManifest = { ...m };
+  delete copy.examples;
+  return copy;
+}
 
 function describeMatch(m: NameMatch): string {
   const existing = `${KIND_LABEL[m.existingKind]} "${m.existingValue}"`;
@@ -176,16 +209,25 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
       }
     }
   }
+  let effectiveTemplate = templateManifest;
   if (templateManifest) {
-    const rulesRes = validateCapabilityRules(templateManifest.rules, body.rules);
+    const selection = selectFunctions(
+      templateManifest,
+      mapFunctionSelection(body.functions, templateManifest, ev.slug)
+    );
+    if (!selection.ok) ev.errors.push(...selection.errors);
+    else effectiveTemplate = selection.manifest;
+  }
+  if (effectiveTemplate) {
+    const rulesRes = validateCapabilityRules(effectiveTemplate.rules, body.rules);
     if (!rulesRes.ok) ev.errors.push(...rulesRes.errors);
     else ev.rules = rulesRes.rules;
   }
   let values: Record<string, string> | null = null;
-  if (templateManifest && paramsRes.ok) {
-    const templateParams = existingParams(ev.templateId, templateManifest);
+  if (effectiveTemplate && paramsRes.ok) {
+    const templateParams = existingParams(ev.templateId, effectiveTemplate);
     const merged: Record<string, string> = {};
-    for (const p of templateManifest.params ?? []) {
+    for (const p of effectiveTemplate.params ?? []) {
       const provided = paramsRes.value[p.key];
       if (isCapabilityOnlyParam(p)) {
         if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
@@ -196,13 +238,20 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
       else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
     }
     try {
-      values = paramValues(templateManifest, merged);
+      values = paramValues(effectiveTemplate, merged);
     } catch (e) {
       ev.errors.push(errMsg(e));
     }
   }
-  if (templateManifest && values && ev.rules && ev.slug && ev.id && ev.title) {
-    const snapshot: PackageManifest = { ...templateManifest, id: ev.id, name: ev.title };
+  if (effectiveTemplate && values && ev.rules && ev.slug && ev.id && ev.title) {
+    const lanRes = applyLanTargets(
+      { ...stripExamples(effectiveTemplate), id: ev.id, name: ev.title },
+      body.allowPrivate
+    );
+    if (!lanRes.ok) ev.errors.push(...lanRes.errors);
+    const snapshot: PackageManifest = lanRes.ok
+      ? lanRes.manifest
+      : { ...stripExamples(effectiveTemplate), id: ev.id, name: ev.title };
     const withCap: PackageManifest = { ...substituteTemplateCap(snapshot, ev.slug), id: ev.id, name: ev.title };
     let applied: PackageManifest | null = null;
     try {
@@ -269,16 +318,17 @@ function previewPayload(ev: CreateEvaluation) {
     dangerousItems: ev.dangerous.items,
     infoItems: ev.dangerous.info,
     commands: ev.applied ? shellCommandsOf(ev.applied) : [],
+    connections: connectionView(ev.applied),
   };
 }
 
 // Strukturierte Antwort bei fehlender Gefahren-Bestaetigung (HTTP 400,
-// code dangerous_ack). Enthaelt den vollstaendigen Befehl und bei Aenderungen
-// alt -> neu, damit die UI die Warnung anzeigen kann.
+// code dangerous_ack). Enthaelt den vollstaendigen Befehl, die Verbindungen
+// und bei Aenderungen alt -> neu, damit die UI die Warnung anzeigen kann.
 function dangerAckPayload(
   error: string,
   applied: PackageManifest,
-  changes?: ShellCommandChange[]
+  opts: { changes?: ShellCommandChange[]; urlChanges?: ConnectionUrlChange[] } = {}
 ): Record<string, unknown> {
   const danger = manifestDangerous(applied);
   return {
@@ -288,7 +338,9 @@ function dangerAckPayload(
     dangerousItems: danger.items,
     infoItems: danger.info,
     commands: shellCommandsOf(applied),
-    ...(changes ? { changes } : {}),
+    connections: connectionView(applied),
+    ...(opts.changes ? { changes: opts.changes } : {}),
+    ...(opts.urlChanges ? { urlChanges: opts.urlChanges } : {}),
   };
 }
 
@@ -346,7 +398,7 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
       if (e instanceof DangerAckRequiredError) {
         return res.status(400).json(
           dangerAckPayload(
-            'Shell-Befehl im Gateway-Container: Bestaetigung erforderlich (dangerous_ack)',
+            'Gefaehrliche Aktion: Bestaetigung erforderlich (dangerous_ack)',
             ev.applied!
           )
         );
@@ -461,7 +513,9 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     } catch (e) {
       return res.status(400).json({ error: errMsg(e) });
     }
-    const updatedSnapshot: PackageManifest = { ...snapshot, id, name: title };
+    const lanRes = applyLanTargets({ ...stripExamples(snapshot), id, name: title }, body.allowPrivate);
+    if (!lanRes.ok) return res.status(400).json({ error: lanRes.errors.join('; '), errors: lanRes.errors });
+    const updatedSnapshot: PackageManifest = lanRes.manifest;
     const withCap: PackageManifest = { ...substituteTemplateCap(updatedSnapshot, slug), id, name: title };
     let applied: PackageManifest;
     try {
@@ -479,6 +533,7 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       previousApplied = null;
     }
     const changes = previousApplied ? shellCommandChanges(previousApplied, applied) : [];
+    const urlChanges = previousApplied ? connectionUrlChanges(previousApplied, applied) : [];
 
     if (title !== oldTitle) {
       const check = titleCheck(id, title);
@@ -518,9 +573,9 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       if (e instanceof DangerAckRequiredError) {
         return res.status(400).json(
           dangerAckPayload(
-            'Shell-Befehl geaendert: Bestaetigung erforderlich (dangerous_ack)',
+            'Gefaehrliche Aktion geaendert: Bestaetigung erforderlich (dangerous_ack)',
             applied,
-            changes
+            { changes, urlChanges }
           )
         );
       }

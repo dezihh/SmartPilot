@@ -10,7 +10,7 @@ import {
   substituteManifest,
   manifestDangerous,
   manifestHash,
-  validateManifest,
+  validateStoredManifest as validateManifest,
   dangerSignature,
   isSecretParam,
   derivePackageKind,
@@ -526,7 +526,7 @@ function placeholderKey(v: unknown): string | null {
 export function parseStoredManifest(raw: string): PackageManifest | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
-    const result = validateManifest(parsed, { trustUrlPrivate: true });
+    const result = validateManifest(parsed);
     return result.ok ? result.manifest : null;
   } catch {
     return null;

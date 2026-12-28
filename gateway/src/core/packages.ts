@@ -707,6 +707,32 @@ export function shellCommandChanges(oldM: PackageManifest, newM: PackageManifest
   return out;
 }
 
+export interface ConnectionUrlChange {
+  name: string;
+  from: string;
+  to: string;
+}
+
+// Aenderungen an Verbindungs-Base-URLs zwischen zwei aufgeloesten Manifesten
+// (alt -> neu), fuer die Anzeige im PATCH-Bestaetigungsdialog.
+export function connectionUrlChanges(oldM: PackageManifest, newM: PackageManifest): ConnectionUrlChange[] {
+  const toMap = (m: PackageManifest): Map<string, string> => {
+    const map = new Map<string, string>();
+    for (const c of m.httpConnections ?? []) map.set(c.name, c.baseUrl);
+    return map;
+  };
+  const oldMap = toMap(oldM);
+  const newMap = toMap(newM);
+  const names = [...new Set([...newMap.keys(), ...oldMap.keys()])];
+  const out: ConnectionUrlChange[] = [];
+  for (const name of names) {
+    const from = oldMap.get(name) ?? '';
+    const to = newMap.get(name) ?? '';
+    if (from !== to) out.push({ name, from, to });
+  }
+  return out;
+}
+
 const EXACT_PARAM_PLACEHOLDER_RE = /^\$\{([a-z0-9_]+)\}$/;
 const ENV_SECRET_NAME_RE = /(?:KEY|TOKEN|PASSWORD|SECRET)$/i;
 
@@ -1107,6 +1133,15 @@ export function validateManifest(
     errors.push('param-key "cap" ist fuer den Platzhalter ${cap} reserviert');
   }
   return errors.length === 0 ? { ok: true, manifest: original } : { ok: false, errors };
+}
+
+// Gespeicherte Manifeste (DB) sind bereits beim Install validiert; nur der
+// Faehigkeits-Snapshot traegt die vom Server gesetzte Laufzeit-Freigabe
+// (allowPrivate an der url-Verbindung). Externe Manifeste bleiben streng.
+export function validateStoredManifest(
+  raw: unknown
+): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
+  return validateManifest(raw, { trustUrlPrivate: true });
 }
 
 // type:"command"-Parameter duerfen genau einmal im Manifest vorkommen, und
