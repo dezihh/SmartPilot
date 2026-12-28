@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, 'document', {
   configurable: true,
   value: { getElementById: () => stubElement, body: { dataset: {} } },
 });
-const { cmpVersion, diffValue, paramForm, guideHtml } = await import('../web/js/packages.js');
+const { cmpVersion, diffValue, paramForm, guideHtml, tileHtml } = await import('../web/js/packages.js');
 
 test('esc maskiert alle HTML-Sonderzeichen', () => {
   assert.equal(esc(`<a href="x">&'`), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
@@ -122,4 +122,43 @@ test('guideHtml: leerer guide ergibt nichts, Text wird einklappbar und maskiert 
   assert.match(html, /^<details class="pkg-guide"><summary>Leitlinien \/ Hinweise<\/summary><pre class="pkg-docs">/);
   assert.match(html, /Zeile 1\n&lt;b&gt;Hinweis&lt;\/b&gt; &amp; \$\{x\}/);
   assert.equal(html.includes('<b>'), false, 'kein rohes HTML aus dem Manifest');
+});
+
+test('Paketkachel: kein Experten-Button, Kachel oeffnet weiter den Detaildialog', () => {
+  const html = tileHtml({
+    id: 'demo',
+    name: 'Demo',
+    version: '1.0.0',
+    registryVersion: null,
+    kind: 'driver',
+    kindLabel: 'Treiber',
+    category: null,
+    logo: null,
+    initial: 'D',
+    source: null,
+    installed: true,
+    installedAt: null,
+    items: [],
+    enabled: true,
+    state: 'current',
+    stateLabel: 'aktuell',
+    summary: 'Testpaket',
+    updateAvailable: false,
+    updateTo: null,
+    updateLabel: '',
+    blockedReason: null,
+    reason: null,
+    registryName: null,
+  });
+  assert.match(html, /data-pkg-open="demo"/);
+  assert.equal(html.includes('data-pkg-expert'), false, 'kein Experten-Einstieg an der Kachel');
+  assert.equal(html.includes('>Experten</button>'), false, 'kein Experten-Button an der Kachel');
+});
+
+test('Paketdialog: Experten-Sicht bleibt im Detaildialog erreichbar', () => {
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  assert.match(src, /<button id="pkg-dialog-expert" class="btn" type="button">Experten-Sicht<\/button>/);
+  assert.match(src, /body\.querySelector\('#pkg-dialog-expert'\)/);
+  assert.match(src, /openExpert\(id, \{ items \}\)/);
+  assert.equal(src.includes('data-pkg-expert'), false, 'kein Kachel-Handler mehr');
 });

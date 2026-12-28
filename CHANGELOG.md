@@ -12,6 +12,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Geändert
+
+- **Paketübersicht:** Der Knopf **„Experten“** unter installierten
+  Paketkacheln ist entfernt; die Experten-Sicht bleibt über
+  **„Experten-Sicht“** im Paket-Detaildialog erreichbar.
+
 ## [0.11.1] – 2026-12-27
 
 ### Geändert

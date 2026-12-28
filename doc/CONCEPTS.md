@@ -57,10 +57,11 @@ Die Seitenleiste ist in zwei sichtbare Gruppen geteilt:
   versteckt; die Tab-IDs bleiben stabil erreichbar (Paketmanagement unter
   `maintenance`, Basiseinstellungen unter `settings`).
 
-Die Experten-Sicht öffnet sich pro Objekt über **„Experten“** an der Kachel
-oder **„Experten-Sicht“** im Detail-Dialog einer Vorlage, eines Treibers oder
-einer Fähigkeit. Sie zeigt den Kontext (Art, ID, Version bzw. Vorlagenversion,
-Titel), das Manifest-JSON pretty-printed und **read-only** (Secrets maskiert)
+Die Experten-Sicht öffnet sich pro Objekt über **„Experten“** an der
+Fähigkeits-Kachel oder **„Experten-Sicht“** im Detail-Dialog einer Vorlage,
+eines Treibers oder einer Fähigkeit. Sie zeigt den Kontext (Art, ID, Version
+bzw. Vorlagenversion, Titel), das Manifest-JSON pretty-printed und
+**read-only** (Secrets maskiert)
 sowie die enthaltenen Bausteine als Monospace-Text: Funktionen mit
 Nunjucks-Template, Vorgänge mit Trigger-Phrasen, Modus, `function_ref`,
 System-Prompt und Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen,
