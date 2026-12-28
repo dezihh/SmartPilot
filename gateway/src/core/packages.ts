@@ -156,6 +156,22 @@ export interface PackageHttpConnection {
 }
 
 /**
+ * Vorgabe-Beispiel einer Vorlage: waehlt der Admin im Formular "Neue
+ * Faehigkeit", werden diese Werte vorbefuellt. Wirksam wird nur, was im
+ * Formular steht; der Server liest `examples` weder beim Anlegen noch beim
+ * Bearbeiten.
+ */
+export interface PackageExample {
+  id: string;
+  label: string;
+  description?: string;
+  title: string;
+  params?: Record<string, string>;
+  rules?: Partial<PackageRules>;
+  functions?: string[];
+}
+
+/**
  * Optionale Deklaration einer Vorlage, welche Bausteine eines Treibers sie
  * erwartet (z. B. MCP-Tools, Index-Keys). Der Live-Scan bleibt massgeblich;
  * `uses` ergaenzt die Warnung bei Treiber-Updates/Deaktivierung.
@@ -454,6 +470,8 @@ export interface PackageManifest {
   rules?: Partial<PackageRules>;
   /** Optionale Treiber-Abhaengigkeiten einer Vorlage (Live-Scan bleibt massgeblich). */
   uses?: PackageUse[];
+  /** Vorgabe-Beispiele einer Vorlage (nur UI-Vorbefuellung, nie serverseitig angewandt). */
+  examples?: PackageExample[];
   /**
    * Explizite Gefahrenhinweise (z. B. destruktive MCP-Tools ohne shell()).
    * Sie erzwingen wie shell()/stdio eine Bestaetigung bei der Installation.
@@ -700,6 +718,129 @@ export function dangerSignature(m: PackageManifest, raw?: PackageManifest): stri
   });
 }
 
+export const MAX_EXAMPLES = 10;
+const EXAMPLE_KEYS = ['id', 'label', 'description', 'title', 'params', 'rules', 'functions'] as const;
+const EXAMPLE_ID_RE = /^[a-z0-9_-]{1,40}$/;
+
+function exampleStringContainsPlaceholder(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('${');
+  if (Array.isArray(value)) return value.some(exampleStringContainsPlaceholder);
+  if (value && typeof value === 'object') return Object.values(value as Record<string, unknown>).some(exampleStringContainsPlaceholder);
+  return false;
+}
+
+function validateExamples(
+  rawExamples: unknown,
+  m: PackageManifest,
+  rawManifest: PackageManifest,
+  hasCap: boolean,
+  errors: string[]
+): void {
+  if (rawExamples === undefined) return;
+  if (!Array.isArray(rawExamples)) {
+    errors.push('examples muss ein Array sein');
+    return;
+  }
+  if ((m.servers?.length ?? 0) > 0) {
+    errors.push('examples ist nur fuer Vorlagen erlaubt (Treiber duerfen es nicht fuehren)');
+  }
+  if (rawExamples.length > MAX_EXAMPLES) {
+    errors.push(`examples: hoechstens ${MAX_EXAMPLES} Eintraege`);
+  }
+  const rawParams = new Map((m.params ?? []).map((p) => [p.key, p]));
+  const rawFunctionNames = new Set((rawManifest.functions ?? []).map((f) => f.name));
+  const subFunctionNames = new Set((m.functions ?? []).map((f) => f.name));
+  const seenIds = new Set<string>();
+  rawExamples.forEach((rawEntry, index) => {
+    const prefix = `examples[${index}]`;
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+      errors.push(`${prefix}: muss ein Objekt sein`);
+      return;
+    }
+    const entry = rawEntry as Record<string, unknown>;
+    for (const key of Object.keys(entry)) {
+      if (!(EXAMPLE_KEYS as readonly string[]).includes(key)) {
+        errors.push(`${prefix}: unbekanntes Feld "${key}"`);
+      }
+    }
+    const id = entry.id;
+    if (typeof id !== 'string' || !EXAMPLE_ID_RE.test(id)) {
+      errors.push(`${prefix}: id fehlt oder ungueltig`);
+    } else if (seenIds.has(id)) {
+      errors.push(`${prefix}: id "${id}" ist doppelt`);
+    } else {
+      seenIds.add(id);
+    }
+    const labelPrefix = typeof id === 'string' && id ? `Beispiel "${id}"` : prefix;
+    if (typeof entry.label !== 'string' || !entry.label.trim() || entry.label.length > 60) {
+      errors.push(`${labelPrefix}: label fehlt oder laenger als 60 Zeichen`);
+    }
+    if (entry.description !== undefined && (typeof entry.description !== 'string' || entry.description.length > 200)) {
+      errors.push(`${labelPrefix}: description muss ein String mit max. 200 Zeichen sein`);
+    }
+    if (typeof entry.title !== 'string' || !entry.title.trim() || entry.title.length > 60) {
+      errors.push(`${labelPrefix}: title fehlt oder laenger als 60 Zeichen`);
+    }
+    // ${...} ist in Beispiel-Strings verboten, ausser in `functions`.
+    const withoutFunctions: Record<string, unknown> = { ...entry };
+    delete withoutFunctions.functions;
+    if (exampleStringContainsPlaceholder(withoutFunctions)) {
+      errors.push(`${labelPrefix}: ${'$'}{...} ist in Beispielwerten nicht erlaubt`);
+    }
+    if (entry.params !== undefined) {
+      if (!entry.params || typeof entry.params !== 'object' || Array.isArray(entry.params)) {
+        errors.push(`${labelPrefix}: params muss ein Objekt Key -> String sein`);
+      } else {
+        for (const [key, value] of Object.entries(entry.params as Record<string, unknown>)) {
+          const param = rawParams.get(key);
+          if (!param) {
+            errors.push(`${labelPrefix}: Parameter "${key}" ist nicht im Manifest definiert`);
+            continue;
+          }
+          if (isSecretParam(param)) {
+            errors.push(`${labelPrefix}: Parameter "${key}" ist geheim und darf nicht im Beispiel stehen`);
+            continue;
+          }
+          if (typeof value !== 'string') {
+            errors.push(`${labelPrefix}: Parameter "${key}" muss ein String sein`);
+            continue;
+          }
+          if (param.type === 'command') {
+            const err = validateCommandValue(value);
+            if (err) errors.push(`${labelPrefix}: Parameter "${key}": ${err}`);
+          }
+        }
+      }
+    }
+    if (entry.rules !== undefined) {
+      const rulesRes = validateCapabilityRules(m.rules, entry.rules);
+      if (!rulesRes.ok) errors.push(...rulesRes.errors.map((e) => `${labelPrefix}: ${e}`));
+    }
+    if (entry.functions !== undefined) {
+      if (!Array.isArray(entry.functions) || entry.functions.length === 0) {
+        errors.push(`${labelPrefix}: functions muss ein nicht-leeres String-Array sein`);
+      } else {
+        const seen = new Set<string>();
+        for (const fn of entry.functions) {
+          if (typeof fn !== 'string') {
+            errors.push(`${labelPrefix}: functions muss ein String-Array sein`);
+            continue;
+          }
+          if (seen.has(fn)) {
+            errors.push(`${labelPrefix}: Funktion "${fn}" ist doppelt`);
+            continue;
+          }
+          seen.add(fn);
+          const resolved = hasCap ? substituteTemplateCap(fn, 'demo') : fn;
+          if (!rawFunctionNames.has(fn) && !subFunctionNames.has(fn) && !subFunctionNames.has(resolved)) {
+            errors.push(`${labelPrefix}: Funktion "${fn}" unbekannt`);
+          }
+        }
+      }
+    }
+  });
+}
+
 export function validateManifest(raw: unknown): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const original = raw as PackageManifest | null;
@@ -857,6 +998,7 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
     }
   }
   validateCommandParamUsage(m, errors);
+  validateExamples(original.examples, m, original, hasCap, errors);
   if (m.rules !== undefined) {
     const rules = normalizeRules(m.rules);
     if (!rules.ok) errors.push(...rules.errors);
