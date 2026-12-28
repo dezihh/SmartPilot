@@ -80,14 +80,14 @@
     },
     {
       "id": "beispiel-http",
-      "name": "Beispiel: HTTP-Abruf",
-      "summary": "Beispiel-Rezepte: öffentliche IP (deterministisch) und Luftqualität (hybrid) über öffentliche APIs.",
-      "version": "1.0.2",
+      "name": "HTTP-Abruf",
+      "summary": "Beispiel-Rezepte: öffentliche IP (deterministisch), Luftqualität (hybrid), Demo-API (GET/POST) und eigene URL über benannte HTTP-Verbindungen.",
+      "version": "1.1.0",
       "kind": "template",
       "category": "function",
-      "minGatewayVersion": "0.1.0",
+      "minGatewayVersion": "0.12.0",
       "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9ImJlaXNwaWVsLWh0dHAiPgogIDxyZWN0IHg9IjIiIHk9IjIiIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCIgcng9IjE0IiBmaWxsPSIjNDc1NTY5Ii8+CiAgPHRleHQgeD0iMzIiIHk9IjMzIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBkb21pbmFudC1iYXNlbGluZT0iY2VudHJhbCIgZm9udC1mYW1pbHk9InN5c3RlbS11aSwgLWFwcGxlLXN5c3RlbSwgJ1NlZ29lIFVJJywgUm9ib3RvLCBIZWx2ZXRpY2EsIEFyaWFsLCBzYW5zLXNlcmlmIiBmb250LXNpemU9IjI0IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjRjhGQUZDIiBsZXR0ZXItc3BhY2luZz0iMC41Ij5IVDwvdGV4dD4KPC9zdmc+Cg==",
-      "sha256": "db144f2483278aa89a7087aa6fbf4369ba451468141bc573467c9a9214d4a5d1"
+      "sha256": "d20733befb624c87e741ece8d5a4e091888ea354a4c5fb0573595db7c205979d"
     },
     {
       "id": "beispiel-llm",
@@ -143,17 +143,6 @@
       "minGatewayVersion": "0.6.0",
       "logo": "data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjMThCQ0YyIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+SG9tZSBBc3Npc3RhbnQ8L3RpdGxlPjxwYXRoIGQ9Ik0yMi45MzkgMTAuNjI3IDEzLjA2MS43NDlhMS41MDUgMS41MDUgMCAwIDAtMi4xMjEgMGwtOS44NzkgOS44NzhDLjQ3OCAxMS4yMSAwIDEyLjM2MyAwIDEzLjE4N3Y5YzAgLjgyNi42NzUgMS41IDEuNSAxLjVoOS4yMjdsLTQuMDYzLTQuMDYyYTIuMDM0IDIuMDM0IDAgMCAxLS42NjQuMTEzYy0xLjEzIDAtMi4wNS0uOTItMi4wNS0yLjA1cy45Mi0yLjA1IDIuMDUtMi4wNSAyLjA1LjkyIDIuMDUgMi4wNWMwIC4yMzMtLjA0MS40NTYtLjExMy42NjVsMy4xNjMgMy4xNjNWOS45MjhhMi4wNSAyLjA1IDAgMCAxLTEuMTUtMS44NGMwLTEuMTMuOTItMi4wNSAyLjA1LTIuMDVzMi4wNS45MiAyLjA1IDIuMDVhMi4wNSAyLjA1IDAgMCAxLTEuMTUgMS44NHY4LjEyN2wzLjE0Ni0zLjE0NkEyLjA1MSAyLjA1MSAwIDAgMSAxOCAxMi4yMzljMS4xMyAwIDIuMDUuOTIgMi4wNSAyLjA1cy0uOTIgMi4wNS0yLjA1IDIuMDVjLS4yNSAwLS40ODgtLjA0Ny0uNzA5LS4xM0wxMi45IDIwLjYwMnYzLjA4OGg5LjZjLjgyNSAwIDEuNS0uNjc1IDEuNS0xLjV2LTljMC0uODI1LS40NzctMS45NzctMS4wNjEtMi41NjF6Ii8+PC9zdmc+",
       "sha256": "d1b0d1e240db958193ade12b13b0381ad5babd8ef7eebb631d3e92dfa98c63c5"
-    },
-    {
-      "id": "beispiel-http-verbindung",
-      "name": "Beispiel: HTTP mit Verbindung",
-      "summary": "Benannte HTTP-Verbindung mit GET und POST am Beispiel von JSONPlaceholder.",
-      "version": "1.0.2",
-      "kind": "template",
-      "category": "function",
-      "minGatewayVersion": "0.6.0",
-      "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9ImJlaXNwaWVsLWh0dHAtdmVyYmluZHVuZyI+CiAgPHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTQiIGZpbGw9IiM0NzU1NjkiLz4KICA8dGV4dCB4PSIzMiIgeT0iMzMiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGRvbWluYW50LWJhc2VsaW5lPSJjZW50cmFsIiBmb250LWZhbWlseT0ic3lzdGVtLXVpLCAtYXBwbGUtc3lzdGVtLCAnU2Vnb2UgVUknLCBSb2JvdG8sIEhlbHZldGljYSwgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjQiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNGOEZBRkMiIGxldHRlci1zcGFjaW5nPSIwLjUiPkhWPC90ZXh0Pgo8L3N2Zz4K",
-      "sha256": "c54dda5d7b2fc7178f66bdaaed4a50eed66961a10a37a5a3240fcfb520e8232e"
     },
     {
       "id": "portainer",

@@ -1,9 +1,10 @@
 // Rendern der Fehler-/Grenzfaelle ausgelieferter Paket-Templates:
 // strompreis (CET/CEST + leerer Abruf), victoriametrics-telegraf (normal,
 // leer, partiell), autobahn (ok, null, leer, gemischt), beispiel-http
-// (fehlendes pm2_5) und music-assistant/ma_players (Spielerliste aus JSON).
-// Kein Netz: http()/mcp sind als Nunjucks-Funktionen gestubbt (gleiche
-// Umgebung wie src/core/template.ts), Zeitstempel sind feste Fixtures.
+// (alle Funktionen über http.request, fehlendes pm2_5) und
+// music-assistant/ma_players (Spielerliste aus JSON).
+// Kein Netz: http()/http.request()/mcp sind als Nunjucks-Funktionen gestubbt
+// (gleiche Umgebung wie src/core/template.ts), Zeitstempel sind feste Fixtures.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -30,8 +31,16 @@ function templateOf(pkg: string, name: string): string {
   return fn.template;
 }
 
-function render(template: string, onHttp: (url: string) => unknown, args: Record<string, unknown> = {}): string {
-  const http = Object.assign((url: string): unknown => onHttp(url), { request: () => null });
+function render(
+  template: string,
+  onHttp: (url: string) => unknown,
+  args: Record<string, unknown> = {},
+  onRequest: (name: string, path: string, opts?: Record<string, unknown>) => unknown = () => null
+): string {
+  const http = Object.assign((url: string): unknown => onHttp(url), {
+    request: (name: string, path: string, opts?: Record<string, unknown>): unknown =>
+      onRequest(name, path, opts),
+  });
   return env
     .renderString(template, {
       http,
@@ -213,16 +222,49 @@ test('autobahn: args.road grenzt auch die Fehlermeldung ein', { skip: SKIP_MANIF
 
 // ---- beispiel-http ----
 
+interface RequestCall {
+  name?: string;
+  path?: string;
+  opts?: Record<string, unknown>;
+}
+
+function requestStub(payload: unknown, calls: RequestCall[] = []): (name: string, path: string, opts?: Record<string, unknown>) => unknown {
+  return (name, path, opts) => {
+    calls.push({ name, path, opts });
+    return payload;
+  };
+}
+
+test('beispiel-http: meine_ip liest ip_addr über Verbindung ${cap}_ip', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
+  const tpl = templateOf('beispiel-http', '${cap}_meine_ip');
+  const calls: RequestCall[] = [];
+  const out = render(tpl, () => null, {}, requestStub({ ip_addr: '203.0.113.5' }, calls));
+  assert.equal(out, 'Deine öffentliche IP-Adresse ist 203.0.113.5.');
+  assert.deepEqual(calls, [{ name: '${cap}_ip', path: '', opts: undefined }]);
+  for (const payload of [null, {}, { ip_addr: '' }]) {
+    assert.equal(
+      render(tpl, () => null, {}, () => payload),
+      'Die öffentliche IP-Adresse konnte ich gerade nicht ermitteln.'
+    );
+  }
+});
+
 test('beispiel-http: Luftqualitaet mit AQI und PM2,5', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
   const tpl = templateOf('beispiel-http', '${cap}_luftqualitaet');
-  const out = render(tpl, () => ({ current: { european_aqi: 42, pm2_5: 12.3 } }));
+  const calls: RequestCall[] = [];
+  const out = render(tpl, () => null, {}, requestStub({ current: { european_aqi: 42, pm2_5: 12.3 } }, calls));
   assert.equal(out, 'Luftqualitaet (europaeischer AQI): 42; PM2,5: 12.3 µg/m³.');
+  assert.equal(calls[0]?.name, '${cap}_luft');
+  assert.equal(calls[0]?.path, '');
+  assert.deepEqual(calls[0]?.opts, {
+    query: { latitude: 53.5511, longitude: 9.9937, current: 'european_aqi,pm2_5' },
+  });
 });
 
 test('beispiel-http: fehlendes pm2_5 erzeugt keine leere Einheit', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
   const tpl = templateOf('beispiel-http', '${cap}_luftqualitaet');
   for (const current of [{ european_aqi: 42 }, { european_aqi: 42, pm2_5: null }]) {
-    const out = render(tpl, () => ({ current }));
+    const out = render(tpl, () => null, {}, () => ({ current }));
     assert.equal(out, 'Luftqualitaet (europaeischer AQI): 42.');
     assert.equal(out.includes('PM2,5'), false);
     assert.equal(out.includes('µg/m³'), false);
@@ -232,7 +274,49 @@ test('beispiel-http: fehlendes pm2_5 erzeugt keine leere Einheit', { skip: SKIP_
 test('beispiel-http: leerer/fehlerhafter Abruf -> Hinweis', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
   const tpl = templateOf('beispiel-http', '${cap}_luftqualitaet');
   for (const payload of [null, {}, { current: {} }]) {
-    assert.equal(render(tpl, () => payload), 'Die Luftqualitaet konnte ich gerade nicht ermitteln.');
+    assert.equal(render(tpl, () => null, {}, () => payload), 'Die Luftqualitaet konnte ich gerade nicht ermitteln.');
+  }
+});
+
+test('beispiel-http: posts liest GET /posts?_limit=3 über ${cap}_api', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
+  const tpl = templateOf('beispiel-http', '${cap}_posts');
+  const calls: RequestCall[] = [];
+  const posts = [
+    { id: 1, title: 'Eins' },
+    { id: 2, title: 'Zwei' },
+    { id: 3, title: 'Drei' },
+  ];
+  const out = render(tpl, () => null, {}, requestStub(posts, calls));
+  assert.equal(out, '1: Eins; 2: Zwei; 3: Drei');
+  assert.deepEqual(calls, [{ name: '${cap}_api', path: '/posts', opts: { query: { _limit: 3 } } }]);
+  for (const payload of [null, [], {}]) {
+    assert.equal(render(tpl, () => null, {}, () => payload), 'Keine Beitraege gefunden.');
+  }
+});
+
+test('beispiel-http: neuer_post sendet POST /posts über dieselbe Verbindung', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
+  const tpl = templateOf('beispiel-http', '${cap}_neuer_post');
+  const calls: RequestCall[] = [];
+  const out = render(tpl, () => null, { title: 'Titel', body: 'Text' }, requestStub({ id: 101 }, calls));
+  assert.equal(out, 'Demo-API hat Beitrag 101 angenommen (wird nicht gespeichert).');
+  assert.deepEqual(calls, [
+    {
+      name: '${cap}_api',
+      path: '/posts',
+      opts: { method: 'POST', body: { title: 'Titel', body: 'Text', userId: 1 } },
+    },
+  ]);
+  assert.equal(render(tpl, () => null, {}, () => null), 'Der Demo-Beitrag konnte nicht gesendet werden.');
+});
+
+test('beispiel-http: abruf gibt Antwort als Text zurück', { skip: SKIP_MANIFEST('beispiel-http') }, () => {
+  const tpl = templateOf('beispiel-http', '${cap}_abruf');
+  const calls: RequestCall[] = [];
+  assert.equal(render(tpl, () => null, {}, requestStub('Hallo Welt', calls)), 'Hallo Welt');
+  assert.deepEqual(calls, [{ name: '${cap}_url', path: '', opts: undefined }]);
+  assert.equal(render(tpl, () => null, {}, () => ({ ok: true, n: 1 })), '{"ok":true,"n":1}');
+  for (const payload of [null, '', undefined]) {
+    assert.equal(render(tpl, () => null, {}, () => payload), 'Der Abruf konnte gerade nicht ermittelt werden.');
   }
 });
 

@@ -24,9 +24,11 @@ import {
   substituteTemplateCap,
   validateCapabilityRules,
   validateManifest,
+  validateUrlValue,
   type PackageManifest,
 } from '../src/core/packages.js';
 import { selectFunctions } from '../src/core/functionSelection.js';
+import { isPrivateHost, isSensitiveHost } from '../src/core/ssrf.js';
 import { GATEWAY_VERSION } from '../src/version.js';
 
 const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
@@ -440,3 +442,94 @@ t('Vorlagen: jedes Beispiel ist instanziierbar und erzeugt genau seine Items', (
   }
 });
 
+t('beispiel-http: jedes Beispiel erzeugt genau seine Funktionen, Verbindung und Allowlist', () => {
+  const pkg = ALL.find((s) => s.id === 'beispiel-http');
+  assert.ok(pkg, 'beispiel-http fehlt');
+  const expected: Record<string, { functions: string[]; connection: string; actions: string[] }> = {
+    ip: { functions: ['demo_meine_ip'], connection: 'demo_ip', actions: ['demo_meine_ip'] },
+    luftqualitaet: {
+      functions: ['demo_luftqualitaet'],
+      connection: 'demo_luft',
+      actions: ['demo_luftqualitaet'],
+    },
+    'demo-api': {
+      functions: ['demo_posts', 'demo_neuer_post'],
+      connection: 'demo_api',
+      actions: [],
+    },
+    'eigene-url': { functions: ['demo_abruf'], connection: 'demo_url', actions: [] },
+  };
+  const examples = pkg!.manifest.examples ?? [];
+  assert.deepEqual(examples.map((e) => e.id).sort(), Object.keys(expected).sort());
+  for (const example of examples) {
+    const want = expected[example.id];
+    assert.ok(want, `unerwartetes Beispiel ${example.id}`);
+    const applied = resolvedExample(pkg!, example);
+    assert.deepEqual(
+      (applied.functions ?? []).map((f) => f.name).sort(),
+      [...want!.functions].sort(),
+      `${example.id}: Funktionen`
+    );
+    assert.deepEqual(
+      (applied.httpConnections ?? []).map((c) => c.name),
+      [want!.connection],
+      `${example.id}: genau eine Verbindung`
+    );
+    assert.deepEqual(
+      (applied.actions ?? []).map((a) => a.name).sort(),
+      [...want!.actions].sort(),
+      `${example.id}: Vorgaenge`
+    );
+    assert.deepEqual(
+      (applied.allowTools ?? []).filter((tool) => tool.startsWith('fn_')).sort(),
+      want!.functions.map((name) => `fn_${name}`).sort(),
+      `${example.id}: allowTools`
+    );
+    for (const fn of applied.functions ?? []) {
+      assert.ok(
+        fn.template.includes(`'${want!.connection}'`),
+        `${example.id}/${fn.name}: nutzt nicht die geteilte Verbindung ${want!.connection}`
+      );
+    }
+  }
+  const demo = resolvedExample(pkg!, examples.find((e) => e.id === 'demo-api')!);
+  const conn = demo.httpConnections?.[0];
+  assert.ok(conn);
+  assert.equal(conn!.baseUrl, 'https://jsonplaceholder.typicode.com');
+  assert.equal(demo.functions?.length, 2, 'GET und POST teilen sich die eine Verbindung');
+});
+
+t('Vorlagen: url-Parameter nur in beispiel-http, Defaults und Beispielwerte oeffentlich', () => {
+  const urlParams = ALL.flatMap((s) =>
+    (s.manifest.params ?? []).filter((p) => p.type === 'url').map((p) => ({ id: s.id, param: p }))
+  );
+  assert.ok(urlParams.length > 0, 'url-Parameter erwartet');
+  for (const { id, param } of urlParams) {
+    assert.equal(id, 'beispiel-http', `${id}: url-Parameter nur in beispiel-http`);
+    assert.ok(param.default, `${id}/${param.key}: Default fehlt`);
+    const res = validateUrlValue(param.default);
+    assert.equal(res.ok, true, `${id}/${param.key}: Default ungueltig`);
+    if (res.ok) {
+      const host = new URL(res.value).hostname;
+      assert.equal(isPrivateHost(host) || isSensitiveHost(host), false, `${id}/${param.key}: Default nicht oeffentlich`);
+    }
+  }
+  for (const s of ALL) {
+    for (const example of s.manifest.examples ?? []) {
+      for (const [key, value] of Object.entries(example.params ?? {})) {
+        const param = (s.manifest.params ?? []).find((p) => p.key === key);
+        if (param?.type !== 'url') continue;
+        const res = validateUrlValue(value);
+        assert.equal(res.ok, true, `${s.id}/${example.id}/${key}: Beispiel-URL ungueltig`);
+        if (res.ok) {
+          const host = new URL(res.value).hostname;
+          assert.equal(
+            isPrivateHost(host) || isSensitiveHost(host),
+            false,
+            `${s.id}/${example.id}/${key}: Beispiel-URL nicht oeffentlich`
+          );
+        }
+      }
+    }
+  }
+});
