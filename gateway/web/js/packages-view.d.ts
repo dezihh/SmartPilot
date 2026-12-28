@@ -89,13 +89,18 @@ export function derivePackageTiles(input?: {
   gatewayVersion?: string;
 }): PackagesView;
 export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean; kind?: string }): PackageTile[];
-export function paramForm(manifest: { params?: unknown[] }, current?: Record<string, string>): string;
+export function paramForm(
+  manifest: { params?: unknown[] },
+  current?: Record<string, string>,
+  opts?: { allowPrivate?: unknown },
+): string;
 export function isCapabilityOnlyParam(param: unknown): boolean;
 export function templateParamList(params: unknown): unknown[];
 export function commandRiskHtml(opts?: {
   commands?: { name?: unknown; command?: unknown }[] | unknown;
   reasons?: unknown;
   changes?: { name?: unknown; from?: unknown; to?: unknown }[] | unknown;
+  urlChanges?: { name?: unknown; from?: unknown; to?: unknown }[] | unknown;
   ackId?: unknown;
 }): string;
 export function guideHtml(guide: unknown, opts?: { open?: boolean }): string;
@@ -244,16 +249,34 @@ export interface CapabilityPreviewModel {
   dangerousItems: string[];
   infoItems: string[];
   commands: { name: string; command: string }[];
+  connections: { name: string; baseUrl: string; allowPrivate: boolean }[];
+  urlChanges: { name: string; from: string; to: string }[];
 }
 
 export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
 export function previewCreateLines(model: Partial<CapabilityPreviewModel> | null | undefined): string[];
+export function visibleParamKeys(params: unknown, functions: unknown, selectedNames: unknown): string[];
+export function exampleFormState(opts?: {
+  params?: unknown;
+  functions?: unknown;
+  templateRules?: unknown;
+  example?: unknown;
+}): {
+  title: string;
+  params: Record<string, string>;
+  rules: PackageRules;
+  functions: string[];
+  allowPrivate: string[];
+};
+export function capabilityAckSignature(source?: unknown): string;
 export function confirmSimilarSatisfied(required: unknown, checked: unknown): boolean;
 export function buildCapabilityCreateBody(opts?: {
   templateId?: unknown;
   title?: unknown;
   params?: Record<string, unknown>;
   rules?: Partial<PackageRules>;
+  functions?: unknown;
+  allowPrivate?: unknown;
   confirmSimilar?: unknown;
   dangerousAck?: unknown;
 }): Record<string, unknown>;
@@ -261,6 +284,8 @@ export function buildCapabilityPatchBody(opts?: {
   title?: unknown;
   params?: Record<string, unknown>;
   rules?: Partial<PackageRules>;
+  functions?: unknown;
+  allowPrivate?: unknown;
   confirmSimilar?: unknown;
   expectedManifestHash?: unknown;
   dangerousAck?: unknown;

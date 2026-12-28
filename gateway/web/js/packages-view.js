@@ -197,11 +197,14 @@ export function filterPackageTiles(tiles, { query = '', onlyUpdates = false, kin
 // bleiben, sonst legt das Formular-Grid sie als eigene Zellen nebeneinander
 // und die Hilfe steht beim falschen Feld. Lange Hilfetexte liegen wie in den
 // Einstellungen hinter einem "?"-Button (globaler Overlay-Handler in app.js).
-export function paramForm(manifest, current = {}) {
+export function paramForm(manifest, current = {}, opts = {}) {
+  const lanKeys = Array.isArray(opts?.allowPrivate) ? opts.allowPrivate : [];
+  const allowPrivate = new Set(lanKeys.map((k) => String(k)));
   return (manifest?.params ?? []).map((p) => {
     const isSet = current[p.key] != null && current[p.key] !== '';
-    const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : 'text';
-    const placeholder = p.placeholder ?? p.default ?? '';
+    const isUrl = p.type === 'url';
+    const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : isUrl ? 'url' : 'text';
+    const placeholder = p.placeholder ?? p.default ?? (isUrl ? 'https://…' : '');
     const required = p.required && !(type === 'password' && isSet) ? ' *' : '';
     const help = p.help
       ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="Hilfe zu ${esc(p.label)}">?</button>`
@@ -212,7 +215,10 @@ export function paramForm(manifest, current = {}) {
       return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
     }
     const val = isSet ? current[p.key] : (p.default ?? '');
-    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}"></div>`;
+    const lan = isUrl
+      ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> Ziel liegt im lokalen Netz</label>`
+      : '';
+    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}">${lan}</div>`;
   }).join('');
 }
 
@@ -229,7 +235,7 @@ export function templateParamList(params) {
 
 // Warnbox fuer Shell-Befehle: vollstaendiger Befehl (bzw. alt -> neu) und
 // Bestaetigungs-Checkbox. Texte werden HTML-maskiert.
-export function commandRiskHtml({ commands = [], reasons = [], changes = [], ackId = 'cap-danger-ack' } = {}) {
+export function commandRiskHtml({ commands = [], reasons = [], changes = [], urlChanges = [], ackId = 'cap-danger-ack' } = {}) {
   const cmds = (Array.isArray(commands) ? commands : []).map((c) => ({
     name: String(c?.name ?? ''),
     command: String(c?.command ?? ''),
@@ -239,22 +245,39 @@ export function commandRiskHtml({ commands = [], reasons = [], changes = [], ack
     from: String(c?.from ?? ''),
     to: String(c?.to ?? ''),
   }));
+  const urlChg = (Array.isArray(urlChanges) ? urlChanges : []).map((c) => ({
+    name: String(c?.name ?? ''),
+    from: String(c?.from ?? ''),
+    to: String(c?.to ?? ''),
+  }));
   const rs = (Array.isArray(reasons) ? reasons : []).map((r) => String(r ?? '').trim()).filter(Boolean);
+  const hasCommand = chg.length > 0 || cmds.length > 0;
   const parts = [];
   if (chg.length) {
     parts.push(`<ul class="pkg-items-list">${chg.map((c) => `<li>${esc(c.name)}: <code>${esc(c.from)}</code> → <code>${esc(c.to)}</code></li>`).join('')}</ul>`);
   } else if (cmds.length) {
     parts.push(`<ul class="pkg-items-list">${cmds.map((c) => `<li>${esc(c.name)}: <code>${esc(c.command)}</code></li>`).join('')}</ul>`);
   }
+  if (urlChg.length) {
+    parts.push(`<ul class="pkg-items-list">${urlChg.map((c) => `<li>${esc(c.name)}: <code>${esc(c.from)}</code> → <code>${esc(c.to)}</code></li>`).join('')}</ul>`);
+  }
   if (rs.length) {
     parts.push(`<ul class="pkg-danger-list">${rs.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`);
   }
   const body = parts.length
     ? parts.join('')
-    : '<p class="field-help">Dieser Shell-Befehl wird im Gateway-Container ausgeführt.</p>';
-  return `<div class="error-text pkg-danger">⚠️ Shell-Befehl im Gateway-Container (keine Sandbox):
+    : `<p class="field-help">${hasCommand
+      ? 'Dieser Shell-Befehl wird im Gateway-Container ausgeführt.'
+      : 'Diese Aktion erfordert eine Bestätigung.'}</p>`;
+  if (hasCommand) {
+    return `<div class="error-text pkg-danger">⚠️ Shell-Befehl im Gateway-Container (keine Sandbox):
     ${body}
     <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> Ich habe den Befehl vollständig gelesen und verstehe, dass er im Gateway-Container ausgeführt wird.</label>
+  </div>`;
+  }
+  return `<div class="error-text pkg-danger">⚠️ Bestätigung erforderlich:
+    ${body}
+    <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> Ich habe die Hinweise gelesen und bestätige die Aktion.</label>
   </div>`;
 }
 
@@ -883,6 +906,16 @@ export function capabilityPreviewModel(preview) {
       name: String(c?.name ?? ''),
       command: String(c?.command ?? ''),
     })),
+    connections: (Array.isArray(p.connections) ? p.connections : []).map((c) => ({
+      name: String(c?.name ?? ''),
+      baseUrl: String(c?.baseUrl ?? ''),
+      allowPrivate: c?.allowPrivate === true,
+    })),
+    urlChanges: (Array.isArray(p.urlChanges) ? p.urlChanges : []).map((c) => ({
+      name: String(c?.name ?? ''),
+      from: String(c?.from ?? ''),
+      to: String(c?.to ?? ''),
+    })),
   };
 }
 
@@ -896,9 +929,92 @@ export function previewCreateLines(model) {
       : '';
     lines.push(`Vorgang „${a.name}“ (Arbeitsweise: ${a.modeLabel})${triggers}`);
   }
-  for (const name of model?.httpConnections ?? []) lines.push(`Verbindung „${name}“`);
+  const connections = Array.isArray(model?.connections) ? model.connections : [];
+  if (connections.length) {
+    for (const c of connections) {
+      const lan = c.allowPrivate ? ' · LAN' : '';
+      lines.push(`Verbindung „${c.name}“: ${c.baseUrl}${lan}`.trim());
+    }
+  } else {
+    for (const name of model?.httpConnections ?? []) lines.push(`Verbindung „${name}“`);
+  }
   for (const key of model?.indexes ?? []) lines.push(`Nachschlageliste „${key}“`);
   return lines;
+}
+
+// Parameter-Keys, die zu mindestens einer angewaehlten Funktion gehoeren.
+// Parameter, die keine Funktion nennt, bleiben immer sichtbar; ohne
+// Funktionsauswahl bleibt alles sichtbar.
+export function visibleParamKeys(params, functions, selectedNames) {
+  const allKeys = (Array.isArray(params) ? params : []).map((p) => String(p?.key ?? '')).filter(Boolean);
+  const fnList = Array.isArray(functions) ? functions : [];
+  if (!fnList.length) return allKeys;
+  const listed = new Set();
+  for (const fn of fnList) {
+    for (const key of Array.isArray(fn?.params) ? fn.params : []) listed.add(String(key));
+  }
+  const selected = new Set((Array.isArray(selectedNames) ? selectedNames : []).map(String));
+  const allowed = new Set();
+  for (const fn of fnList) {
+    if (!selected.has(String(fn?.name ?? ''))) continue;
+    for (const key of Array.isArray(fn?.params) ? fn.params : []) allowed.add(String(key));
+  }
+  return allKeys.filter((key) => allowed.has(key) || !listed.has(key));
+}
+
+// Formularzustand fuer „Beispiel“ (Anwenden) bzw. Ausgangszustand (Reset).
+// Geheimnis-Parameter werden nie aus dem Beispiel uebernommen, die
+// LAN-Freigabe bleibt aus.
+export function exampleFormState({ params = [], functions = [], templateRules = undefined, example = null } = {}) {
+  const ex = example && typeof example === 'object' ? example : null;
+  const values = {};
+  for (const p of Array.isArray(params) ? params : []) {
+    const key = String(p?.key ?? '');
+    if (!key) continue;
+    const secret = p?.type === 'password' || p?.secret === true;
+    const provided = ex?.params && typeof ex.params === 'object' && Object.hasOwn(ex.params, key);
+    values[key] = secret ? '' : provided ? String(ex.params[key] ?? '') : String(p?.default ?? '');
+  }
+  const allFunctions = (Array.isArray(functions) ? functions : [])
+    .map((f) => String(typeof f === 'string' ? f : f?.name ?? ''))
+    .filter(Boolean);
+  let selectedFunctions = allFunctions;
+  if (ex && Array.isArray(ex.functions) && ex.functions.length) {
+    const wanted = new Set(ex.functions.map(String));
+    const picked = allFunctions.filter((name) => wanted.has(name));
+    if (picked.length) selectedFunctions = picked;
+  }
+  const rules = clampRulesToTemplate(templateRules, ex?.rules);
+  return {
+    title: ex && typeof ex.title === 'string' ? ex.title : '',
+    params: values,
+    rules,
+    functions: selectedFunctions,
+    allowPrivate: [],
+  };
+}
+
+// Signatur fuer die Gefahren-Bestaetigung: Befehle, Aenderungen, Verbindungen
+// und Gefahrenhinweise. Eine gesetzte Bestaetigung ueberlebt so keine
+// URL- oder Zielaenderung.
+export function capabilityAckSignature(source = {}) {
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const triples = (value) => list(value).map((c) => [
+    String(c?.name ?? ''),
+    String(c?.from ?? ''),
+    String(c?.to ?? ''),
+  ]);
+  return JSON.stringify({
+    commands: list(source?.commands).map((c) => [String(c?.name ?? ''), String(c?.command ?? '')]),
+    changes: triples(source?.changes),
+    urlChanges: triples(source?.urlChanges),
+    connections: list(source?.connections).map((c) => [
+      String(c?.name ?? ''),
+      String(c?.baseUrl ?? ''),
+      c?.allowPrivate === true,
+    ]),
+    dangerousItems: list(source?.dangerousItems).map(String),
+  });
 }
 
 export function confirmSimilarSatisfied(required, checked) {
@@ -923,6 +1039,8 @@ export function buildCapabilityCreateBody(opts = {}) {
   if (opts.rules && typeof opts.rules === 'object') {
     body.rules = copyRules(opts.rules);
   }
+  if (Array.isArray(opts.functions)) body.functions = opts.functions.map(String);
+  if (Array.isArray(opts.allowPrivate)) body.allowPrivate = opts.allowPrivate.map(String);
   if (opts.confirmSimilar === true) body.confirmSimilar = true;
   if (opts.dangerousAck === true) body.dangerousAck = true;
   return body;
@@ -940,6 +1058,8 @@ export function buildCapabilityPatchBody(opts = {}) {
   if (opts.title !== undefined) body.title = String(opts.title ?? '').trim();
   if (opts.params !== undefined) body.params = cleanParams(opts.params);
   if (opts.rules && typeof opts.rules === 'object') body.rules = copyRules(opts.rules);
+  if (Array.isArray(opts.functions)) body.functions = opts.functions.map(String);
+  if (Array.isArray(opts.allowPrivate)) body.allowPrivate = opts.allowPrivate.map(String);
   if (opts.confirmSimilar === true) body.confirmSimilar = true;
   if (opts.expectedManifestHash) body.expectedManifestHash = String(opts.expectedManifestHash);
   if (opts.dangerousAck === true) body.dangerousAck = true;

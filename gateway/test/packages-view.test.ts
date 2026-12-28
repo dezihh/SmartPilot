@@ -11,6 +11,7 @@ import {
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   buildInstallBody,
+  capabilityAckSignature,
   capabilityEffectLines,
   capabilityPreviewModel,
   clampRulesToTemplate,
@@ -27,6 +28,7 @@ import {
   describeNameMatch,
   diffPreview,
   defaultConflictDecisions,
+  exampleFormState,
   filterCapabilities,
   filterPackageTiles,
   followUpLabel,
@@ -57,6 +59,7 @@ import {
   tileStatusText,
   updateNotice,
   updatePreview,
+  visibleParamKeys,
 } from '../web/js/packages-view.js';
 
 const LOGO_SVG = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=';
@@ -1081,4 +1084,172 @@ test('capabilityPreviewModel: commands werden abgebildet; Create-Body dangerousA
     buildCapabilityCreateBody({ templateId: 't', title: 'X', dangerousAck: 'ja' }),
     { templateId: 't', title: 'X', params: {} }
   );
+});
+
+// ---- Beispiele, Funktionsauswahl, freie URL-Felder ----
+
+const EXAMPLE_PARAMS = [
+  { key: 'url', label: 'URL', type: 'url', default: 'https://example.com' },
+  { key: 'ip_url', label: 'IP-URL', type: 'url', default: 'https://ifconfig.me/all.json' },
+  { key: 'label', label: 'Label', default: 'IP' },
+  { key: 'secret', label: 'Geheim', type: 'password', secret: true },
+];
+const EXAMPLE_FUNCTIONS = [
+  { name: '${cap}_abruf', description: 'Abruf', params: ['url'] },
+  { name: '${cap}_ip', description: 'IP', params: ['ip_url', 'label'] },
+];
+const EXAMPLE_RULES = { write: false, confirm: true, internet: true, shell: false };
+
+test('exampleFormState: Auswahl wendet Titel, Params, Regeln und Funktionen an, Reset stellt Ausgangszustand wieder her', () => {
+  const example = {
+    id: 'eigene-url',
+    label: 'Eigene URL',
+    title: 'Eigene URL',
+    params: { url: 'https://jsonplaceholder.typicode.com/todos/1' },
+    rules: { write: false, confirm: true, internet: true },
+    functions: ['${cap}_abruf'],
+  };
+  const applied = exampleFormState({
+    params: EXAMPLE_PARAMS,
+    functions: EXAMPLE_FUNCTIONS,
+    templateRules: EXAMPLE_RULES,
+    example,
+  });
+  assert.equal(applied.title, 'Eigene URL');
+  assert.equal(applied.params.url, 'https://jsonplaceholder.typicode.com/todos/1');
+  assert.equal(applied.params.ip_url, 'https://ifconfig.me/all.json', 'fehlende Beispielwerte nutzen den Vorgabewert');
+  assert.equal(applied.params.secret, '', 'Geheimnis wird nie aus dem Beispiel uebernommen');
+  assert.equal(applied.rules.internet, true);
+  assert.equal(applied.rules.write, false);
+  assert.deepEqual(applied.functions, ['${cap}_abruf']);
+  assert.deepEqual(applied.allowPrivate, [], 'Beispiele setzen nie die LAN-Freigabe');
+
+  const reset = exampleFormState({ params: EXAMPLE_PARAMS, functions: EXAMPLE_FUNCTIONS, templateRules: EXAMPLE_RULES, example: null });
+  assert.equal(reset.title, '');
+  assert.equal(reset.params.url, 'https://example.com');
+  assert.deepEqual(reset.functions, ['${cap}_abruf', '${cap}_ip'], 'Vorgabe alle Funktionen');
+  assert.equal(reset.rules.internet, true, 'Vorlagen-Regeln bleiben Ausgangszustand');
+  assert.deepEqual(reset.allowPrivate, []);
+});
+
+test('visibleParamKeys: nur Parameter angewaehlter Funktionen, ungenutzte bleiben sichtbar', () => {
+  const params = [...EXAMPLE_PARAMS, { key: 'extra', label: 'Extra' }];
+  const all = visibleParamKeys(params, EXAMPLE_FUNCTIONS, ['${cap}_abruf', '${cap}_ip']);
+  assert.deepEqual(all, ['url', 'ip_url', 'label', 'secret', 'extra']);
+  const subset = visibleParamKeys(params, EXAMPLE_FUNCTIONS, ['${cap}_abruf']);
+  assert.deepEqual(subset, ['url', 'secret', 'extra'], 'ip_url und label sind ausgeblendet');
+  assert.deepEqual(visibleParamKeys(params, [], []), ['url', 'ip_url', 'label', 'secret', 'extra']);
+});
+
+test('paramForm: url-Parameter mit type=url und LAN-Checkbox, Vorgabe aus allowPrivate', () => {
+  const html = paramForm({ params: EXAMPLE_PARAMS }, {}, { allowPrivate: ['url'] });
+  assert.match(html, /id="param-url"[^>]*type="url"/);
+  assert.match(html, /data-lan-param="url" checked> Ziel liegt im lokalen Netz/);
+  assert.match(html, /data-lan-param="ip_url"> Ziel liegt im lokalen Netz/);
+  const ipField = html.split('<div class="field">').find((f) => f.includes('param-ip_url')) ?? '';
+  assert.doesNotMatch(ipField, /checked/, 'LAN-Vorgabe aus');
+  const labelField = html.split('<div class="field">').find((f) => f.includes('param-label')) ?? '';
+  assert.equal(labelField.includes('data-lan-param'), false, 'nur url-Parameter haben die LAN-Checkbox');
+});
+
+test('Body-Builder: Create und PATCH fuehren functions und allowPrivate durch', () => {
+  const create = buildCapabilityCreateBody({
+    templateId: 'tpl',
+    title: 'Abruf',
+    params: { url: 'http://192.168.1.10' },
+    functions: ['${cap}_abruf'],
+    allowPrivate: ['url'],
+  });
+  assert.deepEqual(create.functions, ['${cap}_abruf']);
+  assert.deepEqual(create.allowPrivate, ['url']);
+  assert.deepEqual(buildCapabilityCreateBody({ templateId: 't', title: 'x' }).functions, undefined);
+
+  const patch = buildCapabilityPatchBody({
+    title: 'Abruf',
+    params: { url: 'http://192.168.1.10' },
+    functions: ['${cap}_abruf'],
+    allowPrivate: [],
+  });
+  assert.deepEqual(patch.functions, ['${cap}_abruf']);
+  assert.deepEqual(patch.allowPrivate, [], 'leere LAN-Liste wird ausdruecklich gesendet');
+  assert.deepEqual(buildCapabilityPatchBody({ title: 'x' }).allowPrivate, undefined);
+});
+
+test('capabilityPreviewModel: Verbindungen mit URL/LAN und urlChanges abgebildet und angezeigt', () => {
+  const preview = capabilityPreviewModel({
+    ok: true,
+    functions: ['abruf_test_abruf'],
+    httpConnections: ['abruf_test_url'],
+    connections: [
+      { name: 'abruf_test_url', baseUrl: 'http://192.168.1.10/x', allowPrivate: true },
+      { name: 'abruf_test_ip', baseUrl: 'https://ifconfig.me/all.json', allowPrivate: false },
+    ],
+    urlChanges: [{ name: 'abruf_test_url', from: 'https://example.com/a', to: 'https://example.com/b' }],
+  });
+  assert.deepEqual(preview.connections, [
+    { name: 'abruf_test_url', baseUrl: 'http://192.168.1.10/x', allowPrivate: true },
+    { name: 'abruf_test_ip', baseUrl: 'https://ifconfig.me/all.json', allowPrivate: false },
+  ]);
+  assert.deepEqual(preview.urlChanges, [
+    { name: 'abruf_test_url', from: 'https://example.com/a', to: 'https://example.com/b' },
+  ]);
+  const lines = previewCreateLines(preview);
+  assert.ok(lines.includes('Verbindung „abruf_test_url“: http://192.168.1.10/x · LAN'));
+  assert.ok(lines.includes('Verbindung „abruf_test_ip“: https://ifconfig.me/all.json'));
+  const urlOnly = previewCreateLines(capabilityPreviewModel({ ok: true, httpConnections: ['alt'] }));
+  assert.deepEqual(urlOnly, ['Verbindung „alt“'], 'Fallback ohne connections bleibt');
+});
+
+test('commandRiskHtml: URL-Aenderung alt -> neu, ohne Befehle kein Shell-Befehl-Text', () => {
+  const html = commandRiskHtml({
+    urlChanges: [{ name: 'abruf_test_url', from: 'http://192.168.1.10/a', to: 'http://192.168.1.10/b' }],
+    reasons: ['HTTP-Verbindung "abruf_test_url" darf ins private Netz'],
+    ackId: 'cap-command-ack',
+  });
+  assert.match(html, /<code>http:\/\/192\.168\.1\.10\/a<\/code> → <code>http:\/\/192\.168\.1\.10\/b<\/code>/);
+  assert.match(html, /id="cap-command-ack"/);
+  assert.equal(/Shell-Befehl/.test(html), false, 'ohne Befehle kein Shell-Befehl-Text');
+  assert.match(html, /Bestätigung erforderlich/);
+  const withCommand = commandRiskHtml({
+    commands: [{ name: 'cmd_run', command: 'uptime' }],
+    urlChanges: [{ name: 'conn', from: 'a', to: 'b' }],
+  });
+  assert.match(withCommand, /Shell-Befehl/);
+  assert.match(withCommand, /<code>a<\/code> → <code>b<\/code>/);
+});
+
+test('capabilityAckSignature: URL-/LAN-Aenderung aendert die Signatur, gleicher Stand bleibt gleich', () => {
+  const base = {
+    commands: [{ name: 'run', command: 'uptime' }],
+    connections: [{ name: 'conn', baseUrl: 'https://example.com', allowPrivate: false }],
+    dangerousItems: ['shell()'],
+  };
+  const sig = capabilityAckSignature(base);
+  assert.equal(capabilityAckSignature({ ...base }), sig);
+  const urlChanged = capabilityAckSignature({
+    ...base,
+    connections: [{ name: 'conn', baseUrl: 'https://example.org', allowPrivate: false }],
+  });
+  assert.notEqual(urlChanged, sig, 'URL-Wechsel darf alten Ack nicht ueberleben');
+  const lanChanged = capabilityAckSignature({
+    ...base,
+    connections: [{ name: 'conn', baseUrl: 'https://example.com', allowPrivate: true }],
+  });
+  assert.notEqual(lanChanged, sig, 'LAN-Haken aendert die Signatur');
+  const dangerChanged = capabilityAckSignature({ ...base, dangerousItems: ['shell()', 'LAN'] });
+  assert.notEqual(dangerChanged, sig);
+});
+
+test('Faehigkeiten-UI: Beispiel-Dropdown, Funktionen, LAN-Feld, PATCH-urlChanges verdrahtet', () => {
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.match(src, /data-example-select/);
+  assert.match(src, /Beispiel – vor dem Anlegen prüfen/);
+  assert.match(src, /exampleFormState\(/);
+  assert.match(src, /data-fn-check/);
+  assert.match(src, /visibleParamKeys\(/);
+  assert.match(src, /data-lan-param/);
+  assert.match(src, /allowPrivate: collectAllowPrivate\(body\)/);
+  assert.match(src, /urlChanges: serverUrlChanges/);
+  assert.match(src, /capabilityAckSignature\(/);
+  assert.equal(src.includes('dangerSig === sig'), true);
 });
