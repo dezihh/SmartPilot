@@ -28,11 +28,9 @@ Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
 | `victoriametrics-telegraf` | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln) | VictoriaMetrics/Prometheus mit Telegraf |
 | `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |
 | `portainer` | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` | Portainer + API-Key |
-| `beispiel-http-verbindung` | `${cap}_posts` (GET) + `${cap}_neuer_post` (POST, Demo-API speichert nicht) + Verbindung `${cap}_api` | keine (öffentliche API) |
-| `system-info` (Shell-Aufrufe) | `${cap}_uptime`, `${cap}_cpu_type` (gefährlich, `shell()`) | keine |
-| `shell-command` | `${cap}_run` (frei wählbarer Shell-Befehl; gefährlich, `shell()`) | keine |
+| `shell-command` (Shell-Aufrufe) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) | keine |
 | `beispiel-home-assistant` | `${cap}` (deterministisch, `sun.sun` + `zone.home`; Name aus dem Fähigkeits-Titel abgeleitet) | `home-assistant` |
-| `beispiel-http` | `${cap}_meine_ip` (deterministisch) + `${cap}_luftqualitaet` (hybrid, `http()`) | keine (öffentliche API) |
+| `beispiel-http` (HTTP-Abruf) | `${cap}_meine_ip` (deterministisch), `${cap}_luftqualitaet` (hybrid), `${cap}_posts` (GET), `${cap}_neuer_post` (POST, Demo-API speichert nicht), `${cap}_abruf` (eigene URL als Text) — alle über benannte Verbindungen mit freien URL-Feldern und Beispielen | keine (öffentliche API) |
 | `beispiel-llm` | `${cap}` (reiner LLM-Vorgang, ohne Tools; Name aus dem Fähigkeits-Titel abgeleitet) | keine |
 
 **Hinweis zu `web_url_read`:** Das Lesen konkreter Seiten/Feeds läuft über das
@@ -47,7 +45,7 @@ Vorgehen:
    „Enthält", Sicherheits-/Gefahrenhinweise und Parameter prüfen. Ein **Treiber**
    mit `shell()`/stdio verlangt eine ausdrückliche Bestätigung per Checkbox;
    bis dahin bleibt „Installieren" gesperrt. Eine **Vorlage** (z. B.
-   `system-info`, `shell-command`) wird ohne Installationsbestätigung
+   `shell-command`, `beispiel-http`) wird ohne Installationsbestätigung
    installiert; die Bestätigung mit vollständiger Befehlsanzeige erfolgt erst
    beim Anlegen einer Fähigkeit.
 2. Die Gegenseiten-Schritte aus `packages/de/<id>/README.md` ausführen.
@@ -90,23 +88,40 @@ behalten.
 Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
 
 1. **Neue Fähigkeit** → Vorlage wählen (fehlt eine: zuerst im Tab „Paketmanagement“ laden).
-2. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), Fragen der Vorlage,
-   **Regeln** als Schalter, **Arbeitsweise** (fest / KI / beides) und die
-   Leitlinien der Vorlage. Die Vorlage legt fest, was erlaubt ist und was
-   voreingestellt ist; du kannst nur enger einschränken. Gesperrte Schalter
-   nennen den Grund. Kommando/Shell einschalten verlangt einen
-   Bestätigungshaken.
-3. **Vorschau** zeigt, was entsteht (Funktionen, Vorgänge mit Auslösern,
-   Verbindungen, Nachschlagelisten). Ist ein Name schon vergeben, erscheint
-   eine Fehlermeldung; bei sehr ähnlichen Namen hilft ein Bestätigungshaken.
-4. **Fähigkeit anlegen** → die Kachel erscheint in der Übersicht.
+2. Optional ein **Beispiel** wählen (Dropdown unter „Vorlage: …“, Vorgabe
+   „— leer —“). Es füllt Titel, Parameter, Regeln und die Funktionsauswahl
+   vor; alles bleibt änderbar, und die UI zeigt „Beispiel – vor dem Anlegen
+   prüfen“. Wirksam wird nur, was beim Anlegen im Formular steht; ein
+   Beispielwechsel setzt das Formular zurück und leert die Vorschau.
+3. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), bei mehreren
+   Funktionen die **Funktionen** (Checkboxen, Vorgabe alle), Fragen/Parameter
+   der Vorlage (nur Felder angewählter Funktionen), **Regeln** als Schalter,
+   **Arbeitsweise** (fest / KI / beides) und die Leitlinien der Vorlage. Die
+   Vorlage legt fest, was erlaubt ist und was voreingestellt ist; du kannst
+   nur enger einschränken. Gesperrte Schalter nennen den Grund.
+   Kommando/Shell einschalten verlangt einen Bestätigungshaken.
+4. Bei **URL-Feldern** (`type: "url"`, z. B. in `beispiel-http`) eine
+   öffentliche http(s)-Basis-URL ohne Query/Fragment/Zugangsdaten eintragen.
+   Für Ziele im lokalen Netz die Checkbox „Ziel liegt im lokalen Netz“ setzen
+   — das verlangt eine Bestätigung (Ack) mit Anzeige der URL. Loopback- und
+   Metadaten-Adressen werden immer abgelehnt.
+5. **Vorschau** zeigt, was entsteht (Funktionen, Vorgänge mit Auslösern,
+   Verbindungen inkl. URL und „LAN“, Nachschlagelisten). Jede Änderung an
+   Beispiel, Funktionen, URL oder Haken leert die Vorschau. Ist ein Name
+   schon vergeben, erscheint eine Fehlermeldung; bei sehr ähnlichen Namen
+   hilft ein Bestätigungshaken.
+6. **Fähigkeit anlegen** → die Kachel erscheint in der Übersicht.
 
 In der Kachel öffnet der Dialog **Bearbeiten**: Titel umbenennen (der feste
-Name bleibt), Fragen ändern, Regeln anpassen, „bitte prüfen“ mit
-**Erledigt** bestätigen. **Deaktivieren** ist weich (bleibt gespeichert,
-Reaktivieren ist ein Klick); **Entfernen** ist endgültig, die Vorlage bleibt
-installiert und lokal geänderte Elemente werden gemeldet (Rückweg:
-Sicherung).
+Name bleibt), Fragen ändern, Regeln anpassen, URL-Felder mit denselben
+Prüfungen wie beim Anlegen ändern (neues Ziel im LAN verlangt Haken und Ack;
+Ack zeigt alt → neu), „bitte prüfen“ mit **Erledigt** bestätigen.
+**Deaktivieren** ist weich (bleibt gespeichert, Reaktivieren ist ein Klick);
+**Entfernen** ist endgültig, die Vorlage bleibt installiert und lokal
+geänderte Elemente werden gemeldet (Rückweg: Sicherung). Fähigkeiten sind
+Snapshots: Vorlagen-Updates ändern sie nicht; installierte Altvorlagen
+(`system-info`, `beispiel-http-verbindung`) bleiben lokal, bis du sie
+entfernst.
 
 Ändert, deaktiviert oder entfernst du einen Treiber, nennen die Dialoge die
 betroffenen Fähigkeiten: **Achtung — betroffen**, **Bleibt nutzbar** oder
@@ -155,6 +170,11 @@ Funktion `meine_ip`, Vorgang Modus `deterministic`, Trigger
 {%- if ip -%}Deine öffentliche IP-Adresse ist {{ ip }}.{%- else -%}Die öffentliche IP-Adresse konnte ich gerade nicht ermitteln.{%- endif -%}
 ```
 
+> **Fertige Variante:** Das Paket `beispiel-http` liefert das als Beispiel
+> „IP“ (`${cap}_meine_ip`) über die benannte Verbindung `${cap}_ip` mit dem
+> frei änderbaren URL-Feld `ip_url`; freie URL-Felder gehören immer in
+> `httpConnections[].baseUrl`, nie als Literal ins Template.
+
 ### Hybrid: Daten plus Formulierung
 
 Ergebnis: Die Zahl kommt aus der Funktion, das LLM formuliert die Einordnung.
@@ -172,7 +192,9 @@ Funktion `aussen_temperatur`; System-Prompt leer lassen.
 > **Hinweis:** `mcp.call`-Argumente müssen ein flaches JSON-Literal in einer
 > Zeile sein (keine verschachtelten `{}`). Also nie ein Jinja-Template mit
 > `{% %}` als Argument übergeben — solche Aufrufe kommen ohne Argument an.
-> Fertige Hybrid-Vorlage: Paket `beispiel-http` (Vorgang `${cap}_luftqualitaet`).
+> Fertige Hybrid-Vorlage: Paket `beispiel-http` (Vorgang `${cap}_luftqualitaet`,
+> Funktion `${cap}_luftqualitaet` über die Verbindung `${cap}_luft`; das
+> URL-Feld `air_url` ist frei änderbar).
 
 ### Kaskade: Ersatzquelle bei leerem Ergebnis
 
@@ -212,7 +234,10 @@ Allgemeinwissen; keine Quellen erfinden). Fertige Vorlage: Paket
 `beispiel-llm` (Vorgang `${cap}`). Die drei Modi liefern die Beispiel-Pakete:
 `deterministic` (`beispiel-home-assistant` `${cap}`, `beispiel-http`
 `${cap}_meine_ip`), `hybrid` (`beispiel-http` `${cap}_luftqualitaet`), `llm`
-(`beispiel-llm` `${cap}`).
+(`beispiel-llm` `${cap}`). `beispiel-http` („HTTP-Abruf“) enthält zusätzlich
+die Demo-API-Funktionen `${cap}_posts`/`${cap}_neuer_post` und
+`${cap}_abruf` für eine eigene URL; die Antwort von `${cap}_abruf` ist
+Fremdinhalt an das LLM (Prompt-Injection-Restrisiko).
 
 ## Bewährte Agent-Regeln
 

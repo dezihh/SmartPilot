@@ -12,11 +12,91 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Vorlagen-Rahmen mit Beispielen (`examples`):** Vorlagen dürfen bis zu zehn
+  `examples` tragen (Titel, Parameter, Regeln, Funktionsauswahl);
+  unbekannte Felder und `${…}` in Beispielwerten werden abgelehnt. Im
+  Formular „Neue Fähigkeit“ gibt es ein Dropdown „Beispiel“ mit dem Hinweis
+  „Beispiel – vor dem Anlegen prüfen“. Der Server speichert kein `exampleId`,
+  liest `examples` nie beim Anlegen/Bearbeiten und entfernt sie aus dem
+  Fähigkeits-Snapshot; ein Beispielwechsel leert Vorschau und Bestätigung.
+- **Funktionsauswahl beim Anlegen:** Optionales Body-Feld `functions`
+  (nicht leere Teilmenge) für Vorschau und Create; bei mehreren Funktionen
+  zeigt das Formular Checkboxen (Vorgabe alle), Parameterfelder nur für
+  angewählte Funktionen (ausgeblendete Werte werden nicht gesendet).
+  Vorgänge, `allowTools`, ungenutzte Verbindungen, Parameter und Indizes
+  werden passend gefiltert; die Funktion mit dem `command`-Parameter ist
+  nicht abwählbar.
+- **Freie URL-Felder (`type: "url"`):** Neue Manifest-Parameter für
+  http(s)-Basis-URLs, immer `scope: "capability"` und nie `secret`, nur als
+  vollständige `httpConnections[].baseUrl` erlaubt. Die URL aus dem Formular
+  landet nie im Template-Code; zur Laufzeit gelten IP-Pinning, Same-Origin,
+  Pfad-Containment und LAN-Sperre. `http.request(name, '')` ruft exakt die
+  Base-URL ab. Grenzen: keine Query/Fragment/Zugangsdaten, kein
+  abschließender `/`, keine Header/Auth, keine globalen `http_headers`.
+- **LAN-Freigabe für URL-Felder:** Checkbox „Ziel liegt im lokalen Netz“ je
+  URL-Feld und Body `allowPrivate: string[]` (PATCH: fehlt das Feld, bleibt
+  der Stand; eine Liste ersetzt ihn). Private Literale ohne Haken werden
+  abgelehnt; mit Haken ist ein Ack nötig, dessen Text die URL nennt.
+  Loopback-/Metadaten-Adressen werden immer abgelehnt, auch mit Haken.
+  Vorschau und PATCH-Ack zeigen Verbindungen (`connections`) bzw.
+  `urlChanges` alt → neu.
+
 ### Geändert
 
 - **Paketübersicht:** Der Knopf **„Experten“** unter installierten
   Paketkacheln ist entfernt; die Experten-Sicht bleibt über
   **„Experten-Sicht“** im Paket-Detaildialog erreichbar.
+- **Paket `shell-command` (1.1.0, „Shell-Aufrufe“):** Übernimmt die Rolle der
+  entfernten Vorlage `system-info`; Beispiele für **Uptime**, **CPU-Typ** und
+  **Speicherplatz** mit fertigen deutschen Sätzen (Dezimalkomma, Fehlersatz,
+  lesend `write: false`, ohne `${…}`-Shellvariablen). Der Befehl bleibt ein
+  frei wählbarer `command`-Parameter (ein Befehl pro Fähigkeit); die Beispiele
+  sind änderbar. `minGatewayVersion` bleibt 0.11.0.
+- **Paket `beispiel-http` (1.1.0, „HTTP-Abruf“):** Fünf Funktionen über
+  benannte HTTP-Verbindungen und freie URL-Felder: `${cap}_meine_ip`,
+  `${cap}_luftqualitaet`, `${cap}_posts`, `${cap}_neuer_post` und
+  `${cap}_abruf` (eigene URL als Text, `url_description`), jeweils mit
+  Beispielen (IP, Luftqualität, Demo-API, Eigene URL). Lesende Beispiele
+  setzen `write: false`; `minGatewayVersion` 0.12.0. Die Antwort von
+  `${cap}_abruf` ist Fremdinhalt an das LLM (Prompt-Injection-Restrisiko).
+- **Paket-Registry:** Vorlage `system-info` und Vorlage
+  `beispiel-http-verbindung` sind entfernt (aus Registry und Index);
+  `beispiel-http-verbindung` geht in `beispiel-http` auf.
+- **Gateway-Version:** auf 0.12.0 gehoben (Release-Abschnitt folgt nach
+  Freigabe; dieser Eintrag bleibt unter `[Unreleased]`).
+- **Doku:** `packages/README.md`, `doc/CONCEPTS.md`, `doc/RECIPES.md`,
+  `doc/ARCHITECTURE.md`, `doc/REFERENCE.md` und `doc/DEPLOYMENT.md` auf
+  Vorlagen-Rahmen/Beispiele, Funktionsauswahl, `url`-Parameter,
+  LAN-Freigabe/Ack und entfernte Pakete aktualisiert.
+
+### Behoben
+
+- **Ack-Signatur bei URL-/Zielwechsel:** Die Bestätigungssignatur deckte
+  bisher nur Befehle ab; ein gesetzter Haken konnte eine URL-Änderung
+  überleben. Sie enthält jetzt Verbindungen (`baseUrl`, `allowPrivate`),
+  `urlChanges` und `dangerousItems`; Änderungen am Ziel verlangen ein neues
+  Ack.
+- **Ack-Texte ohne Befehl:** Bestätigungen ohne Shell-Befehl (z. B. reine
+  LAN-Freigabe) nennen nicht mehr fälschlich „Shell-Befehl“.
+- **LAN-Freigabe/URL-Felder im Formular:** Vorschau und Ack leeren sich bei
+  jeder Formularänderung (Beispiel, Funktionen, URL, Haken); `allowPrivate`
+  wird für Create und PATCH korrekt durchgereicht und in der Vorschau mit
+  Name, URL und „LAN“ angezeigt.
+
+### Hinweis zu bestehenden Installationen
+
+- **Fähigkeiten sind Snapshots:** Bereits angelegte Fähigkeiten (auch aus den
+  entfernten Vorlagen `system-info` und `beispiel-http-verbindung`) bleiben
+  erhalten, laufen weiter und sind bearbeitbar; Vorlagen-Updates ändern sie
+  nicht.
+- **Installierte Altvorlagen:** `system-info` und
+  `beispiel-http-verbindung` bleiben in einer bestehenden Installation lokal
+  gespeichert, bis du sie im Paketmanagement entfernst. Die Registry liefert
+  sie nicht mehr; ein „Aktualisieren“ der Paketliste zeigt sie nicht mehr als
+  verfügbar an. Vorlagen mit `url`-Parametern (z. B. `beispiel-http` 1.1.0)
+  benötigen Gateway 0.12.0 (`minGatewayVersion`).
 
 ## [0.11.1] – 2026-12-27
 

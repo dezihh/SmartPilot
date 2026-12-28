@@ -310,6 +310,17 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
 
   `shell()`/stdio verlangen ein Ack; die Konfigurationsansicht verlangt es
   erneut, sobald ein Parameter ein gefährliches Feld (`shell()`, `command`,
-  `args`, `env`) verändert. `http()`-Ziele in Manifesten gelten als
-  vertraut (SSRF-Prüfung nur für dynamische, argumentgesteuerte URLs) —
-  nur Registries einsetzen, denen man vertraut.
+  `args`, `env`, Verbindungs-`baseUrl`/`allowPrivate`) verändert
+  (`dangerSignature` enthält Verbindungen und `dangerousItems`).
+  `http()`-Ziele in Manifesten gelten als vertraut (SSRF-Prüfung nur für
+  dynamische, argumentgesteuerte URLs) — dazu zählt auch die bekannte
+  Altlast `victoriametrics-telegraf` mit `metrics_url` in literaler
+  `http()`-URL; nur Registries einsetzen, denen man vertraut. Freie
+  URL-Felder (`type: "url"`) stehen demgegenüber nie im Template-Code,
+  sondern nur in `httpConnections[].baseUrl`: `validateUrlValue` blockt
+  Loopback/Metadaten immer, öffentliche Ziele brauchen keinen Ack, ein
+  LAN-Ziel im Formular verlangt Checkbox und Ack; zur Laufzeit gelten
+  IP-Pinning, Same-Origin, Pfad-Containment und LAN-Sperre. Grenzen: keine
+  Query, keine Header/Auth, keine globalen `http_headers`; Redirects auf
+  fremde Hosts werden geblockt. Antworten einer freien URL-Abfrage
+  (`${cap}_abruf`) sind Fremdinhalt an das LLM (Prompt-Injection-Restrisiko).

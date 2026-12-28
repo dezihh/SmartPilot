@@ -169,12 +169,14 @@ Rendern aus:
   greift (Kaskade)
 - `http(url, ttlMs?)` — generischer GET (Timeout + Größen-Cap; **dynamische**
   URLs mit SSRF-Schutz gegen private Netze; TTL-Cache)
+- `http.request(name, path, opts?)` — HTTP über eine benannte Verbindung;
+  `path === ''` ruft exakt die Base-URL als vollen Endpunkt ab
 - `shell(command)` — Admin-only, läuft im Gateway-Container ohne Sandbox mit
   **reduzierter Umgebung** (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL=C.UTF-8`,
   `TMPDIR=/tmp`; `process.env` wird nicht geerbt), Timeout 5 s + Output-Cap
   4000 Zeichen; Befehl und Fehler stehen im Klartext im Trace
-  (`template.shell`/`template.shell.error`). `shell()` ist nur in den Paketen
-  `system-info` und `shell-command` vertraglich erlaubt.
+  (`template.shell`/`template.shell.error`). `shell()` ist nur in der
+  Vorlage `shell-command` („Shell-Aufrufe“) vertraglich erlaubt.
 - `fn(name)` — Einbettung anderer Funktionen (Tiefe ≤ 3, Zyklus-Erkennung)
 - `args`, `now` — Argumente bzw. Gateway-Zeit
 
@@ -190,6 +192,23 @@ Gefahrenanzeige (`shellCommandsOf`) wiederum für die Anzeige. Parameter mit
 unaufgelöst im gespeicherten Manifest stehen (`templateKeepKeys`), werden
 nicht abgefragt/gespeichert und erst beim Anlegen/Bearbeiten einer Fähigkeit
 erhoben.
+
+**`url`-Parameter, LAN-Freigabe und Vorlagen-Beispiele:** Ein Manifest-Parameter
+`type: "url"` hat immer `scope: "capability"`, ist nie `secret` und darf nur
+einmal als vollständige `httpConnections[].baseUrl` vorkommen; diese Verbindung
+setzt im Manifest kein `allowPrivate`. `validateUrlValue` lehnt Zugangsdaten,
+Query, Fragment, Steuer-/Leerzeichen, `${` sowie sensible Hosts (Loopback,
+Link-Local/Metadaten, `0.0.0.0/8`, Broadcast) immer ab und normalisiert über
+`normalizeBaseUrl`. Die LAN-Freigabe kommt aus dem Formular (`allowPrivate`
+als Key-Liste) und wird von `applyLanTargets` im Fähigkeits-Snapshot an der
+zugehörigen Verbindung gesetzt; der Ack-Text nennt die URL, `dangerSignature`
+enthält die `baseUrl` (neues Ack bei Zieländerung), und PATCH liefert
+`urlChanges` alt → neu. Vorlagen dürfen `examples` tragen (max. 10, nur
+UI-Vorbefüllung; der Server filtert beim Anlegen mit `selectFunctions` nach
+dem optionalen Body-Feld `functions`, entfernt `examples` aus dem Snapshot und
+speichert kein `exampleId`). `selectFunctions` entfernt abgewählte Funktionen,
+zugehörige Vorgänge/`allowTools`/ungenutzte Verbindungen/Params und Indizes;
+die Funktion mit dem `command`-Parameter ist nicht abwählbar.
 
 Rückgabe: `AssistantResponse`. Erkennt der Renderer `<speak>…</speak>` oder
 ein `{"speech": …}`-Objekt, setzt er `ssml: true` bzw. übernimmt Display-Daten
@@ -318,7 +337,7 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
 
 - **Zweck**: fertige, generische Rezepte (MCP-Server + Index + Funktionen +
   Allowlist) statt Handarbeit. Treiber verbinden ein System; Vorlagen sind
-  Rezepte (z. B. `system-info`, `shell-command`) und legen erst beim Anlegen
+  Rezepte (z. B. `shell-command`, `beispiel-http`) und legen erst beim Anlegen
   einer Fähigkeit ihre Artefakte an. Quelle: das Repo selbst über
   `raw.githubusercontent.com/.../packages/<lang>/<id>/` (Setting
   `registry_language`, Default `de`), alternativ **Offline-Import**.
@@ -326,15 +345,22 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
   Vertrauensfelder (`author`, `license`, `homepage`, `changelog`),
   `category` (`driver`/`function`/`mixed`, sonst aus den Artefakten
   abgeleitet), `minGatewayVersion` (erzwungen), `params` (`${key}`-Substitution,
-  optional `help`/`type`/`secret`), `servers` (inkl. `headers`),
-  `functions`/`indexes`, `allowTools`.
+  optional `help`/`type`/`secret`; `type: "url"` nur als `httpConnections[].baseUrl`),
+  `examples` (nur Vorlagen, UI-Vorbefüllung beim Anlegen), `servers` (inkl.
+  `headers`), `functions`/`indexes`, `allowTools`.
 - **Persistenz**: Das beim Install aufgelöste Manifest liegt in
   `packages.manifest` (Migration 6). Die Konfigurationsansicht
   (`GET`/`PATCH /admin/api/packages/:id/config`, `configOnly`) arbeitet damit
   ohne Registry-Zugriff und ändert nur Parameter — Version, Quelle,
-  `registry_url` und `installed_at` bleiben.
-- **Sicherheit/Vorschau**: `shell()`-Templates gelten als **gefährlich**;
-  `http()` als Info. **Treiber** verlangen bei Install/Update eine
+  `registry_url` und `installed_at` bleiben. Die Konfigurationsansicht liefert
+  zusätzlich `examples`, `functions` (`[{ name, description, params }]`) und
+  bei Fähigkeiten `allowPrivate` (URL-Parameter-Keys mit LAN-Freigabe).
+- **Sicherheit/Vorschau**: `shell()`-Templates und `httpConnections.allowPrivate`
+  gelten als **gefährlich**; `http()` als Info. Bei freien URL-Feldern
+  (`type: "url"`) brauchen öffentliche Ziele keinen Ack; LAN-Ziele verlangen
+  Haken und Ack (Text nennt die URL, `dangerSignature` enthält die `baseUrl`),
+  sensible Hosts werden immer abgelehnt; Verbindungen aus URL-Feldern entstehen
+  nie aus Template-Code. **Treiber** verlangen bei Install/Update eine
   Bestätigung (`dangerousAck`); **Vorlagen** werden ohne Installations-Ack
   installiert (nur Hinweis in der UI), ihre Bestätigung erfolgt beim Anlegen
   und Ändern einer Fähigkeit (siehe unten). Vorschau/Diff liefern
