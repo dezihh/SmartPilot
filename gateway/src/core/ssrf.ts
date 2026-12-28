@@ -105,6 +105,7 @@ export function isPrivateHost(hostname: string): boolean {
   } catch {
     /* kein parsbarer Host - mit dem Rohwert weiterpruefen */
   }
+  h = h.replace(/\.+$/, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
   if (isPrivateIpv4(h)) return true;
   if (isPrivateIpv6(h)) return true;
@@ -131,6 +132,7 @@ export function isSensitiveHost(hostname: string): boolean {
   } catch {
     /* kein parsbarer Host - mit dem Rohwert weiterpruefen */
   }
+  h = h.replace(/\.+$/, '');
   if (h === 'localhost' || h.endsWith('.localhost')) return true;
   if (h === 'fe80') return true;
   if (isSensitiveIpv4(h)) return true;

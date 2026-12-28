@@ -227,6 +227,17 @@ function functionParamKeys(m: PackageManifest, fnIndex: number): string[] {
   return paramKeys.filter((key) => used.has(key));
 }
 
+// Parameter-Keys, deren URL-Verbindung im Snapshot LAN-Freigabe hat.
+function capabilityAllowPrivateKeys(m: PackageManifest): string[] {
+  const keys: string[] = [];
+  for (const p of m.params ?? []) {
+    if (p.type !== 'url') continue;
+    const connection = (m.httpConnections ?? []).find((c) => c.baseUrl === `\${${p.key}}`);
+    if (connection?.allowPrivate === true) keys.push(p.key);
+  }
+  return keys;
+}
+
 function configFunctions(m: PackageManifest): { name: string; description: string; params: string[] }[] {
   return (m.functions ?? []).map((f, index) => ({
     name: f.name,
@@ -556,6 +567,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       values: safeValues,
       examples: manifest.examples ?? [],
       functions: configFunctions(manifest),
+      ...(pkg.kind === 'capability' ? { allowPrivate: capabilityAllowPrivateKeys(manifest) } : {}),
       guide: manifest.guide,
       dangerous: danger.dangerous,
       dangerousItems: danger.items,

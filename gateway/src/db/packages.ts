@@ -526,7 +526,7 @@ function placeholderKey(v: unknown): string | null {
 export function parseStoredManifest(raw: string): PackageManifest | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
-    const result = validateManifest(parsed);
+    const result = validateManifest(parsed, { trustUrlPrivate: true });
     return result.ok ? result.manifest : null;
   } catch {
     return null;
@@ -1059,7 +1059,7 @@ export function installPackage(
         throw new Error(`httpConnection "${c.name}": baseUrl muss http(s) sein`);
       }
       if (isPrivateHost(target.hostname) && !content.allow_private) {
-        throw new Error(`httpConnection "${c.name}": privates Ziel braucht allowPrivate`);
+        throw new Error(`httpConnection "${c.name}": privates Ziel braucht allowPrivate (LAN-Freigabe/Haken setzen)`);
       }
       const key = `httpConnection:${c.name}`;
       const existing = db.prepare('SELECT id FROM http_connections WHERE name = ?').get(c.name) as { id: number } | undefined;
