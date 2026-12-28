@@ -740,6 +740,15 @@ export function maskInstalledPackageParams(pkg: InstalledPackageRow): string {
     return pkg.params;
   }
   const manifest = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
+  // Fail-closed: ohne lesbares Manifest ist bei einer Faehigkeit nicht
+  // bekannt, welche Parameter Secrets tragen. Jeden nichtleeren Wert maskieren.
+  if (!manifest && pkg.kind === 'capability') {
+    for (const key of Object.keys(values)) {
+      const v = values[key];
+      if (v !== '' && v !== null && v !== undefined) values[key] = '(gesetzt)';
+    }
+    return JSON.stringify(values);
+  }
   for (const p of manifest?.params ?? []) {
     if (!isSecretParam(p)) continue;
     const v = values[p.key];

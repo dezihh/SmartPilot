@@ -20,6 +20,7 @@ const {
   installPackage,
   getInstalledPackage,
   listPackageItems,
+  maskInstalledPackageParams,
 } = await import('../src/db/packages.js');
 const { createApp } = await import('../src/app.js');
 const { DEFAULT_PACKAGE_RULES } = await import('../src/core/packages.js');
@@ -401,6 +402,43 @@ test('ACK Legacy: setzt attention ohne Manifest auf 0', async () => {
   const row = getInstalledPackage(id)!;
   assert.equal(row.attention, 0);
   assert.equal(row.manifest, null);
+});
+
+test('Maskierung fail-closed: Alt-Faehigkeit ohne Manifest liefert keinen Parameter-Klartext', async () => {
+  installTemplate();
+  const id = await createCapability('Maskiert Test');
+  const plain = 'klartext-wert';
+  getDb().prepare('UPDATE packages SET params = ? WHERE id = ?').run(JSON.stringify({ api_key: plain, leer: '' }), id);
+  const row = getInstalledPackage(id)!;
+  assert.equal(row.manifest, null);
+
+  const listRes = await call('GET', '/admin/api/packages?kind=capability');
+  assert.equal(listRes.status, 200, listRes.text);
+  const listed = (listRes.json as { installed: { id: string; params: string }[] }).installed.find((p) => p.id === id);
+  assert.ok(listed, 'Faehigkeit in der Paketliste');
+  assert.deepEqual(JSON.parse(listed.params), { api_key: '(gesetzt)', leer: '' });
+  assert.equal(listed.params.includes(plain), false, 'kein Klartext in der Paketliste');
+
+  const capsRes = await call('GET', '/admin/api/capabilities');
+  assert.equal(capsRes.status, 200, capsRes.text);
+  const cap = (capsRes.json as { capabilities: { id: string; params: string }[] }).capabilities.find((c) => c.id === id);
+  assert.ok(cap, 'Faehigkeit in der Faehigkeitsliste');
+  assert.deepEqual(JSON.parse(cap.params), { api_key: '(gesetzt)', leer: '' });
+  assert.equal(cap.params.includes(plain), false, 'kein Klartext in der Faehigkeitsliste');
+
+  const backupRes = await call('GET', '/admin/api/backup');
+  assert.equal(backupRes.status, 200);
+  assert.equal(backupRes.text.includes(plain), false, 'kein Klartext im Backup ohne Tokens');
+
+  // Treiber ohne Manifest behalten das bisherige Verhalten (nicht maskiert).
+  const driver = {
+    ...row,
+    id: 'alt-treiber-row',
+    kind: 'driver',
+    manifest: null,
+    params: JSON.stringify({ api_key: plain }),
+  } as typeof row;
+  assert.equal(maskInstalledPackageParams(driver), JSON.stringify({ api_key: plain }));
 });
 
 test('GET config: Treiber mit manifest NULL nutzt weiter den Registry-Fallback', async () => {
