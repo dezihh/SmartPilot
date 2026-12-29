@@ -82,15 +82,33 @@ function validateCommandField(value: unknown): string | null {
   return null;
 }
 
+function normalizeTriggersValue(
+  value: unknown
+): { ok: true; value: string } | { ok: false; error: string } {
+  let parts: string[];
+  if (typeof value === 'string') {
+    parts = value.split(',').map((part) => part.trim()).filter(Boolean);
+  } else if (Array.isArray(value)) {
+    if (value.some((entry) => typeof entry !== 'string')) {
+      return { ok: false, error: 'muss ein String oder String-Array sein' };
+    }
+    parts = value
+      .flatMap((entry) => String(entry).split(','))
+      .map((part) => part.trim())
+      .filter(Boolean);
+  } else {
+    return { ok: false, error: 'muss ein String oder String-Array sein' };
+  }
+  if (!parts.length) return { ok: false, error: 'darf nicht leer sein' };
+  return { ok: true, value: parts.join(', ') };
+}
+
 function validateTriggersField(value: unknown): string | null {
   if (typeof value !== 'string') return 'muss ein String sein';
   const trimmed = value.trim();
   if (!trimmed) return 'darf nicht leer sein';
   if (trimmed.length > TRIGGERS_MAX_LENGTH) return `darf hoechstens ${TRIGGERS_MAX_LENGTH} Zeichen lang sein`;
   if (FORBIDDEN_CHARS.test(trimmed)) return 'darf keine Steuer- oder unsichtbaren Zeichen enthalten';
-  if (trimmed.split(',').some((part) => !part.trim())) {
-    return 'darf keine leeren Auslöser enthalten (kommagetrennt)';
-  }
   return null;
 }
 
@@ -167,7 +185,7 @@ function buildSystemPrompt(spec: CapabilityAssistSpec): string {
     '- "title": kurzer Titel, hoechstens 60 Zeichen, einzeilig.',
     '- "description": erklaert dem Assistenten, wann er die Faehigkeit nutzt, hoechstens 300 Zeichen.',
     '- "command": der Shell-Befehl, hoechstens 2000 Zeichen.',
-    '- "triggers": kurze, kommagetrennte Ausloeser-Woerter oder -Saetze (ohne Komma innerhalb einer Phrase), hoechstens 300 Zeichen. Waehle spezifische Woerter; ein Stichwort trifft jeden Satz, der es enthaelt.',
+    '- "triggers": EIN kommagetrennter String (kein Array) aus kurzen Ausloeser-Woertern oder -Saetzen (ohne Komma innerhalb einer Phrase), hoechstens 300 Zeichen. Waehle spezifische Woerter; ein Stichwort trifft jeden Satz, der es enthaelt.',
     '- "explanation": kurze Erklaerung auf Deutsch, hoechstens 500 Zeichen.',
     '- "warnings": Liste von Warnungen (hoechstens 5, jede hoechstens 200 Zeichen), leer wenn keine.',
     '- Keine Steuer- oder unsichtbaren Zeichen (keine Zeilenumbrueche, kein Bidi, keine Zero-Width-Zeichen) in title, description, command und triggers.',
@@ -265,8 +283,14 @@ function validateAssistResponse(raw: string | null, spec: CapabilityAssistSpec):
     const error = errors[key];
     if (error) return { ok: false, reason: `Feld "${key}": ${error}` };
   }
-  const triggersError = obj.triggers !== undefined ? spec.fields.triggers.validate(obj.triggers) : null;
-  if (triggersError) return { ok: false, reason: `Feld "triggers": ${triggersError}` };
+  let triggersValue: string | undefined;
+  if (obj.triggers !== undefined) {
+    const normalized = normalizeTriggersValue(obj.triggers);
+    if (!normalized.ok) return { ok: false, reason: `Feld "triggers": ${normalized.error}` };
+    const triggersError = spec.fields.triggers.validate(normalized.value);
+    if (triggersError) return { ok: false, reason: `Feld "triggers": ${triggersError}` };
+    triggersValue = normalized.value;
+  }
   if (typeof obj.explanation !== 'string' || !obj.explanation.trim()) {
     return { ok: false, reason: 'Feld "explanation" fehlt oder ist leer' };
   }
@@ -298,7 +322,7 @@ function validateAssistResponse(raw: string | null, spec: CapabilityAssistSpec):
         title: String(obj.title).trim(),
         description: String(obj.description).trim(),
         command: String(obj.command).trim(),
-        ...(obj.triggers !== undefined ? { triggers: String(obj.triggers).trim() } : {}),
+        ...(triggersValue !== undefined ? { triggers: triggersValue } : {}),
       },
       explanation,
       warnings,

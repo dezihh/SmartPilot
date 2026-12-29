@@ -313,7 +313,8 @@ test('passed: 200 mit Vorschlag, ein Aufruf, LLM_MODEL/2000/ohne Tools, keine Se
   assert.match(messages[0]!.content, /awk/);
   assert.match(messages[0]!.content, /Nicht vorhanden/);
   assert.match(messages[0]!.content, /triggers/);
-  assert.match(messages[0]!.content, /kommagetrennte Ausloeser/);
+  assert.match(messages[0]!.content, /kommagetrennter String/);
+  assert.match(messages[0]!.content, /kein Array/);
   assert.equal(messages[0]!.content.includes('hybrid_prompt'), false, 'kein hybrid_prompt vom Modell');
   assert.equal(
     messages[1]!.content,
@@ -360,13 +361,39 @@ test('triggers: optional im Vorschlag toleriert, current wird mitgeschickt, ungu
   });
   assert.equal('triggers' in ((without.json as { suggestion: object }).suggestion), false);
 
-  // Ungueltige triggers werden ueber die Reparatur verworfen.
+  // Leere Komma-Teile und String-Arrays werden normalisiert statt verworfen.
+  const normalizedCases: { raw: unknown; expected: string }[] = [
+    { raw: 'a,,b,', expected: 'a, b' },
+    { raw: ['uptime', ' laufzeit, ', ''], expected: 'uptime, laufzeit' },
+    { raw: [' cpu ', 'prozessor'], expected: 'cpu, prozessor' },
+  ];
+  for (const item of normalizedCases) {
+    const reply = JSON.stringify({
+      ok: true,
+      title: 'Titel',
+      description: 'Beschreibung',
+      command: 'cat /proc/uptime',
+      triggers: item.raw,
+      explanation: 'Erklaerung',
+      warnings: [],
+    });
+    stubLlm([{ content: reply }]);
+    const ok = await call('POST', '/admin/api/capabilities/assist', VALID_BODY);
+    assert.equal(ok.status, 200, JSON.stringify(item.raw));
+    assert.equal(
+      ((ok.json as { suggestion: { triggers?: string } }).suggestion).triggers,
+      item.expected,
+      JSON.stringify(item.raw)
+    );
+  }
+
+  // Ungueltige triggers (Nicht-String im Array) werden ueber die Reparatur verworfen.
   const bad = JSON.stringify({
     ok: true,
     title: 'Titel',
     description: 'Beschreibung',
     command: 'cat /proc/uptime',
-    triggers: 'a,,b',
+    triggers: ['a', 5],
     explanation: 'Erklaerung',
     warnings: [],
   });
@@ -512,9 +539,11 @@ test('Validierung der Modellantwort: ungueltige Formen werden verworfen', async 
     payload({ triggers: 'x'.repeat(301) }),
     payload({ triggers: 'uptime\nlaufzeit' }),
     payload({ triggers: 'uptime\u200Blaufzeit' }),
-    payload({ triggers: 'a,,b' }),
-    payload({ triggers: 'a,b,' }),
-    payload({ triggers: ',a' }),
+    payload({ triggers: ['uptime', 5] }),
+    payload({ triggers: [null] }),
+    payload({ triggers: [] }),
+    payload({ triggers: ['', '  '] }),
+    payload({ triggers: ['x'.repeat(301)] }),
     payload({ explanation: undefined }),
     payload({ explanation: '' }),
     payload({ explanation: 'x'.repeat(501) }),
