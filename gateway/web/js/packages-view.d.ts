@@ -264,6 +264,12 @@ export interface CapabilityPreviewModel {
 }
 
 export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
+export function testRunButtonLabel(count: unknown, name: unknown): string;
+export function testRunSectionHtml(
+  model: Partial<CapabilityPreviewModel> | null | undefined,
+  opts?: { ackChecked?: boolean }
+): string;
+export function testRunResultHtml(result: unknown): string;
 export function previewCreateLines(model: Partial<CapabilityPreviewModel> | null | undefined): string[];
 export function visibleParamKeys(params: unknown, functions: unknown, selectedNames: unknown): string[];
 export function exampleFormState(opts?: {

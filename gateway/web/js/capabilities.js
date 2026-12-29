@@ -28,6 +28,9 @@ import {
   similarHints,
   singleLineValue,
   templateDescriptionHtml,
+  testRunButtonLabel,
+  testRunResultHtml,
+  testRunSectionHtml,
   visibleParamKeys,
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
@@ -539,6 +542,7 @@ function renderPreviewPreview(el, model) {
   } else if ((model.dangerousItems ?? []).length) {
     parts.push(`<h4>Hinweis</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
+  parts.push(testRunSectionHtml(model));
   if ((model.infoItems ?? []).length) {
     parts.push(`<p class="field-help">${model.infoItems.map((s) => esc(s)).join(' · ')}</p>`);
   }
@@ -575,6 +579,18 @@ function commandSignature(model) {
   return capabilityAckSignature(model);
 }
 
+function syncTestRunState(root) {
+  if (!root) return;
+  const ack = root.querySelector('#cap-danger-ack');
+  const enabled = ack ? ack.checked === true : false;
+  for (const btn of root.querySelectorAll('[data-test-run]')) {
+    if (btn.dataset?.running === '1') continue;
+    btn.disabled = !enabled;
+  }
+  const hint = root.querySelector('#cap-testrun-hint');
+  if (hint) hint.hidden = enabled;
+}
+
 function bindCreateDangerAck(root, sig) {
   const cb = root?.querySelector('#cap-danger-ack');
   if (!cb) return;
@@ -584,7 +600,50 @@ function bindCreateDangerAck(root, sig) {
     if (!capState.dialog) return;
     capState.dialog.dangerSig = sig;
     capState.dialog.dangerAck = cb.checked === true;
+    syncTestRunState(root);
   });
+  syncTestRunState(root);
+}
+
+// Bindet die Testlauf-Knoepfe im Vorschau-Abschnitt: sendet den
+// Vorschau-Payload plus dangerousAck und dem gewaehlten Server-Eintrag.
+function bindTestRun(root, model, payload) {
+  if (!root) return;
+  const commands = model.commands ?? [];
+  for (const btn of root.querySelectorAll('[data-test-run]')) {
+    const index = Number(btn.dataset.testRun);
+    const entry = commands[index];
+    if (!entry) continue;
+    const label = testRunButtonLabel(commands.length, entry.name);
+    btn.addEventListener('click', async () => {
+      const ack = root.querySelector('#cap-danger-ack');
+      if (!(ack && ack.checked === true)) return;
+      const resultEl = root.querySelector('#cap-testrun-result');
+      btn.disabled = true;
+      btn.dataset.running = '1';
+      btn.textContent = 'Wird ausgeführt …';
+      try {
+        const result = await api('/capabilities/preview/run', {
+          method: 'POST',
+          body: { ...payload, dangerousAck: true, run: { name: entry.name, command: entry.command } },
+        });
+        if (resultEl) resultEl.innerHTML = testRunResultHtml(result);
+      } catch (e) {
+        const status = e?.status;
+        const detail = String(e?.data?.error ?? e?.message ?? '').trim();
+        const message = status === 409 ? 'Bitte Vorschau erneut ausführen.' : detail || 'Testlauf fehlgeschlagen.';
+        if (resultEl) {
+          resultEl.innerHTML = testRunResultHtml({ httpError: true, command: entry.command, error: message });
+        }
+      } finally {
+        delete btn.dataset.running;
+        btn.textContent = label;
+        btn.disabled = true;
+        syncTestRunState(root);
+      }
+    });
+  }
+  syncTestRunState(root);
 }
 
 function similarSignature(model) {
@@ -621,6 +680,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
     renderPreviewPreview(previewEl, model);
     bindCreateDangerAck(previewEl, commandSignature(model));
     bindCreateSimilarAck(previewEl, similarSignature(model));
+    bindTestRun(previewEl, model, payload);
     if (!model.ok) {
       if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
       return;

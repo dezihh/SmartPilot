@@ -61,6 +61,9 @@ import {
   TEMPLATE_DIALOG_HINT,
   TEMPLATE_SHELL_HINT,
   templateParamList,
+  testRunButtonLabel,
+  testRunResultHtml,
+  testRunSectionHtml,
   tileStatusText,
   updateNotice,
   updatePreview,
@@ -1368,4 +1371,57 @@ test('Faehigkeiten-UI: Beispiel-Dropdown, Funktionen, LAN-Feld, PATCH-urlChanges
   assert.match(src, /urlChanges: serverUrlChanges/);
   assert.match(src, /capabilityAckSignature\(/);
   assert.equal(src.includes('dangerSig === sig'), true);
+});
+
+test('testRunSectionHtml: nur bei ok und Befehlen, deaktiviert ohne Haken, Name bei mehreren', () => {
+  assert.equal(testRunSectionHtml({ ok: false, commands: [{ name: 'a', command: 'echo' }] }), '');
+  assert.equal(testRunSectionHtml({ ok: true, commands: [] }), '');
+  assert.equal(testRunSectionHtml(null), '');
+  assert.equal(testRunButtonLabel(1, 'run'), 'Befehl testweise ausführen');
+  assert.equal(testRunButtonLabel(2, 'run'), 'Befehl testweise ausführen (run)');
+
+  const one = testRunSectionHtml({ ok: true, commands: [{ name: 'run', command: 'echo <x>' }] });
+  assert.match(one, /<h4>Testlauf<\/h4>/);
+  assert.match(one, /Führt den Befehl jetzt wirklich im Gateway-Container aus\. Änderungen, die er vornimmt, bleiben bestehen\. Angelegt wird nichts\./);
+  assert.match(one, /<button[^>]*data-test-run="0"[^>]* disabled>Befehl testweise ausführen<\/button>/);
+  assert.match(one, /Erst die Bestätigung oben setzen\./);
+  assert.match(one, /id="cap-testrun-result"/);
+
+  const acked = testRunSectionHtml({ ok: true, commands: [{ name: 'run', command: 'echo hi' }] }, { ackChecked: true });
+  assert.doesNotMatch(acked, /data-test-run="0" disabled/);
+  assert.match(acked, /id="cap-testrun-hint"[^>]* hidden/);
+
+  const many = testRunSectionHtml(
+    { ok: true, commands: [{ name: 'eins', command: 'echo 1' }, { name: 'zwei', command: 'echo 2' }] },
+    { ackChecked: true },
+  );
+  assert.match(many, /data-test-run="0"[^>]*>Befehl testweise ausführen \(eins\)<\/button>/);
+  assert.match(many, /data-test-run="1"[^>]*>Befehl testweise ausführen \(zwei\)<\/button>/);
+});
+
+test('testRunResultHtml: Erfolg, keine Ausgabe, Fehler, HTTP-Fehler, alles escaped', () => {
+  const ok = testRunResultHtml({
+    name: 'run',
+    command: 'echo <b>',
+    ok: true,
+    output: '<script>alert(1)</script>',
+    error: '',
+    durationMs: 3,
+  });
+  assert.match(ok, /Das hier wurde ausgeführt:/);
+  assert.match(ok, /<pre class="preview-result">echo &lt;b&gt;<\/pre>/);
+  assert.match(ok, /Ergebnis:/);
+  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/pre>/);
+  assert.equal(ok.includes('<script>'), false);
+
+  const empty = testRunResultHtml({ command: 'true', ok: true, output: '', error: '' });
+  assert.match(empty, /<pre class="preview-result">\(keine Ausgabe\)<\/pre>/);
+
+  const failed = testRunResultHtml({ command: 'false', ok: false, output: '', error: 'Exit-Code 1: <kaputt>' });
+  assert.match(failed, /Fehlgeschlagen: Exit-Code 1: &lt;kaputt&gt;/);
+  assert.equal(failed.includes('<kaputt>'), false);
+
+  const http = testRunResultHtml({ httpError: true, command: 'x', error: '<b>kaputt</b>' });
+  assert.match(http, /<pre class="preview-result error-text">&lt;b&gt;kaputt&lt;\/b&gt;<\/pre>/);
+  assert.equal(testRunResultHtml(null), '');
 });

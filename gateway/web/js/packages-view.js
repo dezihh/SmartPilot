@@ -316,6 +316,55 @@ export function commandRiskHtml({ commands = [], reasons = [], changes = [], url
   </div>`;
 }
 
+// Beschriftung eines Testlauf-Knopfs; bei mehreren Befehlen mit Funktionsname.
+export function testRunButtonLabel(count, name) {
+  const n = Number(count);
+  return n > 1 ? `Befehl testweise ausführen (${String(name ?? '')})` : 'Befehl testweise ausführen';
+}
+
+// Abschnitt „Testlauf“ im Vorschau-Bereich: nur bei gueltiger Vorschau mit
+// Shell-Befehlen. Knoepfe starten deaktiviert, bis die Gefahren-Bestaetigung
+// gesetzt ist; alles HTML-maskiert.
+export function testRunSectionHtml(model, opts = {}) {
+  if (!model?.ok) return '';
+  const commands = Array.isArray(model.commands) ? model.commands : [];
+  if (!commands.length) return '';
+  const enabled = opts?.ackChecked === true;
+  const buttons = commands
+    .map((c, index) => {
+      const label = testRunButtonLabel(commands.length, c?.name);
+      return `<button type="button" class="btn small" data-test-run="${index}"${enabled ? '' : ' disabled'}>${esc(label)}</button>`;
+    })
+    .join(' ');
+  const hint = enabled
+    ? '<p id="cap-testrun-hint" class="field-help" hidden>Erst die Bestätigung oben setzen.</p>'
+    : '<p id="cap-testrun-hint" class="field-help">Erst die Bestätigung oben setzen.</p>';
+  return `<h4>Testlauf</h4>
+    <p class="field-help">Führt den Befehl jetzt wirklich im Gateway-Container aus. Änderungen, die er vornimmt, bleiben bestehen. Angelegt wird nichts.</p>
+    <div class="pkg-dialog-actions">${buttons}</div>
+    ${hint}
+    <div id="cap-testrun-result"></div>`;
+}
+
+// Anzeige des Testlauf-Ergebnisses bzw. einer HTTP-Fehlermeldung (alles
+// maskiert; Ausgabe in <pre> mit pre-wrap aus dem vorhandenen CSS).
+export function testRunResultHtml(result) {
+  if (!result || typeof result !== 'object') return '';
+  const error = String(result.error ?? '');
+  if (result.httpError === true) {
+    return `<pre class="preview-result error-text">${esc(error || 'Testlauf fehlgeschlagen.')}</pre>`;
+  }
+  const command = String(result.command ?? '');
+  const parts = [`<p>Das hier wurde ausgeführt:</p><pre class="preview-result">${esc(command)}</pre>`];
+  if (result.ok === true) {
+    const output = String(result.output ?? '');
+    parts.push(`<p>Ergebnis:</p><pre class="preview-result">${esc(output || '(keine Ausgabe)')}</pre>`);
+  } else {
+    parts.push(`<pre class="preview-result error-text">Fehlgeschlagen: ${esc(error || 'Befehl fehlgeschlagen')}</pre>`);
+  }
+  return parts.join('');
+}
+
 // Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
 // HTML-maskiert, damit Manifest-Texte kein Markup ausfuehren koennen.
 export function guideHtml(guide, opts = {}) {

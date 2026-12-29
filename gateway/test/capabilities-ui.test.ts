@@ -30,6 +30,7 @@ class FakeElement {
   value = '';
   checked = false;
   disabled = false;
+  hidden = false;
   textContent = '';
   className = '';
   open = false;
@@ -52,6 +53,7 @@ class FakeElement {
     }
     if ('checked' in attrs) this.checked = true;
     if ('disabled' in attrs) this.disabled = true;
+    if ('hidden' in attrs) this.hidden = true;
     if ('value' in attrs) this.value = attrs.value ?? '';
   }
 
@@ -151,7 +153,7 @@ interface MockResult {
 }
 
 let calls: RecordedCall[] = [];
-let handler: (call: RecordedCall) => MockResult = () => ({ json: {} });
+let handler: (call: RecordedCall) => MockResult | Promise<MockResult> = () => ({ json: {} });
 
 function pathOf(url: string): string {
   const idx = url.indexOf('/api');
@@ -175,7 +177,7 @@ Object.defineProperty(globalThis, 'fetch', {
     const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
     const call = { url: String(input), method, body };
     calls.push(call);
-    const result = handler(call);
+    const result = await handler(call);
     return mockResponse(result.json, result.status ?? 200);
   },
 });
@@ -725,4 +727,278 @@ test('Arbeitsweise: einzelne erlaubte Arbeitsweise sichtbar, angehakt und gesper
   const created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
   assert.ok(created, 'Anlegen wird abgeschickt');
   assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['llm']);
+});
+
+// ---- Testlauf in der Vorschau ----
+
+const SHELL_RULES = {
+  ...TEMPLATE_CONFIG.rules,
+  shell: true,
+  write: true,
+  modes: ['deterministic', 'hybrid'],
+};
+
+const SHELL_TEMPLATE_CONFIG = { ...TEMPLATE_CONFIG, rules: SHELL_RULES };
+
+const SHELL_COMMAND_PREVIEW = {
+  ok: true,
+  errors: [],
+  title: 'Wetter Berlin',
+  slug: 'wetter_berlin',
+  functions: ['wetter_berlin_run'],
+  actions: [],
+  httpConnections: [],
+  indexes: [],
+  rules: SHELL_RULES,
+  similar: [],
+  confirmRequired: false,
+  dangerous: true,
+  dangerousItems: ['Funktion "wetter_berlin_run" nutzt shell()'],
+  infoItems: [],
+  commands: [{ name: 'wetter_berlin_run', command: 'echo hallo' }],
+};
+
+async function openShellForm(): Promise<void> {
+  await openCreateForm();
+  const shellAck = dialogBody.querySelector('#cap-shell-ack');
+  assert.ok(shellAck, 'Shell-Ack vorhanden');
+  shellAck.checked = true;
+  shellAck.dispatch('change');
+}
+
+function shellBaseHandler(
+  preview: unknown,
+  extra: (call: RecordedCall) => MockResult | null = () => null,
+): (call: RecordedCall) => MockResult {
+  return baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: SHELL_TEMPLATE_CONFIG };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: preview };
+    }
+    return extra(call);
+  });
+}
+
+function runCalls(): RecordedCall[] {
+  return calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview/run');
+}
+
+test('Testlauf: Abschnitt nur bei ok+Befehlen, deaktiviert ohne Haken, Vorschau allein fuehrt nichts aus', async () => {
+  calls = [];
+  handler = shellBaseHandler(SHELL_COMMAND_PREVIEW);
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+
+  assert.equal(runCalls().length, 0, 'Vorschau allein ruft /preview/run nie auf');
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.match(previewEl.innerHTML, /<h4>Testlauf<\/h4>/);
+  assert.match(previewEl.innerHTML, /Erst die Bestätigung oben setzen\./);
+  const buttons = previewEl.querySelectorAll('[data-test-run]');
+  assert.equal(buttons.length, 1, 'ein Knopf je Befehl');
+  const runBtn = buttons[0]!;
+  assert.equal(runBtn.disabled, true, 'ohne Haken deaktiviert');
+
+  await runBtn.dispatch('click')[0];
+  assert.equal(runCalls().length, 0, 'Klick ohne Haken sendet keinen Request');
+
+  const ack = previewEl.querySelector('#cap-danger-ack');
+  assert.ok(ack, 'Gefahren-Haken vorhanden');
+  ack.checked = true;
+  ack.dispatch('change');
+  assert.equal(runBtn.disabled, false, 'mit Haken aktiv');
+  assert.equal(previewEl.querySelector('#cap-testrun-hint')!.hidden, true, 'Hinweis ausgeblendet');
+});
+
+test('Testlauf: kein Abschnitt bei Fehlern oder ohne Befehle', async () => {
+  calls = [];
+  handler = shellBaseHandler({ ...SHELL_COMMAND_PREVIEW, ok: false, errors: ['kaputt'] });
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.equal(previewEl.querySelectorAll('[data-test-run]').length, 0, 'kein Testlauf bei ok=false');
+  assert.doesNotMatch(previewEl.innerHTML, /<h4>Testlauf<\/h4>/);
+
+  calls = [];
+  handler = shellBaseHandler({ ...PREVIEW_OK, commands: [] });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  const shellAck = dialogBody.querySelector('#cap-shell-ack');
+  if (shellAck) {
+    shellAck.checked = true;
+    shellAck.dispatch('change');
+  }
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(dialogBody.querySelector('#cap-preview')!.querySelectorAll('[data-test-run]').length, 0);
+});
+
+test('Testlauf: Klick sendet Vorschau-Payload + Ack + run, Ergebnis escaped, waehrend Lauf gesperrt, Formularaenderung leert Ergebnis', async () => {
+  calls = [];
+  let releaseRun!: (r: MockResult) => void;
+  const pendingRun = new Promise<MockResult>((resolve) => {
+    releaseRun = resolve;
+  });
+  handler = async (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [] } };
+    if (call.method === 'GET' && path.startsWith('/packages?kind=template')) return { json: { installed: [TEMPLATE] } };
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: SHELL_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SHELL_COMMAND_PREVIEW };
+    if (call.method === 'POST' && path === '/capabilities/preview/run') return pendingRun;
+    return { status: 404, json: { error: `unerwartet: ${call.method} ${path}` } };
+  };
+
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  ack.checked = true;
+  ack.dispatch('change');
+  const runBtn = previewEl.querySelectorAll('[data-test-run]')[0]!;
+  assert.equal(runBtn.disabled, false);
+
+  const pending = runBtn.dispatch('click')[0] as Promise<void>;
+  assert.equal(runBtn.disabled, true, 'waehrend des Laufs deaktiviert');
+  assert.equal(runBtn.textContent, 'Wird ausgeführt …');
+  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview')!;
+  const runCall = runCalls()[0]!;
+  assert.ok(runCall, 'Testlauf wird angefragt');
+  const { dangerousAck, run, ...rest } = runCall.body!;
+  assert.deepEqual(rest, previewCall.body, 'genau der Vorschau-Payload');
+  assert.equal(dangerousAck, true);
+  assert.deepEqual(run, { name: 'wetter_berlin_run', command: 'echo hallo' });
+
+  releaseRun({
+    json: {
+      name: 'wetter_berlin_run',
+      command: 'echo hallo',
+      ok: true,
+      output: '<b>hallo</b>\nwelt',
+      error: '',
+      durationMs: 5,
+    },
+  });
+  await pending;
+  await settle();
+  const resultEl = previewEl.querySelector('#cap-testrun-result')!;
+  assert.match(resultEl.innerHTML, /Das hier wurde ausgeführt:/);
+  assert.match(resultEl.innerHTML, /<pre class="preview-result">echo hallo<\/pre>/);
+  assert.match(resultEl.innerHTML, /Ergebnis:/);
+  assert.match(resultEl.innerHTML, /&lt;b&gt;hallo&lt;\/b&gt;\nwelt/);
+  assert.equal(resultEl.innerHTML.includes('<b>hallo'), false, 'Ausgabe escaped');
+  assert.equal(runBtn.disabled, false, 'nach dem Lauf wieder aktiv');
+  assert.equal(runBtn.textContent, 'Befehl testweise ausführen');
+
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.value = 'Wetter Hamburg';
+  dialogBody.dispatch('input', { target: title });
+  assert.equal(previewEl.querySelector('#cap-testrun-result'), null, 'Formularaenderung entfernt Ergebnis');
+  assert.equal(previewEl.innerHTML, '', 'Vorschau samt Ergebnis geleert');
+});
+
+test('Testlauf HTTP-Fehler: 409 nennt Vorschau erneut, 400 zeigt Meldung escaped, Fehlerantwort zeigt Fehlgeschlagen', async () => {
+  calls = [];
+  let runResult: MockResult = { status: 409, json: { error: 'stale' } };
+  handler = shellBaseHandler(SHELL_COMMAND_PREVIEW, (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'POST' && path === '/capabilities/preview/run') return runResult;
+    return null;
+  });
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  ack.checked = true;
+  ack.dispatch('change');
+  const runBtn = previewEl.querySelectorAll('[data-test-run]')[0]!;
+
+  await runBtn.dispatch('click')[0];
+  let resultEl = previewEl.querySelector('#cap-testrun-result')!;
+  assert.match(resultEl.innerHTML, /Bitte Vorschau erneut ausführen\./);
+
+  runResult = { status: 400, json: { error: '<ungueltig>' } };
+  await runBtn.dispatch('click')[0];
+  resultEl = previewEl.querySelector('#cap-testrun-result')!;
+  assert.match(resultEl.innerHTML, /&lt;ungueltig&gt;/);
+  assert.equal(resultEl.innerHTML.includes('<ungueltig>'), false);
+
+  runResult = { json: { name: 'wetter_berlin_run', command: 'echo hallo', ok: false, output: '', error: 'Exit-Code 3: <kaputt>', durationMs: 2 } };
+  await runBtn.dispatch('click')[0];
+  resultEl = previewEl.querySelector('#cap-testrun-result')!;
+  assert.match(resultEl.innerHTML, /Fehlgeschlagen: Exit-Code 3: &lt;kaputt&gt;/);
+});
+
+test('Testlauf bei mehreren Befehlen: Funktionsname im Knopf, gewaehlter Befehl wird gesendet', async () => {
+  calls = [];
+  const twoCommands = {
+    ...SHELL_COMMAND_PREVIEW,
+    commands: [
+      { name: 'wetter_berlin_eins', command: 'echo eins' },
+      { name: 'wetter_berlin_zwei', command: 'echo zwei' },
+    ],
+  };
+  handler = shellBaseHandler(twoCommands, (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'POST' && path === '/capabilities/preview/run') {
+      return { json: { name: 'wetter_berlin_zwei', command: 'echo zwei', ok: true, output: 'zwei', error: '', durationMs: 1 } };
+    }
+    return null;
+  });
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.match(previewEl.innerHTML, /Befehl testweise ausführen \(wetter_berlin_eins\)/);
+  assert.match(previewEl.innerHTML, /Befehl testweise ausführen \(wetter_berlin_zwei\)/);
+  const buttons = previewEl.querySelectorAll('[data-test-run]');
+  assert.equal(buttons.length, 2);
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  ack.checked = true;
+  ack.dispatch('change');
+  await buttons[1]!.dispatch('click')[0];
+  await settle();
+  assert.deepEqual(runCalls()[0]!.body?.run, { name: 'wetter_berlin_zwei', command: 'echo zwei' });
+  assert.match(previewEl.querySelector('#cap-testrun-result')!.innerHTML, /Ergebnis:/);
+});
+
+test('Anlegen verlangt weiterhin den Gefahren-Haken; Testlauf ersetzt ihn nicht', async () => {
+  calls = [];
+  handler = shellBaseHandler(SHELL_COMMAND_PREVIEW, (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'POST' && path === '/capabilities') return { json: { title: 'Wetter Berlin' } };
+    return null;
+  });
+  await openShellForm();
+  const createBtn = dialogBody.querySelector('#cap-create-go')!;
+
+  await createBtn.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.equal(runCalls().length, 0, 'Anlegen startet keinen Testlauf');
+  assert.equal(
+    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length,
+    0,
+    'ohne Haken wird nichts angelegt',
+  );
+  assert.equal(
+    dialogBody.querySelector('#cap-create-status')!.textContent,
+    'Bitte die Warnung zum Shell-Befehl lesen und bestätigen.',
+  );
+
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  ack.checked = true;
+  ack.dispatch('change');
+  await createBtn.dispatch('click')[0];
+  await settle();
+  const created = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.equal(created.length, 1, 'mit Haken wird angelegt');
+  assert.equal(created[0]!.body?.dangerousAck, true);
 });
