@@ -13,6 +13,7 @@ import {
   MODE_FIXED_HINT,
   assistApplyValues,
   assistBlocked,
+  assistFields,
   assistCardNotesHtml,
   assistOverwrittenFields,
   assistSectionHtml,
@@ -517,7 +518,7 @@ async function openCreateForTemplate(templateId) {
   showCapDialog(`Neue Fähigkeit aus „${templateName}“`, html);
   bindShellToggle(body);
   const assist = bindAssist(body, { templateId, cfg, params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions });
-  bindCreateForm(body, { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist });
+  bindCreateForm(body, { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, fallbackValues: cfg.values ?? {} });
   const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice, ruleDefaults });
   body.querySelector('#cap-preview-go')?.addEventListener('click', handle(false));
   body.querySelector('#cap-create-go')?.addEventListener('click', handle(true));
@@ -556,13 +557,23 @@ function clearCreatePreview(body) {
   }
 }
 
-function collectAssistFields(body) {
-  return {
-    title: String(body.querySelector('#cap-title')?.value ?? ''),
-    description: String(body.querySelector('[data-param="description"]')?.value ?? ''),
-    command: String(body.querySelector('[data-param="command"]')?.value ?? ''),
-    triggers: String(body.querySelector('[data-param="triggers"]')?.value ?? ''),
-  };
+function collectAssistFields(body, fieldKeys = ['title', 'description', 'command', 'triggers']) {
+  const fields = {};
+  for (const key of fieldKeys) {
+    const selector = key === 'title' ? '#cap-title' : `[data-param="${key}"]`;
+    fields[key] = String(body.querySelector(selector)?.value ?? '');
+  }
+  return fields;
+}
+
+function collectFormParamValues(body) {
+  const values = {};
+  for (const input of body.querySelectorAll('[data-param]')) {
+    const key = input.dataset?.param;
+    if (!key) continue;
+    values[key] = String(input.value ?? '');
+  }
+  return values;
 }
 
 function inAssistTarget(target) {
@@ -571,10 +582,13 @@ function inAssistTarget(target) {
 }
 
 // KI-Ausfuellhilfe im Create-Dialog: erzeugt nur einen Vorschlag und fuellt
-// nach „Uebernehmen“ die drei Felder. Kein Auto-Uebernehmen, kein Ack, kein POST
-// /capabilities.
+// nach „Uebernehmen“ die Felder laut Vorlagen-Spec. Kein Auto-Uebernehmen,
+// kein Ack, kein POST /capabilities.
 function bindAssist(body, ctx) {
-  const { templateId, cfg, params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions } = ctx;
+  const { templateId, cfg, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions } = ctx;
+  const fields = assistFields(cfg);
+  const fieldKeys = fields.map((field) => field.key);
+  const collect = () => collectAssistFields(body, fieldKeys);
   const dialog = capState.dialog;
   const noop = {
     refreshNotes() {},
@@ -610,8 +624,9 @@ function bindAssist(body, ctx) {
     const notesEl = resultEl?.querySelector('#cap-assist-notes');
     if (!notesEl) return;
     notesEl.innerHTML = assistCardNotesHtml({
-      overwritten: assistOverwrittenFields(collectAssistFields(body), capState.dialog?.assistSuggestion ?? undefined),
+      overwritten: assistOverwrittenFields(collect(), capState.dialog?.assistSuggestion ?? undefined, { fields }),
       resetExample: Boolean(capState.dialog?.exampleId),
+      fields,
     });
   };
   const onCommandChanged = () => {
@@ -627,7 +642,8 @@ function bindAssist(body, ctx) {
     const dialogNow = capState.dialog;
     if (!dialogNow || !suggestion || typeof suggestion !== 'object') return;
     if (dialogNow.exampleId) {
-      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null });
+      const fallbackValues = collectFormParamValues(body);
+      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null, fallbackValues });
       applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
       const select = body.querySelector('[data-example-select]');
       if (select) select.value = '';
@@ -635,22 +651,23 @@ function bindAssist(body, ctx) {
       if (desc) desc.textContent = '';
       dialogNow.exampleId = '';
     }
-    const values = assistApplyValues(suggestion);
+    const values = assistApplyValues(suggestion, { fields });
     const titleInput = body.querySelector('#cap-title');
     if (titleInput) titleInput.value = values.title;
-    for (const [key, value] of [['description', values.description], ['command', values.command]]) {
+    for (const { key } of fields) {
+      if (key === 'title') continue;
+      if (!Object.hasOwn(suggestion, key)) continue;
+      const rawValue = suggestion[key];
+      if (rawValue === undefined || rawValue === null) continue;
       const input = body.querySelector(`[data-param="${key}"]`);
-      if (input) input.value = value;
-    }
-    if (values.triggers.trim() !== '') {
-      const triggersInput = body.querySelector('[data-param="triggers"]');
-      if (triggersInput) triggersInput.value = values.triggers;
+      if (input) input.value = String(rawValue);
     }
     clearCreatePreview(body);
     dialogNow.dirty = true;
     dialogNow.assistSuggestion = null;
-    dialogNow.assistCommandUnverified = true;
-    setCommandNote(true);
+    const note = body.querySelector('#cap-assist-command-note');
+    dialogNow.assistCommandUnverified = Boolean(note);
+    setCommandNote(Boolean(note));
     if (resultEl) resultEl.innerHTML = '';
     setStatus('Vorschlag übernommen.');
   };
@@ -676,9 +693,9 @@ function bindAssist(body, ctx) {
       return;
     }
     const current = dialog.assistSuggestion
-      ? assistApplyValues(dialog.assistSuggestion)
-      : collectAssistFields(body);
-    const requestBody = buildAssistRequest({ templateId, wish, current });
+      ? assistApplyValues(dialog.assistSuggestion, { fields })
+      : collect();
+    const requestBody = buildAssistRequest({ templateId, wish, current, fields });
     const dialogRef = dialog;
     const epoch = dialogRef.assistModeEpoch ?? 0;
     dialogRef.assistBusy = true;
@@ -693,13 +710,12 @@ function bindAssist(body, ctx) {
       if ((dialogRef.assistModeEpoch ?? 0) !== epoch) return;
       dialogRef.assistUsed = true;
       dialogRef.assistSuggestion =
-        response?.suggestion && typeof response.suggestion === 'object'
-          ? assistApplyValues(response.suggestion)
-          : null;
+        response?.suggestion && typeof response.suggestion === 'object' ? response.suggestion : null;
       setStatus('');
       if (resultEl) {
         resultEl.innerHTML = assistSuggestionHtml(response, {
-          overwritten: assistOverwrittenFields(collectAssistFields(body), dialogRef.assistSuggestion ?? undefined),
+          fields,
+          overwritten: assistOverwrittenFields(collect(), dialogRef.assistSuggestion ?? undefined, { fields }),
           exampleSelected: Boolean(dialogRef.exampleId),
         });
         resultEl.querySelector('#cap-assist-apply')?.addEventListener('click', () => {
@@ -757,7 +773,7 @@ function inFillModeTarget(target) {
 }
 
 function bindCreateForm(body, ctx) {
-  const { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist } = ctx;
+  const { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, fallbackValues = {} } = ctx;
   const dialog = capState.dialog;
   if (dialog) {
     dialog.dirty = false;
@@ -793,7 +809,7 @@ function bindCreateForm(body, ctx) {
         return;
       }
       const ex = examples.find((e) => e.id === nextId) ?? null;
-      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: ex });
+      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: ex, fallbackValues });
       applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
       syncParams();
       clearCreatePreview(body);

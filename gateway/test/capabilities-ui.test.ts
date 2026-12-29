@@ -1590,7 +1590,7 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Kopf -> Vorlage ausfüllen -> Ra
   assert.equal(html.includes('cap-prefill-title'), false, 'keine doppelten Untertitel in den Panels');
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
-  assert.match(html, /Wunsch, Titel, Beschreibung, Befehl und Auslöser gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
+  assert.match(html, /Wunsch und aktuelle Formularwerte der unten genannten Felder gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
   assert.equal(dialogBody.querySelector('[data-fill-mode="example"]')!.checked, true, 'Default: Beispiel');
   assert.equal(dialogBody.querySelector('#cap-example-block')!.hidden, false, 'Beispiel-Panel sichtbar');
   assert.equal(dialogBody.querySelector('#cap-assist')!.hidden, true, 'KI-Panel verborgen');
@@ -2913,4 +2913,299 @@ test('Sequenz Beispiel -> KI-Uebernehmen -> Hybrid anhaken zeigt den Hybrid-Prom
   const sentRules = previewCall.body?.rules as Record<string, unknown>;
   assert.deepEqual(sentRules.modes, ['deterministic', 'hybrid']);
   assert.equal(sentRules.write, false);
+});
+
+
+// ---- Wetter-Vorlage: Spec-Felder, Paketwerte-Vererbung, KI-Uebernahme ----
+
+const WEATHER_ASSIST_FIELDS = [
+  { key: 'title', label: 'Titel' },
+  { key: 'description', label: 'Beschreibung' },
+  { key: 'triggers', label: 'Auslöser' },
+  { key: 'latitude', label: 'Breitengrad (Standort)' },
+  { key: 'longitude', label: 'Längengrad (Standort)' },
+  { key: 'timezone', label: 'Zeitzone' },
+  { key: 'attribution', label: 'Quellenangabe' },
+];
+
+const WEATHER_ASSIST_CONFIG = {
+  ...ASSIST_PARAMS_CONFIG,
+  id: 'open-meteo-wetter',
+  title: 'Open-Meteo Wetter',
+  manifest: { description: 'Wetter über Open-Meteo.', summary: 'Wetter' },
+  params: [
+    { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability' },
+    { key: 'triggers', label: 'Auslöser', type: 'text', scope: 'capability' },
+    { key: 'attribution', label: 'Quellenangabe', type: 'text', scope: 'capability', default: 'Quelle: Open-Meteo.com (CC BY 4.0)' },
+    { key: 'forecast_days', label: 'Forecast-Tage', type: 'text', scope: 'capability', default: '4' },
+    { key: 'hybrid_prompt', label: 'Hybrid-Prompt', type: 'text', scope: 'capability', multiline: true, showWhenMode: 'hybrid', default: 'Standardprompt' },
+    { key: 'latitude', label: 'Breitengrad (Standort)', type: 'text', default: '53.6653' },
+    { key: 'longitude', label: 'Längengrad (Standort)', type: 'text', default: '10.2826' },
+    { key: 'timezone', label: 'Zeitzone', type: 'text', default: 'Europe%2FBerlin' },
+  ],
+  values: { latitude: '48.137', longitude: '11.575', timezone: 'Europe%2FBerlin' },
+  examples: [
+    {
+      id: 'muenchen',
+      label: 'München',
+      title: 'Wetter München',
+      params: { description: 'Wetter in München', triggers: 'wetter münchen' },
+      functions: [],
+      rules: { ...TEMPLATE_CONFIG.rules, write: false },
+    },
+  ],
+  assist: { status: 'passed', fields: WEATHER_ASSIST_FIELDS },
+  rules: { ...ASSIST_RULES_TEMPLATE },
+};
+
+test('Wetter: Beispiel/leer/Abbruch erben Paket-Koordinaten aus cfg.values, ohne Key Manifest-Default', async () => {
+  let cfg: Record<string, unknown> = WEATHER_ASSIST_CONFIG;
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: cfg };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  const title = dialogBody.querySelector('#cap-title')!;
+  const lat = dialogBody.querySelector('[data-param="latitude"]')!;
+  const lon = dialogBody.querySelector('[data-param="longitude"]')!;
+  const tz = dialogBody.querySelector('[data-param="timezone"]')!;
+  assert.equal(lat.value, '48.137', 'Startwert aus cfg.values');
+  assert.equal(lon.value, '11.575');
+  assert.equal(tz.value, 'Europe%2FBerlin');
+
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'muenchen';
+  select.dispatch('change');
+  assert.equal(title.value, 'Wetter München');
+  assert.equal(lat.value, '48.137', 'Beispiel ohne latitude erbt Paketwert');
+  assert.equal(lon.value, '11.575');
+  assert.equal(tz.value, 'Europe%2FBerlin');
+  assert.equal(dialogBody.querySelector('[data-param="attribution"]')!.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'ohne Paketwert gilt Manifest-Default');
+
+  select.value = '';
+  select.dispatch('change');
+  assert.equal(title.value, '');
+  assert.equal(lat.value, '48.137', 'leer erbt Paketwert');
+  assert.equal(lon.value, '11.575');
+
+  cfg = { ...WEATHER_ASSIST_CONFIG, values: {} };
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  const select2 = dialogBody.querySelector('[data-example-select]')!;
+  const lat2 = dialogBody.querySelector('[data-param="latitude"]')!;
+  const lon2 = dialogBody.querySelector('[data-param="longitude"]')!;
+  assert.equal(lat2.value, '53.6653', 'ohne cfg.values gilt Manifest-Default');
+  assert.equal(lon2.value, '10.2826');
+  select2.value = 'muenchen';
+  select2.dispatch('change');
+  assert.equal(lat2.value, '53.6653', 'Beispiel ohne Paketwert nutzt Manifest-Default');
+  assert.equal(lon2.value, '10.2826');
+  select2.value = '';
+  select2.dispatch('change');
+  assert.equal(lat2.value, '53.6653');
+});
+
+test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder bleiben, Dropdown/Regeln/Vorschau/Acks zurueckgesetzt', async () => {
+  calls = [];
+  const suggestion = {
+    title: 'Wetter Berlin',
+    description: 'Wetter in Berlin',
+    triggers: 'wetter berlin',
+    latitude: '52.52',
+    longitude: '13.405',
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: WEATHER_ASSIST_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return {
+        json: {
+          suggestion,
+          explanation: 'Ort Berlin',
+          warnings: ['Koordinaten für den gewünschten Ort von der KI geschätzt – bitte im Formular prüfen.'],
+        },
+      };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SIMILAR_PREVIEW };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'muenchen';
+  select.dispatch('change');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Beispiel setzt write:false');
+
+  const attribution = dialogBody.querySelector('[data-param="attribution"]')!;
+  const timezone = dialogBody.querySelector('[data-param="timezone"]')!;
+  const forecast = dialogBody.querySelector('[data-param="forecast_days"]')!;
+  const hybridPrompt = dialogBody.querySelector('[data-param="hybrid_prompt"]')!;
+  attribution.value = 'Eigene Quelle';
+  timezone.value = 'Europe/Paris';
+  forecast.value = '7';
+  hybridPrompt.value = 'Eigener Prompt';
+
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.ok(previewEl.querySelector('#cap-similar-ack'), 'Vorschau mit Ack gerendert');
+
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Wetter in Berlin';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.deepEqual(assistCalls()[0]!.body?.current, {
+    title: 'Wetter München',
+    description: 'Wetter in München',
+    triggers: 'wetter münchen',
+    latitude: '48.137',
+    longitude: '11.575',
+    timezone: 'Europe/Paris',
+    attribution: 'Eigene Quelle',
+  }, 'current enthaelt die dynamischen Wetter-Spec-Felder');
+
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter Berlin');
+  assert.equal(dialogBody.querySelector('[data-param="latitude"]')!.value, '52.52');
+  assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '13.405');
+  assert.equal(attribution.value, 'Eigene Quelle', 'nicht vorgeschlagene attribution bleibt');
+  assert.equal(timezone.value, 'Europe/Paris', 'nicht vorgeschlagene timezone bleibt');
+  assert.equal(forecast.value, '7', 'forecast_days bleibt');
+  assert.equal(hybridPrompt.value, 'Eigener Prompt', 'hybrid_prompt bleibt');
+  assert.equal(select.value, '', 'Beispiel-Dropdown auf leer');
+  assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, '');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln auf Vorlagen-Standard');
+  assert.equal(previewEl.innerHTML, '', 'Vorschau geleert');
+  assert.equal(resultEl.innerHTML, '', 'Karte entfernt');
+  assert.equal(dialogBody.querySelector('#cap-assist-command-note'), null, 'kein Befehl-Feld bei Wetter');
+  assert.equal(calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length, 0, 'kein POST /capabilities');
+});
+
+test('Wetter-KI ohne Beispiel: attribution:"" leert das Feld, nicht vorgeschlagene Felder bleiben, Vorschau/Acks geleert', async () => {
+  calls = [];
+  const suggestion = {
+    title: 'Wetter Berlin',
+    description: 'Wetter in Berlin',
+    triggers: 'wetter berlin',
+    latitude: '52.52',
+    longitude: '13.405',
+    attribution: '',
+    command: 'echo darf-nicht-geschrieben-werden',
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: WEATHER_ASSIST_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return { json: { suggestion, explanation: 'Ohne Quelle', warnings: [] } };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SIMILAR_PREVIEW };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  const title = dialogBody.querySelector('#cap-title')!;
+  const desc = dialogBody.querySelector('[data-param="description"]')!;
+  const triggers = dialogBody.querySelector('[data-param="triggers"]')!;
+  const attribution = dialogBody.querySelector('[data-param="attribution"]')!;
+  const timezone = dialogBody.querySelector('[data-param="timezone"]')!;
+  const forecast = dialogBody.querySelector('[data-param="forecast_days"]')!;
+  const hybridPrompt = dialogBody.querySelector('[data-param="hybrid_prompt"]')!;
+  title.value = 'Alt';
+  desc.value = 'Alt';
+  triggers.value = 'alt';
+  attribution.value = 'Alte Quelle';
+  timezone.value = 'Europe/Paris';
+  forecast.value = '7';
+  hybridPrompt.value = 'Eigener Prompt';
+
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.ok(previewEl.querySelector('#cap-similar-ack'), 'Vorschau mit Ack gerendert');
+
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Wetter Berlin ohne Quelle';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(title.value, 'Wetter Berlin');
+  assert.equal(desc.value, 'Wetter in Berlin');
+  assert.equal(triggers.value, 'wetter berlin');
+  assert.equal(dialogBody.querySelector('[data-param="latitude"]')!.value, '52.52');
+  assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '13.405');
+  assert.equal(attribution.value, '', 'leerer Vorschlagswert leert das Feld');
+  assert.equal(timezone.value, 'Europe/Paris', 'nicht gelieferte timezone bleibt');
+  assert.equal(forecast.value, '7', 'forecast_days bleibt');
+  assert.equal(hybridPrompt.value, 'Eigener Prompt', 'hybrid_prompt bleibt');
+  assert.equal(previewEl.innerHTML, '', 'Vorschau geleert');
+  assert.equal(previewEl.querySelector('#cap-similar-ack'), null, 'Ack entfernt');
+  assert.equal(dialogBody.querySelector('#cap-assist-command-note'), null);
+  assert.equal(calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length, 0, 'kein POST /capabilities');
+});
+
+test('Wetter-KI-Karte: Labels, Koordinaten, Warnungen, kein Befehl-Block, kein undefined, Escaping', async () => {
+  calls = [];
+  const handlerCfg = WEATHER_ASSIST_CONFIG;
+  const warning = 'Koordinaten für den gewünschten Ort von der KI geschätzt – bitte im Formular prüfen.';
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: handlerCfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return {
+        json: {
+          suggestion: {
+            title: '<script>alert(1)</script>',
+            description: 'Wetter <b>München</b>',
+            triggers: 'wetter, <i>regen</i>',
+            latitude: '48.137',
+            longitude: '11.575',
+            timezone: 'Europe/Berlin',
+            attribution: '',
+          },
+          explanation: 'Erklaerung <u>roh</u>',
+          warnings: [warning],
+        },
+      };
+    }
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Wetter München';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  const html = dialogBody.querySelector('#cap-assist-result')!.innerHTML;
+  assert.match(html, /Breitengrad \(Standort\):<\/strong> <span id="cap-assist-latitude">48\.137<\/span>/);
+  assert.match(html, /Längengrad \(Standort\):<\/strong> <span id="cap-assist-longitude">11\.575<\/span>/);
+  assert.match(html, /Zeitzone:<\/strong> <span id="cap-assist-timezone">Europe\/Berlin<\/span>/);
+  assert.match(html, /Quellenangabe:<\/strong> <span id="cap-assist-attribution">\(leer – wird ausgeblendet\)<\/span>/);
+  assert.match(html, /Koordinaten für den gewünschten Ort von der KI geschätzt/);
+  assert.equal(html.includes('cap-assist-cmd'), false, 'kein Befehl-Block');
+  assert.equal(html.includes('<pre'), false, 'kein Monospace-Block');
+  assert.equal(html.includes('Befehl:'), false, 'kein Befehl-Label');
+  assert.equal(html.includes('<script>'), false, 'Titel maskiert');
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.equal(html.includes('<b>München</b>'), false, 'Beschreibung maskiert');
+  assert.equal(html.includes('<i>regen</i>'), false, 'Auslöser maskiert');
+  assert.equal(html.includes('undefined'), false, 'keine undefined-Ausgabe');
+  assert.match(html, /Erklaerung &lt;u&gt;roh&lt;\/u&gt;/);
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, '', 'kein Auto-Uebernehmen');
 });

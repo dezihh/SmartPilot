@@ -19,6 +19,7 @@ import {
   assistApplyValues,
   assistBlocked,
   assistCardNotesHtml,
+  assistFields,
   assistOverwrittenFields,
   assistSectionHtml,
   assistSuggestionHtml,
@@ -1842,6 +1843,227 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
     warnings: [],
   });
   assert.equal(noTriggers.includes('cap-assist-triggers'), false, 'ohne Vorschlag keine Auslöser-Zeile');
+});
+
+test('assistFields: cfg.assist.fields generisch, Fallback auf Shell-Felder, ungueltige Eintraege weg', () => {
+  const fallback = [
+    { key: 'title', label: 'Titel' },
+    { key: 'description', label: 'Beschreibung' },
+    { key: 'command', label: 'Befehl' },
+    { key: 'triggers', label: 'Auslöser' },
+  ];
+  assert.deepEqual(assistFields({}), fallback);
+  assert.deepEqual(assistFields(null), fallback);
+  assert.deepEqual(assistFields({ assist: { status: 'passed' } }), fallback, 'alte Config ohne fields');
+  assert.deepEqual(assistFields({ assist: { status: 'passed', fields: [] } }), fallback, 'leere Felder fallen zurueck');
+
+  const weather = {
+    assist: {
+      status: 'passed',
+      fields: [
+        { key: 'title', label: 'Titel' },
+        { key: 'description', label: 'Beschreibung' },
+        { key: 'triggers', label: 'Auslöser' },
+        { key: 'latitude', label: 'Breitengrad (Standort)' },
+        { key: 'longitude', label: 'Längengrad (Standort)' },
+        { key: 'timezone', label: 'Zeitzone' },
+        { key: 'attribution', label: 'Quellenangabe' },
+      ],
+    },
+  };
+  const fields = assistFields(weather);
+  assert.deepEqual(fields.map((field) => field.key), [
+    'title', 'description', 'triggers', 'latitude', 'longitude', 'timezone', 'attribution',
+  ]);
+  assert.equal(fields.some((field) => field.key === 'command'), false);
+  assert.equal(fields[3]!.label, 'Breitengrad (Standort)');
+
+  const cleaned = assistFields({
+    assist: {
+      status: 'passed',
+      fields: [
+        { key: ' title ', label: ' Titel ' },
+        { key: 'title', label: 'Doppelt' },
+        { key: '', label: 'Leer' },
+        { key: 'latitude' },
+      ],
+    },
+  });
+  assert.deepEqual(cleaned, [
+    { key: 'title', label: 'Titel' },
+    { key: 'latitude', label: 'latitude' },
+  ]);
+});
+
+test('Assist-Helfer generisch ueber Wetter-Felder: unbekannte Keys weg, leere Strings erhalten', () => {
+  const fields = [
+    { key: 'title', label: 'Titel' },
+    { key: 'description', label: 'Beschreibung' },
+    { key: 'triggers', label: 'Auslöser' },
+    { key: 'latitude', label: 'Breitengrad (Standort)' },
+    { key: 'longitude', label: 'Längengrad (Standort)' },
+    { key: 'timezone', label: 'Zeitzone' },
+    { key: 'attribution', label: 'Quellenangabe' },
+  ];
+  assert.deepEqual(
+    buildAssistRequest({
+      templateId: 'open-meteo-wetter',
+      wish: '  Wetter München ',
+      fields,
+      current: {
+        title: 'Wetter',
+        latitude: '48.137',
+        attribution: '',
+        forecast_days: '4',
+        command: 'echo x',
+      },
+    }),
+    {
+      templateId: 'open-meteo-wetter',
+      wish: 'Wetter München',
+      current: { title: 'Wetter', latitude: '48.137' },
+    },
+  );
+  assert.deepEqual(
+    assistApplyValues(
+      {
+        title: 'T',
+        description: 'D',
+        triggers: 'wetter',
+        latitude: '48.137',
+        longitude: '11.575',
+        timezone: 'Europe/Berlin',
+        attribution: '',
+        forecast_days: '4',
+        hybrid_prompt: 'geheim',
+      },
+      { fields },
+    ),
+    {
+      title: 'T',
+      description: 'D',
+      triggers: 'wetter',
+      latitude: '48.137',
+      longitude: '11.575',
+      timezone: 'Europe/Berlin',
+      attribution: '',
+    },
+  );
+  assert.deepEqual(
+    assistOverwrittenFields(
+      { title: 'Alt', latitude: '53.6653', command: 'echo x', attribution: 'Alt' },
+      { title: 'Neu', latitude: '48.137', attribution: '' },
+      { fields },
+    ),
+    ['title', 'latitude'],
+    'nur gefuellte Spec-Felder gelten als ersetzt',
+  );
+  assert.equal(assistCardNotesHtml({ overwritten: [], resetExample: false, fields }), '');
+  const notes = assistCardNotesHtml({ overwritten: ['latitude', 'longitude'], fields });
+  assert.match(notes, /Beim Übernehmen werden ersetzt: Breitengrad \(Standort\), Längengrad \(Standort\)\./);
+  assert.match(assistSuggestionHtml({ suggestion: { title: 'T', latitude: '48.137' }, explanation: 'E', warnings: [] }, { fields }), /Breitengrad \(Standort\)/);
+});
+
+test('assistSuggestionHtml: Wetter-Spec ohne Befehl, leere Quellenangabe, Warnungen, Escaping, kein undefined', () => {
+  const fields = [
+    { key: 'title', label: 'Titel' },
+    { key: 'description', label: 'Beschreibung' },
+    { key: 'triggers', label: 'Auslöser' },
+    { key: 'latitude', label: 'Breitengrad (Standort)' },
+    { key: 'longitude', label: 'Längengrad (Standort)' },
+    { key: 'timezone', label: 'Zeitzone' },
+    { key: 'attribution', label: 'Quellenangabe' },
+  ];
+  const warning = 'Koordinaten für den gewünschten Ort von der KI geschätzt – bitte im Formular prüfen.';
+  const card = assistSuggestionHtml(
+    {
+      suggestion: {
+        title: '<script>alert(1)</script>',
+        description: 'Wetter <b>München</b>',
+        triggers: 'wetter, <i>regen</i>',
+        latitude: '48.137',
+        longitude: '11.575',
+        timezone: 'Europe/Berlin',
+        attribution: '',
+      },
+      explanation: 'Ort <script>',
+      warnings: [warning],
+    },
+    { fields },
+  );
+  assert.match(card, /<strong>Breitengrad \(Standort\):<\/strong> <span id="cap-assist-latitude">48\.137<\/span>/);
+  assert.match(card, /<strong>Längengrad \(Standort\):<\/strong> <span id="cap-assist-longitude">11\.575<\/span>/);
+  assert.match(card, /<strong>Zeitzone:<\/strong> <span id="cap-assist-timezone">Europe\/Berlin<\/span>/);
+  assert.match(card, /<strong>Quellenangabe:<\/strong> <span id="cap-assist-attribution">\(leer – wird ausgeblendet\)<\/span>/);
+  assert.match(card, /<strong>Auslöser:<\/strong> <span id="cap-assist-triggers">wetter, &lt;i&gt;regen&lt;\/i&gt;<\/span>/);
+  assert.match(card, /Warnungen:<\/strong><ul class="pkg-danger-list"><li>Koordinaten für den gewünschten Ort/);
+  assert.equal(card.includes('cap-assist-cmd'), false, 'kein Befehl-Block bei Wetter');
+  assert.equal(card.includes('<pre'), false, 'kein Monospace-Block ohne command');
+  assert.equal(card.includes('Befehl:'), false);
+  assert.equal(card.includes('undefined'), false);
+  assert.equal(card.includes('<script>'), false);
+  assert.match(card, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(card, /Wetter &lt;b&gt;München&lt;\/b&gt;/);
+  assert.match(card, /Ort &lt;script&gt;/);
+  assert.equal(card.includes('<b>München</b>'), false);
+
+  const partial = assistSuggestionHtml(
+    { suggestion: { title: 'Nur Titel', latitude: '53.6653' }, explanation: 'E', warnings: [] },
+    { fields },
+  );
+  assert.equal(partial.includes('cap-assist-attribution'), false, 'nicht geliefertes Feld wird nicht gerendert');
+  assert.equal(partial.includes('cap-assist-description') || partial.includes('cap-assist-desc'), false);
+  assert.equal(partial.includes('undefined'), false);
+});
+
+test('exampleFormState: fallbackValues (Paketwerte) vor Manifest-Default, Secrets nie per Fallback', () => {
+  const params = [
+    { key: 'latitude', label: 'Breitengrad', default: '53.6653' },
+    { key: 'longitude', label: 'Längengrad', default: '10.2826' },
+    { key: 'timezone', label: 'Zeitzone', default: 'Europe%2FBerlin' },
+    { key: 'secret', label: 'Token', type: 'password', secret: true, default: 'manifest-secret' },
+  ];
+  const fallbackValues = {
+    latitude: '48.137',
+    longitude: '11.575',
+    timezone: 'Europe/Berlin',
+    secret: 'paket-secret',
+  };
+  const applied = exampleFormState({
+    params,
+    fallbackValues,
+    example: { id: 'muc', label: 'München', title: 'Wetter München', params: {}, functions: [] },
+  });
+  assert.equal(applied.params.latitude, '48.137', 'fehlende Beispielwerte nutzen Paketwert');
+  assert.equal(applied.params.longitude, '11.575');
+  assert.equal(applied.params.timezone, 'Europe/Berlin');
+  assert.equal(applied.params.secret, '', 'Geheimnis nie aus fallbackValues');
+
+  const withExample = exampleFormState({
+    params,
+    fallbackValues,
+    example: {
+      id: 'berlin',
+      label: 'Berlin',
+      title: 'Wetter Berlin',
+      params: { latitude: '52.52' },
+      functions: [],
+    },
+  });
+  assert.equal(withExample.params.latitude, '52.52', 'Beispielwert schlaegt Paketwert');
+  assert.equal(withExample.params.longitude, '11.575', 'fehlender Beispielwert nutzt Paketwert');
+
+  const reset = exampleFormState({ params, fallbackValues, example: null });
+  assert.equal(reset.title, '');
+  assert.equal(reset.params.latitude, '48.137', 'Reset erbt Paketwert');
+  assert.equal(reset.params.longitude, '11.575');
+  assert.equal(reset.params.secret, '');
+
+  const withoutFallback = exampleFormState({ params, example: null });
+  assert.equal(withoutFallback.params.latitude, '53.6653', 'ohne Paketwert gilt Manifest-Default');
+  assert.equal(withoutFallback.params.longitude, '10.2826');
+  const emptyFallback = exampleFormState({ params, fallbackValues: { latitude: '' }, example: null });
+  assert.equal(emptyFallback.params.latitude, '53.6653', 'leerer Paketwert gilt als nicht gesetzt');
 });
 
 test('Regel-Marker: mode_from_rules wird erkannt, fixed-Hinweis ist Text', () => {
