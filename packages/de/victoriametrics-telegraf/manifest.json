@@ -1,6 +1,6 @@
 {
   "id": "victoriametrics-telegraf",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "VictoriaMetrics/Telegraf Host-Status",
   "summary": "CPU, RAM, Root-Disk und Uptime eines Hosts aus VictoriaMetrics (Telegraf-Metriken), inklusive Quellen-Label.",
   "description": "Rezept für eine Host-Status-Funktion: liest cpu_usage_user, mem_used_percent, disk_used_percent (/) und system_uptime für einen Host aus VictoriaMetrics oder einer Prometheus-kompatiblen TSDB und formatiert einen kurzen Status; fehlende Metriken werden ehrlich als nicht verfügbar gemeldet. Quelle wird als [VictoriaMetrics] ausgewiesen.",
@@ -43,8 +43,8 @@
     "fn_${cap}"
   ],
   "setupDocs": "Beim Anlegen einer Fähigkeit metrics_url (ohne /api/v1/query) und host eintragen; metrics_url hat keinen Standardwert, host ist ein Beispielwert - beides muss angepasst werden. Prüfen mit \"Wie geht es dem Server?\" oder \"Wie voll ist die Platte?\". Die PromQL-Abfragen sind URL-kodiert; das ist Absicht, damit der statische http()-Pfad für private LAN-URLs greift. Für Prometheus/node_exporter die Metriknamen im Template anpassen.",
-  "changelog": "1.0.1: Fehlende oder leere Metrik-Antworten ergeben \"keine Werte verfügbar\" bzw. einzeln \"nicht verfügbar\" statt 0; konkreten LAN-Default fuer metrics_url entfernt (nur neutraler Platzhalter); Texte auf Rezept-Charakter umgestellt. 1.0.0: Erste Fassung (Funktion vm_host_status, VictoriaMetrics/Telegraf, Quellen-Label [VictoriaMetrics], Parameter metrics_url und host).",
-  "guide": "Leitlinien für die spätere KI:\n- Host-Statusfragen (CPU, RAM, Disk, Uptime) mit der Host-Status-Funktion beantworten; Quelle [VictoriaMetrics] nennen.\n- Standardannahme: der konfigurierte Hostname; bei einem anderen Hostnamen kurz nachfragen.\n- Auslastungen in Prozent und Uptime in Tagen nennen; keine Schwellenwerte oder Alarme erfinden.\n- Nicht mit Home Assistant, MQTT oder anderen Quellen verwechseln; bei fehlenden Metriken ehrlich melden, dass keine Werte vorliegen.",
+  "changelog": "1.0.2: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.1: Fehlende oder leere Metrik-Antworten ergeben \"keine Werte verfügbar\" bzw. einzeln \"nicht verfügbar\" statt 0; konkreten LAN-Default fuer metrics_url entfernt (nur neutraler Platzhalter); Texte auf Rezept-Charakter umgestellt. 1.0.0: Erste Fassung (Funktion vm_host_status, VictoriaMetrics/Telegraf, Quellen-Label [VictoriaMetrics], Parameter metrics_url und host).",
+  "guide": "Hinweise für die Nutzung dieser Fähigkeit:\n- Host-Statusfragen (CPU, RAM, Disk, Uptime) mit der Host-Status-Funktion beantworten; Quelle [VictoriaMetrics] nennen.\n- Standardannahme: der konfigurierte Hostname; bei einem anderen Hostnamen kurz nachfragen.\n- Auslastungen in Prozent und Uptime in Tagen nennen; keine Schwellenwerte oder Alarme erfinden.\n- Nicht mit Home Assistant, MQTT oder anderen Quellen verwechseln; bei fehlenden Metriken ehrlich melden, dass keine Werte vorliegen.",
   "rules": {
     "write": false,
     "confirm": true,
