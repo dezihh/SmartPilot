@@ -201,7 +201,7 @@ Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
 Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
 Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
 Systemabfragen (Uptime, CPU-Typ, Speicherplatz) sind jetzt **Beispiele**
-(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.1.0) und
+(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.1.3) und
 keine eigenen Funktionen mehr. Die Vorlage wird ohne Installationsbestätigung
 installiert; die daraus angelegten Funktionen entstehen erst beim Anlegen
 einer Fähigkeit und werden dort bestätigt.
@@ -233,8 +233,8 @@ Vorschlag ausdrücklich oder verwirft ihn, kann ihn per neuem Wunsch verfeinern
 (mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
 Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis er den
 Befehl ändert oder ein Beispiel wählt. „Übernehmen“ füllt nur diese drei
-Felder, leert Vorschau und Bestätigungen und setzt ein gewähltes
-Beispiel-Dropdown zurück auf leer samt Vorlagen-Regeln (Beispiele setzen
+Felder, leert Vorschau und Bestätigungen und setzt eine gewählte
+Beispielauswahl zurück auf leer samt Vorlagen-Regeln (Beispiele setzen
 `write: false`). Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
 (`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, führt
 nichts aus, liefert kein Ack und ändert keine Regeln; sie ist ein reiner
@@ -328,7 +328,7 @@ Dev-/Testbetrieb bleibt sie manuell. Nach einem Wechsel von Modell, Endpoint
 oder Prüfversion ist das Ergebnis „veraltet“ und muss neu getestet werden.
 
 Der Test ist das Gate der **KI-Ausfüllhilfe** für `shell-command`: nur bei
-Status `passed` ist „Mit KI ausfüllen“ bedienbar und der Endpunkt
+Status `passed` ist „Mit der KI vorschlagen“ bedienbar und der Endpunkt
 `POST /admin/api/capabilities/assist` erreichbar (sonst HTTP 422
 `llm_check_required`). Geprüft wird nur das konfigurierte `LLM_MODEL`, nicht
 `TOOL_MODEL`. Der Endpunkt lädt den Vorlagenkontext serverseitig, schickt

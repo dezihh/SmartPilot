@@ -88,18 +88,24 @@ behalten.
 Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
 
 1. **Neue Fähigkeit** → Vorlage wählen (fehlt eine: zuerst im Tab „Paketmanagement“ laden).
-2. Optional ein **Beispiel** wählen (Dropdown unter „Vorlage: …“, Vorgabe
-   „— leer —“). Es füllt Titel, Parameter, Regeln und die Funktionsauswahl
-   vor; alles bleibt änderbar, und die UI zeigt „Beispiel – vor dem Anlegen
-   prüfen“. Wirksam wird nur, was beim Anlegen im Formular steht; ein
-   Beispielwechsel setzt das Formular zurück und leert die Vorschau.
+2. Im Abschnitt **„Vorlage ausfüllen“** per Radio wählen: **„Beispiel der
+   Vorlage“** (füllt Titel, Parameter, Regeln und die Funktionsauswahl vor;
+   die UI zeigt „Beispiel – vor dem Anlegen prüfen“), **„Mit der KI
+   vorschlagen“** (nur bei bestandenem KI-Akzeptanztest; Vorschlag ungeprüft,
+   ausdrücklich übernehmen oder verwerfen, Hinweis „KI-Vorschlag, ungeprüft –
+   bitte lesen“) oder **„Selbst entwerfen“** (Handeingabe). Nur der gewählte
+   Weg zeigt sein Panel, der erste verfügbare Weg ist voreingestellt; alles
+   bleibt änderbar, und wirksam wird nur, was beim Anlegen im Formular steht.
+   Ein Beispielwechsel setzt das Formular zurück und leert die Vorschau.
 3. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), bei mehreren
    Funktionen die **Funktionen** (Checkboxen, Vorgabe alle), Fragen/Parameter
    der Vorlage (nur Felder angewählter Funktionen), **Regeln** als Schalter,
-   **Arbeitsweise** (fest / KI / beides) und die Leitlinien der Vorlage. Die
-   Vorlage legt fest, was erlaubt ist und was voreingestellt ist; du kannst
-   nur enger einschränken. Gesperrte Schalter nennen den Grund.
-   Kommando/Shell einschalten verlangt einen Bestätigungshaken.
+   **Arbeitsweise** (fest / KI / beides). Die Leitlinien der Vorlage zeigt
+   ein standardmäßig eingeklappter Abschnitt **„Leitlinien / Hinweise“** als
+   reine UI-Hinweise. Die Vorlage legt fest, was erlaubt ist und was
+   voreingestellt ist; du kannst nur enger einschränken. Gesperrte Schalter
+   nennen den Grund. Kommando/Shell einschalten verlangt einen
+   Bestätigungshaken.
 4. Bei **URL-Feldern** (`type: "url"`, z. B. in `beispiel-http`) eine
    öffentliche http(s)-Basis-URL ohne Query/Fragment/Zugangsdaten eintragen.
    Für Ziele im lokalen Netz die Checkbox „Ziel liegt im lokalen Netz“ setzen

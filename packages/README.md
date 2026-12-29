@@ -248,11 +248,13 @@ Installations-Ack; der Paketdialog zeigt nur einen Hinweis.
 Mit 1.1.0 heißt die Vorlage **„Shell-Aufrufe“** und liefert drei `examples`
 (**Uptime**, **CPU-Typ**, **Speicherplatz**) mit fertigen deutschen Sätzen
 (Dezimalkomma, Fehlersatz); die Beispielbefehle sind lesend (`write: false`)
-und enthalten keine `${…}`-Shellvariablen. Damit übernimmt `shell-command`
-die Rolle der entfernten Vorlage `system-info` („Shell-Aufrufe“); deren feste
-Abfragen sind jetzt Beispiele, keine eigenen Funktionen mehr. Installierte
-alte Vorlagen bleiben lokal erhalten, bis der Nutzer sie entfernt; vorhandene
-Fähigkeiten aus `system-info` sind Snapshots und bleiben nutzbar.
+und enthalten keine `${…}`-Shellvariablen. Aktueller Stand ist **1.1.3**
+(Beispiele plus entdoppelte `guide`-Hinweise und KI-Ausfüllhilfe). Damit
+übernimmt `shell-command` die Rolle der entfernten Vorlage `system-info`
+(„Shell-Aufrufe“); deren feste Abfragen sind jetzt Beispiele, keine eigenen
+Funktionen mehr. Installierte alte Vorlagen bleiben lokal erhalten, bis der
+Nutzer sie entfernt; vorhandene Fähigkeiten aus `system-info` sind Snapshots
+und bleiben nutzbar.
 
 - **Befehlswert:** einzeilig, nicht leer, max. 2000 Zeichen, kein `default`
   und nicht `secret`; nur als einziges Argument von `shell('${command}')` in
@@ -618,7 +620,8 @@ Beispiele (z. B. `beispiel-http`) und Treiber können es leer lassen.
 
 Die Admin-UI zeigt `guide` im Detail-Dialog eines Treibers (installiert und
 verfügbar) als standardmäßig eingeklappten Abschnitt **„Leitlinien /
-Hinweise"** mit maskiertem Text an. Bei Vorlagen erscheinen die Leitlinien
+Hinweise"** mit maskiertem Text an (Zeilen als Absätze, `- `-Einträge als
+echte Liste). Bei Vorlagen erscheinen die Leitlinien
 ebenfalls standardmäßig eingeklappt im Fähigkeiten-Dialog
 (Anlegen/Bearbeiten der daraus erzeugten Fähigkeit), nicht im Paketdialog.
 Das Feld ist **nur UI**: Es fließt weder in Agent-Prompt noch in Inventory
