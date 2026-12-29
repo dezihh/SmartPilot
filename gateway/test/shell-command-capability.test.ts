@@ -291,7 +291,7 @@ test('Anlegen ohne dangerousAck -> 400 dangerous_ack, kein DB-Eintrag; mit Ack F
   const rules = JSON.parse(row.rules ?? '{}') as Record<string, unknown>;
   assert.equal(rules.shell, true);
   assert.equal(rules.write, true);
-  assert.deepEqual(rules.modes, ['deterministic', 'hybrid']);
+  assert.deepEqual(rules.modes, ['deterministic']);
   assert.ok(
     listPackageItems('cap_speicherplatz').some((i) => i.kind === 'function' && i.name === 'speicherplatz_run')
   );

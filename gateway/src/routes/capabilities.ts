@@ -25,6 +25,7 @@ import {
   substituteTemplateCap,
   validateCapabilityRules,
   validateManifest,
+  resolveRuleActions,
   manifestDangerous,
   manifestItems,
   isCapabilityOnlyParam,
@@ -266,7 +267,9 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
     const withCap: PackageManifest = { ...substituteTemplateCap(snapshot, ev.slug), id: ev.id, name: ev.title };
     let applied: PackageManifest | null = null;
     try {
-      const resolved = substituteManifest(withCap, values);
+      // mode_from_rules-Aktionen vor Vorschau/Namens-/Kollisionspruefung
+      // aufloesen (Modus, confirm, getrennte Trigger).
+      const resolved = resolveRuleActions(substituteManifest(withCap, values), ev.rules);
       const valid = validateManifest(resolved);
       if (!valid.ok) ev.errors.push(...valid.errors);
       else applied = valid.manifest;

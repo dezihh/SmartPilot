@@ -24,7 +24,14 @@ import { renderFunction } from './template.js';
 import { extractLiterals } from './extract.js';
 import { buildInventoryPrompt, agentFnAllowlist } from './inventory.js';
 import { renderHelpCatalog, renderHelpFallback } from './help.js';
-import { stripSsmlTags, withSsmlBreaks, withDisplay, parseAgentAnswer, containsToolCallSyntax } from './response.js';
+import {
+  stripSsmlTags,
+  withSsmlBreaks,
+  withDisplay,
+  parseAgentAnswer,
+  containsToolCallSyntax,
+  looksLikeJsonData,
+} from './response.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { buildTools, toolSpecStats } from './tools.js';
 import { findIndexEntries, getIndexEntry } from './indexTools.js';
@@ -479,7 +486,19 @@ async function executeAction(
       content: `Daten:\n${rendered.speech}\n\nAnfrage: ${query.text}\nFormuliere daraus eine kurze, sprechbare Antwort.`,
     },
   ];
-  const result = await chatCompletion(messages);
+  let result: Awaited<ReturnType<typeof chatCompletion>>;
+  try {
+    result = await chatCompletion(messages);
+  } catch (e) {
+    // E7: Der Befehl lief bereits - bei LLM-Fehler die Funktionsausgabe
+    // zurueckgeben, sofern sie kurz und kein JSON ist (kein erneuter Lauf).
+    const speech = rendered.speech.trim();
+    if (speech.length > 0 && rendered.speech.length <= 500 && !looksLikeJsonData(rendered.speech)) {
+      trace.push({ ts: Date.now(), step: 'hybrid.fallback', detail: String(e) });
+      return rendered;
+    }
+    throw e;
+  }
   return parseAgentAnswer(result.message.content ?? '', trace);
 }
 

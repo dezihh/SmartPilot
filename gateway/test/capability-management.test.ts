@@ -652,7 +652,8 @@ test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = 
   if (defRules.ok) {
     assert.equal(defRules.rules.internet, true);
     assert.equal(defRules.rules.askWhenUnsure, true);
-    assert.deepEqual(defRules.rules.modes, ['deterministic', 'hybrid']);
+    // API-Default: fehlendes rules.modes ergibt deterministic (Opt-in hybrid).
+    assert.deepEqual(defRules.rules.modes, ['deterministic']);
     assert.equal(defRules.rules.followUp, 'inherit');
     assert.deepEqual(defRules.rules.followUpKeywords, []);
   }
