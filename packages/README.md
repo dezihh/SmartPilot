@@ -69,7 +69,10 @@ Zur Laufzeit wirken derzeit nur `followUp` und `followUpKeywords`; die übrigen
 Regeln sind Metadaten und Validierungsrahmen (keine Durchsetzung). Im
 Fähigkeit-Dialog ist `confirm` („Vorher nachfragen“) sichtbar und frei
 schaltbar; `ssml`, `index` und `internet` werden ausgeblendet, ihre
-gespeicherten bzw. Vorlagen-Werte bleiben erhalten.
+gespeicherten bzw. Vorlagen-Werte bleiben erhalten. Erlaubt die Vorlage
+`deterministic`, ist „Deterministisch“ gesperrt angehakt und „Hybrid-LLM-
+Unterstützung“ (sowie „KI“, falls die Vorlage `llm` erlaubt) ein optionaler
+Zusatzhaken; der UI-Default ohne Auswahl ist `deterministic`.
 
 Vorlagen werden **ohne Installationsbestätigung** installiert: Sie speichern
 nur ihr Manifest und legen keine Artefakte an. Die Gefahrenprüfung (`shell()`,
@@ -222,7 +225,10 @@ Laufzeit wirken derzeit nur `followUp` und `followUpKeywords` (die übrigen
 Regeln sind Metadaten und Validierungsrahmen). Der Nutzer darf
 Sicherheitsregeln nur einschränken: `write`, `ssml`, `askWhenUnsure`, `index`,
 `internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
-umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
+umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein
+(im Fähigkeit-Dialog ist „Deterministisch“ bei erlaubter Vorlage immer aktiv,
+„Hybrid-LLM-Unterstützung“ und „KI“ sind optionale Zusatzhaken; der
+UI-Default ohne Auswahl ist `deterministic`).
 `confirm`, `followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
 Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung, die Fähigkeit
 darf `confirm` ein- oder ausschalten, jede `followUp`-Option bzw. eine eigene

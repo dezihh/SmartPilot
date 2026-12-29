@@ -438,7 +438,12 @@ Klartext.
   (Vorlage nur Voreinstellung); fehlende Felder = Vorlagen-Default; ungültige
   Eingaben → 400. Im Fähigkeit-Dialog ist `confirm` sichtbar und frei
   schaltbar; `ssml`, `index` und `internet` werden nicht angezeigt (gespeicherte
-  Werte bleiben erhalten).
+  Werte bleiben erhalten). Erlaubt die Vorlage `deterministic`, ist
+  „Deterministisch“ im Dialog gesperrt angehakt, „Hybrid-LLM-Unterstützung“
+  und „KI“ sind optionale Zusatzhaken; der UI-Default ohne Auswahl ist
+  `deterministic` (ein Altwert wie `hybrid` wird beim Speichern um
+  `deterministic` ergänzt). Die API-Regel (nicht-leere Teilmenge) bleibt
+  unverändert.
 
 ## Vorgangsfelder
 

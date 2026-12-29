@@ -100,7 +100,10 @@ Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
 3. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), bei mehreren
    Funktionen die **Funktionen** (Checkboxen, Vorgabe alle), Fragen/Parameter
    der Vorlage (nur Felder angewählter Funktionen), **Regeln** als Schalter,
-   **Arbeitsweise** (fest / KI / beides; das `?` daneben erklärt die Begriffe). Die Leitlinien der Vorlage zeigt
+   **Arbeitsweise**: „Deterministisch“ ist immer aktiv und nicht abwählbar,
+   sobald die Vorlage es erlaubt; „Hybrid-LLM-Unterstützung“ (und „KI“, falls
+   die Vorlage `llm` erlaubt) sind optionale Zusatzhaken; das `?` daneben
+   erklärt die Begriffe. Die Leitlinien der Vorlage zeigt
    ein standardmäßig eingeklappter Abschnitt **„Leitlinien / Hinweise“** als
    reine UI-Hinweise. Die Vorlage legt fest, was erlaubt ist und was
    voreingestellt ist; du kannst nur enger einschränken. Gesperrte Schalter

@@ -870,7 +870,7 @@ export function emptyDiffMessage({ mode, installedVersion, targetVersion } = {})
 // ---- Regeln (Anwender-Sicht: Schalter innerhalb des Vorlagen-Rahmens) ----
 
 export const RULE_MODES = ['deterministic', 'llm', 'hybrid'];
-export const MODE_LABELS = { deterministic: 'fest', llm: 'KI', hybrid: 'beides' };
+export const MODE_LABELS = { deterministic: 'Deterministisch', llm: 'KI', hybrid: 'Hybrid-LLM-Unterstützung' };
 export const FOLLOWUP_MODES = ['inherit', 'yes', 'no', 'llm'];
 export const FOLLOWUP_LABELS = {
   inherit: 'Standard (global)',
@@ -884,7 +884,7 @@ export const FOLLOWUP_HELP =
 export const FOLLOWUP_KEYWORDS_HELP =
   'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.';
 export const MODES_HELP =
-  'Fest (deterministisch): Die Fähigkeit gibt eine feste Ausgabe aus – die KI formuliert nichts um. Beides (hybrid): Die Daten kommen fest aus der Fähigkeit, die KI darf daraus die Antwort in eigenen Worten formulieren. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge. Welche Arbeitsweisen zulässig sind, legt die Vorlage fest; die Auswahl hier ist derzeit ein zulässiger Rahmen (Vermerk).';
+  'Deterministisch (Standard): Die Fähigkeit gibt eine feste Ausgabe aus – die KI formuliert nichts um. Ist dieser Modus von der Vorlage erlaubt, ist er immer aktiv und nicht abwählbar. Hybrid-LLM-Unterstützung (hybrid, optional): Die Daten kommen fest aus der Fähigkeit, die KI darf daraus die Antwort in eigenen Worten formulieren. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Welche Arbeitsweisen zulässig sind, legt die Vorlage fest; die Auswahl hier ist derzeit ein zulässiger Rahmen (Vermerk).';
 export const DEFAULT_RULES = {
   write: false,
   confirm: true,
@@ -1007,14 +1007,31 @@ export function ruleControls(templateRaw, currentRaw) {
       lockReason: allowed ? null : 'Die Vorlage erlaubt das nicht.',
     };
   });
+  const deterministicLed = template.modes.includes('deterministic');
+  const rawCurrent = rulesObject(currentRaw);
+  const currentModes = Array.isArray(rawCurrent.modes)
+    ? RULE_MODES.filter((m) => rawCurrent.modes.includes(m) && template.modes.includes(m))
+    : null;
   const modes = RULE_MODES.map((mode) => {
     const allowed = template.modes.includes(mode);
+    if (deterministicLed && mode === 'deterministic') {
+      return {
+        mode,
+        label: MODE_LABELS[mode] ?? mode,
+        checked: true,
+        locked: true,
+        lockReason: 'Standard, immer aktiv',
+      };
+    }
     const onlyMode = allowed && template.modes.length === 1;
     const locked = !allowed || onlyMode;
+    const checked = deterministicLed
+      ? allowed && currentModes !== null && currentModes.includes(mode)
+      : allowed && (locked ? true : current.modes.includes(mode));
     return {
       mode,
       label: MODE_LABELS[mode] ?? mode,
-      checked: allowed && (locked ? true : current.modes.includes(mode)),
+      checked,
       locked,
       lockReason: !allowed
         ? 'Die Vorlage erlaubt diese Arbeitsweise nicht.'
@@ -1045,9 +1062,16 @@ export function clampRulesToTemplate(templateRaw, selectionRaw) {
     const chosen = sel[def.key] === undefined ? template[def.key] === true : sel[def.key] === true;
     out[def.key] = template[def.key] === true && chosen;
   }
+  const detAllowed = template.modes.includes('deterministic');
   if (Array.isArray(sel.modes)) {
     const picked = RULE_MODES.filter((m) => sel.modes.includes(m) && template.modes.includes(m));
-    if (picked.length) out.modes = picked;
+    if (detAllowed) {
+      out.modes = RULE_MODES.filter((m) => m === 'deterministic' || picked.includes(m));
+    } else if (picked.length) {
+      out.modes = picked;
+    }
+  } else if (detAllowed) {
+    out.modes = ['deterministic'];
   }
   out.followUp = typeof sel.followUp === 'string' && FOLLOWUP_MODES.includes(sel.followUp)
     ? sel.followUp
@@ -1062,6 +1086,7 @@ export function clampRulesToTemplate(templateRaw, selectionRaw) {
 export function rulesSelectionError(templateRaw, selectionRaw) {
   const template = normalizeRuleInput(templateRaw);
   const sel = rulesObject(selectionRaw);
+  if (template.modes.includes('deterministic')) return null;
   if (Array.isArray(sel.modes) && sel.modes.length === 0) return 'Bitte mindestens eine Arbeitsweise wählen.';
   const picked = (Array.isArray(sel.modes) ? sel.modes : template.modes).filter((m) => template.modes.includes(m));
   if (!picked.length) return 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.';

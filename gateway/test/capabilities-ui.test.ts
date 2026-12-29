@@ -681,7 +681,7 @@ test('Bearbeiten erhaelt gespeicherte ausgeblendete Werte (internet:false bei Vo
   assert.equal(sent.confirm, true, 'gespeichertes confirm:true bleibt erhalten');
 });
 
-test('Arbeitsweise: nicht erlaubte Modi ausgeblendet, Teilmenge waehlbar, leere Auswahl blockiert', async () => {
+test('Arbeitsweise: Deterministisch ist gesperrter Standard, Hybrid-LLM-Unterstützung optional', async () => {
   calls = [];
   const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
   handler = baseHandler((call) => {
@@ -702,13 +702,25 @@ test('Arbeitsweise: nicht erlaubte Modi ausgeblendet, Teilmenge waehlbar, leere 
   const modeInputs = Array.from(dialogBody.querySelectorAll('[data-rule-mode]'));
   assert.equal(modeInputs.length, 2, 'genau zwei erlaubte Arbeitsweisen sichtbar');
   assert.deepEqual(modeInputs.map((i) => i.dataset.ruleMode), ['deterministic', 'hybrid']);
-  assert.equal(modeInputs.every((i) => i.checked), true, 'erlaubte Arbeitsweisen starten angehakt');
-  assert.equal(modeInputs.every((i) => i.disabled === false), true, 'mehrere erlaubte Arbeitsweisen sind frei waehlbar');
+  const det = dialogBody.querySelector('[data-rule-mode="deterministic"]')!;
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  assert.equal(det.checked, true, 'Deterministisch ist angehakt');
+  assert.equal(det.disabled, true, 'Deterministisch ist nicht abwaehlbar');
+  assert.equal(hybrid.checked, false, 'Hybrid-LLM-Unterstützung startet aus');
+  assert.equal(hybrid.disabled, false, 'Hybrid-LLM-Unterstützung ist frei waehlbar');
   assert.equal(dialogBody.querySelector('[data-rule-mode="llm"]'), null, 'nicht erlaubtes KI-Feld fehlt');
   const modeSection =
     dialogBody.innerHTML.match(/<h4>Arbeitsweise<\/h4>[\s\S]*?<div class="cap-rules">([\s\S]*?)<\/div>/)?.[1] ?? '';
-  assert.match(modeSection, /data-rule-mode="deterministic"[^>]*> fest</, 'Checkbox-Label fest');
-  assert.match(modeSection, /data-rule-mode="hybrid"[^>]*> beides</, 'Checkbox-Label beides');
+  assert.match(
+    modeSection,
+    /data-rule-mode="deterministic"[^>]*> Deterministisch \(Standard, immer aktiv\)</,
+    'Checkbox-Label Deterministisch mit Standard-Hinweis',
+  );
+  assert.match(
+    modeSection,
+    /data-rule-mode="hybrid"[^>]*> Hybrid-LLM-Unterstützung</,
+    'Checkbox-Label Hybrid-LLM-Unterstützung',
+  );
   assert.doesNotMatch(modeSection, /KI/, 'kein KI-Label bei den Checkboxen');
   assert.doesNotMatch(dialogBody.innerHTML, /erlaubt diese Arbeitsweise nicht/, 'kein Sperrgrund fuer nicht erlaubte Modi');
 
@@ -722,35 +734,56 @@ test('Arbeitsweise: nicht erlaubte Modi ausgeblendet, Teilmenge waehlbar, leere 
   assert.equal(modesHelp.tagName, 'button');
   assert.match(modesHelp.getAttribute('class') ?? '', /\bhelp\b/);
   const modesHelpText = modesHelp.getAttribute('data-help') ?? '';
-  assert.match(modesHelpText, /deterministisch/);
+  assert.match(modesHelpText, /Deterministisch/);
   assert.match(modesHelpText, /hybrid/);
   assert.match(modesHelpText, /LLM/);
   assert.match(modesHelpText, /KI/);
   assert.match(modesHelpText, /Vermerk/);
   assert.match(modesHelpText, /Rahmen/);
 
+  // Hybrid anhaken sendet Det + Hybrid.
   const createBtn = dialogBody.querySelector('#cap-create-go');
   assert.ok(createBtn, 'Anlegen-Knopf vorhanden');
-  for (const input of modeInputs) input.checked = false;
+  hybrid.checked = true;
   await createBtn.dispatch('click')[0];
   await settle();
-  assert.equal(
-    dialogBody.querySelector('#cap-create-status')?.textContent,
-    'Bitte mindestens eine Arbeitsweise wählen.',
-    'leere Arbeitsweise nennt den Fehler',
-  );
-  assert.equal(
-    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length,
-    0,
-    'ohne Arbeitsweise wird nichts angelegt',
+  const withHybrid = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(withHybrid, 'Anlegen mit Hybrid wird abgeschickt');
+  assert.deepEqual(
+    (withHybrid.body?.rules as Record<string, unknown>).modes,
+    ['deterministic', 'hybrid'],
+    'Hybrid wird zusaetzlich zu Deterministisch gesendet',
   );
 
-  for (const input of modeInputs) input.checked = input.dataset.ruleMode === 'deterministic';
-  await createBtn.dispatch('click')[0];
+  // Ohne Haken bleibt es bei Deterministisch.
+  calls = [];
+  await openCreateForm();
+  const hybridFresh = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  assert.equal(hybridFresh.checked, false, 'Hybrid startet wieder aus');
+  hybridFresh.checked = false;
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
   await settle();
-  const created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
-  assert.ok(created, 'Anlegen wird abgeschickt');
-  assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['deterministic'], 'nur gewaehlte Teilmenge gesendet');
+  const detOnly = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(detOnly, 'Anlegen ohne Hybrid wird abgeschickt');
+  assert.deepEqual(
+    (detOnly.body?.rules as Record<string, unknown>).modes,
+    ['deterministic'],
+    'ohne Haken nur Deterministisch gesendet',
+  );
+
+  // Auch eine geleerte Auswahl bleibt nicht leer.
+  calls = [];
+  await openCreateForm();
+  for (const input of dialogBody.querySelectorAll('[data-rule-mode]')) input.checked = false;
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
+  await settle();
+  const forced = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(forced, 'Anlegen klappt auch bei geleerter Auswahl');
+  assert.deepEqual(
+    (forced.body?.rules as Record<string, unknown>).modes,
+    ['deterministic'],
+    'Deterministisch wird beim Speichern immer ergaenzt',
+  );
 });
 
 test('Arbeitsweise: einzelne erlaubte Arbeitsweise sichtbar, angehakt und gesperrt', async () => {
@@ -779,6 +812,11 @@ test('Arbeitsweise: einzelne erlaubte Arbeitsweise sichtbar, angehakt und gesper
   assert.equal(modeInput.disabled, true, 'einzige Arbeitsweise ist gesperrt');
   assert.match(dialogBody.innerHTML, /erlaubt nur diese Arbeitsweise/);
   assert.doesNotMatch(dialogBody.innerHTML, /erlaubt diese Arbeitsweise nicht/);
+  assert.match(
+    dialogBody.innerHTML,
+    /data-rule-mode="llm"[^>]*> KI \(Die Vorlage erlaubt nur diese Arbeitsweise\.\)</,
+    'llm-only bleibt gesperrter KI-Modus',
+  );
 
   const createBtn = dialogBody.querySelector('#cap-create-go');
   assert.ok(createBtn, 'Anlegen-Knopf vorhanden');
@@ -787,6 +825,128 @@ test('Arbeitsweise: einzelne erlaubte Arbeitsweise sichtbar, angehakt und gesper
   const created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
   assert.ok(created, 'Anlegen wird abgeschickt');
   assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['llm']);
+});
+
+test('Arbeitsweise: Portainer-Vorlage mit allen drei Modi (Det gesperrt, Hybrid/KI optional)', async () => {
+  calls = [];
+  const portainer = { id: 'portainer', kind: 'template', title: 'Portainer', version: '1.0.0', summary: 'Container' };
+  const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid', 'llm'] };
+  const cfg = { ...TEMPLATE_CONFIG, id: 'portainer', title: 'Portainer', rules: templateRules };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path.startsWith('/packages?kind=template')) {
+      return { json: { installed: [TEMPLATE, portainer] } };
+    }
+    if (call.method === 'GET' && path === '/packages/portainer/config') return { json: cfg };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('portainer');
+  await settle();
+
+  const inputs = Array.from(dialogBody.querySelectorAll('[data-rule-mode]'));
+  assert.deepEqual(inputs.map((i) => i.dataset.ruleMode), ['deterministic', 'llm', 'hybrid']);
+  const det = dialogBody.querySelector('[data-rule-mode="deterministic"]')!;
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  const llm = dialogBody.querySelector('[data-rule-mode="llm"]')!;
+  assert.equal(det.checked, true);
+  assert.equal(det.disabled, true);
+  assert.equal(hybrid.checked, false);
+  assert.equal(hybrid.disabled, false);
+  assert.equal(llm.checked, false);
+  assert.equal(llm.disabled, false);
+  assert.match(dialogBody.innerHTML, /data-rule-mode="deterministic"[^>]*> Deterministisch \(Standard, immer aktiv\)</);
+  assert.match(dialogBody.innerHTML, /data-rule-mode="hybrid"[^>]*> Hybrid-LLM-Unterstützung</);
+  assert.match(dialogBody.innerHTML, /data-rule-mode="llm"[^>]*> KI</);
+});
+
+test('Arbeitsweise bearbeiten: Altmodus hybrid wird mit Deterministisch gespeichert, Det-only laesst Hybrid aus', async () => {
+  const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
+  const openWith = async (modes: string[]) => {
+    calls = [];
+    const cap = {
+      id: 'cap_mode', title: 'Alte Fähigkeit', template_id: 'shell-command', template_title: 'Shell-Befehl',
+      template_installed: true, template_version: '1.0.0', template_update_available: false,
+      enabled: true, attention: 0, version: '1.0.0', rules: { ...templateRules, modes }, items: [],
+    };
+    const editCfg = {
+      id: cap.id, title: cap.title, version: '1.0.0', enabled: true, template_id: 'shell-command',
+      params: [], values: {}, examples: [], guide: '', allowPrivate: [],
+      rules: templateRules, manifestRules: templateRules,
+    };
+    handler = baseHandler((call) => {
+      const path = pathOf(call.url);
+      if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [cap] } };
+      if (call.method === 'GET' && path === '/packages/cap_mode/config') return { json: editCfg };
+      if (call.method === 'GET' && path === '/packages/shell-command/config') {
+        return { json: { ...TEMPLATE_CONFIG, rules: templateRules } };
+      }
+      if (call.method === 'PATCH' && path === '/capabilities/cap_mode') return { json: { title: cap.title } };
+      return null;
+    });
+    await loadCapabilities();
+    const tile = grid.querySelector('[data-cap-open="cap_mode"]');
+    assert.ok(tile, 'Faehigkeitskachel vorhanden');
+    await tile.dispatch('click')[0];
+    await settle();
+  };
+
+  await openWith(['hybrid']);
+  const det = dialogBody.querySelector('[data-rule-mode="deterministic"]')!;
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  assert.equal(det.checked, true, 'Deterministisch wird gesperrt ergaenzt');
+  assert.equal(det.disabled, true);
+  assert.equal(hybrid.checked, true, 'gespeichertes Hybrid bleibt angehakt');
+  assert.equal(hybrid.disabled, false);
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  const patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_mode');
+  assert.ok(patch, 'Speichern mit Altwert sendet PATCH');
+  assert.deepEqual(
+    (patch.body?.rules as Record<string, unknown>).modes,
+    ['deterministic', 'hybrid'],
+    'Altwert hybrid wird mit Deterministisch gespeichert',
+  );
+
+  await openWith(['deterministic']);
+  const det2 = dialogBody.querySelector('[data-rule-mode="deterministic"]')!;
+  const hybrid2 = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  assert.equal(det2.checked, true);
+  assert.equal(det2.disabled, true);
+  assert.equal(hybrid2.checked, false, 'gespeichert Det-only laesst Hybrid aus');
+  assert.equal(hybrid2.disabled, false);
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  const patch2 = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_mode');
+  assert.ok(patch2, 'Speichern mit Det-only sendet PATCH');
+  assert.deepEqual((patch2.body?.rules as Record<string, unknown>).modes, ['deterministic']);
+});
+
+test('Arbeitsweise: Beispiel ohne Modi startet deterministisch, Hybrid-Haken faellt zurueck', async () => {
+  calls = [];
+  const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    rules: templateRules,
+    examples: [{ id: 'uptime', label: 'Uptime', title: 'Uptime', params: {}, functions: [] }],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    return null;
+  });
+  await openCreateForm();
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  hybrid.checked = true;
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'uptime';
+  select.dispatch('change');
+  await settle();
+  const det = dialogBody.querySelector('[data-rule-mode="deterministic"]')!;
+  const hybridAfter = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  assert.equal(det.checked, true, 'Deterministisch bleibt aktiv');
+  assert.equal(det.disabled, true, 'Deterministisch bleibt gesperrt');
+  assert.equal(hybridAfter.checked, false, 'Beispiel setzt Hybrid zurueck');
 });
 
 // ---- Testlauf in der Vorschau ----
@@ -1147,7 +1307,7 @@ test('Regression: alter Bearbeiten-Listener setzt den Danger-Ack im Anlegen-Dial
   assert.ok(dialogBody.querySelector('#cap-edit-save'), 'Bearbeiten-Dialog geoeffnet');
   const editModesHelp = dialogBody.querySelector('[aria-label="Hilfe zu Arbeitsweise"]');
   assert.ok(editModesHelp, 'Bearbeiten-Formular zeigt Hilfe zu Arbeitsweise');
-  assert.match(editModesHelp.getAttribute('data-help') ?? '', /deterministisch/);
+  assert.match(editModesHelp.getAttribute('data-help') ?? '', /Deterministisch/);
 
   openCapabilityCreate('shell-command');
   await settle();

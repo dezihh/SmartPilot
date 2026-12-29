@@ -722,7 +722,30 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   assert.equal(byKey.askWhenUnsure!.checked, true);
   assert.equal(byKey.shell!.risky, true);
   assert.deepEqual(narrow.modes.map((m) => [m.mode, m.checked, m.locked]), [
-    ['deterministic', true, false], ['llm', true, false], ['hybrid', true, false],
+    ['deterministic', true, true], ['llm', false, false], ['hybrid', false, false],
+  ]);
+  assert.match(String(narrow.modes[0]!.lockReason), /Standard, immer aktiv/);
+  assert.equal(narrow.modes[0]!.label, 'Deterministisch');
+  assert.equal(narrow.modes[2]!.label, 'Hybrid-LLM-Unterstützung');
+  assert.equal(narrow.modes[1]!.label, 'KI');
+
+  // Deterministisch bleibt gesperrt+an, auch wenn gespeicherte Werte etwas anderes sagen.
+  const legacyHybrid = ruleControls(ALL_FALSE_RULES, { modes: ['hybrid'] });
+  assert.deepEqual(legacyHybrid.modes.map((m) => [m.mode, m.checked, m.locked]), [
+    ['deterministic', true, true], ['llm', false, false], ['hybrid', true, false],
+  ]);
+  const explicit = ruleControls(ALL_FALSE_RULES, { modes: ['deterministic', 'hybrid'] });
+  assert.deepEqual(explicit.modes.map((m) => [m.mode, m.checked, m.locked]), [
+    ['deterministic', true, true], ['llm', false, false], ['hybrid', true, false],
+  ]);
+  const detOnly = ruleControls(ALL_FALSE_RULES, { modes: ['deterministic'] });
+  assert.deepEqual(detOnly.modes.map((m) => [m.mode, m.checked, m.locked]), [
+    ['deterministic', true, true], ['llm', false, false], ['hybrid', false, false],
+  ]);
+  // Ohne gespeicherte Modi bleiben die optionalen Modi aus.
+  const fresh = ruleControls(ALL_FALSE_RULES, {});
+  assert.deepEqual(fresh.modes.map((m) => [m.mode, m.checked, m.locked]), [
+    ['deterministic', true, true], ['llm', false, false], ['hybrid', false, false],
   ]);
 
   const wide = ruleControls({ ...ALL_FALSE_RULES, confirm: false, write: true, shell: true, modes: ['hybrid'] }, undefined);
@@ -767,11 +790,23 @@ test('clampRulesToTemplate: nur einschraenken, nie erweitern; Nachfragen frei wa
   assert.deepEqual(clampRulesToTemplate(template, { write: true, internet: false, confirm: false, ssml: true, shell: true, modes: ['llm'] }), {
     write: true, confirm: false, ssml: false, askWhenUnsure: true,
     index: false, internet: false, shell: false,
-    modes: ['deterministic', 'hybrid'],
+    modes: ['deterministic'],
     followUp: 'inherit',
     followUpKeywords: [],
   });
-  assert.deepEqual(clampRulesToTemplate(template, { modes: ['hybrid'] }).modes, ['hybrid']);
+  assert.deepEqual(clampRulesToTemplate(template, { modes: ['hybrid'] }).modes, ['deterministic', 'hybrid']);
+  assert.deepEqual(clampRulesToTemplate(template, { modes: ['hybrid', 'llm'] }).modes, ['deterministic', 'hybrid'], 'nicht erlaubte Modi fallen weg, Det bleibt');
+  assert.deepEqual(clampRulesToTemplate(template, { modes: ['deterministic', 'hybrid'] }).modes, ['deterministic', 'hybrid']);
+  assert.deepEqual(clampRulesToTemplate(template, {}).modes, ['deterministic'], 'Default ohne Auswahl = deterministisch');
+  assert.deepEqual(clampRulesToTemplate(template, { modes: [] }).modes, ['deterministic'], 'leere Auswahl ergibt deterministisch');
+  const allThree = { ...ALL_FALSE_RULES, modes: ['deterministic', 'llm', 'hybrid'] as RuleMode[] };
+  assert.deepEqual(clampRulesToTemplate(allThree, {}).modes, ['deterministic']);
+  assert.deepEqual(clampRulesToTemplate(allThree, { modes: ['llm', 'hybrid'] }).modes, ['deterministic', 'llm', 'hybrid']);
+  const noDet = { ...ALL_FALSE_RULES, modes: ['hybrid', 'llm'] as RuleMode[] };
+  assert.deepEqual(clampRulesToTemplate(noDet, {}).modes, ['llm', 'hybrid'], 'ohne Det gilt der Vorlagen-Stand');
+  assert.deepEqual(clampRulesToTemplate(noDet, { modes: ['hybrid'] }).modes, ['hybrid']);
+  assert.deepEqual(clampRulesToTemplate(noDet, { modes: ['deterministic'] }).modes, ['llm', 'hybrid'], 'Det wird nie ergaenzt');
+  assert.equal(clampRulesToTemplate(template, { confirm: false }).confirm, false, 'Nachfragen frei abwaehlbar');
   assert.equal(clampRulesToTemplate(template, {}).confirm, true, 'ohne Auswahl gilt die Vorlagen-Vorgabe');
   const looseConfirm = clampRulesToTemplate({ ...ALL_FALSE_RULES, confirm: false }, { confirm: true });
   assert.equal(looseConfirm.confirm, true, 'Nachfragen darf man immer einschalten');
@@ -792,17 +827,22 @@ test('clampRulesToTemplate: nur einschraenken, nie erweitern; Nachfragen frei wa
   assert.equal(invalidFollow.followUp, 'yes', 'ungueltiger Wert faellt auf die Vorlage zurueck');
 });
 
-test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise', () => {
-  assert.equal(rulesSelectionError(ALL_FALSE_RULES, { modes: [] }), 'Bitte mindestens eine Arbeitsweise wählen.');
-  assert.equal(rulesSelectionError({ ...ALL_FALSE_RULES, modes: ['hybrid'] }, { modes: ['llm'] }), 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.');
-  assert.equal(rulesSelectionError({ ...ALL_FALSE_RULES, modes: ['hybrid'] }, { modes: ['hybrid'] }), null);
+test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise, Det-Vorlagen nie leer', () => {
+  const noDet = { ...ALL_FALSE_RULES, modes: ['hybrid'] as RuleMode[] };
+  assert.equal(rulesSelectionError(noDet, { modes: [] }), 'Bitte mindestens eine Arbeitsweise wählen.');
+  assert.equal(rulesSelectionError(noDet, { modes: ['llm'] }), 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.');
+  assert.equal(rulesSelectionError(noDet, { modes: ['hybrid'] }), null);
+  assert.equal(rulesSelectionError(noDet, {}), null);
+  assert.equal(rulesSelectionError(ALL_FALSE_RULES, { modes: [] }), null, 'Det-Vorlage ist nie leer');
+  assert.equal(rulesSelectionError(ALL_FALSE_RULES, { modes: ['llm'] }), null);
+  assert.equal(rulesSelectionError({ ...ALL_FALSE_RULES, modes: ['deterministic', 'hybrid'] }, { modes: [] }), null);
   assert.equal(rulesSelectionError(ALL_FALSE_RULES, {}), null);
 });
 
 test('ruleSummary: Klartext statt Schalter', () => {
   assert.deepEqual(ruleSummary(undefined), [
     'Nur lesen', 'Bei Unsicherheit nachfragen',
-    'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Standard (global)',
+    'Arbeitsweise: Deterministisch / KI / Hybrid-LLM-Unterstützung', 'Nachfrage offen halten: Standard (global)',
   ]);
   assert.deepEqual(ruleSummary({
     write: true, confirm: false, ssml: true, askWhenUnsure: false,
@@ -810,12 +850,16 @@ test('ruleSummary: Klartext statt Schalter', () => {
     followUp: 'llm', followUpKeywords: ['liste', 'noch mehr'],
   }), [
     'Darf auch schalten', 'Nutzt Geräteliste (Angabe der Vorlage)', 'Nutzt Internet (Angabe der Vorlage)',
-    'Kommando/Shell erlauben', 'Arbeitsweise: beides',
+    'Kommando/Shell erlauben', 'Arbeitsweise: Hybrid-LLM-Unterstützung',
     'Nachfrage offen halten: Modell entscheidet', 'Weiter-Wörter: liste, noch mehr',
+  ]);
+  assert.deepEqual(ruleSummary({ modes: ['deterministic', 'hybrid'], followUp: 'yes' }), [
+    'Nur lesen', 'Bei Unsicherheit nachfragen',
+    'Arbeitsweise: Deterministisch / Hybrid-LLM-Unterstützung', 'Nachfrage offen halten: Ja',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'yes' }), [
     'Nur lesen', 'Bei Unsicherheit nachfragen',
-    'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Ja',
+    'Arbeitsweise: Deterministisch / KI / Hybrid-LLM-Unterstützung', 'Nachfrage offen halten: Ja',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'no' }).at(-1), 'Nachfrage offen halten: Nein');
   assert.ok(!ruleSummary({ confirm: true, ssml: true }).some((line) => /Vorher nachfragen|Sprachausgabe/.test(line)));
@@ -916,13 +960,13 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
   assert.deepEqual(model.dangerousItems, ['shell()']);
   assert.deepEqual(previewCreateLines(model), [
     'Funktion „wetter_berlin“',
-    'Vorgang „wetter_berlin“ (Arbeitsweise: beides) — Auslöser: „wetter berlin“',
+    'Vorgang „wetter_berlin“ (Arbeitsweise: Hybrid-LLM-Unterstützung) — Auslöser: „wetter berlin“',
     'Verbindung „conn_wetter_berlin“',
     'Nachschlageliste „idx_wetter_berlin“',
   ]);
   const plain = capabilityPreviewModel({ ok: true, actions: [{ name: 'a', mode: 'deterministic' }] });
   assert.equal(plain.needsConfirm, false);
-  assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Arbeitsweise: fest)']);
+  assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Arbeitsweise: Deterministisch)']);
   assert.deepEqual(previewCreateLines(null), []);
   const broken = capabilityPreviewModel({ ok: false, errors: ['title fehlt', 'Kollision'] });
   assert.equal(broken.ok, false);
@@ -1282,6 +1326,7 @@ test('exampleFormState: Auswahl wendet Titel, Params, Regeln und Funktionen an, 
   assert.equal(applied.params.secret, '', 'Geheimnis wird nie aus dem Beispiel uebernommen');
   assert.equal(applied.rules.internet, true);
   assert.equal(applied.rules.write, false);
+  assert.deepEqual(applied.rules.modes, ['deterministic'], 'Beispiel ohne Modi startet deterministisch');
   assert.deepEqual(applied.functions, ['${cap}_abruf']);
   assert.deepEqual(applied.allowPrivate, [], 'Beispiele setzen nie die LAN-Freigabe');
 
@@ -1290,7 +1335,16 @@ test('exampleFormState: Auswahl wendet Titel, Params, Regeln und Funktionen an, 
   assert.equal(reset.params.url, 'https://example.com');
   assert.deepEqual(reset.functions, ['${cap}_abruf', '${cap}_ip'], 'Vorgabe alle Funktionen');
   assert.equal(reset.rules.internet, true, 'Vorlagen-Regeln bleiben Ausgangszustand');
+  assert.deepEqual(reset.rules.modes, ['deterministic'], 'Reset startet deterministisch');
   assert.deepEqual(reset.allowPrivate, []);
+
+  const withHybrid = exampleFormState({
+    params: EXAMPLE_PARAMS,
+    functions: EXAMPLE_FUNCTIONS,
+    templateRules: EXAMPLE_RULES,
+    example: { ...example, rules: { ...example.rules, modes: ['hybrid'] } },
+  });
+  assert.deepEqual(withHybrid.rules.modes, ['deterministic', 'hybrid'], 'Beispiel mit Hybrid ergaenzt Deterministisch');
 });
 
 test('visibleParamKeys: nur Parameter angewaehlter Funktionen, ungenutzte bleiben sichtbar', () => {

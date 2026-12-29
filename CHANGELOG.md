@@ -15,9 +15,10 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 ### Hinzugefügt
 
 - **Hilfe zur Arbeitsweise bei Fähigkeiten:** Neben „Arbeitsweise“ im
-  Anlegen- und Bearbeiten-Dialog erklärt ein `?`-Hilfetext die Begriffe
-  fest/deterministisch, beides/hybrid und KI/LLM und weist darauf hin, dass die
-  Auswahl derzeit nur den von der Vorlage erlaubten Rahmen (Vermerk) darstellt.
+  Anlegen- und Bearbeiten-Dialog erklärt ein `?`-Hilfetext „Deterministisch“
+  (Standard), „Hybrid-LLM-Unterstützung“ (hybrid, optional) und „KI“ (LLM) und
+  weist darauf hin, dass die Auswahl derzeit nur den von der Vorlage erlaubten
+  Rahmen (Vermerk) darstellt.
 - **KI-Ausfüllhilfe für Shell-Fähigkeiten:** Im Anlegen-Dialog der Vorlage
   `shell-command` schlägt das Sprachmodell auf Basis eines Wunsches (max. 500
   Zeichen) Titel, Beschreibung, Befehl, Erklärung und Warnungen vor; der
@@ -120,6 +121,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Geändert
 
+- **Arbeitsweise im Fähigkeit-Dialog:** Erlaubt die Vorlage `deterministic`,
+  ist „Deterministisch“ jetzt der feste, gesperrt angehakte Standard;
+  „Hybrid-LLM-Unterstützung“ (und „KI“, falls die Vorlage `llm` erlaubt) sind
+  zusätzliche optionale Checkboxen (Default aus). Leere Auswahl ist damit
+  unmöglich; ohne Auswahl oder aus einem Beispiel startet die UI mit
+  `deterministic`, und ein Altmodus wie `['hybrid']` wird beim Speichern um
+  `deterministic` ergänzt (`['deterministic','hybrid']`). Vorlagen ohne
+  `deterministic` (z. B. nur `llm`) bleiben mit gesperrtem Einzelmodus
+  unverändert; API/Manifest-Regel (nicht-leere Teilmenge) unverändert.
 - **Regeln im Fähigkeit-Dialog:** `confirm` („Vorher nachfragen“) ist jetzt
   sichtbar und frei schaltbar (Vorlage liefert nur die Voreinstellung; der
   Server lehnt `confirm: false` nicht mehr ab). Die Schalter `ssml`, `index`
