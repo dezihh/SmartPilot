@@ -664,7 +664,7 @@ function bindAssist(body, ctx) {
 // und leert keine Felder, Vorschau oder Bestätigungen.
 function bindFillModes(body, ctx = {}) {
   const { assist } = ctx;
-  const radios = body.querySelectorAll('[data-fill-mode]');
+  const radios = Array.from(body.querySelectorAll('[data-fill-mode]'));
   const dialog = capState.dialog;
   if (!radios.length || !dialog) return;
   const initial = radios.find((r) => r.checked === true)?.dataset?.fillMode ?? null;

@@ -9,6 +9,37 @@ interface FakeAttrs {
   [key: string]: string;
 }
 
+// Browser-NodeList: iterierbar und mit Index/forEach, aber ohne Array-Methoden
+// wie find/filter/map/every. Der DOM-Stub muss das realistisch nachbilden.
+interface FakeNodeList {
+  readonly length: number;
+  [index: number]: FakeElement;
+  item(index: number): FakeElement | null;
+  forEach(cb: (value: FakeElement, key: number, list: FakeNodeList) => void, thisArg?: unknown): void;
+  entries(): IterableIterator<[number, FakeElement]>;
+  keys(): IterableIterator<number>;
+  values(): IterableIterator<FakeElement>;
+  [Symbol.iterator](): Iterator<FakeElement>;
+}
+
+function makeNodeList(items: FakeElement[]): FakeNodeList {
+  const list: Record<PropertyKey, unknown> = {
+    length: items.length,
+    item: (index: number) => items[index] ?? null,
+    forEach: (cb: (value: FakeElement, key: number, parent: FakeNodeList) => void, thisArg?: unknown) => {
+      items.forEach((value, key) => cb.call(thisArg, value, key, list as unknown as FakeNodeList));
+    },
+    entries: () => items.entries(),
+    keys: () => items.keys(),
+    values: () => items.values(),
+    [Symbol.iterator]: () => items[Symbol.iterator](),
+  };
+  items.forEach((item, index) => {
+    list[index] = item;
+  });
+  return list as unknown as FakeNodeList;
+}
+
 function camel(name: string): string {
   return name.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
 }
@@ -106,13 +137,13 @@ class FakeElement {
     return null;
   }
 
-  querySelectorAll(selector: string): FakeElement[] {
+  querySelectorAll(selector: string): FakeNodeList {
     const out: FakeElement[] = [];
     for (const child of this.children) {
       if (attrMatches(child, selector)) out.push(child);
-      out.push(...child.querySelectorAll(selector));
+      for (const nested of child.querySelectorAll(selector)) out.push(nested);
     }
-    return out;
+    return makeNodeList(out);
   }
 }
 
@@ -498,7 +529,7 @@ test('Regeln: confirm frei sichtbar, ssml/index/internet ausgeblendet; Anlegen s
 
   await openCreateForm();
   const inputs = Object.fromEntries(
-    dialogBody.querySelectorAll('[data-rule]').map((i) => [i.dataset.rule, i]),
+    Array.from(dialogBody.querySelectorAll('[data-rule]')).map((i) => [i.dataset.rule, i]),
   );
   for (const key of ['write', 'confirm', 'askWhenUnsure', 'shell']) {
     const el = inputs[key];
@@ -619,7 +650,7 @@ test('Bearbeiten erhaelt gespeicherte ausgeblendete Werte (internet:false bei Vo
   await settle();
 
   const inputs = Object.fromEntries(
-    dialogBody.querySelectorAll('[data-rule]').map((i) => [i.dataset.rule, i]),
+    Array.from(dialogBody.querySelectorAll('[data-rule]')).map((i) => [i.dataset.rule, i]),
   );
   for (const key of ['ssml', 'index', 'internet']) {
     assert.ok(inputs[key], `${key} versteckte Checkbox vorhanden`);
@@ -660,7 +691,7 @@ test('Arbeitsweise: nicht erlaubte Modi ausgeblendet, Teilmenge waehlbar, leere 
   });
 
   await openCreateForm();
-  const modeInputs = dialogBody.querySelectorAll('[data-rule-mode]');
+  const modeInputs = Array.from(dialogBody.querySelectorAll('[data-rule-mode]'));
   assert.equal(modeInputs.length, 2, 'genau zwei erlaubte Arbeitsweisen sichtbar');
   assert.deepEqual(modeInputs.map((i) => i.dataset.ruleMode), ['deterministic', 'hybrid']);
   assert.equal(modeInputs.every((i) => i.checked), true, 'erlaubte Arbeitsweisen starten angehakt');
@@ -1128,7 +1159,7 @@ test('Vorlage ausfüllen: Radio wählt Vorbefüllweg, nur passendes Panel sichtb
         /Wähle, wie du das Formular vorbefüllen möchtest – alles bleibt danach änderbar\./,
         `${name}: Intro nennt die Wege`,
       );
-      const radios = dialogBody.querySelectorAll('[data-fill-mode]');
+      const radios = Array.from(dialogBody.querySelectorAll('[data-fill-mode]'));
       assert.deepEqual(radios.map((r) => r.dataset.fillMode), modes, `${name}: Radio-Reihenfolge`);
       assert.equal(dialogBody.querySelector('[data-fill-mode="self"]')!.checked, selected === 'self', `${name}: Selbst nie stiller Default`);
       assert.equal(
@@ -1212,6 +1243,67 @@ test('Radio-Umschaltung ändert nur die Sichtbarkeit: keine Felder, Vorschau ode
   assert.equal(panel('assist').hidden, true, 'KI-Panel verborgen');
   assert.equal(title.value, 'Mein Titel');
   assert.equal(previewEl.innerHTML, previewHtml);
+});
+
+test('Regression: Create-Dialog bindet Radios, Beispiel, Vorschau und Anlegen bei echter NodeList (ohne Array.find)', async () => {
+  calls = [];
+  const example = {
+    id: 'uptime',
+    label: 'Uptime',
+    title: 'System-Uptime',
+    params: { description: 'System-Uptime in Tagen', command: 'cat /proc/uptime' },
+    functions: [],
+  };
+  const cfg = { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example] };
+  const okPreview = { ...SIMILAR_PREVIEW, similar: [], confirmRequired: false, title: 'System-Uptime', slug: 'system_uptime' };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: okPreview };
+    if (call.method === 'POST' && path === '/capabilities') return { json: { title: 'System-Uptime' } };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  assert.ok(dialogBody.querySelector('#cap-title'), 'Create-Formular rendert');
+
+  const selfRadio = dialogBody.querySelector('[data-fill-mode="self"]')!;
+  selfRadio.checked = true;
+  selfRadio.dispatch('change');
+  assert.equal(dialogBody.querySelector('#cap-fill-self')!.hidden, false, 'Radio-Umschaltung zeigt Selbst-Panel');
+  assert.equal(dialogBody.querySelector('#cap-example-block')!.hidden, true, 'Radio-Umschaltung verbirgt Beispiel-Panel');
+
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'uptime';
+  select.dispatch('change');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'System-Uptime', 'Beispielauswahl füllt den Titel');
+  assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'cat /proc/uptime', 'Beispielauswahl füllt den Befehl');
+
+  const previewBtn = dialogBody.querySelector('#cap-preview-go')!;
+  await previewBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(
+    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').length,
+    1,
+    'Vorschau-Knopf löst Vorschau-Anfrage aus',
+  );
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.notEqual(previewEl.innerHTML, '', 'Vorschau wird gerendert');
+
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.value = 'Eigener Titel';
+  dialogBody.dispatch('input', { target: title });
+  assert.equal(previewEl.innerHTML, '', 'Formularänderung leert die Vorschau (onFormChange gebunden)');
+
+  const createBtn = dialogBody.querySelector('#cap-create-go')!;
+  await createBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(
+    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length,
+    1,
+    'Anlegen-Knopf löst Anlegen-Anfrage aus',
+  );
 });
 
 test('Radio-Wechsel verwirft offene KI-Karte; Beispielwahl leert offene KI-Karte; veraltete Antwort wird verworfen', async () => {
