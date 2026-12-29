@@ -116,10 +116,12 @@ class FakeElement {
 const dialog = new FakeElement('dialog', { id: 'cap-dialog' });
 const dialogTitle = new FakeElement('h3', { id: 'cap-dialog-title' });
 const dialogBody = new FakeElement('div', { id: 'cap-dialog-body' });
+const grid = new FakeElement('div', { id: 'cap-grid' });
 const byId = new Map<string, FakeElement>([
   ['cap-dialog', dialog],
   ['cap-dialog-title', dialogTitle],
   ['cap-dialog-body', dialogBody],
+  ['cap-grid', grid],
 ]);
 
 Object.defineProperty(globalThis, 'document', {
@@ -437,4 +439,202 @@ test('Similar-Ack wird nach Formularaenderung zurueckgesetzt', async () => {
     0,
     'ohne neuen Haken wird nichts angelegt',
   );
+});
+
+const ALL_TRUE_TEMPLATE_RULES = {
+  write: false,
+  confirm: true,
+  ssml: true,
+  askWhenUnsure: true,
+  index: true,
+  internet: true,
+  shell: false,
+  modes: ['deterministic'],
+  followUp: 'inherit',
+  followUpKeywords: [],
+};
+
+const PREVIEW_OK = {
+  ok: true,
+  errors: [],
+  title: 'Wetter Berlin',
+  slug: 'wetter_berlin',
+  functions: [],
+  actions: [],
+  httpConnections: [],
+  indexes: [],
+  rules: TEMPLATE_CONFIG.rules,
+  similar: [],
+  confirmRequired: false,
+  dangerous: false,
+  dangerousItems: [],
+  infoItems: [],
+  commands: [],
+};
+
+function isHidden(el: FakeElement): boolean {
+  return el.className.split(/\s+/).includes('hidden');
+}
+
+test('Regeln: confirm frei sichtbar, ssml/index/internet ausgeblendet; Anlegen sendet Vorlagenwerte', async () => {
+  calls = [];
+  const templateRules = ALL_TRUE_TEMPLATE_RULES;
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: { ...TEMPLATE_CONFIG, rules: templateRules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: { ...PREVIEW_OK, rules: templateRules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities') {
+      return { json: { title: 'Wetter Berlin' } };
+    }
+    return null;
+  });
+
+  await openCreateForm();
+  const inputs = Object.fromEntries(
+    dialogBody.querySelectorAll('[data-rule]').map((i) => [i.dataset.rule, i]),
+  );
+  for (const key of ['write', 'confirm', 'askWhenUnsure', 'shell']) {
+    const el = inputs[key];
+    assert.ok(el, `${key} Checkbox vorhanden`);
+    assert.equal(isHidden(el), false, `${key} sichtbar`);
+  }
+  for (const key of ['ssml', 'index', 'internet']) {
+    const el = inputs[key];
+    assert.ok(el, `${key} versteckte Checkbox vorhanden`);
+    assert.equal(isHidden(el), true, `${key} ausgeblendet`);
+  }
+  assert.equal(inputs.confirm!.disabled, false, 'confirm nicht gesperrt');
+  assert.equal(inputs.confirm!.checked, true, 'confirm uebernimmt Vorlagen-Vorgabe');
+  assert.equal(inputs.ssml!.checked, true, 'versteckte ssml uebernimmt Vorlagenwert');
+  assert.equal(inputs.index!.checked, true, 'versteckte index uebernimmt Vorlagenwert');
+  assert.equal(inputs.internet!.checked, true, 'versteckte internet uebernimmt Vorlagenwert');
+  assert.match(dialogBody.innerHTML, /Derzeit nur Vermerk/, 'confirm-Hinweis sichtbar');
+  assert.doesNotMatch(dialogBody.innerHTML, /Sprachausgabe mit Betonung|Geräteliste benutzen|Internet benutzen/);
+
+  const createBtn = dialogBody.querySelector('#cap-create-go');
+  assert.ok(createBtn, 'Anlegen-Knopf vorhanden');
+  await createBtn.dispatch('click')[0];
+  await settle();
+  const created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created, 'Anlegen wird abgeschickt');
+  const sent = created.body?.rules as Record<string, unknown>;
+  assert.equal(sent.confirm, true);
+  assert.equal(sent.index, true);
+  assert.equal(sent.internet, true);
+  assert.equal(sent.ssml, true);
+});
+
+test('confirm ist frei umschaltbar: Anlegen sendet false ohne Klemme oder Fehler', async () => {
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: TEMPLATE_CONFIG };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: PREVIEW_OK };
+    }
+    if (call.method === 'POST' && path === '/capabilities') {
+      return { json: { title: 'Wetter Berlin' } };
+    }
+    return null;
+  });
+
+  await openCreateForm();
+  const confirmBox = dialogBody.querySelector('[data-rule="confirm"]');
+  assert.ok(confirmBox, 'confirm Checkbox vorhanden');
+  assert.equal(confirmBox.checked, true);
+  confirmBox.checked = false;
+  confirmBox.dispatch('change');
+
+  const createBtn = dialogBody.querySelector('#cap-create-go');
+  assert.ok(createBtn, 'Anlegen-Knopf vorhanden');
+  await createBtn.dispatch('click')[0];
+  await settle();
+  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.ok(previewCall, 'Vorschau wird angefragt');
+  assert.equal((previewCall.body?.rules as Record<string, unknown>).confirm, false, 'confirm false in Vorschau');
+  const created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created, 'Anlegen wird abgeschickt');
+  assert.equal((created.body?.rules as Record<string, unknown>).confirm, false, 'confirm false wird gesendet');
+});
+
+test('Bearbeiten erhaelt gespeicherte ausgeblendete Werte (internet:false bei Vorlage true)', async () => {
+  calls = [];
+  const templateRules = { ...ALL_TRUE_TEMPLATE_RULES, write: false, shell: false };
+  const cap = {
+    id: 'cap_shell_test',
+    title: 'Shell Test',
+    template_id: 'shell-command',
+    template_title: 'Shell-Befehl',
+    template_installed: true,
+    template_version: '1.0.0',
+    template_update_available: false,
+    enabled: true,
+    attention: 0,
+    version: '1.0.0',
+    rules: {
+      ...templateRules,
+      confirm: true,
+      ssml: false,
+      index: false,
+      internet: false,
+    },
+    items: [],
+  };
+  const cfg = {
+    id: cap.id,
+    title: cap.title,
+    version: '1.0.0',
+    enabled: true,
+    template_id: 'shell-command',
+    params: [],
+    values: {},
+    examples: [],
+    guide: '',
+    allowPrivate: [],
+    rules: templateRules,
+    manifestRules: templateRules,
+    manifest: { description: 'Shell-Aufrufe', summary: 'Kurz' },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [cap] } };
+    if (call.method === 'GET' && path === '/packages/cap_shell_test/config') return { json: cfg };
+    if (call.method === 'PATCH' && path === '/capabilities/cap_shell_test') return { json: { title: cap.title } };
+    return null;
+  });
+
+  await loadCapabilities();
+  const tileBtn = grid.querySelector('[data-cap-open="cap_shell_test"]');
+  assert.ok(tileBtn, 'Faehigkeitskachel vorhanden');
+  await tileBtn.dispatch('click')[0];
+  await settle();
+
+  const inputs = Object.fromEntries(
+    dialogBody.querySelectorAll('[data-rule]').map((i) => [i.dataset.rule, i]),
+  );
+  for (const key of ['ssml', 'index', 'internet']) {
+    assert.ok(inputs[key], `${key} versteckte Checkbox vorhanden`);
+    assert.equal(isHidden(inputs[key]!), true, `${key} ausgeblendet`);
+    assert.equal(inputs[key]!.checked, false, `${key} behaelt gespeicherten Wert false`);
+  }
+  assert.equal(inputs.confirm!.checked, true);
+  assert.equal(isHidden(inputs.confirm!), false);
+
+  const saveBtn = dialogBody.querySelector('#cap-edit-save');
+  assert.ok(saveBtn, 'Speichern-Knopf vorhanden');
+  await saveBtn.dispatch('click')[0];
+  await settle();
+  const patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_shell_test');
+  assert.ok(patch, 'PATCH wird gesendet');
+  const sent = patch.body?.rules as Record<string, unknown>;
+  assert.equal(sent.internet, false, 'gespeichertes internet:false bleibt erhalten');
+  assert.equal(sent.index, false, 'gespeichertes index:false bleibt erhalten');
+  assert.equal(sent.ssml, false, 'gespeichertes ssml:false bleibt erhalten');
+  assert.equal(sent.confirm, true, 'gespeichertes confirm:true bleibt erhalten');
 });

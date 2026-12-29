@@ -221,11 +221,16 @@ test('validateCapabilityRules: Entscheidungstabelle (einschraenken, verbieten, D
     assert.equal(defaults.rules.confirm, true);
     assert.deepEqual(defaults.rules.modes, ['hybrid']);
   }
-  // confirm: Schutzregel darf nicht abgeschaltet werden, Aktivieren ist erlaubt.
-  assert.equal(validateCapabilityRules({ confirm: true }, { confirm: false }).ok, false);
+  // confirm: frei waehlbar (keine Sicherheitsgrenze), ein/aus beide erlaubt.
+  const confirmOff = validateCapabilityRules({ confirm: true }, { confirm: false });
+  assert.equal(confirmOff.ok, true, 'confirm abschalten erlaubt');
+  if (confirmOff.ok) assert.equal(confirmOff.rules.confirm, false);
   const confirmOn = validateCapabilityRules({ confirm: false }, { confirm: true });
-  assert.equal(confirmOn.ok, true);
+  assert.equal(confirmOn.ok, true, 'confirm einschalten erlaubt');
   if (confirmOn.ok) assert.equal(confirmOn.rules.confirm, true);
+  const confirmDefault = validateCapabilityRules({ confirm: false }, undefined);
+  assert.equal(confirmDefault.ok, true);
+  if (confirmDefault.ok) assert.equal(confirmDefault.rules.confirm, false, 'fehlend = Vorlage');
   // modes nur Teilmenge der Vorlage; nicht leer, gueltige Werte.
   const subset = validateCapabilityRules(allTrue, { modes: ['llm', 'hybrid', 'llm'] });
   assert.equal(subset.ok, true);
@@ -234,7 +239,7 @@ test('validateCapabilityRules: Entscheidungstabelle (einschraenken, verbieten, D
   for (const bad of [{ modes: ['llm'] }, { modes: [] }, { modes: ['frei'] }, { modes: 'llm' }, null, [], 'ja']) {
     assert.equal(validateCapabilityRules(allFalse, bad).ok, false, JSON.stringify(bad));
   }
-  for (const bad of [{ write: 'ja' }, { write: 1 }, { unbekannt: true }, { modes: ['llm', 'x'] }]) {
+  for (const bad of [{ write: 'ja' }, { write: 1 }, { confirm: 'ja' }, { unbekannt: true }, { modes: ['llm', 'x'] }]) {
     assert.equal(validateCapabilityRules(allTrue, bad).ok, false, JSON.stringify(bad));
   }
   // Nachfrage-Regeln: Vorlage liefert Vorgabe, Faehigkeit waehlt frei (auch umstellen/leeren).
@@ -594,7 +599,6 @@ test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = 
     { ssml: true },
     { index: true },
     { shell: true },
-    { confirm: false },
     { modes: ['llm'] },
     { modes: [] },
     { modes: 'hybrid' },
@@ -621,6 +625,22 @@ test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = 
   assert.equal(stored.confirm, true, 'fehlend = Vorlage');
   assert.equal(stored.write, false);
   assert.deepEqual(stored.modes, ['deterministic']);
+
+  // confirm ist frei waehlbar (Vorlage true -> false erlaubt, PATCH ebenso).
+  const confirmOff = await call('POST', '/admin/api/capabilities', {
+    templateId: TEMPLATE.id,
+    title: 'Licht Confirm',
+    rules: { confirm: false },
+  });
+  assert.equal(confirmOff.status, 200, confirmOff.text);
+  const confirmStored = JSON.parse(getInstalledPackage('cap_licht_confirm')!.rules ?? '{}') as Record<string, unknown>;
+  assert.equal(confirmStored.confirm, false);
+  const confirmOn = await call('PATCH', '/admin/api/capabilities/cap_licht_confirm', {
+    rules: { confirm: true },
+  });
+  assert.equal(confirmOn.status, 200, confirmOn.text);
+  const confirmOnStored = JSON.parse(getInstalledPackage('cap_licht_confirm')!.rules ?? '{}') as Record<string, unknown>;
+  assert.equal(confirmOnStored.confirm, true);
 
   const defaults = await call('POST', '/admin/api/capabilities', {
     templateId: TEMPLATE.id,

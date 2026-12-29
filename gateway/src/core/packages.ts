@@ -369,8 +369,10 @@ export function normalizeRules(
 }
 
 // Regeln einer Faehigkeit: Die Vorlage liefert Vorgaben/Erlaubtes, der Nutzer
-// darf innerhalb dieses Rahmens nur einschraenken. Fehlende Angaben erben den
-// Vorlagen-Default. Unbekannte Felder und falsche Typen sind Fehler.
+// darf innerhalb dieses Rahmens nur einschraenken. `confirm`, `followUp` und
+// `followUpKeywords` sind frei waehlbar (Vorlage = Voreinstellung). Fehlende
+// Angaben erben den Vorlagen-Default. Unbekannte Felder und falsche Typen sind
+// Fehler.
 const CAPABILITY_RESTRICTABLE_RULES = ['write', 'ssml', 'askWhenUnsure', 'index', 'internet', 'shell'] as const;
 
 function cloneRules(rules: PackageRules): PackageRules {
@@ -404,13 +406,9 @@ export function validateCapabilityRules(
       continue;
     }
     if (key === 'confirm') {
-      // Nachfragen ist eine Schutzregel: aktivieren darf man sie immer,
-      // abschalten nur wenn die Vorlage es nicht verlangt.
-      if (template.confirm && !value) {
-        errors.push('rules.confirm darf nicht deaktiviert werden (Vorlage verlangt Nachfragen)');
-      } else {
-        out.confirm = value;
-      }
+      // Nachfragen ist frei waehlbar (keine Sicherheitsgrenze): die Vorlage
+      // liefert nur die Voreinstellung, ein/aus sind beide erlaubt.
+      out.confirm = value;
       continue;
     }
     if ((CAPABILITY_RESTRICTABLE_RULES as readonly string[]).includes(key)) {

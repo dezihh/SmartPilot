@@ -700,9 +700,9 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   assert.equal(byKey.write!.locked, true);
   assert.equal(byKey.write!.checked, false);
   assert.match(String(byKey.write!.lockReason), /Vorlage erlaubt das nicht/);
-  assert.equal(byKey.confirm!.locked, true, 'Vorlage verlangt Nachfragen');
-  assert.equal(byKey.confirm!.checked, true);
-  assert.match(String(byKey.confirm!.lockReason), /verlangt Nachfragen/);
+  assert.equal(byKey.confirm!.locked, false, 'Vorher nachfragen ist frei schaltbar');
+  assert.equal(byKey.confirm!.checked, true, 'Vorgabe aus der Vorlage');
+  assert.equal(byKey.confirm!.lockReason, null);
   assert.equal(byKey.askWhenUnsure!.locked, false);
   assert.equal(byKey.askWhenUnsure!.checked, true);
   assert.equal(byKey.shell!.risky, true);
@@ -717,6 +717,10 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   assert.equal(wideByKey.shell!.locked, false);
   assert.equal(wideByKey.confirm!.locked, false);
   assert.equal(wideByKey.confirm!.checked, false);
+  const confirmOff = ruleControls(ALL_FALSE_RULES, { confirm: false });
+  const confirmOffByKey = Object.fromEntries(confirmOff.switches.map((s) => [s.key, s]));
+  assert.equal(confirmOffByKey.confirm!.locked, false);
+  assert.equal(confirmOffByKey.confirm!.checked, false, 'Nutzer darf Nachfragen abschalten');
   assert.deepEqual(wide.modes.map((m) => [m.mode, m.checked, m.locked]), [
     ['deterministic', false, true], ['llm', false, true], ['hybrid', true, true],
   ]);
@@ -743,18 +747,20 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   );
 });
 
-test('clampRulesToTemplate: nur einschraenken, nie erweitern; verlangtes Nachfragen bleibt', () => {
+test('clampRulesToTemplate: nur einschraenken, nie erweitern; Nachfragen frei waehlbar', () => {
   const template = { ...ALL_FALSE_RULES, write: true, internet: true, confirm: true, modes: ['deterministic', 'hybrid'] };
   assert.deepEqual(clampRulesToTemplate(template, { write: true, internet: false, confirm: false, ssml: true, shell: true, modes: ['llm'] }), {
-    write: true, confirm: true, ssml: false, askWhenUnsure: true,
+    write: true, confirm: false, ssml: false, askWhenUnsure: true,
     index: false, internet: false, shell: false,
     modes: ['deterministic', 'hybrid'],
     followUp: 'inherit',
     followUpKeywords: [],
   });
   assert.deepEqual(clampRulesToTemplate(template, { modes: ['hybrid'] }).modes, ['hybrid']);
+  assert.equal(clampRulesToTemplate(template, {}).confirm, true, 'ohne Auswahl gilt die Vorlagen-Vorgabe');
   const looseConfirm = clampRulesToTemplate({ ...ALL_FALSE_RULES, confirm: false }, { confirm: true });
   assert.equal(looseConfirm.confirm, true, 'Nachfragen darf man immer einschalten');
+  assert.equal(clampRulesToTemplate({ ...ALL_FALSE_RULES, confirm: true }, { confirm: false }).confirm, false, 'Nachfragen darf man abschalten');
   assert.equal(clampRulesToTemplate(undefined, undefined).confirm, true);
   assert.deepEqual(clampRulesToTemplate({ ...ALL_FALSE_RULES, shell: true }, { shell: true }).shell, true);
   // Nachfrage-Regeln sind frei waehlbar (auch gegen die Vorlagen-Vorgabe).
@@ -780,7 +786,7 @@ test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise', () => {
 
 test('ruleSummary: Klartext statt Schalter', () => {
   assert.deepEqual(ruleSummary(undefined), [
-    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen',
+    'Nur lesen', 'Bei Unsicherheit nachfragen',
     'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Standard (global)',
   ]);
   assert.deepEqual(ruleSummary({
@@ -788,15 +794,17 @@ test('ruleSummary: Klartext statt Schalter', () => {
     index: true, internet: true, shell: true, modes: ['hybrid'],
     followUp: 'llm', followUpKeywords: ['liste', 'noch mehr'],
   }), [
-    'Darf auch schalten', 'Sprachausgabe mit Betonung', 'Geräteliste benutzen', 'Internet benutzen',
+    'Darf auch schalten', 'Nutzt Geräteliste (Angabe der Vorlage)', 'Nutzt Internet (Angabe der Vorlage)',
     'Kommando/Shell erlauben', 'Arbeitsweise: beides',
     'Nachfrage offen halten: Modell entscheidet', 'Weiter-Wörter: liste, noch mehr',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'yes' }), [
-    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen',
+    'Nur lesen', 'Bei Unsicherheit nachfragen',
     'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Ja',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'no' }).at(-1), 'Nachfrage offen halten: Nein');
+  assert.ok(!ruleSummary({ confirm: true, ssml: true }).some((line) => /Vorher nachfragen|Sprachausgabe/.test(line)));
+  assert.ok(!ruleSummary({ index: false, internet: false }).some((line) => /Geräteliste|Internet/.test(line)));
 });
 
 // ---- Faehigkeiten-Ansicht, Namenspruefung, Vorschau ----

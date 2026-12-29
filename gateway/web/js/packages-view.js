@@ -672,7 +672,7 @@ export const DEFAULT_RULES = {
 
 export const RULE_DEFS = [
   { key: 'write', label: 'Darf auch schalten', help: 'Aus = nur lesen. Ein = darf Geräte schalten und etwas ändern.' },
-  { key: 'confirm', label: 'Vorher nachfragen', help: 'Vor dem Schalten oder Ändern fragt SmartPilot erst nach.' },
+  { key: 'confirm', label: 'Vorher nachfragen', help: 'Vor dem Schalten oder Ändern fragt SmartPilot erst nach. Hinweis: Derzeit nur Vermerk – Rückfragen werden je Vorgang festgelegt.' },
   { key: 'ssml', label: 'Sprachausgabe mit Betonung', help: 'Antworten dürfen mit Sprechpausen und Betonung gestaltet werden.' },
   { key: 'askWhenUnsure', label: 'Bei Unsicherheit nachfragen', help: 'Wenn etwas unklar ist, fragt SmartPilot lieber nach, statt zu raten.' },
   { key: 'index', label: 'Geräteliste benutzen', help: 'Darf die lokale Geräteliste zum Suchen von Geräten nutzen.' },
@@ -750,22 +750,22 @@ export function followUpLabel(rulesRaw) {
 }
 
 // Schalter und Arbeitsweisen, die der Nutzer innerhalb des Vorlagen-Rahmens
-// waehlen darf. Was die Vorlage nicht erlaubt (bzw. beim Nachfragen verlangt),
-// ist gesperrt und nennt den Grund.
+// waehlen darf. Was die Vorlage nicht erlaubt, ist gesperrt und nennt den
+// Grund. Nachfragen (`confirm`) ist frei waehlbar: die Vorlage liefert nur die
+// Voreinstellung.
 export function ruleControls(templateRaw, currentRaw) {
   const template = normalizeRuleInput(templateRaw);
   const current = normalizeRuleInput(currentRaw, template);
   const switches = RULE_DEFS.map((def) => {
     if (def.key === 'confirm') {
-      const locked = template.confirm === true;
       return {
         key: def.key,
         label: def.label,
         help: def.help,
         risky: false,
-        checked: locked ? true : current.confirm === true,
-        locked,
-        lockReason: locked ? 'Die Vorlage verlangt Nachfragen.' : null,
+        checked: current.confirm === true,
+        locked: false,
+        lockReason: null,
       };
     }
     const allowed = template[def.key] === true;
@@ -802,16 +802,16 @@ export function ruleControls(templateRaw, currentRaw) {
 }
 
 // Auswahl auf den Vorlagen-Rahmen begrenzen: Was die Vorlage nicht erlaubt,
-// bleibt aus; verlangtes Nachfragen bleibt an; Arbeitsweisen nur aus der
-// erlaubten Menge. Nachfrage-Modus und Weiter-Woerter sind frei waehlbar
-// (Vorgabe aus der Vorlage, sofern nichts gewaehlt wurde).
+// bleibt aus; Arbeitsweisen nur aus der erlaubten Menge. Nachfragen,
+// Nachfrage-Modus und Weiter-Woerter sind frei waehlbar (Vorgabe aus der
+// Vorlage, sofern nichts gewaehlt wurde).
 export function clampRulesToTemplate(templateRaw, selectionRaw) {
   const template = normalizeRuleInput(templateRaw);
   const sel = rulesObject(selectionRaw);
   const out = { ...template, modes: [...template.modes], followUpKeywords: [...template.followUpKeywords] };
   for (const def of RULE_DEFS) {
     if (def.key === 'confirm') {
-      out.confirm = template.confirm ? true : sel.confirm === true;
+      out.confirm = typeof sel.confirm === 'boolean' ? sel.confirm : template.confirm;
       continue;
     }
     const chosen = sel[def.key] === undefined ? template[def.key] === true : sel[def.key] === true;
@@ -844,11 +844,9 @@ export function rulesSelectionError(templateRaw, selectionRaw) {
 export function ruleSummary(rulesRaw) {
   const r = normalizeRuleInput(rulesRaw);
   const out = [r.write ? 'Darf auch schalten' : 'Nur lesen'];
-  if (r.confirm) out.push('Vorher nachfragen');
-  if (r.ssml) out.push('Sprachausgabe mit Betonung');
   if (r.askWhenUnsure) out.push('Bei Unsicherheit nachfragen');
-  if (r.index) out.push('Geräteliste benutzen');
-  if (r.internet) out.push('Internet benutzen');
+  if (r.index) out.push('Nutzt Geräteliste (Angabe der Vorlage)');
+  if (r.internet) out.push('Nutzt Internet (Angabe der Vorlage)');
   if (r.shell) out.push('Kommando/Shell erlauben');
   out.push(`Arbeitsweise: ${r.modes.map((m) => MODE_LABELS[m] ?? m).join(' / ')}`);
   out.push(`Nachfrage offen halten: ${FOLLOWUP_LABELS[r.followUp] ?? r.followUp}`);
