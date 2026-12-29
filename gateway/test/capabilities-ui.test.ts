@@ -66,6 +66,7 @@ class FakeElement {
   className = '';
   open = false;
   onclick: (() => unknown) | null = null;
+  parent: FakeElement | null = null;
   children: FakeElement[] = [];
   classList = {
     toggle: () => {},
@@ -104,8 +105,15 @@ class FakeElement {
         if (!key) continue;
         attrs[key] = attrMatch[2] ?? '';
       }
-      this.children.push(new FakeElement(tag, attrs));
+      const child = new FakeElement(tag, attrs);
+      child.parent = this;
+      this.children.push(child);
     }
+  }
+
+  closest(selector: string): FakeElement | null {
+    if (attrMatches(this, selector)) return this;
+    return this.parent ? this.parent.closest(selector) : null;
   }
 
   addEventListener(type: string, fn: Listener): void {
@@ -1032,6 +1040,111 @@ test('Anlegen verlangt weiterhin den Gefahren-Haken; Testlauf ersetzt ihn nicht'
   const created = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
   assert.equal(created.length, 1, 'mit Haken wird angelegt');
   assert.equal(created[0]!.body?.dangerousAck, true);
+});
+
+test('Regression: Vorschau -> Danger-Ack -> Anlegen speichert direkt ohne zweiten Preview-Aufruf', async () => {
+  calls = [];
+  handler = shellBaseHandler(SHELL_COMMAND_PREVIEW, (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'POST' && path === '/capabilities') return { status: 201, json: { title: 'Wetter Berlin' } };
+    return null;
+  });
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewCalls = () => calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').length;
+  const createCalls = () => calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.equal(previewCalls(), 1, 'Vorschau wird einmal angefragt');
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  assert.ok(ack, 'Danger-Ack gerendert');
+
+  const createBtn = dialogBody.querySelector('#cap-create-go')!;
+  await createBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(createCalls().length, 0, 'ohne Danger-Ack wird nichts angelegt');
+  assert.equal(previewCalls(), 1, 'ohne Ack wird die vorhandene Vorschau nicht neu geladen');
+  assert.equal(
+    dialogBody.querySelector('#cap-create-status')!.textContent,
+    'Bitte die Warnung zum Shell-Befehl lesen und bestätigen.',
+  );
+
+  ack.checked = true;
+  ack.dispatch('change');
+  await createBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(previewCalls(), 1, 'Anlegen nutzt die bestaetigte Vorschau ohne erneuten Preview-Aufruf');
+  const created = createCalls();
+  assert.equal(created.length, 1, 'Anlegen wird genau einmal abgeschickt');
+  assert.equal(created[0]!.body?.dangerousAck, true, 'dangerousAck wird mitgesendet');
+  assert.equal(dialogBody.querySelector('#cap-danger-ack'), null, 'Dialog ist geschlossen');
+});
+
+test('Regression: alter Bearbeiten-Listener setzt den Danger-Ack im Anlegen-Dialog nicht zurueck', async () => {
+  calls = [];
+  const existing = {
+    id: 'cap_bestand',
+    title: 'Bestand',
+    template_id: 'shell-command',
+    template_title: 'Shell-Befehl',
+    template_installed: true,
+    template_version: '1.1.3',
+    template_update_available: false,
+    enabled: true,
+    attention: 0,
+    version: '1.0.0',
+    rules: SHELL_RULES,
+    items: [],
+  };
+  const editCfg = {
+    id: existing.id,
+    title: existing.title,
+    version: '1.0.0',
+    enabled: true,
+    template_id: 'shell-command',
+    params: [],
+    values: {},
+    examples: [],
+    guide: '',
+    allowPrivate: [],
+    rules: SHELL_RULES,
+    manifestRules: SHELL_RULES,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [existing] } };
+    if (call.method === 'GET' && path === '/packages/cap_bestand/config') return { json: editCfg };
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: SHELL_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SHELL_COMMAND_PREVIEW };
+    return null;
+  });
+
+  await loadCapabilities();
+  const editTile = grid.querySelector('[data-cap-open="cap_bestand"]')!;
+  await editTile.dispatch('click')[0];
+  await settle();
+  assert.ok(dialogBody.querySelector('#cap-edit-save'), 'Bearbeiten-Dialog geoeffnet');
+
+  openCapabilityCreate('shell-command');
+  await settle();
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.value = 'Wetter Berlin';
+  const shellAck = dialogBody.querySelector('#cap-shell-ack')!;
+  shellAck.checked = true;
+  shellAck.dispatch('change');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+
+  const ack = dialogBody.querySelector('#cap-preview')!.querySelector('#cap-danger-ack')!;
+  ack.checked = true;
+  ack.dispatch('change');
+  dialogBody.dispatch('change', { target: ack });
+
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const refreshed = dialogBody.querySelector('#cap-preview')!.querySelector('#cap-danger-ack')!;
+  assert.ok(refreshed, 'Vorschau erneut gerendert');
+  assert.equal(refreshed.checked, true, 'Danger-Ack bleibt trotz altem Bearbeiten-Listener erhalten');
 });
 
 // ---- KI-Ausfuellhilfe im Create-Dialog ----

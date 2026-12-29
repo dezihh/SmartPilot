@@ -491,6 +491,7 @@ function clearCreatePreview(body) {
     capState.dialog.dangerAck = false;
     capState.dialog.similarSig = null;
     capState.dialog.similarAck = false;
+    capState.dialog.previewModel = null;
   }
 }
 
@@ -700,6 +701,7 @@ function bindCreateForm(body, ctx) {
     dialog.dangerAck = false;
     dialog.similarSig = null;
     dialog.similarAck = false;
+    dialog.previewModel = null;
   }
   const syncParams = () => syncVisibleParams(body, params, functions, hasFunctionChoice);
   syncParams();
@@ -743,6 +745,7 @@ function bindCreateForm(body, ctx) {
     describe('');
   }
   const onFormChange = (e) => {
+    if (!dialog || capState.dialog !== dialog) return;
     const target = e.target;
     if (inAssistTarget(target) || inFillModeTarget(target)) return;
     normalizeSingleLineField(target);
@@ -913,15 +916,22 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
   }
   const payload = collected.payload;
   const btn = body.querySelector(doCreate ? '#cap-create-go' : '#cap-preview-go');
+  const cachedModel = doCreate && capState.dialog?.previewModel && previewEl?.innerHTML
+    ? capState.dialog.previewModel
+    : null;
   if (btn) btn.disabled = true;
   if (status) status.textContent = '';
   try {
-    const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
-    const model = capabilityPreviewModel(preview);
-    renderPreviewPreview(previewEl, model);
-    bindCreateDangerAck(previewEl, commandSignature(model));
-    bindCreateSimilarAck(previewEl, similarSignature(model));
-    bindTestRun(previewEl, model, payload);
+    let model = cachedModel;
+    if (!model) {
+      const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
+      model = capabilityPreviewModel(preview);
+      renderPreviewPreview(previewEl, model);
+      bindCreateDangerAck(previewEl, commandSignature(model));
+      bindCreateSimilarAck(previewEl, similarSignature(model));
+      bindTestRun(previewEl, model, payload);
+      if (capState.dialog) capState.dialog.previewModel = model;
+    }
     if (!model.ok) {
       if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
       return;
@@ -949,6 +959,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
     await loadCapabilities();
   } catch (e) {
     const data = e?.data;
+    if (capState.dialog) capState.dialog.previewModel = null;
     if (isDangerAckRejection(e)) {
       const cmds = Array.isArray(data?.commands) ? data.commands : [];
       if (previewEl) {
@@ -995,7 +1006,8 @@ function rulesViewHtml(rules) {
 async function openCapabilityDialog(id) {
   const cap = capState.capabilities.find((c) => c.id === id);
   if (!cap) return;
-  capState.dialog = { mode: 'edit', id };
+  const editDialog = { mode: 'edit', id };
+  capState.dialog = editDialog;
   showCapDialog(cap.title ?? id, '<div class="field-help">Lade Fähigkeit …</div>');
   let cfg;
   try {
@@ -1134,6 +1146,7 @@ async function openCapabilityDialog(id) {
     capState.dialog.dangerAck = false;
   }
   const onEditChange = (e) => {
+    if (capState.dialog !== editDialog) return;
     const target = e.target;
     normalizeSingleLineField(target);
     const inPreview = typeof target?.closest === 'function' && target.closest('#cap-edit-preview');
