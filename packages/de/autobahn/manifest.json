@@ -1,6 +1,6 @@
 {
   "id": "autobahn",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "name": "Autobahn-Verkehr",
   "summary": "Baustellen und Verkehrsmeldungen der Autobahnen (oeffentliche Autobahn-App-API, ohne Key) mit Geo-Filter.",
   "description": "Rezept für eine Autobahn-Funktion: Stau, Baustellen und Warnungen je Autobahn aus der oeffentlichen Autobahn-App-API des Bundes (keyless), gefiltert auf eine Geo-Box um Zuhause. Die Highways-Liste und die Geo-Box sind auf die Referenz-Region eingestellt und muessen nach dem Anlegen der Faehigkeit gemaess README auf die eigene Region angepasst werden (Funktionen-UI, Template).",
@@ -34,8 +34,8 @@
     "fn_${cap}"
   ],
   "setupDocs": "Keine Gegenseite - die Autobahn-App-API des Bundes ist oeffentlich (https://verkehr.autobahn.de). ANPASSUNG AUF DIE EIGENE REGION (nach dem Anlegen der Fähigkeit im Funktionen-Editor): (1) die Autobahn-Nummern in den http()-URLs und pick()-Aufrufen, (2) die Geo-Box (lat/long-Grenzen) im block()-Makro auf die eigene Region. Defaults: Raum Hamburg (A1, A7, A20, A24, A25). Technische Begrenzung: max. 3 Meldungen je Autobahn, Budget 2.",
-  "changelog": "1.0.2: Fehlgeschlagene http()-Abrufe (null) werden nicht mehr als \"frei\" gemeldet, sondern je Autobahn als \"konnte nicht geprueft werden\" (auch bei Teilerfolgen); Texte auf Rezept-Charakter umgestellt. 1.0.1: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.0: Erste Fassung (autobahn-Funktion, Referenz-Region Hamburg).",
-  "guide": "Leitlinien für die spätere KI:\n- Verkehrsfragen mit der Autobahn-Funktion beantworten; optional args.road für eine einzelne Autobahn.\n- Standardannahme: konfigurierte Heimautobahnen und Geo-Box (Referenz-Region Hamburg) - bei anderer Region auf die Anpassung im Funktions-Template hinweisen.\n- Nur die gemeldeten Baustellen/Warnungen nennen; keine Staus erfinden, wenn nichts gemeldet ist (dann 'frei').\n- Wenn ein Abruf fehlschlaegt, das als 'konnte nicht geprueft werden' melden und nicht als frei darstellen; Teilerfolge fuer die uebrigen Autobahnen nennen.\n- Quelle [Autobahn-App-API] nennen; bei Fehlern kurz sagen, dass die Abfrage nicht geklappt hat.",
+  "changelog": "1.0.3: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.2: Fehlgeschlagene http()-Abrufe (null) werden nicht mehr als \"frei\" gemeldet, sondern je Autobahn als \"konnte nicht geprueft werden\" (auch bei Teilerfolgen); Texte auf Rezept-Charakter umgestellt. 1.0.1: Registry-Layout packages/de/<id>/; Manifest um Vertrauens-/Sprachfelder (author, license, language, homepage, minGatewayVersion) und sideEffect ergaenzt.\n1.0.0: Erste Fassung (autobahn-Funktion, Referenz-Region Hamburg).",
+  "guide": "Hinweise für die Nutzung dieser Fähigkeit:\n- Verkehrsfragen mit der Autobahn-Funktion beantworten; optional args.road für eine einzelne Autobahn.\n- Standardannahme: konfigurierte Heimautobahnen und Geo-Box (Referenz-Region Hamburg) - bei anderer Region auf die Anpassung im Funktions-Template hinweisen.\n- Nur die gemeldeten Baustellen/Warnungen nennen; keine Staus erfinden, wenn nichts gemeldet ist (dann 'frei').\n- Wenn ein Abruf fehlschlaegt, das als 'konnte nicht geprueft werden' melden und nicht als frei darstellen; Teilerfolge fuer die uebrigen Autobahnen nennen.\n- Quelle [Autobahn-App-API] nennen; bei Fehlern kurz sagen, dass die Abfrage nicht geklappt hat.",
   "rules": {
     "write": false,
     "confirm": true,

@@ -193,15 +193,37 @@ export function filterPackageTiles(tiles, { query = '', onlyUpdates = false, kin
   });
 }
 
+// Werte dieser Parameter bleiben einzeilig; Zeilenumbrueche werden beim
+// Sammeln zu Leerzeichen normalisiert (der Server prueft weiterhin).
+export function singleLineValue(raw) {
+  return String(raw ?? '').replace(/[\r\n]+/g, ' ');
+}
+
+// Lange freie Textfelder (z. B. Beschreibung) als mehrzeiliges Feld, damit der
+// Wert auch im Grid vollstaendig lesbar ist. Kein eigener Param-Typ.
+export function isLongTextParam(param) {
+  if (!param || typeof param !== 'object' || param.secret === true) return false;
+  const type = param.type ?? 'text';
+  if (type !== 'text') return false;
+  const key = String(param.key ?? '');
+  const label = String(param.label ?? '');
+  return /(^|_)(description|beschreibung)$/i.test(key) || /beschreibung/i.test(label);
+}
+
 // Ein Parameter = eine Grid-Zelle. Label, Eingabe und Hilfe muessen zusammen
 // bleiben, sonst legt das Formular-Grid sie als eigene Zellen nebeneinander
 // und die Hilfe steht beim falschen Feld. Lange Hilfetexte liegen wie in den
 // Einstellungen hinter einem "?"-Button (globaler Overlay-Handler in app.js).
-export function paramForm(manifest, current = {}) {
+export function paramForm(manifest, current = {}, opts = {}) {
+  const lanKeys = Array.isArray(opts?.allowPrivate) ? opts.allowPrivate : [];
+  const allowPrivate = new Set(lanKeys.map((k) => String(k)));
   return (manifest?.params ?? []).map((p) => {
     const isSet = current[p.key] != null && current[p.key] !== '';
-    const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : 'text';
-    const placeholder = p.placeholder ?? p.default ?? '';
+    const isUrl = p.type === 'url';
+    const isCommand = p.type === 'command';
+    const isLongText = isLongTextParam(p);
+    const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : isUrl ? 'url' : 'text';
+    const placeholder = p.placeholder ?? p.default ?? (isUrl ? 'https://…' : '');
     const required = p.required && !(type === 'password' && isSet) ? ' *' : '';
     const help = p.help
       ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="Hilfe zu ${esc(p.label)}">?</button>`
@@ -212,8 +234,27 @@ export function paramForm(manifest, current = {}) {
       return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
     }
     const val = isSet ? current[p.key] : (p.default ?? '');
-    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}"></div>`;
+    if (isCommand) {
+      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
+    }
+    if (isLongText) {
+      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="2" class="plain" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
+    }
+    const lan = isUrl
+      ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> Ziel liegt im lokalen Netz</label>`
+      : '';
+    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}">${lan}</div>`;
   }).join('');
+}
+
+// Kurzbeschreibung der Vorlage im Create-/Bearbeiten-Dialog (nur UI, dezent
+// unter der Kopfzeile). Alt-Faehigkeiten ohne Manifest liefern ''.
+export function templateDescriptionHtml(cfg) {
+  const manifest = cfg?.manifest && typeof cfg.manifest === 'object' ? cfg.manifest : null;
+  const raw = manifest?.description ?? manifest?.summary ?? '';
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return '';
+  return `<p class="field-help pkg-template-desc">${esc(text)}</p>`;
 }
 
 // Parameter, die nur zur Faehigkeit gehoeren (scope "capability" oder
@@ -229,7 +270,7 @@ export function templateParamList(params) {
 
 // Warnbox fuer Shell-Befehle: vollstaendiger Befehl (bzw. alt -> neu) und
 // Bestaetigungs-Checkbox. Texte werden HTML-maskiert.
-export function commandRiskHtml({ commands = [], reasons = [], changes = [], ackId = 'cap-danger-ack' } = {}) {
+export function commandRiskHtml({ commands = [], reasons = [], changes = [], urlChanges = [], ackId = 'cap-danger-ack' } = {}) {
   const cmds = (Array.isArray(commands) ? commands : []).map((c) => ({
     name: String(c?.name ?? ''),
     command: String(c?.command ?? ''),
@@ -239,23 +280,89 @@ export function commandRiskHtml({ commands = [], reasons = [], changes = [], ack
     from: String(c?.from ?? ''),
     to: String(c?.to ?? ''),
   }));
+  const urlChg = (Array.isArray(urlChanges) ? urlChanges : []).map((c) => ({
+    name: String(c?.name ?? ''),
+    from: String(c?.from ?? ''),
+    to: String(c?.to ?? ''),
+  }));
   const rs = (Array.isArray(reasons) ? reasons : []).map((r) => String(r ?? '').trim()).filter(Boolean);
+  const hasCommand = chg.length > 0 || cmds.length > 0;
   const parts = [];
   if (chg.length) {
     parts.push(`<ul class="pkg-items-list">${chg.map((c) => `<li>${esc(c.name)}: <code>${esc(c.from)}</code> → <code>${esc(c.to)}</code></li>`).join('')}</ul>`);
   } else if (cmds.length) {
     parts.push(`<ul class="pkg-items-list">${cmds.map((c) => `<li>${esc(c.name)}: <code>${esc(c.command)}</code></li>`).join('')}</ul>`);
   }
+  if (urlChg.length) {
+    parts.push(`<ul class="pkg-items-list">${urlChg.map((c) => `<li>${esc(c.name)}: <code>${esc(c.from)}</code> → <code>${esc(c.to)}</code></li>`).join('')}</ul>`);
+  }
   if (rs.length) {
     parts.push(`<ul class="pkg-danger-list">${rs.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`);
   }
   const body = parts.length
     ? parts.join('')
-    : '<p class="field-help">Dieser Shell-Befehl wird im Gateway-Container ausgeführt.</p>';
-  return `<div class="error-text pkg-danger">⚠️ Shell-Befehl im Gateway-Container (keine Sandbox):
+    : `<p class="field-help">${hasCommand
+      ? 'Dieser Shell-Befehl wird im Gateway-Container ausgeführt.'
+      : 'Diese Aktion erfordert eine Bestätigung.'}</p>`;
+  if (hasCommand) {
+    return `<div class="error-text pkg-danger">⚠️ Shell-Befehl im Gateway-Container (keine Sandbox):
     ${body}
     <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> Ich habe den Befehl vollständig gelesen und verstehe, dass er im Gateway-Container ausgeführt wird.</label>
   </div>`;
+  }
+  return `<div class="error-text pkg-danger">⚠️ Bestätigung erforderlich:
+    ${body}
+    <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> Ich habe die Hinweise gelesen und bestätige die Aktion.</label>
+  </div>`;
+}
+
+// Beschriftung eines Testlauf-Knopfs; bei mehreren Befehlen mit Funktionsname.
+export function testRunButtonLabel(count, name) {
+  const n = Number(count);
+  return n > 1 ? `Befehl testweise ausführen (${String(name ?? '')})` : 'Befehl testweise ausführen';
+}
+
+// Abschnitt „Testlauf“ im Vorschau-Bereich: nur bei gueltiger Vorschau mit
+// Shell-Befehlen. Knoepfe starten deaktiviert, bis die Gefahren-Bestaetigung
+// gesetzt ist; alles HTML-maskiert.
+export function testRunSectionHtml(model, opts = {}) {
+  if (!model?.ok) return '';
+  const commands = Array.isArray(model.commands) ? model.commands : [];
+  if (!commands.length) return '';
+  const enabled = opts?.ackChecked === true;
+  const buttons = commands
+    .map((c, index) => {
+      const label = testRunButtonLabel(commands.length, c?.name);
+      return `<button type="button" class="btn small" data-test-run="${index}"${enabled ? '' : ' disabled'}>${esc(label)}</button>`;
+    })
+    .join(' ');
+  const hint = enabled
+    ? '<p id="cap-testrun-hint" class="field-help" hidden>Erst die Bestätigung oben setzen.</p>'
+    : '<p id="cap-testrun-hint" class="field-help">Erst die Bestätigung oben setzen.</p>';
+  return `<h4>Testlauf</h4>
+    <p class="field-help">Führt den Befehl jetzt wirklich im Gateway-Container aus. Änderungen, die er vornimmt, bleiben bestehen. Angelegt wird nichts.</p>
+    <div class="pkg-dialog-actions">${buttons}</div>
+    ${hint}
+    <div id="cap-testrun-result"></div>`;
+}
+
+// Anzeige des Testlauf-Ergebnisses bzw. einer HTTP-Fehlermeldung (alles
+// maskiert; Ausgabe in <pre> mit pre-wrap aus dem vorhandenen CSS).
+export function testRunResultHtml(result) {
+  if (!result || typeof result !== 'object') return '';
+  const error = String(result.error ?? '');
+  if (result.httpError === true) {
+    return `<pre class="preview-result error-text">${esc(error || 'Testlauf fehlgeschlagen.')}</pre>`;
+  }
+  const command = String(result.command ?? '');
+  const parts = [`<p>Das hier wurde ausgeführt:</p><pre class="preview-result">${esc(command)}</pre>`];
+  if (result.ok === true) {
+    const output = String(result.output ?? '');
+    parts.push(`<p>Ergebnis:</p><pre class="preview-result">${esc(output || '(keine Ausgabe)')}</pre>`);
+  } else {
+    parts.push(`<pre class="preview-result error-text">Fehlgeschlagen: ${esc(error || 'Befehl fehlgeschlagen')}</pre>`);
+  }
+  return parts.join('');
 }
 
 // Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
@@ -279,6 +386,23 @@ export const TEMPLATE_SHELL_HINT = 'Sicherheitshinweis: Shell-Befehle laufen im 
 export function packageGuideHtml(kind, guide) {
   if (packageKindOf(kind) === 'template') return '';
   return guideHtml(guide);
+}
+
+// Hinweis im Faehigkeiten-Dialog fuer Alt-Faehigkeiten ohne lesbares Manifest:
+// Parameter sind dort nicht aenderbar, weil die gespeicherte Vorlage fehlt.
+export const LEGACY_CAPABILITY_HINT = 'Alt-Fähigkeit ohne gespeicherte Konfiguration. Parameter sind hier nicht änderbar; Inhalte kannst du in der Experten-Sicht bearbeiten. Beim Entfernen ist eine Neuanlage nur möglich, wenn eine passende Vorlage existiert.';
+
+// Abschnitt „Fragen der Vorlage“ im Faehigkeiten-Dialog: bei Legacy nur der
+// Hinweis, sonst die Parameterfelder der Vorlage (oder der Leer-Hinweis).
+export function capabilityQuestionsHtml(cfg) {
+  const heading = '<h4>Fragen der Vorlage</h4>';
+  if (cfg?.legacy) {
+    return `${heading}\n    <p class="field-help">${esc(LEGACY_CAPABILITY_HINT)}</p>`;
+  }
+  const params = cfg?.params ?? [];
+  return `${heading}\n    ${params.length
+    ? `<div class="form-grid">${paramForm({ params }, cfg?.values ?? {}, { allowPrivate: cfg?.allowPrivate ?? [] })}</div>`
+    : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}`;
 }
 
 const DEPENDENT_KIND_LABELS = {
@@ -597,7 +721,7 @@ export const DEFAULT_RULES = {
 
 export const RULE_DEFS = [
   { key: 'write', label: 'Darf auch schalten', help: 'Aus = nur lesen. Ein = darf Geräte schalten und etwas ändern.' },
-  { key: 'confirm', label: 'Vorher nachfragen', help: 'Vor dem Schalten oder Ändern fragt SmartPilot erst nach.' },
+  { key: 'confirm', label: 'Vorher nachfragen', help: 'Vor dem Schalten oder Ändern fragt SmartPilot erst nach. Hinweis: Derzeit nur Vermerk – Rückfragen werden je Vorgang festgelegt.' },
   { key: 'ssml', label: 'Sprachausgabe mit Betonung', help: 'Antworten dürfen mit Sprechpausen und Betonung gestaltet werden.' },
   { key: 'askWhenUnsure', label: 'Bei Unsicherheit nachfragen', help: 'Wenn etwas unklar ist, fragt SmartPilot lieber nach, statt zu raten.' },
   { key: 'index', label: 'Geräteliste benutzen', help: 'Darf die lokale Geräteliste zum Suchen von Geräten nutzen.' },
@@ -675,22 +799,22 @@ export function followUpLabel(rulesRaw) {
 }
 
 // Schalter und Arbeitsweisen, die der Nutzer innerhalb des Vorlagen-Rahmens
-// waehlen darf. Was die Vorlage nicht erlaubt (bzw. beim Nachfragen verlangt),
-// ist gesperrt und nennt den Grund.
+// waehlen darf. Was die Vorlage nicht erlaubt, ist gesperrt und nennt den
+// Grund. Nachfragen (`confirm`) ist frei waehlbar: die Vorlage liefert nur die
+// Voreinstellung.
 export function ruleControls(templateRaw, currentRaw) {
   const template = normalizeRuleInput(templateRaw);
   const current = normalizeRuleInput(currentRaw, template);
   const switches = RULE_DEFS.map((def) => {
     if (def.key === 'confirm') {
-      const locked = template.confirm === true;
       return {
         key: def.key,
         label: def.label,
         help: def.help,
         risky: false,
-        checked: locked ? true : current.confirm === true,
-        locked,
-        lockReason: locked ? 'Die Vorlage verlangt Nachfragen.' : null,
+        checked: current.confirm === true,
+        locked: false,
+        lockReason: null,
       };
     }
     const allowed = template[def.key] === true;
@@ -727,16 +851,16 @@ export function ruleControls(templateRaw, currentRaw) {
 }
 
 // Auswahl auf den Vorlagen-Rahmen begrenzen: Was die Vorlage nicht erlaubt,
-// bleibt aus; verlangtes Nachfragen bleibt an; Arbeitsweisen nur aus der
-// erlaubten Menge. Nachfrage-Modus und Weiter-Woerter sind frei waehlbar
-// (Vorgabe aus der Vorlage, sofern nichts gewaehlt wurde).
+// bleibt aus; Arbeitsweisen nur aus der erlaubten Menge. Nachfragen,
+// Nachfrage-Modus und Weiter-Woerter sind frei waehlbar (Vorgabe aus der
+// Vorlage, sofern nichts gewaehlt wurde).
 export function clampRulesToTemplate(templateRaw, selectionRaw) {
   const template = normalizeRuleInput(templateRaw);
   const sel = rulesObject(selectionRaw);
   const out = { ...template, modes: [...template.modes], followUpKeywords: [...template.followUpKeywords] };
   for (const def of RULE_DEFS) {
     if (def.key === 'confirm') {
-      out.confirm = template.confirm ? true : sel.confirm === true;
+      out.confirm = typeof sel.confirm === 'boolean' ? sel.confirm : template.confirm;
       continue;
     }
     const chosen = sel[def.key] === undefined ? template[def.key] === true : sel[def.key] === true;
@@ -769,11 +893,9 @@ export function rulesSelectionError(templateRaw, selectionRaw) {
 export function ruleSummary(rulesRaw) {
   const r = normalizeRuleInput(rulesRaw);
   const out = [r.write ? 'Darf auch schalten' : 'Nur lesen'];
-  if (r.confirm) out.push('Vorher nachfragen');
-  if (r.ssml) out.push('Sprachausgabe mit Betonung');
   if (r.askWhenUnsure) out.push('Bei Unsicherheit nachfragen');
-  if (r.index) out.push('Geräteliste benutzen');
-  if (r.internet) out.push('Internet benutzen');
+  if (r.index) out.push('Nutzt Geräteliste (Angabe der Vorlage)');
+  if (r.internet) out.push('Nutzt Internet (Angabe der Vorlage)');
   if (r.shell) out.push('Kommando/Shell erlauben');
   out.push(`Arbeitsweise: ${r.modes.map((m) => MODE_LABELS[m] ?? m).join(' / ')}`);
   out.push(`Nachfrage offen halten: ${FOLLOWUP_LABELS[r.followUp] ?? r.followUp}`);
@@ -883,6 +1005,16 @@ export function capabilityPreviewModel(preview) {
       name: String(c?.name ?? ''),
       command: String(c?.command ?? ''),
     })),
+    connections: (Array.isArray(p.connections) ? p.connections : []).map((c) => ({
+      name: String(c?.name ?? ''),
+      baseUrl: String(c?.baseUrl ?? ''),
+      allowPrivate: c?.allowPrivate === true,
+    })),
+    urlChanges: (Array.isArray(p.urlChanges) ? p.urlChanges : []).map((c) => ({
+      name: String(c?.name ?? ''),
+      from: String(c?.from ?? ''),
+      to: String(c?.to ?? ''),
+    })),
   };
 }
 
@@ -896,9 +1028,92 @@ export function previewCreateLines(model) {
       : '';
     lines.push(`Vorgang „${a.name}“ (Arbeitsweise: ${a.modeLabel})${triggers}`);
   }
-  for (const name of model?.httpConnections ?? []) lines.push(`Verbindung „${name}“`);
+  const connections = Array.isArray(model?.connections) ? model.connections : [];
+  if (connections.length) {
+    for (const c of connections) {
+      const lan = c.allowPrivate ? ' · LAN' : '';
+      lines.push(`Verbindung „${c.name}“: ${c.baseUrl}${lan}`.trim());
+    }
+  } else {
+    for (const name of model?.httpConnections ?? []) lines.push(`Verbindung „${name}“`);
+  }
   for (const key of model?.indexes ?? []) lines.push(`Nachschlageliste „${key}“`);
   return lines;
+}
+
+// Parameter-Keys, die zu mindestens einer angewaehlten Funktion gehoeren.
+// Parameter, die keine Funktion nennt, bleiben immer sichtbar; ohne
+// Funktionsauswahl bleibt alles sichtbar.
+export function visibleParamKeys(params, functions, selectedNames) {
+  const allKeys = (Array.isArray(params) ? params : []).map((p) => String(p?.key ?? '')).filter(Boolean);
+  const fnList = Array.isArray(functions) ? functions : [];
+  if (!fnList.length) return allKeys;
+  const listed = new Set();
+  for (const fn of fnList) {
+    for (const key of Array.isArray(fn?.params) ? fn.params : []) listed.add(String(key));
+  }
+  const selected = new Set((Array.isArray(selectedNames) ? selectedNames : []).map(String));
+  const allowed = new Set();
+  for (const fn of fnList) {
+    if (!selected.has(String(fn?.name ?? ''))) continue;
+    for (const key of Array.isArray(fn?.params) ? fn.params : []) allowed.add(String(key));
+  }
+  return allKeys.filter((key) => allowed.has(key) || !listed.has(key));
+}
+
+// Formularzustand fuer „Beispiel“ (Anwenden) bzw. Ausgangszustand (Reset).
+// Geheimnis-Parameter werden nie aus dem Beispiel uebernommen, die
+// LAN-Freigabe bleibt aus.
+export function exampleFormState({ params = [], functions = [], templateRules = undefined, example = null } = {}) {
+  const ex = example && typeof example === 'object' ? example : null;
+  const values = {};
+  for (const p of Array.isArray(params) ? params : []) {
+    const key = String(p?.key ?? '');
+    if (!key) continue;
+    const secret = p?.type === 'password' || p?.secret === true;
+    const provided = ex?.params && typeof ex.params === 'object' && Object.hasOwn(ex.params, key);
+    values[key] = secret ? '' : provided ? String(ex.params[key] ?? '') : String(p?.default ?? '');
+  }
+  const allFunctions = (Array.isArray(functions) ? functions : [])
+    .map((f) => String(typeof f === 'string' ? f : f?.name ?? ''))
+    .filter(Boolean);
+  let selectedFunctions = allFunctions;
+  if (ex && Array.isArray(ex.functions) && ex.functions.length) {
+    const wanted = new Set(ex.functions.map(String));
+    const picked = allFunctions.filter((name) => wanted.has(name));
+    if (picked.length) selectedFunctions = picked;
+  }
+  const rules = clampRulesToTemplate(templateRules, ex?.rules);
+  return {
+    title: ex && typeof ex.title === 'string' ? ex.title : '',
+    params: values,
+    rules,
+    functions: selectedFunctions,
+    allowPrivate: [],
+  };
+}
+
+// Signatur fuer die Gefahren-Bestaetigung: Befehle, Aenderungen, Verbindungen
+// und Gefahrenhinweise. Eine gesetzte Bestaetigung ueberlebt so keine
+// URL- oder Zielaenderung.
+export function capabilityAckSignature(source = {}) {
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const triples = (value) => list(value).map((c) => [
+    String(c?.name ?? ''),
+    String(c?.from ?? ''),
+    String(c?.to ?? ''),
+  ]);
+  return JSON.stringify({
+    commands: list(source?.commands).map((c) => [String(c?.name ?? ''), String(c?.command ?? '')]),
+    changes: triples(source?.changes),
+    urlChanges: triples(source?.urlChanges),
+    connections: list(source?.connections).map((c) => [
+      String(c?.name ?? ''),
+      String(c?.baseUrl ?? ''),
+      c?.allowPrivate === true,
+    ]),
+    dangerousItems: list(source?.dangerousItems).map(String),
+  });
 }
 
 export function confirmSimilarSatisfied(required, checked) {
@@ -923,6 +1138,8 @@ export function buildCapabilityCreateBody(opts = {}) {
   if (opts.rules && typeof opts.rules === 'object') {
     body.rules = copyRules(opts.rules);
   }
+  if (Array.isArray(opts.functions)) body.functions = opts.functions.map(String);
+  if (Array.isArray(opts.allowPrivate)) body.allowPrivate = opts.allowPrivate.map(String);
   if (opts.confirmSimilar === true) body.confirmSimilar = true;
   if (opts.dangerousAck === true) body.dangerousAck = true;
   return body;
@@ -940,6 +1157,8 @@ export function buildCapabilityPatchBody(opts = {}) {
   if (opts.title !== undefined) body.title = String(opts.title ?? '').trim();
   if (opts.params !== undefined) body.params = cleanParams(opts.params);
   if (opts.rules && typeof opts.rules === 'object') body.rules = copyRules(opts.rules);
+  if (Array.isArray(opts.functions)) body.functions = opts.functions.map(String);
+  if (Array.isArray(opts.allowPrivate)) body.allowPrivate = opts.allowPrivate.map(String);
   if (opts.confirmSimilar === true) body.confirmSimilar = true;
   if (opts.expectedManifestHash) body.expectedManifestHash = String(opts.expectedManifestHash);
   if (opts.dangerousAck === true) body.dangerousAck = true;

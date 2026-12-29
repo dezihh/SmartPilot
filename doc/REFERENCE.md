@@ -62,8 +62,8 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
 | Feld | Bedeutung |
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
-| `type` | `text`, `password`, `number` oder `command`; `password`/`secret: true` gelten als Secret |
-| `scope` | optional; `capability` = gehört zur Fähigkeit, nicht zur Vorlage (gilt immer auch für `type: "command"`) |
+| `type` | `text`, `password`, `number`, `command` oder `url`; `password`/`secret: true` gelten als Secret |
+| `scope` | optional; `capability` = gehört zur Fähigkeit, nicht zur Vorlage (gilt immer auch für `type: "command"` und `type: "url"`) |
 | `required`, `default`, `placeholder`, `secret`, `help` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung, Hilfetext |
 
 - **`type: "command"`** ist ein einzeiliger Shell-Befehl: nicht leer, ohne
@@ -80,11 +80,29 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
   Template-Quelltext dadurch nicht verlassen oder von der statischen
   Extraktion als Code gelesen werden. Gefahren-/Vorschau-Antworten
   (`commands`, `changes`) zeigen den dekodierten Befehl.
-- **`scope: "capability"`** (und jeder `command`-Parameter): gehört zur
-  Fähigkeit. Beim Vorlagen-Install und in der Vorlagen-Konfiguration wird er
-  weder abgefragt noch gespeichert noch an Fähigkeiten vererbt; der
-  Platzhalter bleibt im Vorlagen-Snapshot stehen (wie `${cap}`) und wird erst
-  beim Anlegen/Bearbeiten einer Fähigkeit erhoben.
+- **`scope: "capability"`** (und jeder `command`-Parameter sowie jeder
+  `url`-Parameter): gehört zur Fähigkeit. Beim Vorlagen-Install und in der
+  Vorlagen-Konfiguration wird er weder abgefragt noch gespeichert noch an
+  Fähigkeiten vererbt; der Platzhalter bleibt im Vorlagen-Snapshot stehen (wie
+  `${cap}`) und wird erst beim Anlegen/Bearbeiten einer Fähigkeit erhoben.
+- **`type: "url"`** ist eine freie http(s)-Basis-URL: immer `scope:
+  "capability"`, nie `secret`; `${key}` kommt genau einmal vor und zwar als
+  vollständige `httpConnections[].baseUrl`. Alles andere (Template, Header,
+  zweite Verbindung, Präfix/Suffix) wird abgelehnt; die Verbindung darf im
+  Manifest kein `allowPrivate` setzen (die LAN-Freigabe setzt der Server nur
+  im Fähigkeits-Snapshot). Geprüft wird mit `validateUrlValue` (auch für
+  `default` und Beispielwerte): `http`/`https`, Pfad erlaubt, max. 2000
+  Zeichen; keine Zugangsdaten, Query, Fragment, Steuer-/Leerzeichen,
+  Anführungszeichen oder `${`; sensible Hosts (Loopback, Link-Local/Metadaten,
+  `0.0.0.0/8`, Broadcast) werden immer abgelehnt, auch mit LAN-Freigabe;
+  normalisiert über `normalizeBaseUrl`. Im Formular gibt es je URL-Feld die
+  Checkbox „Ziel liegt im lokalen Netz“ (Body `allowPrivate: string[]`); ohne
+  Haken wird ein privates Literal abgelehnt, mit Haken ist ein Ack nötig,
+  dessen Text die URL nennt, und `dangerSignature` enthält die `baseUrl`
+  (neues Ack bei Zieländerung). `http.request(name, '')` ruft exakt die
+  Base-URL als vollen Endpunkt ab. Grenzen: keine Query in der URL,
+  abschließender `/` wird entfernt, Redirects auf fremde Hosts werden
+  geblockt, keine Header/Auth und keine globalen `http_headers`.
 
 `web_url_read` ist kein Template-Baustein, sondern ein MCP-Werkzeug des
 SearXNG-stdio-Servers (`mcp-searxng`); es existiert nur, wenn dieser Server
@@ -102,8 +120,16 @@ und erscheinen nicht in Logs; `{}` löscht die Konfiguration. Dynamische URLs
 (aus `args`) bleiben auf öffentliche Ziele beschränkt; `http_private_allow`
 nennt exakte private Hosts als Ausnahme (z. B. `192.0.2.10:9000`).
 `http_headers` ist der Ausnahmeweg für rohe oder dynamische URLs; für feste
-Systeme gehört das Ziel in eine benannte Verbindung (Abgrenzung und
-Token-Landkarte: `CONFIGURATION.md`).
+Systeme und für **freie URL-Felder** gehört das Ziel in eine benannte
+Verbindung (Abgrenzung und Token-Landkarte: `CONFIGURATION.md`). Eine URL aus
+dem Formular landet nie im Template-Code: Ein Manifest-Parameter
+`type: "url"` steht ausschließlich als vollständige `httpConnections[].baseUrl`
+(z. B. `${url}`), damit gelten IP-Pinning, Same-Origin, Pfad-Containment und
+LAN-Sperre zur Laufzeit. Öffentliche Ziele brauchen keinen Ack; ein LAN-Ziel
+verlangt Checkbox „Ziel liegt im lokalen Netz“ und Ack, sensible Hosts
+(Loopback/Metadaten/Broadcast) werden auch mit Haken abgelehnt. Bekannte
+Grenze: `victoriametrics-telegraf` nutzt `metrics_url` noch in einer
+literalen `http()`-URL (nicht über eine Verbindung, zur Laufzeit ungeprüft).
 
 **Benannte Verbindungen** (`http_connections`) bündeln Base-URL, Header und
 eine explizite LAN-Freigabe. Im Template: `http('portainer:/api/endpoints')`
@@ -112,7 +138,15 @@ Der Host ist durch die Base-URL fixiert; Pfade können ihn nicht verlassen.
 Header gehen nur an diese Origin, Redirects werden pro Etappe geprüft.
 `allow_private` gilt pro Verbindung. Verbindungen kommen aus der Admin-API
 `/admin/api/http-connections` oder aus einem Paket-Manifest
-(`httpConnections`).
+(`httpConnections`). `http.request(name, '')` (leerer Pfad) ruft exakt die
+Base-URL als vollen Endpunkt ab. Verbindungen eines `url`-Parameters dürfen
+im Manifest kein `allowPrivate` setzen; die LAN-Freigabe kommt aus dem
+Fähigkeits-Formular (`allowPrivate`) und wird im Snapshot an der Verbindung
+gesetzt. Bei URL-Änderungen zeigt der PATCH-Ack `urlChanges` alt → neu, und
+`dangerSignature` enthält die `baseUrl`. Freie URL-Felder: max. 2000 Zeichen,
+keine Query/Fragment/Zugangsdaten, kein abschließender `/`, keine
+Header/Auth und keine globalen `http_headers`. Die Antwort von `${cap}_abruf`
+(`beispiel-http`) ist Fremdinhalt an das LLM (Prompt-Injection-Restrisiko).
 
 Identische vorbereitete Aufrufe werden dedupliziert. Dynamische
 Argumentobjekte von `mcp.call` kennen `args` und `now`, aber keine lokalen
@@ -274,7 +308,14 @@ Klartext.
   unverändert.
 - `GET /admin/api/packages/:id/config` — Parameter eines installierten Pakets
   (`values` mit maskierten Secrets, `params` aus dem Manifest,
-  `manifestSource`: `stored` oder `registry`).
+  `manifestSource`: `stored`, `registry` oder bei Fähigkeiten ohne lesbares
+  Manifest `none`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
+  und `legacy: true`, `params: []`, `values: {}`, `examples: []`,
+  `allowPrivate: []`, ohne `guide`/`dangerous`/`dangerousItems`,
+  `functions` aus den Items (`{ name, description: '', params: [] }`),
+  `manifestRules` = Standardvorgaben und `manifest` als Namens-Ansicht aus
+  den `package_items`; kein Registry-Aufruf und kein Vorlagen-Fallback
+  (gilt nur für `kind=capability`, Treiber nicht).
 - `PATCH /admin/api/packages/:id/config` — `{ "params": { … },
   "dangerousAck": true }`. Ändert nur Parameter (`configOnly`); leere Werte
   behalten den bisherigen Stand. Bei Treibern ist ein Ack nötig, sobald sich
@@ -305,8 +346,20 @@ Klartext.
   Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`, `rules`,
   `functions`, `actions`, `httpConnections`, `indexes`, `allowTools`, `items`,
   `exact`, `similar`, `confirmRequired`, `dangerous`/`dangerousItems`,
-  `infoItems` und `commands` (`[{ name, command }]`, dekodierte Shell-Befehle).
-  Schreibt nichts.
+  `infoItems`, `commands` (`[{ name, command }]`, dekodierte Shell-Befehle),
+  `connections`. Schreibt nichts und führt nichts aus.
+- `POST /admin/api/capabilities/preview/run` — Testlauf für Admins: Create-Body
+  wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`.
+  Sucht den Eintrag mit gleichem `name` und `command` in
+  `shellCommandsOf(ev.applied)` und führt genau diesen Server-Befehl direkt per
+  `runShell` aus (kein `renderActionTemplate`, kein MCP-Kontext); der
+  Client-Befehl dient nur dem Abgleich. HTTP 400 bei ungültigem Body oder
+  fehlendem/nicht strikt booleschem Ack (`code: "dangerous_ack"`), HTTP 409
+  ohne passenden Eintrag (z. B. geänderte Vorschau oder Vorlage ohne Shell).
+  Antwort `{ name, command, ok, output, error, durationMs }` (HTTP 200 auch bei
+  fehlgeschlagenem Befehl); Fehlertext nennt „Zeitüberschreitung (5 s)“,
+  „Ausgabe zu groß“ oder „Exit-Code N“ mit `stderr` (max. 300 Zeichen).
+  Schreibt nichts in die Datenbank; Logzeile ohne Befehl und Ausgabe.
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
   `title`, `rules`, Items über den Install-Mechanismus). Body zusätzlich
@@ -320,7 +373,8 @@ Klartext.
   fremden Zeilen.
 - `GET /admin/api/capabilities` — Fähigkeiten mit `id`, `title`,
   `template_id`, `kind`, `enabled`, `attention`, `rules`, `version`, `params`
-  (maskiert), `items` und Vorlagenzustand (`template_installed`,
+  (maskiert; bei Alt-Fähigkeiten ohne lesbares Manifest jeder nichtleere Wert
+  als `(gesetzt)`), `items` und Vorlagenzustand (`template_installed`,
   `template_version`, `template_update_available`). `attention` (`0`/`1`) zeigt
   an, dass ein Treiber-Update oder Deaktivieren die Fähigkeit betroffen hat;
   `GET /admin/api/packages?kind=capability` liefert es ebenfalls.
@@ -335,18 +389,30 @@ Klartext.
   Shell-Befehl); sonst antwortet der Server mit HTTP 400 und `code:
   "dangerous_ack"` sowie `commands`, `dangerousItems`, `infoItems` und
   `changes` (`[{ name, from, to }]`, alt → neu). Titel-, Beschreibungs- oder
-  Regeländerungen ohne Befehlswechsel brauchen kein neues Command-Ack.
+  Regeländerungen ohne Befehlswechsel brauchen kein neues Command-Ack. Bei
+  Alt-Fähigkeiten ohne lesbares Manifest ändert `PATCH` nur `title` und
+  `rules` (Regeln fail-closed auf die Standardvorgaben: `write`, `shell` und
+  `internet` nicht aktivierbar; `confirm`, `followUp` und Weiter-Wörter frei);
+  nichtleere `params`, `allowPrivate` oder `decisions`
+  antworten mit 400, ohne etwas zu schreiben; `manifest`, Hash, `params` und
+  Items bleiben unberührt (`report` leer, `restartRequired: false`).
 - `POST /admin/api/capabilities/:id/ack` — „erledigt": setzt `attention = 0`
   einer Fähigkeit (404 unbekannt, 409 wenn keine Fähigkeit); Antwort
   `{ "id", "attention": 0 }`. Auch jedes erfolgreiche `PATCH` setzt
-  `attention` zurück.
+  `attention` zurück. Bei Alt-Fähigkeiten ohne Manifest entfällt die
+  Manifest-Prüfung.
 - `DELETE /admin/api/capabilities/:id` — nur `kind=capability` (sonst 409);
   nutzt die Uninstall-Mechanik, lokal geänderte Items bleiben als `kept`.
-- Regeln: Vorlage liefert Vorgaben/Erlaubtes. `write`, `ssml`,
-  `askWhenUnsure`, `index`, `internet`, `shell` nur von `true` auf `false`;
-  `modes` nur nicht-leere Teilmenge der Vorlagen-Modi; `confirm` darf nur
-  aktiviert oder (wenn Vorlage `true`) nicht deaktiviert werden; fehlende
-  Felder = Vorlagen-Default; ungültige Eingaben → 400.
+  Bei Alt-Fähigkeiten ohne Manifest entfällt die Manifest-Prüfung.
+- Regeln: Vorlage liefert Vorgaben/Erlaubtes. Zur Laufzeit wirken derzeit nur
+  `followUp` und `followUpKeywords`; die übrigen Regeln sind Metadaten und
+  Validierungsrahmen. `write`, `ssml`, `askWhenUnsure`, `index`, `internet`,
+  `shell` nur von `true` auf `false`; `modes` nur nicht-leere Teilmenge der
+  Vorlagen-Modi; `confirm`, `followUp` und `followUpKeywords` sind frei wählbar
+  (Vorlage nur Voreinstellung); fehlende Felder = Vorlagen-Default; ungültige
+  Eingaben → 400. Im Fähigkeit-Dialog ist `confirm` sichtbar und frei
+  schaltbar; `ssml`, `index` und `internet` werden nicht angezeigt (gespeicherte
+  Werte bleiben erhalten).
 
 ## Vorgangsfelder
 

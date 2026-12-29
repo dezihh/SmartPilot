@@ -16,11 +16,19 @@ import {
   derivePackageKind,
   isValidLogo,
   manifestDangerous,
+  manifestItems,
   meetsMinVersion,
+  paramValues,
   sha256Hex,
+  substituteManifest,
+  substituteTemplateCap,
+  validateCapabilityRules,
   validateManifest,
+  validateUrlValue,
   type PackageManifest,
 } from '../src/core/packages.js';
+import { selectFunctions } from '../src/core/functionSelection.js';
+import { isPrivateHost, isSensitiveHost } from '../src/core/ssrf.js';
 import { GATEWAY_VERSION } from '../src/version.js';
 
 const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
@@ -365,16 +373,163 @@ t('Sicherheitswirkung der ausgelieferten Pakete ist bekannt', () => {
   const dangerous = ALL.filter((s) => manifestDangerous(s.manifest).dangerous)
     .map((s) => s.id)
     .sort();
-  assert.deepEqual(dangerous, ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command', 'system-info']);
+  assert.deepEqual(dangerous, ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command']);
 
   const shells = ALL.filter((s) => /(?<![\w.])shell\s*\(/.test(JSON.stringify(s.manifest)))
     .map((s) => s.id)
     .sort();
-  assert.deepEqual(shells, ['shell-command', 'system-info'], 'shell() darf nur system-info und shell-command nutzen');
+  assert.deepEqual(shells, ['shell-command'], 'shell() darf nur shell-command nutzen');
 
   for (const s of ALL) {
     for (const tool of s.manifest.allowTools ?? []) {
       assert.doesNotMatch(tool, /\*/, `${s.id}: Wildcard in allowTools (${tool})`);
+    }
+  }
+});
+
+function resolvedExample(s: Shipped, example: NonNullable<PackageManifest['examples']>[number]): PackageManifest {
+  const selection = selectFunctions(s.manifest, example.functions);
+  assert.equal(selection.ok, true, `${s.id}/${example.id}: ${selection.ok ? '' : selection.errors.join('; ')}`);
+  if (!selection.ok) throw new Error('Auswahl fehlgeschlagen');
+  const rules = validateCapabilityRules(selection.manifest.rules, example.rules);
+  assert.equal(rules.ok, true, `${s.id}/${example.id}: ${rules.ok ? '' : rules.errors.join('; ')}`);
+  const values = paramValues(selection.manifest, example.params ?? {});
+  const base = { ...selection.manifest };
+  delete base.examples;
+  const withCap = substituteTemplateCap(base, 'demo');
+  const applied = substituteManifest(withCap, values);
+  const valid = validateManifest(applied);
+  assert.equal(valid.ok, true, `${s.id}/${example.id}: ${valid.ok ? '' : valid.errors.join('; ')}`);
+  return applied;
+}
+
+t('Vorlagen: jedes Beispiel ist instanziierbar und erzeugt genau seine Items', () => {
+  for (const s of ALL.filter((x) => derivePackageKind(x.manifest) === 'template')) {
+    for (const example of s.manifest.examples ?? []) {
+      const applied = resolvedExample(s, example);
+      const expectedFunctions = example.functions
+        ? example.functions.map((name) => name.split('${cap}').join('demo')).sort()
+        : (s.manifest.functions ?? []).map((f) => f.name.split('${cap}').join('demo')).sort();
+      assert.deepEqual(
+        (applied.functions ?? []).map((f) => f.name).sort(),
+        expectedFunctions,
+        `${s.id}/${example.id}: Funktionen`
+      );
+      const allowFns = (applied.allowTools ?? []).filter((tool) => tool.startsWith('fn_')).sort();
+      assert.deepEqual(
+        allowFns,
+        expectedFunctions.map((name) => `fn_${name}`),
+        `${s.id}/${example.id}: allowTools`
+      );
+      const connectionNames = (applied.httpConnections ?? []).map((c) => c.name);
+      assert.equal(new Set(connectionNames).size, connectionNames.length, `${s.id}/${example.id}: doppelte Verbindung`);
+      for (const action of applied.actions ?? []) {
+        assert.ok(
+          action.function_ref === undefined || expectedFunctions.includes(action.function_ref),
+          `${s.id}/${example.id}: Vorgang ${action.name} verweist auf abgewaehlte Funktion`
+        );
+      }
+      const items = manifestItems(applied).map((item) => `${item.kind}:${item.name}`).sort();
+      const expectedItems = [
+        ...expectedFunctions.map((name) => `function:${name}`),
+        ...connectionNames.map((name) => `httpConnection:${name}`),
+        ...(applied.actions ?? []).map((a) => `action:${a.name}`),
+        ...(applied.indexes ?? []).map((ix) => `index:${ix.key || '(Standard)'}`),
+        ...(applied.allowTools?.length ? [`allowTools:${applied.allowTools.join(',')}`] : []),
+      ].sort();
+      assert.deepEqual(items, expectedItems, `${s.id}/${example.id}: Items`);
+    }
+  }
+});
+
+t('beispiel-http: jedes Beispiel erzeugt genau seine Funktionen, Verbindung und Allowlist', () => {
+  const pkg = ALL.find((s) => s.id === 'beispiel-http');
+  assert.ok(pkg, 'beispiel-http fehlt');
+  const expected: Record<string, { functions: string[]; connection: string; actions: string[] }> = {
+    ip: { functions: ['demo_meine_ip'], connection: 'demo_ip', actions: ['demo_meine_ip'] },
+    luftqualitaet: {
+      functions: ['demo_luftqualitaet'],
+      connection: 'demo_luft',
+      actions: ['demo_luftqualitaet'],
+    },
+    'demo-api': {
+      functions: ['demo_posts', 'demo_neuer_post'],
+      connection: 'demo_api',
+      actions: [],
+    },
+    'eigene-url': { functions: ['demo_abruf'], connection: 'demo_url', actions: [] },
+  };
+  const examples = pkg!.manifest.examples ?? [];
+  assert.deepEqual(examples.map((e) => e.id).sort(), Object.keys(expected).sort());
+  for (const example of examples) {
+    const want = expected[example.id];
+    assert.ok(want, `unerwartetes Beispiel ${example.id}`);
+    const applied = resolvedExample(pkg!, example);
+    assert.deepEqual(
+      (applied.functions ?? []).map((f) => f.name).sort(),
+      [...want!.functions].sort(),
+      `${example.id}: Funktionen`
+    );
+    assert.deepEqual(
+      (applied.httpConnections ?? []).map((c) => c.name),
+      [want!.connection],
+      `${example.id}: genau eine Verbindung`
+    );
+    assert.deepEqual(
+      (applied.actions ?? []).map((a) => a.name).sort(),
+      [...want!.actions].sort(),
+      `${example.id}: Vorgaenge`
+    );
+    assert.deepEqual(
+      (applied.allowTools ?? []).filter((tool) => tool.startsWith('fn_')).sort(),
+      want!.functions.map((name) => `fn_${name}`).sort(),
+      `${example.id}: allowTools`
+    );
+    for (const fn of applied.functions ?? []) {
+      assert.ok(
+        fn.template.includes(`'${want!.connection}'`),
+        `${example.id}/${fn.name}: nutzt nicht die geteilte Verbindung ${want!.connection}`
+      );
+    }
+  }
+  const demo = resolvedExample(pkg!, examples.find((e) => e.id === 'demo-api')!);
+  const conn = demo.httpConnections?.[0];
+  assert.ok(conn);
+  assert.equal(conn!.baseUrl, 'https://jsonplaceholder.typicode.com');
+  assert.equal(demo.functions?.length, 2, 'GET und POST teilen sich die eine Verbindung');
+});
+
+t('Vorlagen: url-Parameter nur in beispiel-http, Defaults und Beispielwerte oeffentlich', () => {
+  const urlParams = ALL.flatMap((s) =>
+    (s.manifest.params ?? []).filter((p) => p.type === 'url').map((p) => ({ id: s.id, param: p }))
+  );
+  assert.ok(urlParams.length > 0, 'url-Parameter erwartet');
+  for (const { id, param } of urlParams) {
+    assert.equal(id, 'beispiel-http', `${id}: url-Parameter nur in beispiel-http`);
+    assert.ok(param.default, `${id}/${param.key}: Default fehlt`);
+    const res = validateUrlValue(param.default);
+    assert.equal(res.ok, true, `${id}/${param.key}: Default ungueltig`);
+    if (res.ok) {
+      const host = new URL(res.value).hostname;
+      assert.equal(isPrivateHost(host) || isSensitiveHost(host), false, `${id}/${param.key}: Default nicht oeffentlich`);
+    }
+  }
+  for (const s of ALL) {
+    for (const example of s.manifest.examples ?? []) {
+      for (const [key, value] of Object.entries(example.params ?? {})) {
+        const param = (s.manifest.params ?? []).find((p) => p.key === key);
+        if (param?.type !== 'url') continue;
+        const res = validateUrlValue(value);
+        assert.equal(res.ok, true, `${s.id}/${example.id}/${key}: Beispiel-URL ungueltig`);
+        if (res.ok) {
+          const host = new URL(res.value).hostname;
+          assert.equal(
+            isPrivateHost(host) || isSensitiveHost(host),
+            false,
+            `${s.id}/${example.id}/${key}: Beispiel-URL nicht oeffentlich`
+          );
+        }
+      }
     }
   }
 });

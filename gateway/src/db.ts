@@ -63,6 +63,7 @@ export {
   maskInstalledPackageParams,
   healthToolForServer,
   parseStoredManifest,
+  capabilityManifestNameView,
   setPackageEnabled,
   setPackageAttention,
   packageDependents,

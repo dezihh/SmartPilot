@@ -20,6 +20,7 @@ import {
   TEMPLATE_SHELL_HINT,
   restartHint,
   ruleSummary,
+  singleLineValue,
   templateParamList,
   tileStatusText,
   updateNotice,
@@ -98,7 +99,7 @@ function tileLogoHtml(tile) {
   return `<span class="pkg-logo pkg-logo-fallback" aria-hidden="true">${esc(tile.initial)}</span>`;
 }
 
-function tileHtml(tile) {
+export function tileHtml(tile) {
   const badge = tile.updateAvailable
     ? `<span class="chip update">${esc(`Update v${tile.updateTo} verfügbar`)}</span>`
     : '';
@@ -113,10 +114,7 @@ function tileHtml(tile) {
       <span class="pkg-tile-meta"><span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</span>
     </span>
   </button>`;
-  const expertBtn = tile.installed
-    ? `<button type="button" class="btn small pkg-expert-btn" data-pkg-expert="${esc(tile.id)}" aria-label="${esc(`Experten-Sicht für ${tile.name}`)}">Experten</button>`
-    : '';
-  return `<div class="pkg-tile-cell">${tileBtn}${expertBtn}</div>`;
+  return `<div class="pkg-tile-cell">${tileBtn}</div>`;
 }
 
 function bindLogoFallbacks(root) {
@@ -138,12 +136,6 @@ function renderGrid(el, tiles, emptyText) {
   bindLogoFallbacks(el);
   for (const btn of el.querySelectorAll('[data-pkg-open]')) {
     btn.addEventListener('click', () => openPackageDialog(btn.dataset.pkgOpen, btn.dataset.pkgInstalled === '1'));
-  }
-  for (const btn of el.querySelectorAll('[data-pkg-expert]')) {
-    btn.addEventListener('click', () => {
-      const tile = tiles.find((t) => t.id === btn.dataset.pkgExpert);
-      openExpert(btn.dataset.pkgExpert, { items: tile?.items ?? [] });
-    });
   }
 }
 
@@ -227,7 +219,10 @@ function closeDialog() {
 
 function collectParams(root) {
   const params = {};
-  for (const input of root.querySelectorAll('[data-param]')) params[input.dataset.param] = input.value;
+  for (const input of root.querySelectorAll('[data-param]')) {
+    const value = String(input.value ?? '');
+    params[input.dataset.param] = input.dataset?.singleLine !== undefined ? singleLineValue(value) : value;
+  }
   return params;
 }
 

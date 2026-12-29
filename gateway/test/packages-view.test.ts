@@ -11,8 +11,10 @@ import {
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   buildInstallBody,
+  capabilityAckSignature,
   capabilityEffectLines,
   capabilityPreviewModel,
+  capabilityQuestionsHtml,
   clampRulesToTemplate,
   commandRiskHtml,
   configDangerHtml,
@@ -27,6 +29,7 @@ import {
   describeNameMatch,
   diffPreview,
   defaultConflictDecisions,
+  exampleFormState,
   filterCapabilities,
   filterPackageTiles,
   followUpLabel,
@@ -36,6 +39,8 @@ import {
   isCapabilityOnlyParam,
   isDangerAckRejection,
   isLogoDataUri,
+  isLongTextParam,
+  LEGACY_CAPABILITY_HINT,
   localDeviationCount,
   newDangerItems,
   normalizeFollowUpKeywords,
@@ -49,14 +54,20 @@ import {
   restartHint,
   ruleControls,
   ruleSummary,
+  singleLineValue,
+  templateDescriptionHtml,
   rulesSelectionError,
   similarHints,
   TEMPLATE_DIALOG_HINT,
   TEMPLATE_SHELL_HINT,
   templateParamList,
+  testRunButtonLabel,
+  testRunResultHtml,
+  testRunSectionHtml,
   tileStatusText,
   updateNotice,
   updatePreview,
+  visibleParamKeys,
 } from '../web/js/packages-view.js';
 
 const LOGO_SVG = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=';
@@ -692,9 +703,9 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   assert.equal(byKey.write!.locked, true);
   assert.equal(byKey.write!.checked, false);
   assert.match(String(byKey.write!.lockReason), /Vorlage erlaubt das nicht/);
-  assert.equal(byKey.confirm!.locked, true, 'Vorlage verlangt Nachfragen');
-  assert.equal(byKey.confirm!.checked, true);
-  assert.match(String(byKey.confirm!.lockReason), /verlangt Nachfragen/);
+  assert.equal(byKey.confirm!.locked, false, 'Vorher nachfragen ist frei schaltbar');
+  assert.equal(byKey.confirm!.checked, true, 'Vorgabe aus der Vorlage');
+  assert.equal(byKey.confirm!.lockReason, null);
   assert.equal(byKey.askWhenUnsure!.locked, false);
   assert.equal(byKey.askWhenUnsure!.checked, true);
   assert.equal(byKey.shell!.risky, true);
@@ -709,6 +720,10 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   assert.equal(wideByKey.shell!.locked, false);
   assert.equal(wideByKey.confirm!.locked, false);
   assert.equal(wideByKey.confirm!.checked, false);
+  const confirmOff = ruleControls(ALL_FALSE_RULES, { confirm: false });
+  const confirmOffByKey = Object.fromEntries(confirmOff.switches.map((s) => [s.key, s]));
+  assert.equal(confirmOffByKey.confirm!.locked, false);
+  assert.equal(confirmOffByKey.confirm!.checked, false, 'Nutzer darf Nachfragen abschalten');
   assert.deepEqual(wide.modes.map((m) => [m.mode, m.checked, m.locked]), [
     ['deterministic', false, true], ['llm', false, true], ['hybrid', true, true],
   ]);
@@ -735,18 +750,20 @@ test('ruleControls: Vorlage erlaubt/Vorgabe, gesperrte Schalter mit Begruendung'
   );
 });
 
-test('clampRulesToTemplate: nur einschraenken, nie erweitern; verlangtes Nachfragen bleibt', () => {
+test('clampRulesToTemplate: nur einschraenken, nie erweitern; Nachfragen frei waehlbar', () => {
   const template = { ...ALL_FALSE_RULES, write: true, internet: true, confirm: true, modes: ['deterministic', 'hybrid'] };
   assert.deepEqual(clampRulesToTemplate(template, { write: true, internet: false, confirm: false, ssml: true, shell: true, modes: ['llm'] }), {
-    write: true, confirm: true, ssml: false, askWhenUnsure: true,
+    write: true, confirm: false, ssml: false, askWhenUnsure: true,
     index: false, internet: false, shell: false,
     modes: ['deterministic', 'hybrid'],
     followUp: 'inherit',
     followUpKeywords: [],
   });
   assert.deepEqual(clampRulesToTemplate(template, { modes: ['hybrid'] }).modes, ['hybrid']);
+  assert.equal(clampRulesToTemplate(template, {}).confirm, true, 'ohne Auswahl gilt die Vorlagen-Vorgabe');
   const looseConfirm = clampRulesToTemplate({ ...ALL_FALSE_RULES, confirm: false }, { confirm: true });
   assert.equal(looseConfirm.confirm, true, 'Nachfragen darf man immer einschalten');
+  assert.equal(clampRulesToTemplate({ ...ALL_FALSE_RULES, confirm: true }, { confirm: false }).confirm, false, 'Nachfragen darf man abschalten');
   assert.equal(clampRulesToTemplate(undefined, undefined).confirm, true);
   assert.deepEqual(clampRulesToTemplate({ ...ALL_FALSE_RULES, shell: true }, { shell: true }).shell, true);
   // Nachfrage-Regeln sind frei waehlbar (auch gegen die Vorlagen-Vorgabe).
@@ -772,7 +789,7 @@ test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise', () => {
 
 test('ruleSummary: Klartext statt Schalter', () => {
   assert.deepEqual(ruleSummary(undefined), [
-    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen',
+    'Nur lesen', 'Bei Unsicherheit nachfragen',
     'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Standard (global)',
   ]);
   assert.deepEqual(ruleSummary({
@@ -780,15 +797,17 @@ test('ruleSummary: Klartext statt Schalter', () => {
     index: true, internet: true, shell: true, modes: ['hybrid'],
     followUp: 'llm', followUpKeywords: ['liste', 'noch mehr'],
   }), [
-    'Darf auch schalten', 'Sprachausgabe mit Betonung', 'Geräteliste benutzen', 'Internet benutzen',
+    'Darf auch schalten', 'Nutzt Geräteliste (Angabe der Vorlage)', 'Nutzt Internet (Angabe der Vorlage)',
     'Kommando/Shell erlauben', 'Arbeitsweise: beides',
     'Nachfrage offen halten: Modell entscheidet', 'Weiter-Wörter: liste, noch mehr',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'yes' }), [
-    'Nur lesen', 'Vorher nachfragen', 'Bei Unsicherheit nachfragen',
+    'Nur lesen', 'Bei Unsicherheit nachfragen',
     'Arbeitsweise: fest / KI / beides', 'Nachfrage offen halten: Ja',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'no' }).at(-1), 'Nachfrage offen halten: Nein');
+  assert.ok(!ruleSummary({ confirm: true, ssml: true }).some((line) => /Vorher nachfragen|Sprachausgabe/.test(line)));
+  assert.ok(!ruleSummary({ index: false, internet: false }).some((line) => /Geräteliste|Internet/.test(line)));
 });
 
 // ---- Faehigkeiten-Ansicht, Namenspruefung, Vorschau ----
@@ -946,6 +965,37 @@ test('Paketdialog-Leitlinien: Vorlagen zeigen keinen guide-Block, Treiber schon'
   assert.match(packageGuideHtml('capability', guide), /<details class="pkg-guide">/, 'unbekannte Art wie Treiber');
   assert.equal(packageGuideHtml(undefined, guide), guideHtml(guide));
   assert.equal(packageGuideHtml('driver', ''), '');
+  // Alt-Faehigkeit: GET config liefert weder guide noch params.
+  assert.equal(packageGuideHtml('capability', undefined), '', 'fehlender guide ergibt keinen Block');
+  assert.equal(paramForm({ params: [] }, {}), '', 'leere params ergeben keine Felder');
+});
+
+test('Faehigkeiten-Dialog: Legacy zeigt Hinweis statt Parameterfelder', () => {
+  const legacy = capabilityQuestionsHtml({
+    legacy: true,
+    params: [{ key: 'host', label: 'Host' }],
+    values: { host: 'alt.example' },
+    allowPrivate: ['host'],
+  });
+  assert.match(legacy, /Fragen der Vorlage/);
+  assert.ok(legacy.includes(LEGACY_CAPABILITY_HINT));
+  assert.match(LEGACY_CAPABILITY_HINT, /Alt-Fähigkeit ohne gespeicherte Konfiguration/);
+  assert.match(LEGACY_CAPABILITY_HINT, /Experten-Sicht bearbeiten/);
+  assert.match(LEGACY_CAPABILITY_HINT, /Neuanlage nur möglich, wenn eine passende Vorlage existiert/);
+  assert.equal(legacy.includes('data-param'), false, 'keine Parameterfelder bei Legacy');
+  assert.equal(legacy.includes('form-grid'), false);
+  assert.equal(legacy.includes('param-host'), false);
+
+  const normal = capabilityQuestionsHtml({
+    params: [{ key: 'host', label: 'Host' }],
+    values: { host: 'alt.example' },
+    allowPrivate: [],
+  });
+  assert.match(normal, /data-param="host"/);
+  assert.equal(normal.includes(LEGACY_CAPABILITY_HINT), false, 'kein Legacy-Hinweis bei normaler Faehigkeit');
+  assert.match(capabilityQuestionsHtml({ params: [] }), /Diese Vorlage stellt keine Fragen/);
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.equal(src.split('${capabilityQuestionsHtml(cfg)}').length - 1, 1, 'Bearbeiten-Dialog nutzt den Legacy-Zweig');
 });
 
 test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog behaelt guide', () => {
@@ -1027,6 +1077,78 @@ test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () 
   assert.match(html, /value="a\.example"/);
 });
 
+test('paramForm: command wird als vollbreite Textarea dargestellt, Platzhalter und Hilfe bleiben', () => {
+  const html = paramForm(
+    {
+      params: [
+        {
+          key: 'command',
+          label: 'Shell-Befehl',
+          type: 'command',
+          required: true,
+          placeholder: 'z. B. cat /proc/uptime',
+          help: 'Läuft im Container.',
+        },
+      ],
+    },
+    { command: 'df -h / && echo "<ok>"' }
+  );
+  assert.match(html, /<div class="field span-full">/);
+  assert.match(html, /<textarea id="param-command" data-param="command" rows="3" class="mono" placeholder="z\. B\. cat \/proc\/uptime" data-single-line>/);
+  assert.match(html, />df -h \/ &amp;&amp; echo &quot;&lt;ok&gt;&quot;<\/textarea>/);
+  assert.equal(html.includes('<input'), false, 'command nutzt kein einzeiliges input');
+  assert.match(html, /class="help" data-help="Läuft im Container\."/);
+  const empty = paramForm(
+    { params: [{ key: 'command', label: 'Shell-Befehl', type: 'command', placeholder: 'z. B. cat /proc/uptime' }] },
+    {}
+  );
+  assert.match(empty, /placeholder="z\. B\. cat \/proc\/uptime"/);
+});
+
+test('paramForm: beschreibungsartige Textfelder als Textarea, andere Textfelder mit Werte-Titel', () => {
+  assert.equal(isLongTextParam({ key: 'description', label: 'Beschreibung', type: 'text' }), true);
+  assert.equal(isLongTextParam({ key: 'url_description', label: 'URL' }), true);
+  assert.equal(isLongTextParam({ key: 'host', label: 'Host', type: 'text' }), false);
+  assert.equal(isLongTextParam({ key: 'description', label: 'Beschreibung', type: 'text', secret: true }), false);
+  const html = paramForm(
+    {
+      params: [
+        { key: 'description', label: 'Beschreibung', type: 'text', placeholder: 'z. B. System-Uptime in Tagen abfragen' },
+        { key: 'host', label: 'Host', type: 'text', default: 'a.example' },
+      ],
+    },
+    { description: 'System-/Host-Uptime des Kernels in Tagen (im Container nicht zwingend die Gateway-Laufzeit)' }
+  );
+  assert.match(html, /<div class="field span-full"><div class="field-head"><label for="param-description">Beschreibung<\/label><\/div><textarea id="param-description" data-param="description" rows="2" class="plain" placeholder="z\. B\. System-Uptime in Tagen abfragen" data-single-line>System-\/Host-Uptime/);
+  assert.match(html, /<div class="field"><div class="field-head"><label for="param-host">Host<\/label><\/div><input id="param-host" data-param="host" type="text" placeholder="a\.example" value="a\.example" title="a\.example">/);
+});
+
+test('singleLineValue normalisiert Zeilenumbrueche fuer einzeilige Felder', () => {
+  assert.equal(singleLineValue('echo a\nrm -rf /'), 'echo a rm -rf /');
+  assert.equal(singleLineValue('a\r\nb\rc'), 'a b c');
+  assert.equal(singleLineValue(''), '');
+  assert.equal(singleLineValue(undefined), '');
+  assert.equal(singleLineValue(42), '42');
+});
+
+test('templateDescriptionHtml zeigt manifest.description mit Fallback summary, maskiert und Legacy-sicher', () => {
+  const desc = templateDescriptionHtml({
+    manifest: { description: 'Shell-Aufrufe: <b>Beschreibung</b>', summary: 'Kurz' },
+  });
+  assert.match(desc, /^<p class="field-help pkg-template-desc">/);
+  assert.ok(desc.includes('Shell-Aufrufe: &lt;b&gt;Beschreibung&lt;/b&gt;'));
+  assert.equal(desc.includes('<b>'), false);
+  const fallback = templateDescriptionHtml({ manifest: { summary: 'Nur Kurzfassung' } });
+  assert.ok(fallback.includes('Nur Kurzfassung'));
+  assert.equal(templateDescriptionHtml({ manifest: { description: '   ', summary: 'Kurz' } }), '');
+  assert.equal(templateDescriptionHtml({ manifest: { description: 42 } }), '');
+  assert.equal(templateDescriptionHtml({ manifest: {} }), '');
+  assert.equal(templateDescriptionHtml({ legacy: true, manifest: { id: 'alt', functions: [] } }), '');
+  assert.equal(templateDescriptionHtml(null), '');
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.equal(src.split('${templateDescriptionHtml(cfg)}').length - 1, 2, 'Create- und Bearbeiten-Dialog zeigen die Vorlagenbeschreibung');
+});
+
 
 // ---- Shell-Befehl: Warnbox, Parameter-Scope, Create-Ack ----
 
@@ -1081,4 +1203,225 @@ test('capabilityPreviewModel: commands werden abgebildet; Create-Body dangerousA
     buildCapabilityCreateBody({ templateId: 't', title: 'X', dangerousAck: 'ja' }),
     { templateId: 't', title: 'X', params: {} }
   );
+});
+
+// ---- Beispiele, Funktionsauswahl, freie URL-Felder ----
+
+const EXAMPLE_PARAMS = [
+  { key: 'url', label: 'URL', type: 'url', default: 'https://example.com' },
+  { key: 'ip_url', label: 'IP-URL', type: 'url', default: 'https://ifconfig.me/all.json' },
+  { key: 'label', label: 'Label', default: 'IP' },
+  { key: 'secret', label: 'Geheim', type: 'password', secret: true },
+];
+const EXAMPLE_FUNCTIONS = [
+  { name: '${cap}_abruf', description: 'Abruf', params: ['url'] },
+  { name: '${cap}_ip', description: 'IP', params: ['ip_url', 'label'] },
+];
+const EXAMPLE_RULES = { write: false, confirm: true, internet: true, shell: false };
+
+test('exampleFormState: Auswahl wendet Titel, Params, Regeln und Funktionen an, Reset stellt Ausgangszustand wieder her', () => {
+  const example = {
+    id: 'eigene-url',
+    label: 'Eigene URL',
+    title: 'Eigene URL',
+    params: { url: 'https://jsonplaceholder.typicode.com/todos/1' },
+    rules: { write: false, confirm: true, internet: true },
+    functions: ['${cap}_abruf'],
+  };
+  const applied = exampleFormState({
+    params: EXAMPLE_PARAMS,
+    functions: EXAMPLE_FUNCTIONS,
+    templateRules: EXAMPLE_RULES,
+    example,
+  });
+  assert.equal(applied.title, 'Eigene URL');
+  assert.equal(applied.params.url, 'https://jsonplaceholder.typicode.com/todos/1');
+  assert.equal(applied.params.ip_url, 'https://ifconfig.me/all.json', 'fehlende Beispielwerte nutzen den Vorgabewert');
+  assert.equal(applied.params.secret, '', 'Geheimnis wird nie aus dem Beispiel uebernommen');
+  assert.equal(applied.rules.internet, true);
+  assert.equal(applied.rules.write, false);
+  assert.deepEqual(applied.functions, ['${cap}_abruf']);
+  assert.deepEqual(applied.allowPrivate, [], 'Beispiele setzen nie die LAN-Freigabe');
+
+  const reset = exampleFormState({ params: EXAMPLE_PARAMS, functions: EXAMPLE_FUNCTIONS, templateRules: EXAMPLE_RULES, example: null });
+  assert.equal(reset.title, '');
+  assert.equal(reset.params.url, 'https://example.com');
+  assert.deepEqual(reset.functions, ['${cap}_abruf', '${cap}_ip'], 'Vorgabe alle Funktionen');
+  assert.equal(reset.rules.internet, true, 'Vorlagen-Regeln bleiben Ausgangszustand');
+  assert.deepEqual(reset.allowPrivate, []);
+});
+
+test('visibleParamKeys: nur Parameter angewaehlter Funktionen, ungenutzte bleiben sichtbar', () => {
+  const params = [...EXAMPLE_PARAMS, { key: 'extra', label: 'Extra' }];
+  const all = visibleParamKeys(params, EXAMPLE_FUNCTIONS, ['${cap}_abruf', '${cap}_ip']);
+  assert.deepEqual(all, ['url', 'ip_url', 'label', 'secret', 'extra']);
+  const subset = visibleParamKeys(params, EXAMPLE_FUNCTIONS, ['${cap}_abruf']);
+  assert.deepEqual(subset, ['url', 'secret', 'extra'], 'ip_url und label sind ausgeblendet');
+  assert.deepEqual(visibleParamKeys(params, [], []), ['url', 'ip_url', 'label', 'secret', 'extra']);
+});
+
+test('paramForm: url-Parameter mit type=url und LAN-Checkbox, Vorgabe aus allowPrivate', () => {
+  const html = paramForm({ params: EXAMPLE_PARAMS }, {}, { allowPrivate: ['url'] });
+  assert.match(html, /id="param-url"[^>]*type="url"/);
+  assert.match(html, /data-lan-param="url" checked> Ziel liegt im lokalen Netz/);
+  assert.match(html, /data-lan-param="ip_url"> Ziel liegt im lokalen Netz/);
+  const ipField = html.split('<div class="field">').find((f) => f.includes('param-ip_url')) ?? '';
+  assert.doesNotMatch(ipField, /checked/, 'LAN-Vorgabe aus');
+  const labelField = html.split('<div class="field">').find((f) => f.includes('param-label')) ?? '';
+  assert.equal(labelField.includes('data-lan-param'), false, 'nur url-Parameter haben die LAN-Checkbox');
+});
+
+test('Body-Builder: Create und PATCH fuehren functions und allowPrivate durch', () => {
+  const create = buildCapabilityCreateBody({
+    templateId: 'tpl',
+    title: 'Abruf',
+    params: { url: 'http://192.168.1.10' },
+    functions: ['${cap}_abruf'],
+    allowPrivate: ['url'],
+  });
+  assert.deepEqual(create.functions, ['${cap}_abruf']);
+  assert.deepEqual(create.allowPrivate, ['url']);
+  assert.deepEqual(buildCapabilityCreateBody({ templateId: 't', title: 'x' }).functions, undefined);
+
+  const patch = buildCapabilityPatchBody({
+    title: 'Abruf',
+    params: { url: 'http://192.168.1.10' },
+    functions: ['${cap}_abruf'],
+    allowPrivate: [],
+  });
+  assert.deepEqual(patch.functions, ['${cap}_abruf']);
+  assert.deepEqual(patch.allowPrivate, [], 'leere LAN-Liste wird ausdruecklich gesendet');
+  assert.deepEqual(buildCapabilityPatchBody({ title: 'x' }).allowPrivate, undefined);
+});
+
+test('capabilityPreviewModel: Verbindungen mit URL/LAN und urlChanges abgebildet und angezeigt', () => {
+  const preview = capabilityPreviewModel({
+    ok: true,
+    functions: ['abruf_test_abruf'],
+    httpConnections: ['abruf_test_url'],
+    connections: [
+      { name: 'abruf_test_url', baseUrl: 'http://192.168.1.10/x', allowPrivate: true },
+      { name: 'abruf_test_ip', baseUrl: 'https://ifconfig.me/all.json', allowPrivate: false },
+    ],
+    urlChanges: [{ name: 'abruf_test_url', from: 'https://example.com/a', to: 'https://example.com/b' }],
+  });
+  assert.deepEqual(preview.connections, [
+    { name: 'abruf_test_url', baseUrl: 'http://192.168.1.10/x', allowPrivate: true },
+    { name: 'abruf_test_ip', baseUrl: 'https://ifconfig.me/all.json', allowPrivate: false },
+  ]);
+  assert.deepEqual(preview.urlChanges, [
+    { name: 'abruf_test_url', from: 'https://example.com/a', to: 'https://example.com/b' },
+  ]);
+  const lines = previewCreateLines(preview);
+  assert.ok(lines.includes('Verbindung „abruf_test_url“: http://192.168.1.10/x · LAN'));
+  assert.ok(lines.includes('Verbindung „abruf_test_ip“: https://ifconfig.me/all.json'));
+  const urlOnly = previewCreateLines(capabilityPreviewModel({ ok: true, httpConnections: ['alt'] }));
+  assert.deepEqual(urlOnly, ['Verbindung „alt“'], 'Fallback ohne connections bleibt');
+});
+
+test('commandRiskHtml: URL-Aenderung alt -> neu, ohne Befehle kein Shell-Befehl-Text', () => {
+  const html = commandRiskHtml({
+    urlChanges: [{ name: 'abruf_test_url', from: 'http://192.168.1.10/a', to: 'http://192.168.1.10/b' }],
+    reasons: ['HTTP-Verbindung "abruf_test_url" darf ins private Netz'],
+    ackId: 'cap-command-ack',
+  });
+  assert.match(html, /<code>http:\/\/192\.168\.1\.10\/a<\/code> → <code>http:\/\/192\.168\.1\.10\/b<\/code>/);
+  assert.match(html, /id="cap-command-ack"/);
+  assert.equal(/Shell-Befehl/.test(html), false, 'ohne Befehle kein Shell-Befehl-Text');
+  assert.match(html, /Bestätigung erforderlich/);
+  const withCommand = commandRiskHtml({
+    commands: [{ name: 'cmd_run', command: 'uptime' }],
+    urlChanges: [{ name: 'conn', from: 'a', to: 'b' }],
+  });
+  assert.match(withCommand, /Shell-Befehl/);
+  assert.match(withCommand, /<code>a<\/code> → <code>b<\/code>/);
+});
+
+test('capabilityAckSignature: URL-/LAN-Aenderung aendert die Signatur, gleicher Stand bleibt gleich', () => {
+  const base = {
+    commands: [{ name: 'run', command: 'uptime' }],
+    connections: [{ name: 'conn', baseUrl: 'https://example.com', allowPrivate: false }],
+    dangerousItems: ['shell()'],
+  };
+  const sig = capabilityAckSignature(base);
+  assert.equal(capabilityAckSignature({ ...base }), sig);
+  const urlChanged = capabilityAckSignature({
+    ...base,
+    connections: [{ name: 'conn', baseUrl: 'https://example.org', allowPrivate: false }],
+  });
+  assert.notEqual(urlChanged, sig, 'URL-Wechsel darf alten Ack nicht ueberleben');
+  const lanChanged = capabilityAckSignature({
+    ...base,
+    connections: [{ name: 'conn', baseUrl: 'https://example.com', allowPrivate: true }],
+  });
+  assert.notEqual(lanChanged, sig, 'LAN-Haken aendert die Signatur');
+  const dangerChanged = capabilityAckSignature({ ...base, dangerousItems: ['shell()', 'LAN'] });
+  assert.notEqual(dangerChanged, sig);
+});
+
+test('Faehigkeiten-UI: Beispiel-Dropdown, Funktionen, LAN-Feld, PATCH-urlChanges verdrahtet', () => {
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.match(src, /data-example-select/);
+  assert.match(src, /Beispiel – vor dem Anlegen prüfen/);
+  assert.match(src, /exampleFormState\(/);
+  assert.match(src, /data-fn-check/);
+  assert.match(src, /visibleParamKeys\(/);
+  assert.match(src, /data-lan-param/);
+  assert.match(src, /allowPrivate: collectAllowPrivate\(body\)/);
+  assert.match(src, /urlChanges: serverUrlChanges/);
+  assert.match(src, /capabilityAckSignature\(/);
+  assert.equal(src.includes('dangerSig === sig'), true);
+});
+
+test('testRunSectionHtml: nur bei ok und Befehlen, deaktiviert ohne Haken, Name bei mehreren', () => {
+  assert.equal(testRunSectionHtml({ ok: false, commands: [{ name: 'a', command: 'echo' }] }), '');
+  assert.equal(testRunSectionHtml({ ok: true, commands: [] }), '');
+  assert.equal(testRunSectionHtml(null), '');
+  assert.equal(testRunButtonLabel(1, 'run'), 'Befehl testweise ausführen');
+  assert.equal(testRunButtonLabel(2, 'run'), 'Befehl testweise ausführen (run)');
+
+  const one = testRunSectionHtml({ ok: true, commands: [{ name: 'run', command: 'echo <x>' }] });
+  assert.match(one, /<h4>Testlauf<\/h4>/);
+  assert.match(one, /Führt den Befehl jetzt wirklich im Gateway-Container aus\. Änderungen, die er vornimmt, bleiben bestehen\. Angelegt wird nichts\./);
+  assert.match(one, /<button[^>]*data-test-run="0"[^>]* disabled>Befehl testweise ausführen<\/button>/);
+  assert.match(one, /Erst die Bestätigung oben setzen\./);
+  assert.match(one, /id="cap-testrun-result"/);
+
+  const acked = testRunSectionHtml({ ok: true, commands: [{ name: 'run', command: 'echo hi' }] }, { ackChecked: true });
+  assert.doesNotMatch(acked, /data-test-run="0" disabled/);
+  assert.match(acked, /id="cap-testrun-hint"[^>]* hidden/);
+
+  const many = testRunSectionHtml(
+    { ok: true, commands: [{ name: 'eins', command: 'echo 1' }, { name: 'zwei', command: 'echo 2' }] },
+    { ackChecked: true },
+  );
+  assert.match(many, /data-test-run="0"[^>]*>Befehl testweise ausführen \(eins\)<\/button>/);
+  assert.match(many, /data-test-run="1"[^>]*>Befehl testweise ausführen \(zwei\)<\/button>/);
+});
+
+test('testRunResultHtml: Erfolg, keine Ausgabe, Fehler, HTTP-Fehler, alles escaped', () => {
+  const ok = testRunResultHtml({
+    name: 'run',
+    command: 'echo <b>',
+    ok: true,
+    output: '<script>alert(1)</script>',
+    error: '',
+    durationMs: 3,
+  });
+  assert.match(ok, /Das hier wurde ausgeführt:/);
+  assert.match(ok, /<pre class="preview-result">echo &lt;b&gt;<\/pre>/);
+  assert.match(ok, /Ergebnis:/);
+  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/pre>/);
+  assert.equal(ok.includes('<script>'), false);
+
+  const empty = testRunResultHtml({ command: 'true', ok: true, output: '', error: '' });
+  assert.match(empty, /<pre class="preview-result">\(keine Ausgabe\)<\/pre>/);
+
+  const failed = testRunResultHtml({ command: 'false', ok: false, output: '', error: 'Exit-Code 1: <kaputt>' });
+  assert.match(failed, /Fehlgeschlagen: Exit-Code 1: &lt;kaputt&gt;/);
+  assert.equal(failed.includes('<kaputt>'), false);
+
+  const http = testRunResultHtml({ httpError: true, command: 'x', error: '<b>kaputt</b>' });
+  assert.match(http, /<pre class="preview-result error-text">&lt;b&gt;kaputt&lt;\/b&gt;<\/pre>/);
+  assert.equal(testRunResultHtml(null), '');
 });

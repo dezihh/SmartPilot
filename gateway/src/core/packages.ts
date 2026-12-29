@@ -7,6 +7,7 @@ import type { SideEffect } from '../types.js';
 import { isPrivateHost, isSensitiveHost } from './ssrf.js';
 import { encodeShellCommand, decodeShellCommand } from './shell.js';
 import { extractLiterals } from './extract.js';
+import { normalizeBaseUrl } from './baseUrl.js';
 
 // Registry-Integritaet: index.json fuehrt je Paket Version und SHA-256 der
 // Manifest-Datei. Das Gateway laedt Manifeste vom selben Branch - ein
@@ -46,8 +47,10 @@ export interface PackageParam {
    * "command" ist ein Nutzer-Shell-Befehl: nur als einziges Argument von
    * shell('${key}') in einem Funktions-Template erlaubt, kein default/secret,
    * einzeilig und hoechstens COMMAND_PARAM_MAX_LENGTH Zeichen.
+   * "url" ist eine freie http(s)-Basis-URL: nur als vollstaendige
+   * httpConnections[].baseUrl, scope capability, kein secret.
    */
-  type?: 'text' | 'password' | 'number' | 'command';
+  type?: 'text' | 'password' | 'number' | 'command' | 'url';
   /**
    * "capability": nur Parameter einer Faehigkeit. Wird beim Vorlagen-Install
    * nicht abgefragt/gespeichert und nicht an Faehigkeiten vererbt.
@@ -57,6 +60,8 @@ export interface PackageParam {
 
 // Laengengrenze fuer type:"command"-Parameter (einzeiliger Shell-Befehl).
 export const COMMAND_PARAM_MAX_LENGTH = 2000;
+// Laengengrenze fuer type:"url"-Parameter.
+export const URL_PARAM_MAX_LENGTH = 2000;
 
 // Prueft einen command-Parameterwert; liefert null oder die Fehlerursache.
 export function validateCommandValue(value: unknown): string | null {
@@ -69,6 +74,47 @@ export function validateCommandValue(value: unknown): string | null {
   return null;
 }
 
+// Prueft einen url-Parameterwert und liefert die normalisierte Base-URL.
+// Sensible Ziele (Loopback/Metadaten/Broadcast) werden immer abgelehnt, auch
+// mit LAN-Freigabe; private LAN-Ziele prueft die Verbindung/der Haken.
+export function validateUrlValue(
+  value: unknown
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (typeof value !== 'string') return { ok: false, error: 'muss ein String sein' };
+  if (!value.trim()) return { ok: false, error: 'darf nicht leer sein' };
+  if (value.length > URL_PARAM_MAX_LENGTH) {
+    return { ok: false, error: `darf hoechstens ${URL_PARAM_MAX_LENGTH} Zeichen lang sein` };
+  }
+  if (/[\u0000-\u001f\u007f\s]/.test(value)) {
+    return { ok: false, error: 'darf keine Steuer-/Leerzeichen enthalten' };
+  }
+  if (value.includes('${')) return { ok: false, error: 'darf kein ${...} enthalten' };
+  if (/['"`\\]/.test(value)) return { ok: false, error: 'darf keine Anfuehrungszeichen enthalten' };
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return { ok: false, error: 'gueltige http(s)-URL erwartet' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: 'nur http/https erlaubt' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'keine Zugangsdaten in der URL' };
+  }
+  if (parsed.search || parsed.hash || value.includes('?') || value.includes('#')) {
+    return { ok: false, error: 'ohne Query/Fragment' };
+  }
+  if (isSensitiveHost(parsed.hostname)) {
+    return { ok: false, error: 'Loopback-/Metadaten-Adressen sind nicht erlaubt' };
+  }
+  try {
+    return { ok: true, value: normalizeBaseUrl(value) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 // Parameter mit type "password" gelten immer als Secret - auch ohne
 // explizites secret:true. So bleiben Werte in allen API-Antworten maskiert
 // und landen ohne Token-Freigabe nicht im Klartext-Backup.
@@ -79,7 +125,7 @@ export function isSecretParam(p: Pick<PackageParam, 'secret' | 'type'>): boolean
 // Parameter, die zur Faehigkeit gehoeren und nicht an der Vorlage haengen
 // (z. B. freie Shell-Befehle). `type: "command"` ist immer faehigkeitsbezogen.
 export function isCapabilityOnlyParam(p: Pick<PackageParam, 'scope' | 'type'>): boolean {
-  return p.scope === 'capability' || p.type === 'command';
+  return p.scope === 'capability' || p.type === 'command' || p.type === 'url';
 }
 
 // Beim Vorlagen-Install bleiben Platzhalter faehigkeitsbezogener Parameter
@@ -153,6 +199,22 @@ export interface PackageHttpConnection {
   timeoutMs?: number;
   description?: string;
   enabled?: boolean;
+}
+
+/**
+ * Vorgabe-Beispiel einer Vorlage: waehlt der Admin im Formular "Neue
+ * Faehigkeit", werden diese Werte vorbefuellt. Wirksam wird nur, was im
+ * Formular steht; der Server liest `examples` weder beim Anlegen noch beim
+ * Bearbeiten.
+ */
+export interface PackageExample {
+  id: string;
+  label: string;
+  description?: string;
+  title: string;
+  params?: Record<string, string>;
+  rules?: Partial<PackageRules>;
+  functions?: string[];
 }
 
 /**
@@ -307,8 +369,10 @@ export function normalizeRules(
 }
 
 // Regeln einer Faehigkeit: Die Vorlage liefert Vorgaben/Erlaubtes, der Nutzer
-// darf innerhalb dieses Rahmens nur einschraenken. Fehlende Angaben erben den
-// Vorlagen-Default. Unbekannte Felder und falsche Typen sind Fehler.
+// darf innerhalb dieses Rahmens nur einschraenken. `confirm`, `followUp` und
+// `followUpKeywords` sind frei waehlbar (Vorlage = Voreinstellung). Fehlende
+// Angaben erben den Vorlagen-Default. Unbekannte Felder und falsche Typen sind
+// Fehler.
 const CAPABILITY_RESTRICTABLE_RULES = ['write', 'ssml', 'askWhenUnsure', 'index', 'internet', 'shell'] as const;
 
 function cloneRules(rules: PackageRules): PackageRules {
@@ -342,13 +406,9 @@ export function validateCapabilityRules(
       continue;
     }
     if (key === 'confirm') {
-      // Nachfragen ist eine Schutzregel: aktivieren darf man sie immer,
-      // abschalten nur wenn die Vorlage es nicht verlangt.
-      if (template.confirm && !value) {
-        errors.push('rules.confirm darf nicht deaktiviert werden (Vorlage verlangt Nachfragen)');
-      } else {
-        out.confirm = value;
-      }
+      // Nachfragen ist frei waehlbar (keine Sicherheitsgrenze): die Vorlage
+      // liefert nur die Voreinstellung, ein/aus sind beide erlaubt.
+      out.confirm = value;
       continue;
     }
     if ((CAPABILITY_RESTRICTABLE_RULES as readonly string[]).includes(key)) {
@@ -454,6 +514,8 @@ export interface PackageManifest {
   rules?: Partial<PackageRules>;
   /** Optionale Treiber-Abhaengigkeiten einer Vorlage (Live-Scan bleibt massgeblich). */
   uses?: PackageUse[];
+  /** Vorgabe-Beispiele einer Vorlage (nur UI-Vorbefuellung, nie serverseitig angewandt). */
+  examples?: PackageExample[];
   /**
    * Explizite Gefahrenhinweise (z. B. destruktive MCP-Tools ohne shell()).
    * Sie erzwingen wie shell()/stdio eine Bestaetigung bei der Installation.
@@ -553,7 +615,7 @@ export function manifestDangerous(m: PackageManifest): { dangerous: boolean; ite
   }
   for (const c of m.httpConnections ?? []) {
     if (c.allowPrivate) {
-      items.push(`HTTP-Verbindung "${c.name}" darf ins private Netz - Bestaetigung erforderlich`);
+      items.push(`HTTP-Verbindung "${c.name}" (${c.baseUrl}) darf ins private Netz - Bestaetigung erforderlich`);
     }
   }
   for (const f of m.functions ?? []) {
@@ -643,6 +705,32 @@ export function shellCommandChanges(oldM: PackageManifest, newM: PackageManifest
   return out;
 }
 
+export interface ConnectionUrlChange {
+  name: string;
+  from: string;
+  to: string;
+}
+
+// Aenderungen an Verbindungs-Base-URLs zwischen zwei aufgeloesten Manifesten
+// (alt -> neu), fuer die Anzeige im PATCH-Bestaetigungsdialog.
+export function connectionUrlChanges(oldM: PackageManifest, newM: PackageManifest): ConnectionUrlChange[] {
+  const toMap = (m: PackageManifest): Map<string, string> => {
+    const map = new Map<string, string>();
+    for (const c of m.httpConnections ?? []) map.set(c.name, c.baseUrl);
+    return map;
+  };
+  const oldMap = toMap(oldM);
+  const newMap = toMap(newM);
+  const names = [...new Set([...newMap.keys(), ...oldMap.keys()])];
+  const out: ConnectionUrlChange[] = [];
+  for (const name of names) {
+    const from = oldMap.get(name) ?? '';
+    const to = newMap.get(name) ?? '';
+    if (from !== to) out.push({ name, from, to });
+  }
+  return out;
+}
+
 const EXACT_PARAM_PLACEHOLDER_RE = /^\$\{([a-z0-9_]+)\}$/;
 const ENV_SECRET_NAME_RE = /(?:KEY|TOKEN|PASSWORD|SECRET)$/i;
 
@@ -700,7 +788,137 @@ export function dangerSignature(m: PackageManifest, raw?: PackageManifest): stri
   });
 }
 
-export function validateManifest(raw: unknown): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
+export const MAX_EXAMPLES = 10;
+const EXAMPLE_KEYS = ['id', 'label', 'description', 'title', 'params', 'rules', 'functions'] as const;
+const EXAMPLE_ID_RE = /^[a-z0-9_-]{1,40}$/;
+
+function exampleStringContainsPlaceholder(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('${');
+  if (Array.isArray(value)) return value.some(exampleStringContainsPlaceholder);
+  if (value && typeof value === 'object') return Object.values(value as Record<string, unknown>).some(exampleStringContainsPlaceholder);
+  return false;
+}
+
+function validateExamples(
+  rawExamples: unknown,
+  m: PackageManifest,
+  rawManifest: PackageManifest,
+  hasCap: boolean,
+  errors: string[]
+): void {
+  if (rawExamples === undefined) return;
+  if (!Array.isArray(rawExamples)) {
+    errors.push('examples muss ein Array sein');
+    return;
+  }
+  if ((m.servers?.length ?? 0) > 0) {
+    errors.push('examples ist nur fuer Vorlagen erlaubt (Treiber duerfen es nicht fuehren)');
+  }
+  if (rawExamples.length > MAX_EXAMPLES) {
+    errors.push(`examples: hoechstens ${MAX_EXAMPLES} Eintraege`);
+  }
+  const rawParams = new Map((m.params ?? []).map((p) => [p.key, p]));
+  const rawFunctionNames = new Set((rawManifest.functions ?? []).map((f) => f.name));
+  const subFunctionNames = new Set((m.functions ?? []).map((f) => f.name));
+  const seenIds = new Set<string>();
+  rawExamples.forEach((rawEntry, index) => {
+    const prefix = `examples[${index}]`;
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+      errors.push(`${prefix}: muss ein Objekt sein`);
+      return;
+    }
+    const entry = rawEntry as Record<string, unknown>;
+    for (const key of Object.keys(entry)) {
+      if (!(EXAMPLE_KEYS as readonly string[]).includes(key)) {
+        errors.push(`${prefix}: unbekanntes Feld "${key}"`);
+      }
+    }
+    const id = entry.id;
+    if (typeof id !== 'string' || !EXAMPLE_ID_RE.test(id)) {
+      errors.push(`${prefix}: id fehlt oder ungueltig`);
+    } else if (seenIds.has(id)) {
+      errors.push(`${prefix}: id "${id}" ist doppelt`);
+    } else {
+      seenIds.add(id);
+    }
+    const labelPrefix = typeof id === 'string' && id ? `Beispiel "${id}"` : prefix;
+    if (typeof entry.label !== 'string' || !entry.label.trim() || entry.label.length > 60) {
+      errors.push(`${labelPrefix}: label fehlt oder laenger als 60 Zeichen`);
+    }
+    if (entry.description !== undefined && (typeof entry.description !== 'string' || entry.description.length > 200)) {
+      errors.push(`${labelPrefix}: description muss ein String mit max. 200 Zeichen sein`);
+    }
+    if (typeof entry.title !== 'string' || !entry.title.trim() || entry.title.length > 60) {
+      errors.push(`${labelPrefix}: title fehlt oder laenger als 60 Zeichen`);
+    }
+    // ${...} ist in Beispiel-Strings verboten, ausser in `functions`.
+    const withoutFunctions: Record<string, unknown> = { ...entry };
+    delete withoutFunctions.functions;
+    if (exampleStringContainsPlaceholder(withoutFunctions)) {
+      errors.push(`${labelPrefix}: ${'$'}{...} ist in Beispielwerten nicht erlaubt`);
+    }
+    if (entry.params !== undefined) {
+      if (!entry.params || typeof entry.params !== 'object' || Array.isArray(entry.params)) {
+        errors.push(`${labelPrefix}: params muss ein Objekt Key -> String sein`);
+      } else {
+        for (const [key, value] of Object.entries(entry.params as Record<string, unknown>)) {
+          const param = rawParams.get(key);
+          if (!param) {
+            errors.push(`${labelPrefix}: Parameter "${key}" ist nicht im Manifest definiert`);
+            continue;
+          }
+          if (isSecretParam(param)) {
+            errors.push(`${labelPrefix}: Parameter "${key}" ist geheim und darf nicht im Beispiel stehen`);
+            continue;
+          }
+          if (typeof value !== 'string') {
+            errors.push(`${labelPrefix}: Parameter "${key}" muss ein String sein`);
+            continue;
+          }
+          if (param.type === 'command') {
+            const err = validateCommandValue(value);
+            if (err) errors.push(`${labelPrefix}: Parameter "${key}": ${err}`);
+          }
+          if (param.type === 'url') {
+            const urlRes = validateUrlValue(value);
+            if (!urlRes.ok) errors.push(`${labelPrefix}: Parameter "${key}": ${urlRes.error}`);
+          }
+        }
+      }
+    }
+    if (entry.rules !== undefined) {
+      const rulesRes = validateCapabilityRules(m.rules, entry.rules);
+      if (!rulesRes.ok) errors.push(...rulesRes.errors.map((e) => `${labelPrefix}: ${e}`));
+    }
+    if (entry.functions !== undefined) {
+      if (!Array.isArray(entry.functions) || entry.functions.length === 0) {
+        errors.push(`${labelPrefix}: functions muss ein nicht-leeres String-Array sein`);
+      } else {
+        const seen = new Set<string>();
+        for (const fn of entry.functions) {
+          if (typeof fn !== 'string') {
+            errors.push(`${labelPrefix}: functions muss ein String-Array sein`);
+            continue;
+          }
+          if (seen.has(fn)) {
+            errors.push(`${labelPrefix}: Funktion "${fn}" ist doppelt`);
+            continue;
+          }
+          seen.add(fn);
+          const resolved = hasCap ? substituteTemplateCap(fn, 'demo') : fn;
+          if (!rawFunctionNames.has(fn) && !subFunctionNames.has(fn) && !subFunctionNames.has(resolved)) {
+            errors.push(`${labelPrefix}: Funktion "${fn}" unbekannt`);
+          }
+        }
+      }
+    }
+  });
+}
+
+export function validateManifest(
+  raw: unknown,
+  opts: { trustUrlPrivate?: boolean } = {}
+): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const original = raw as PackageManifest | null;
   if (!original || typeof original !== 'object') return { ok: false, errors: ['Manifest ist kein Objekt'] };
@@ -753,7 +971,7 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
             if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error();
             if (u.username || u.password || u.search || u.hash) throw new Error();
             if (isPrivateHost(u.hostname) && c.allowPrivate !== true) {
-              errors.push(`httpConnection "${c.name}": privates Ziel braucht allowPrivate`);
+              errors.push(`httpConnection "${c.name}": privates Ziel braucht allowPrivate (LAN-Freigabe/Haken setzen)`);
             }
           } catch {
             errors.push(`httpConnection "${c.name}": baseUrl muss eine http(s)-URL ohne Zugangsdaten/Query sein`);
@@ -842,12 +1060,20 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
       for (const p of m.params) {
         if (!p || !/^[a-z0-9_]{1,40}$/.test(p.key ?? '')) errors.push('param-key ungueltig');
         if (!p?.label) errors.push(`param "${p?.key}": label fehlt`);
-        if (p?.type !== undefined && p.type !== 'text' && p.type !== 'password' && p.type !== 'number' && p.type !== 'command') {
-          errors.push(`param "${p.key}": type muss text, password, number oder command sein`);
+        if (p?.type !== undefined && p.type !== 'text' && p.type !== 'password' && p.type !== 'number' && p.type !== 'command' && p.type !== 'url') {
+          errors.push(`param "${p.key}": type muss text, password, number, command oder url sein`);
         }
         if (p?.type === 'command') {
           if (p.default !== undefined) errors.push(`param "${p.key}": command-Parameter darf kein default haben`);
           if (p.secret === true) errors.push(`param "${p.key}": command-Parameter darf nicht secret sein`);
+        }
+        if (p?.type === 'url') {
+          if (p.scope !== 'capability') errors.push(`param "${p.key}": url-Parameter braucht scope capability`);
+          if (p.secret === true) errors.push(`param "${p.key}": url-Parameter darf nicht secret sein`);
+          if (p.default !== undefined) {
+            const urlRes = validateUrlValue(p.default);
+            if (!urlRes.ok) errors.push(`param "${p.key}": default ${urlRes.error}`);
+          }
         }
         if (p?.scope !== undefined && p.scope !== 'capability') {
           errors.push(`param "${p.key}": scope muss capability sein`);
@@ -857,6 +1083,8 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
     }
   }
   validateCommandParamUsage(m, errors);
+  validateUrlParamUsage(m, errors, opts.trustUrlPrivate === true);
+  validateExamples(original.examples, m, original, hasCap, errors);
   if (m.rules !== undefined) {
     const rules = normalizeRules(m.rules);
     if (!rules.ok) errors.push(...rules.errors);
@@ -903,6 +1131,15 @@ export function validateManifest(raw: unknown): { ok: true; manifest: PackageMan
     errors.push('param-key "cap" ist fuer den Platzhalter ${cap} reserviert');
   }
   return errors.length === 0 ? { ok: true, manifest: original } : { ok: false, errors };
+}
+
+// Gespeicherte Manifeste (DB) sind bereits beim Install validiert; nur der
+// Faehigkeits-Snapshot traegt die vom Server gesetzte Laufzeit-Freigabe
+// (allowPrivate an der url-Verbindung). Externe Manifeste bleiben streng.
+export function validateStoredManifest(
+  raw: unknown
+): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
+  return validateManifest(raw, { trustUrlPrivate: true });
 }
 
 // type:"command"-Parameter duerfen genau einmal im Manifest vorkommen, und
@@ -957,6 +1194,47 @@ function validateCommandParamUsage(m: PackageManifest, errors: string[]): void {
       errors.push(
         `param "${key}": command-Parameter darf nur einmal als shell('${key}') in einem Funktions-Template verwendet werden`
       );
+    }
+  }
+}
+
+// type:"url"-Parameter: Wert nur in einer Verbindung, und zwar als
+// vollstaendiger baseUrl ('${key}'). Alles andere (Template, Header, weitere
+// Verbindung, Praefix/Suffix) wird abgelehnt; die Verbindung darf selbst kein
+// allowPrivate setzen (das kommt nur aus der Laufzeit-Freigabe des Formulars,
+// vertrauenswuerdig nur im gespeicherten Faehigkeits-Snapshot).
+function validateUrlParamUsage(m: PackageManifest, errors: string[], trustUrlPrivate: boolean): void {
+  const keys = (m.params ?? []).filter((p) => p?.type === 'url').map((p) => p.key);
+  if (keys.length === 0) return;
+  const keySet = new Set(keys);
+  const counts = new Map<string, number>();
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') {
+      for (const hit of value.matchAll(/\$\{([a-z0-9_]+)\}/g)) {
+        if (keySet.has(hit[1]!)) counts.set(hit[1]!, (counts.get(hit[1]!) ?? 0) + 1);
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (value && typeof value === 'object') {
+      for (const item of Object.values(value as Record<string, unknown>)) walk(item);
+    }
+  };
+  walk(m);
+  for (const key of keys) {
+    const bound = (m.httpConnections ?? []).filter((c) => c?.baseUrl === `\${${key}}`);
+    if (bound.length !== 1 || (counts.get(key) ?? 0) !== 1) {
+      errors.push(
+        `param "${key}": url-Parameter darf nur einmal als vollstaendige httpConnections[].baseUrl verwendet werden`
+      );
+      continue;
+    }
+    const connection = bound[0]!;
+    if (!trustUrlPrivate && connection.allowPrivate !== undefined) {
+      errors.push(`httpConnection "${connection.name}": Verbindung eines url-Parameters darf kein allowPrivate setzen`);
     }
   }
 }
@@ -1043,6 +1321,12 @@ export function paramValues(m: PackageManifest, provided: Record<string, string>
     if (p.type === 'command') {
       const err = validateCommandValue(String(v));
       if (err) throw new Error(`Parameter "${p.label}": ${err}`);
+    }
+    if (p.type === 'url') {
+      const urlRes = validateUrlValue(String(v));
+      if (!urlRes.ok) throw new Error(`Parameter "${p.label}": ${urlRes.error}`);
+      out[p.key] = urlRes.value;
+      continue;
     }
     out[p.key] = String(v);
   }

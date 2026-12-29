@@ -14,7 +14,7 @@ Spalte `kind` geführt werden:
 | Art | `kind` | Bedeutung |
 |---|---|---|
 | **Treiber** | `driver` | Verbindet SmartPilot mit einem fremden System (MCP-Server, z. B. Home Assistant, MQTT, Websuche). Enthält `servers`; Installation und Update legen Artefakte an bzw. aktualisieren sie wie bisher. |
-| **Vorlage** | `template` | Rezept aus dem Repo (Fragen, Beispieltext, Regeln, Leitlinien). Enthält bewusst **keine `servers`** und legt bei Installation/Update nur die Paket-Zeile an — keine Funktionen, Vorgänge, Verbindungen oder Indizes. Vorlagen werden zentral aktualisiert. |
+| **Vorlage** | `template` | Rezept aus dem Repo (Fragen, Beispieltext, Regeln, Leitlinien, optionale `examples`). Die Vorlage ist der Rahmen; Beispiele befüllen das Anlege-Formular vor. Enthält bewusst **keine `servers`** und legt bei Installation/Update nur die Paket-Zeile an — keine Funktionen, Vorgänge, Verbindungen oder Indizes. Vorlagen werden zentral aktualisiert. |
 | **Fähigkeit** | `capability` | Wird aus einer Vorlage angelegt und speichert ihre Auswahl (Titel, Regeln, Parameter, eigene `package_items`). Vorlagen-Updates lassen bestehende Fähigkeiten unberührt. Fähigkeiten sind nicht über die Registry-Install/Update-Routen änderbar. |
 
 Der Registry-Index führt je Eintrag `kind` (`driver` oder `template`); das
@@ -65,6 +65,12 @@ Felder fallen auf sichere Defaults zurück:
 | `followUp` | `inherit` \| `yes` \| `no` \| `llm` | `inherit` | Nachfrage offen halten: `inherit` = globaler Schalter (`session_followup`), sonst Vorrang der Fähigkeit |
 | `followUpKeywords` | `string[]` | `[]` | Weiter-Wörter für den Modus `llm` (max. 50 Einträge, je max. 60 Zeichen, trim/lowercase); leer = globale `session_keywords` als Fallback |
 
+Zur Laufzeit wirken derzeit nur `followUp` und `followUpKeywords`; die übrigen
+Regeln sind Metadaten und Validierungsrahmen (keine Durchsetzung). Im
+Fähigkeit-Dialog ist `confirm` („Vorher nachfragen“) sichtbar und frei
+schaltbar; `ssml`, `index` und `internet` werden ausgeblendet, ihre
+gespeicherten bzw. Vorlagen-Werte bleiben erhalten.
+
 Vorlagen werden **ohne Installationsbestätigung** installiert: Sie speichern
 nur ihr Manifest und legen keine Artefakte an. Die Gefahrenprüfung (`shell()`,
 `dangerousItems`, `httpConnections.allowPrivate`) wird in der Vorschau als
@@ -80,26 +86,43 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
 
 1. **Vorschau** (`POST /admin/api/capabilities/preview`) berechnet Titel, Slug,
    technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, Artefakte
-   und Namensprüfung — ohne zu schreiben. Die Antwort enthält `dangerous`,
-   `dangerousItems`, `infoItems` und `commands` (`[{ name, command }]`, der
-   vollständige dekodierte Befehl).
+   und Namensprüfung — ohne zu schreiben. Optional sind `functions` (nicht
+   leere Teilmenge der Funktionsnamen) und `allowPrivate` (Parameter-Keys von
+   `url`-Feldern) im Body. Die Antwort enthält `dangerous`, `dangerousItems`,
+   `infoItems`, `commands` (`[{ name, command }]`, der vollständige dekodierte
+   Befehl) und `connections` (`[{ name, baseUrl, allowPrivate }]`). Vorschau
+   und Testlauf schreiben nichts; die Vorschau führt nichts aus.
+   Ein **Testlauf** (`POST /admin/api/capabilities/preview/run`) führt für
+   Admins auf ausdrücklichen Klick mit `dangerousAck: true` und
+   `run: { name, command }` genau den Server-Eintrag aus `commands` per
+   `runShell` im Gateway-Container aus (kein Template-Rendering, kein
+   MCP-Kontext); der Client-Befehl ist nur Abgleich. Antwort
+   `{ name, command, ok, output, error, durationMs }`, HTTP 400 bei
+   ungültigem Body oder fehlendem Ack, HTTP 409 ohne passenden Eintrag; eine
+   Logzeile ohne Befehl und Ausgabe.
 2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
-   params, rules?, confirmSimilar?, dangerousAck? }` legt die Paket-Zeile (`kind=capability`,
-   `id=cap_<slug>`, `template_id`, `title`, `rules`) sowie die Artefakte über
-   den bestehenden Install-Mechanismus an; Eigentümer ist die Fähigkeit.
-   Enthält das aufgelöste Manifest Gefahren (z. B. `shell()`), lehnt der
-   Server ohne `dangerousAck: true` mit HTTP 400 und `code: "dangerous_ack"`
-   ab, ohne etwas anzulegen; die Antwort enthält `commands` (`[{ name,
-   command }]`), `dangerousItems` und `infoItems`.
+   params, rules?, functions?, allowPrivate?, confirmSimilar?, dangerousAck? }`
+   legt die Paket-Zeile (`kind=capability`, `id=cap_<slug>`, `template_id`,
+   `title`, `rules`) sowie die Artefakte über den bestehenden
+   Install-Mechanismus an; Eigentümer ist die Fähigkeit. Das Manifest wird
+   vorher auf `functions` gefiltert (siehe unten) und `examples` aus dem
+   Snapshot entfernt. Enthält das aufgelöste Manifest Gefahren (z. B.
+   `shell()`, LAN-Freigabe), lehnt der Server ohne `dangerousAck: true` mit
+   HTTP 400 und `code: "dangerous_ack"` ab, ohne etwas anzulegen; die Antwort
+   enthält `commands` (`[{ name, command }]`), `connections`, `dangerousItems`
+   und `infoItems`.
 3. **Bearbeiten** (`PATCH /admin/api/capabilities/:id`) ändert Parameter,
-   Titel (Slug/ID bleiben unverändert) und Regeln. Es wird immer der beim
-   Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates werden nie
-   automatisch übernommen; lokal geänderte Items bleiben erhalten und stehen
-   als `kept` im Bericht. Ein neues `dangerousAck` verlangt die Route nur,
-   wenn sich der Gefahreninhalt ändert (z. B. der Befehl); die Ablehnung nennt
-   `changes` (`[{ name, from, to }]`, alt → neu) sowie `commands`,
+   Titel (Slug/ID bleiben unverändert), Regeln und `allowPrivate`. Es wird
+   immer der beim Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates
+   werden nie automatisch übernommen; lokal geänderte Items bleiben erhalten
+   und stehen als `kept` im Bericht. Fehlt `allowPrivate`, bleibt der Stand;
+   eine Liste ersetzt ihn (nur genannte `url`-Parameter-Keys bekommen
+   `allowPrivate`). Ein neues `dangerousAck` verlangt die Route nur, wenn sich
+   der Gefahreninhalt ändert (z. B. der Befehl oder ein Verbindungsziel); die
+   Ablehnung nennt `changes` (`[{ name, from, to }]`) und `urlChanges`
+   (`[{ name, from, to }]`, alt → neu) sowie `commands`, `connections`,
    `dangerousItems` und `infoItems`. Titel, Beschreibung oder Regeln ohne
-   Befehlswechsel brauchen kein neues Command-Ack.
+   Befehls-/Zielwechsel brauchen kein neues Ack.
 4. **Löschen** (`DELETE /admin/api/capabilities/:id`) nutzt die bestehende
    Uninstall-Mechanik (lokal geänderte Items bleiben und werden gemeldet).
 5. **Deaktivieren** läuft über `PATCH /admin/api/packages/:id/enabled`
@@ -107,6 +130,80 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
    Fähigkeits-IDs. `GET /admin/api/capabilities` listet Fähigkeiten inkl.
    Regeln, Zustand und Vorlagenstand; installierte Vorlagen liefert
    `GET /admin/api/packages?kind=template`.
+
+### Vorlagen-Rahmen, Beispiele und Funktionsauswahl
+
+Eine Vorlage ist der **Rahmen**; im Formular „Neue Fähigkeit“ wählt der Admin
+optional ein **Beispiel** (`examples`), das Titel, Parameter, Regeln und die
+Funktionsauswahl vorbefüllt. Alles bleibt änderbar; wirksam wird nur, was beim
+Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und der
+Server liest `examples` weder beim Anlegen noch beim Bearbeiten. Nach dem
+Laden zeigt die UI den Hinweis „Beispiel – vor dem Anlegen prüfen“; ein
+Beispielwechsel setzt das Formular zurück, löscht die Vorschau und verwirft
+einen gesetzten Bestätigungshaken.
+
+- **Funktionsauswahl:** Sind mehr als eine Funktion vorhanden, zeigt das
+  Formular Checkboxen (Vorgabe: alle). Das optionale Body-Feld `functions`
+  akzeptiert nur nicht-leere Teilmengen der Funktionsnamen; unbekannte oder
+  leere Listen ergeben HTTP 400. Fehlt das Feld, gilt wie bisher „alles“.
+  Bei echter Teilauswahl werden Funktionen gefiltert sowie Vorgänge (deren
+  `function_ref` abgewählt ist, entfallen), `tools` in Vorgängen und
+  `allowTools` (abgewählte `fn_<name>` entfernen, nie etwas ergänzen),
+  `httpConnections` (nur behalten, wenn eine verbleibende Funktion sie nutzt),
+  `params` (nur behalten, wenn `${key}` noch vorkommt) und `indexes` (entfallen
+  nur, wenn `config.tool` eine abgewählte `fn_<name>` ist). Die Funktion mit
+  dem `command`-Parameter ist nicht abwählbar.
+- **Parameterfelder** erscheinen nur für angewählte Funktionen; ausgeblendete
+  Werte werden nicht gesendet. `examples` wird im Fähigkeits-Snapshot nicht
+  gespeichert; der gefilterte Snapshot trägt PATCH, Kollisionsprüfung, Ack und
+  Hash.
+- **Sicherheit:** Gefahr wird aus dem aufgelösten, gefilterten Manifest
+  berechnet; `command`-Ack, vollständige Befehlsanzeige, alt → neu und die
+  reduzierte Umgebung bleiben unverändert. Restrisiko: Eine fremde Registry
+  kann Befehl oder URL vorbefüllen — deshalb der Hinweis, volle Anzeige und
+  Ack bei Befehl und LAN-Ziel (öffentliche URLs brauchen keinen Ack).
+- **Bestand:** Fähigkeiten sind Snapshots und laufen weiter; installierte
+  alte Vorlagen bleiben lokal, bis der Nutzer sie entfernt.
+
+### Freie URL-Felder (`type: "url"`)
+
+Eine URL aus dem Formular landet **nie im Template-Code**, sondern nur in
+`httpConnections[].baseUrl` (siehe unten). Damit gelten IP-Pinning,
+Same-Origin, Pfad-Containment und LAN-Sperre zur Laufzeit ohne neuen
+Mechanismus; die SSRF-Lücke literaler `http()`-URLs und Template-Injection
+entstehen so nicht.
+
+- **Manifest:** Ein Parameter `type: "url"` hat immer `scope: "capability"`,
+  ist nie `secret` und wird beim Vorlagen-Install nicht abgefragt oder
+  geerbt. `${key}` kommt **genau einmal** vor, als vollständiger Wert einer
+  `httpConnections[].baseUrl`; diese Verbindung darf im Manifest kein
+  `allowPrivate` setzen. Ein `default` oder Beispielwert muss
+  `validateUrlValue` bestehen.
+- **`validateUrlValue`** (Create, PATCH, `default`, Beispielwerte): `http`
+  oder `https`, Pfad erlaubt, maximal 2000 Zeichen; keine Zugangsdaten, keine
+  Query, kein Fragment, keine Steuer-/Leerzeichen, kein `'`/`"`/`` ` ``/`\`,
+  kein `${`. Sensible Hosts (Loopback, Link-Local/Metadaten, `0.0.0.0/8`,
+  Broadcast) werden **immer** abgelehnt, auch mit LAN-Freigabe. Die Rückgabe
+  ist über `normalizeBaseUrl` normalisiert (abschließender `/` wird entfernt).
+- **LAN-Freigabe:** Je URL-Feld eine Checkbox „Ziel liegt im lokalen Netz“
+  (Vorgabe aus). Das Body-Feld `allowPrivate` ist ein Array von
+  `url`-Parameter-Keys; der Server setzt `allowPrivate: true` an der
+  zugehörigen Verbindung im Snapshot. Ohne Haken wird ein privates Literal
+  mit Hinweis auf den Haken abgelehnt; ein Name, der per DNS privat auflöst,
+  wird zur Laufzeit geblockt. Mit Haken ist ein Ack nötig
+  (`manifestDangerous`); der Ack-Text nennt zusätzlich die URL, und
+  `dangerSignature` enthält die `baseUrl`, sodass eine Zieländerung ein neues
+  Ack verlangt. Kein automatisches Ableiten, keine DB-Migration. Restrisiko:
+  Mit Haken kann ein Name per DNS auf Loopback/Metadaten zeigen; nur
+  Admin-gesetzt und bestätigt.
+- **Grenzen:** keine Query im URL-Feld, abschließender `/` wird entfernt,
+  Redirects auf fremde Hosts werden geblockt, keine Header/Auth und keine
+  globalen `http_headers`. `http.request(name, '')` (leerer Pfad) ruft exakt
+  die Base-URL als vollen Endpunkt ab.
+- **Antwort von `${cap}_abruf`** (`beispiel-http`): Die Antwort ist
+  Fremdinhalt an das LLM (Prompt-Injection-Restrisiko). Sie wird als Text
+  übergeben; der `inventory_prompt` weist darauf hin, sie als Daten und nicht
+  als Anweisung zu behandeln.
 
 Der **Slug** wird aus dem Titel gebildet: Umlaute ausgeschrieben (`ä`→`ae`,
 `ö`→`oe`, `ü`→`ue`, `ß`→`ss`), Akzente entfernt, ASCII-Kleinbuchstaben,
@@ -116,20 +213,23 @@ technische Namen. Kollisionen von ID, technischen Namen oder Auslösesätzen
 werden mit HTTP 409 abgelehnt, ohne fremde Zeilen zu überschreiben oder zu
 teilen.
 
-**Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes, der
-Nutzer darf Sicherheitsregeln nur einschränken. `write`, `ssml`,
-`askWhenUnsure`, `index`, `internet` und `shell` dürfen nur von `true` auf
-`false` gedreht werden (nicht umgekehrt); `modes` nur eine nicht-leere
-Teilmenge der Vorlagen-Modi sein. `confirm` ist eine Schutzregel: aktivieren
-darf man sie immer, abschalten nur, wenn die Vorlage es nicht verlangt.
-`followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
+**Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes; zur
+Laufzeit wirken derzeit nur `followUp` und `followUpKeywords` (die übrigen
+Regeln sind Metadaten und Validierungsrahmen). Der Nutzer darf
+Sicherheitsregeln nur einschränken: `write`, `ssml`, `askWhenUnsure`, `index`,
+`internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
+umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
+`confirm`, `followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
 Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung, die Fähigkeit
-darf jede Option bzw. eine eigene Wortliste (auch leer) setzen. Fehlende
-Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
-ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
-nicht gegen einen späteren Vorlagenstand.
+darf `confirm` ein- oder ausschalten, jede `followUp`-Option bzw. eine eigene
+Wortliste (auch leer) setzen. Fehlende Angaben erben den Vorlagen-Default;
+unbekannte Felder oder falsche Typen ergeben HTTP 400. Beim Bearbeiten wird
+gegen den Snapshot der Vorlage geprüft, nicht gegen einen späteren
+Vorlagenstand. Im Fähigkeit-Dialog ist `confirm` sichtbar und frei schaltbar;
+`ssml`, `index` und `internet` werden nicht angezeigt, ihre gespeicherten
+Werte bleiben erhalten.
 
-### Vorlage `shell-command` („Eigener Shell-Befehl“)
+### Vorlage `shell-command` („Shell-Aufrufe“)
 
 Die Vorlage ist ein Rezept und legt bei Installation nur ihr Manifest an; pro
 Fähigkeit entsteht genau **ein** frei wählbarer Shell-Befehl als `${cap}_run`
@@ -140,6 +240,15 @@ werden sie weder abgefragt noch gespeichert noch an Fähigkeiten vererbt; der
 Befehl gehört immer zu genau einer Fähigkeit (zweiter Befehl = weitere
 Fähigkeit mit eigenem Titel/Slug). Die Vorlage selbst verlangt **kein**
 Installations-Ack; der Paketdialog zeigt nur einen Hinweis.
+
+Mit 1.1.0 heißt die Vorlage **„Shell-Aufrufe“** und liefert drei `examples`
+(**Uptime**, **CPU-Typ**, **Speicherplatz**) mit fertigen deutschen Sätzen
+(Dezimalkomma, Fehlersatz); die Beispielbefehle sind lesend (`write: false`)
+und enthalten keine `${…}`-Shellvariablen. Damit übernimmt `shell-command`
+die Rolle der entfernten Vorlage `system-info` („Shell-Aufrufe“); deren feste
+Abfragen sind jetzt Beispiele, keine eigenen Funktionen mehr. Installierte
+alte Vorlagen bleiben lokal erhalten, bis der Nutzer sie entfernt; vorhandene
+Fähigkeiten aus `system-info` sind Snapshots und bleiben nutzbar.
 
 - **Befehlswert:** einzeilig, nicht leer, max. 2000 Zeichen, kein `default`
   und nicht `secret`; nur als einziges Argument von `shell('${command}')` in
@@ -160,7 +269,34 @@ Installations-Ack; der Paketdialog zeigt nur einen Hinweis.
   lesbar und veränderbar. **Keine Secrets, Tokens oder Passwörter in den
   Befehl schreiben** — er wird im Klartext in der Datenbank, im Manifest und
   im Trace gespeichert. Manuelle Shell-Funktionen im Tab **Funktionen** bleiben
-  Expertenweg ohne Fähigkeitsregeln oder Anlege-/Änderungs-Ack.
+  Expertenweg ohne Fähigkeitsregeln oder Anlege-/Änderungs-Ack. Restrisiken
+  (unverändert gegenüber dem Live-Betrieb): Die reduzierte Umgebung ist keine
+  Sandbox — ein Befehl kann Dateien und voraussichtlich auch
+  `/proc/<pid>/environ` des Gateways lesen; nach einem Timeout können
+  Kindprozesse der Shell weiterlaufen.
+
+### Vorlage `beispiel-http` („HTTP-Abruf“)
+
+Die Vorlage (1.1.0, `minGatewayVersion: 0.12.0`) ist ein Beispiel-Rezept mit
+fünf Funktionen über benannte `httpConnections` und freie URL-Felder
+(`type: "url"`, `scope: "capability"`, jeweils mit öffentlichem Default):
+
+| Funktion | Verbindung | URL-Param | Vorgang/Beispiel |
+|---|---|---|---|
+| `${cap}_meine_ip` | `${cap}_ip` | `ip_url` (`https://ifconfig.me/all.json`) | GET, liest `ip_addr`; deterministisch; Beispiel „IP“ |
+| `${cap}_luftqualitaet` | `${cap}_luft` | `air_url` (`https://air-quality-api.open-meteo.com/v1/air-quality`) | GET mit Query; hybrid; Beispiel „Luftqualität“ |
+| `${cap}_posts` | `${cap}_api` | `api_url` (`https://jsonplaceholder.typicode.com`) | GET `/posts?_limit=3`; Beispiel „Demo-API“ |
+| `${cap}_neuer_post` | `${cap}_api` | `api_url` | POST `/posts` (`sideEffect: write`); Beispiel „Demo-API“ |
+| `${cap}_abruf` | `${cap}_url` | `url` (`https://jsonplaceholder.typicode.com/todos/1`) | GET, Antwort als Text; `url_description`; Beispiel „Eigene URL“ |
+
+Alle Funktionen nutzen `http.request(name, '', …)`: URL-Felder landen nur in
+`httpConnections[].baseUrl`, nicht im Template. Lesende Beispiele setzen
+`write: false`; die Antwort von `${cap}_abruf` ist Fremdinhalt an das LLM
+(Prompt-Injection-Restrisiko). Die frühere Vorlage
+`beispiel-http-verbindung` ist entfernt; ihre Funktionen und die gemeinsame
+Verbindung `${cap}_api` sind in `beispiel-http` aufgegangen. Bestehende
+Fähigkeiten aus alten Vorlagen sind Snapshots und bleiben bearbeitbar;
+installierte Altvorlagen bleiben lokal, bis der Nutzer sie entfernt.
 
 ### Treiber-Warnungen und `uses`
 
@@ -245,8 +381,8 @@ Jeder Parameter kann die Darstellung steuern:
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `help` | Hilfetext unter dem Feld (optional) |
-| `type` | `text`, `password`, `number` oder `command` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl, max. 2000 Zeichen, nur als einziges Argument von `shell('${param}')` in Funktions-Templates, kein `default`/`secret`, wird base64-kodiert (`spcmd64:`) ins Template geschrieben) |
-| `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"`) |
+| `type` | `text`, `password`, `number`, `command` oder `url` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl, max. 2000 Zeichen, nur als einziges Argument von `shell('${param}')` in Funktions-Templates, kein `default`/`secret`, wird base64-kodiert (`spcmd64:`) ins Template geschrieben; `url` ist eine freie http(s)-Basis-URL, siehe unten) |
+| `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"` und immer für `type: "url"`) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
 
 Nach dem Install lassen sich die Werte über **Konfigurieren** in der
@@ -321,6 +457,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
 | `rules` | optional | Regel-Vorgaben der Vorlage (`write`, `confirm`, `ssml`, `askWhenUnsure`, `index`, `internet`, `shell`, `modes`); fehlende Felder → sichere Defaults |
 | `uses` | optional | Treiber-Abhängigkeiten einer Vorlage: `[{ driver, tools?, indexes? }]`; validiert, ergänzt den Live-Scan (siehe unten) |
+| `examples` | optional | Vorgabe-Beispiele einer Vorlage (nur beim Anlegen, max. 10): `id` (`[a-z0-9_-]{1,40}`, eindeutig), `label` (max. 60), `description` (max. 200), `title` (max. 60), `params` (Key → String, kein Secret/`password`, `command`/`url` validiert), `rules` (muss zu `template.rules` passen), `functions` (nicht leere Teilmenge der Funktionsnamen); unbekannte Felder und `${` in Beispiel-Strings (außer `functions`) werden abgelehnt; Beispiele setzen nie LAN-Freigabe oder Ack; `examples` wird nie in den Fähigkeits-Snapshot übernommen |
 | `requires`, `setupDocs` | optional | benoetigte Gegenseite / Einrichtungshinweise |
 | `minGatewayVersion` | optional | getestete Gateway-Mindestversion (wird **erzwungen**; steht im Registry-Index, damit die Paketliste zu alte Gateways vorab markieren kann) |
 | `logo` | optional | Paket-Logo als Data-URI (`data:image/svg+xml;base64,…` oder `data:image/png;base64,…`), max. 16.384 Zeichen; wird fuer den Index aus `logo.svg`/`logo.png` erzeugt |
@@ -346,7 +483,7 @@ Felder:
 | Feld | Pflicht | Bedeutung |
 | --- | --- | --- |
 | `name` | ja | Verbindungsname (`a-z`, `0-9`, `_`) |
-| `baseUrl` | ja | http(s)-Basis-URL; darf `${param}` enthalten |
+| `baseUrl` | ja | http(s)-Basis-URL; darf `${param}` enthalten; ein `type: "url"`-Param darf nur hier als vollständiger Wert stehen (und diese Verbindung setzt im Manifest kein `allowPrivate`) |
 | `headers` | optional | Header-Objekt; Secrets über `${param}` |
 | `allowPrivate` | optional | LAN-Freigabe; gilt als gefährlich (Bestätigung bei Treiber-Install/Update und Fähigkeits-Anlage, bei Vorlagen nur Hinweis) |
 | `timeoutMs` | optional | 100–60000 ms |
@@ -433,6 +570,21 @@ Verstoesse im Klartext:
 - `${cap}`: Platzhalter für den Fähigkeits-Slug in Vorlagen; Validierung mit
   Dummy `demo`. Treiber/Manifeste mit `servers` dürfen ihn nicht führen.
   Param-Key `cap` ist reserviert.
+- `examples`: nur bei Vorlagen (Manifeste mit `servers` dürfen es nicht
+  führen), Array mit höchstens 10 Einträgen; Felder und Regeln siehe
+  Manifest-Felder. `${...}` ist in Beispiel-Strings verboten, außer in
+  `functions`; keine eigenen Vorgänge, Verbindungen oder Indizes im Beispiel
+  (sie folgen aus `functions`). Alte Gateways ignorieren das Feld.
+- `type: "url"`: immer `scope: "capability"`, nie `secret`; `${key}` kommt
+  genau einmal vor und zwar als vollständige `httpConnections[].baseUrl`;
+  alles andere (Template, Header, zweite Verbindung, Präfix/Suffix) wird
+  abgelehnt. Verbindung eines `url`-Parameters darf im Manifest kein
+  `allowPrivate` setzen (die Laufzeit-Freigabe aus dem Formular setzt der
+  Server im Fähigkeits-Snapshot). `validateUrlValue` gilt für `default`,
+  Beispielwerte, Create und PATCH: `http`/`https`, Pfad erlaubt, max. 2000
+  Zeichen; keine Zugangsdaten, Query, Fragment, Steuer-/Leerzeichen,
+  Anführungszeichen oder `${`; sensible Hosts (Loopback, Link-Local/Metadaten,
+  `0.0.0.0/8`, Broadcast) werden immer abgelehnt, auch mit LAN-Freigabe.
 
 ## Leitlinien (`guide`)
 
@@ -440,8 +592,8 @@ Verstoesse im Klartext:
 Entscheidungen und Rückfragen es gibt, welche Standardannahmen gelten und
 welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
 (`portainer`, `open-meteo-wetter`, `autobahn`, `strompreis`,
-`victoriametrics-telegraf`, `aufgabenliste`, `shell-command`, `system-info`) füllen das Feld;
-Beispiele und Treiber können es leer lassen.
+`victoriametrics-telegraf`, `aufgabenliste`, `shell-command`) füllen das Feld;
+Beispiele (z. B. `beispiel-http`) und Treiber können es leer lassen.
 
 Die Admin-UI zeigt `guide` im Detail-Dialog eines Treibers (installiert und
 verfügbar) als einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit
@@ -508,14 +660,23 @@ Install:
 - **Nachvollziehbarkeit**: `changelog` (Upgrade-Hinweise).
 - **Sicherheit** (in der UI sichtbar):
   - `shell()`-Templates, **jeder `stdio`-Server** (startet einen Prozess im
-    Gateway-Container) und explizite `dangerousItems` (z. B. destruktive
-    MCP-Tools) gelten als **gefaehrlich**. **Treiber** verlangen beim
-    Install/Update eine ausdrueckliche Bestaetigung (`dangerousAck`) —
-    unabhaengig vom Befehl. **Vorlagen** werden ohne Installations-Ack
-    installiert (nur Hinweis in der UI); die ausdrueckliche Bestaetigung mit
-    vollstaendiger Befehlsanzeige erfolgt beim Anlegen der Faehigkeit
-    (`dangerous_ack`/400) und bei Befehlsänderungen.
+    Gateway-Container), explizite `dangerousItems` (z. B. destruktive
+    MCP-Tools) und `httpConnections.allowPrivate` (LAN-Freigabe) gelten als
+    **gefaehrlich**. **Treiber** verlangen beim Install/Update eine
+    ausdrueckliche Bestaetigung (`dangerousAck`) — unabhaengig vom Befehl.
+    **Vorlagen** werden ohne Installations-Ack installiert (nur Hinweis in
+    der UI); die ausdrueckliche Bestaetigung mit vollstaendiger
+    Befehlsanzeige erfolgt beim Anlegen der Faehigkeit (`dangerous_ack`/400)
+    und bei Befehls- oder Zieländerungen. Bei URL-Feldern (`type: "url"`)
+    brauchen öffentliche Ziele keinen Ack; ein LAN-Ziel verlangt Haken und
+    Ack, der Ack-Text nennt die URL, und `dangerSignature` enthält die
+    `baseUrl` (neues Ack bei Zieländerung). Sensible Hosts
+    (Loopback/Metadaten) werden immer abgelehnt.
   - `http()`-Templates werden als Info ausgewiesen (externe Aufrufe).
+  - Antworten von freien URL-Abfragen (z. B. `${cap}_abruf` in
+    `beispiel-http`) sind Fremdinhalt an das LLM (Prompt-Injection-
+    Restrisiko); sie werden als Text übergeben und im `inventory_prompt` als
+    Daten gekennzeichnet.
   - Pakete ohne `shell()`/`http()`/`stdio`/`dangerousItems` gelten als nur
     lesend/unkritisch.
 - **Updates**: „Neu installieren" ist ein Upsert. Lokal geaenderte Zeilen
@@ -542,6 +703,10 @@ eigenen Paket eines davon nebenbei lesen: `autobahn` als schlankes Beispiel
   die Referenz-Region im Autobahn-Paket), duerfen sie drinstehen — dann
   aber klar als Beispiel markiert („bitte anpassen!") und mit
   Anpasshinweis in der Paket-README.
+- **Vorlagen-Rahmen nutzen**: Für Vorlagen `examples` mit sinnvollen
+  Vorgaben pflegen (Titel, Parameter, Regeln, Funktionsauswahl); freie
+  URL-Felder nur als `type: "url"` über `httpConnections[].baseUrl`, nie als
+  Literal im Template-Code.
 - **README-Struktur**: „Was es braucht (Gegenseite)“ → „Parameter beim
   Install“ → „Nach der Installation“ (mit Pruefschritt).
 - **Meta pflegen**: `author`, `license`, `changelog`; bei Shell- oder

@@ -1,6 +1,6 @@
 {
   "id": "strompreis",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "Strompreis (aWATTar/EPEX)",
   "summary": "Aktueller Börsenstrompreis sowie günstigster und teuerster Slot der nächsten 24 Stunden (aWATTar, ohne Key).",
   "description": "Rezept für eine Strompreis-Funktion: aktueller EPEX-Spot-Preis für Deutschland sowie günstigster und teuerster Slot der nächsten 24 Stunden in ct/kWh (lokale Zeit Europe/Berlin). Quelle aWATTar, kein Key, Fair-Use 100 Requests/Tag; die Funktion cached 15 Minuten.",
@@ -29,8 +29,8 @@
     "fn_${cap}"
   ],
   "setupDocs": "Keine Gegenseite nötig. Nach dem Anlegen der Fähigkeit im Funktionen-Editor prüfen und mit \"Wie teuer ist der Strom gerade?\" testen. Wichtig: Der Wert ist der Börsenpreis (EPEX Spot, EUR/MWh -> ct/kWh), nicht der Endkundenpreis inklusive Netzentgelten, Steuern und Abgaben. Bei 429 (Too Many Requests) den 15-Minuten-Cache nutzen und nicht in kurzen Abständen neu abfragen.",
-  "changelog": "1.0.1: Slot-Zeiten werden DST-faehig auf Europe/Berlin umgerechnet (CET/CEST statt fest +1 h); leere/fehlerhafte Abrufe ergeben eine klare Meldung (gerade nicht abrufbar) statt Exception; Texte auf Rezept-Charakter umgestellt. 1.0.0: Erste Fassung (Funktion strompreis, aWATTar/EPEX, aktueller Preis plus günstigster/teuerster Slot der nächsten 24 h).",
-  "guide": "Leitlinien für die spätere KI:\n- Strompreisfragen mit der Strompreis-Funktion beantworten; Werte in ct/kWh nennen und günstigsten/teuersten Slot der nächsten 24 h (lokale Zeit Europe/Berlin) hervorheben.\n- Wichtig: Es ist der Börsenpreis (EPEX Spot), nicht der Endkundenpreis inklusive Netzentgelten, Steuern und Abgaben - diesen Unterschied nennen.\n- Keine Preisprognose über 24 h hinaus; keine Verbrauchskosten berechnen, ohne nach dem Verbrauch zu fragen.\n- Bei leeren/fehlenden Daten ehrlich sagen, dass der Preis gerade nicht abrufbar ist.",
+  "changelog": "1.0.2: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.1: Slot-Zeiten werden DST-faehig auf Europe/Berlin umgerechnet (CET/CEST statt fest +1 h); leere/fehlerhafte Abrufe ergeben eine klare Meldung (gerade nicht abrufbar) statt Exception; Texte auf Rezept-Charakter umgestellt. 1.0.0: Erste Fassung (Funktion strompreis, aWATTar/EPEX, aktueller Preis plus günstigster/teuerster Slot der nächsten 24 h).",
+  "guide": "Hinweise für die Nutzung dieser Fähigkeit:\n- Strompreisfragen mit der Strompreis-Funktion beantworten; Werte in ct/kWh nennen und günstigsten/teuersten Slot der nächsten 24 h (lokale Zeit Europe/Berlin) hervorheben.\n- Wichtig: Es ist der Börsenpreis (EPEX Spot), nicht der Endkundenpreis inklusive Netzentgelten, Steuern und Abgaben - diesen Unterschied nennen.\n- Keine Preisprognose über 24 h hinaus; keine Verbrauchskosten berechnen, ohne nach dem Verbrauch zu fragen.\n- Bei leeren/fehlenden Daten ehrlich sagen, dass der Preis gerade nicht abrufbar ist.",
   "rules": {
     "write": false,
     "confirm": true,

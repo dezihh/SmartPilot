@@ -1,6 +1,6 @@
 // Faehigkeiten aus Vorlagen: Vorschau, Anlegen, Bearbeiten/Umbenennen,
 // Loeschen. Deaktivieren laeuft ueber die bestehende Paket-enabled-Route.
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { requireAdminAuth } from '../auth.js';
 import { errMsg } from './helpers.js';
 import { getDb } from '../db.js';
@@ -14,7 +14,9 @@ import {
   parseStoredManifest,
   setPackageAttention,
   uninstallPackage,
+  updateCapabilityTitleRules,
   type InstalledPackageRow,
+  type PackageReport,
 } from '../db/packages.js';
 import { existingNameCandidates, listCapabilities, parseCapabilityRules } from '../db/capabilities.js';
 import {
@@ -28,10 +30,13 @@ import {
   isCapabilityOnlyParam,
   shellCommandsOf,
   shellCommandChanges,
+  connectionUrlChanges,
   type PackageManifest,
   type PackageRules,
   type ShellCommandChange,
+  type ConnectionUrlChange,
 } from '../core/packages.js';
+import { selectFunctions, applyLanTargets } from '../core/functionSelection.js';
 import {
   capabilityNameCandidates,
   checkCapabilityNames,
@@ -40,6 +45,9 @@ import {
 } from '../core/capabilities.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
+import { runShell, shellErrorText } from '../core/shell.js';
+import { log } from '../core/logger.js';
+import type { TraceEvent } from '../types.js';
 
 export const capabilitiesRoutes = Router();
 
@@ -49,6 +57,36 @@ const KIND_LABEL: Record<NameMatch['kind'], string> = {
   function: 'Funktion',
   trigger: 'Ausloeser',
 };
+
+function connectionView(m: PackageManifest | null): { name: string; baseUrl: string; allowPrivate: boolean }[] {
+  return (m?.httpConnections ?? []).map((c) => ({
+    name: c.name,
+    baseUrl: c.baseUrl,
+    allowPrivate: c.allowPrivate === true,
+  }));
+}
+
+// Funktionsnamen im Body duerfen sich auf die aufgeloesten Namen (mit Slug)
+// beziehen; fuer selectFunctions werden sie auf die Manifest-Namen ({cap})
+// abgebildet.
+function mapFunctionSelection(raw: unknown, m: PackageManifest, slug: string): unknown {
+  if (!Array.isArray(raw)) return raw;
+  return raw.map((name) => {
+    if (typeof name !== 'string') return name;
+    if ((m.functions ?? []).some((f) => f.name === name)) return name;
+    if (slug) {
+      const match = (m.functions ?? []).find((f) => substituteTemplateCap(f.name, slug) === name);
+      if (match) return match.name;
+    }
+    return name;
+  });
+}
+
+function stripExamples(m: PackageManifest): PackageManifest {
+  const copy: PackageManifest = { ...m };
+  delete copy.examples;
+  return copy;
+}
 
 function describeMatch(m: NameMatch): string {
   const existing = `${KIND_LABEL[m.existingKind]} "${m.existingValue}"`;
@@ -176,16 +214,25 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
       }
     }
   }
+  let effectiveTemplate = templateManifest;
   if (templateManifest) {
-    const rulesRes = validateCapabilityRules(templateManifest.rules, body.rules);
+    const selection = selectFunctions(
+      templateManifest,
+      mapFunctionSelection(body.functions, templateManifest, ev.slug)
+    );
+    if (!selection.ok) ev.errors.push(...selection.errors);
+    else effectiveTemplate = selection.manifest;
+  }
+  if (effectiveTemplate) {
+    const rulesRes = validateCapabilityRules(effectiveTemplate.rules, body.rules);
     if (!rulesRes.ok) ev.errors.push(...rulesRes.errors);
     else ev.rules = rulesRes.rules;
   }
   let values: Record<string, string> | null = null;
-  if (templateManifest && paramsRes.ok) {
-    const templateParams = existingParams(ev.templateId, templateManifest);
+  if (effectiveTemplate && paramsRes.ok) {
+    const templateParams = existingParams(ev.templateId, effectiveTemplate);
     const merged: Record<string, string> = {};
-    for (const p of templateManifest.params ?? []) {
+    for (const p of effectiveTemplate.params ?? []) {
       const provided = paramsRes.value[p.key];
       if (isCapabilityOnlyParam(p)) {
         if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
@@ -196,13 +243,20 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
       else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
     }
     try {
-      values = paramValues(templateManifest, merged);
+      values = paramValues(effectiveTemplate, merged);
     } catch (e) {
       ev.errors.push(errMsg(e));
     }
   }
-  if (templateManifest && values && ev.rules && ev.slug && ev.id && ev.title) {
-    const snapshot: PackageManifest = { ...templateManifest, id: ev.id, name: ev.title };
+  if (effectiveTemplate && values && ev.rules && ev.slug && ev.id && ev.title) {
+    const lanRes = applyLanTargets(
+      { ...stripExamples(effectiveTemplate), id: ev.id, name: ev.title },
+      body.allowPrivate
+    );
+    if (!lanRes.ok) ev.errors.push(...lanRes.errors);
+    const snapshot: PackageManifest = lanRes.ok
+      ? lanRes.manifest
+      : { ...stripExamples(effectiveTemplate), id: ev.id, name: ev.title };
     const withCap: PackageManifest = { ...substituteTemplateCap(snapshot, ev.slug), id: ev.id, name: ev.title };
     let applied: PackageManifest | null = null;
     try {
@@ -269,16 +323,17 @@ function previewPayload(ev: CreateEvaluation) {
     dangerousItems: ev.dangerous.items,
     infoItems: ev.dangerous.info,
     commands: ev.applied ? shellCommandsOf(ev.applied) : [],
+    connections: connectionView(ev.applied),
   };
 }
 
 // Strukturierte Antwort bei fehlender Gefahren-Bestaetigung (HTTP 400,
-// code dangerous_ack). Enthaelt den vollstaendigen Befehl und bei Aenderungen
-// alt -> neu, damit die UI die Warnung anzeigen kann.
+// code dangerous_ack). Enthaelt den vollstaendigen Befehl, die Verbindungen
+// und bei Aenderungen alt -> neu, damit die UI die Warnung anzeigen kann.
 function dangerAckPayload(
   error: string,
   applied: PackageManifest,
-  changes?: ShellCommandChange[]
+  opts: { changes?: ShellCommandChange[]; urlChanges?: ConnectionUrlChange[] } = {}
 ): Record<string, unknown> {
   const danger = manifestDangerous(applied);
   return {
@@ -288,7 +343,9 @@ function dangerAckPayload(
     dangerousItems: danger.items,
     infoItems: danger.info,
     commands: shellCommandsOf(applied),
-    ...(changes ? { changes } : {}),
+    connections: connectionView(applied),
+    ...(opts.changes ? { changes: opts.changes } : {}),
+    ...(opts.urlChanges ? { urlChanges: opts.urlChanges } : {}),
   };
 }
 
@@ -296,6 +353,43 @@ function dangerAckPayload(
 capabilitiesRoutes.post('/admin/api/capabilities/preview', requireAdminAuth, (req, res) => {
   try {
     res.json(previewPayload(evaluateCreate(req.body)));
+  } catch (e) {
+    res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// Testlauf: fuehrt den Server-Eintrag eines Vorschau-Befehls direkt aus
+// (runShell, kein renderActionTemplate, kein MCP-Kontext) und schreibt nichts.
+capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? (req.body as Record<string, unknown>)
+      : null;
+    const ev = evaluateCreate(req.body);
+    if (ev.errors.length || !ev.applied) {
+      return res.status(400).json({ error: ev.errors.join('; ') || 'Vorschau ungueltig', errors: ev.errors });
+    }
+    if (body?.dangerousAck !== true) {
+      return res.status(400).json(dangerAckPayload('Gefaehrliche Aktion: Bestaetigung erforderlich (dangerous_ack)', ev.applied));
+    }
+    const run = body.run && typeof body.run === 'object' && !Array.isArray(body.run) ? (body.run as Record<string, unknown>) : null;
+    const runName = typeof run?.name === 'string' ? run.name : '';
+    const runCommand = typeof run?.command === 'string' ? run.command : '';
+    const match = shellCommandsOf(ev.applied).find((c) => c.name === runName && c.command === runCommand);
+    if (!match) return res.status(409).json({ error: 'Befehl nicht in der aktuellen Vorschau gefunden - Vorschau bitte erneut ausfuehren', code: 'preview_stale' });
+    const trace: TraceEvent[] = [];
+    const started = Date.now();
+    const output = await runShell(match.command, trace);
+    const durationMs = Date.now() - started;
+    const ok = output !== null;
+    let error = '';
+    if (!ok) {
+      const detail = trace.find((e) => e.step === 'template.shell.error')?.detail;
+      error = shellErrorText(detail);
+    }
+    // Logzeile ohne Befehl und ohne Ausgabe.
+    log.info('Capability-Testlauf', { templateId: ev.templateId, functionName: match.name, ok, durationMs });
+    res.json({ name: match.name, command: match.command, ok, output: output ?? '', error, durationMs });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }
@@ -346,7 +440,7 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
       if (e instanceof DangerAckRequiredError) {
         return res.status(400).json(
           dangerAckPayload(
-            'Shell-Befehl im Gateway-Container: Bestaetigung erforderlich (dangerous_ack)',
+            'Gefaehrliche Aktion: Bestaetigung erforderlich (dangerous_ack)',
             ev.applied!
           )
         );
@@ -387,8 +481,9 @@ function titleCheck(id: string, title: string) {
   return checkCapabilityNames([{ kind: 'capability', value: title, id }], existingNameCandidates(id));
 }
 
-function loadCapability(rawId: unknown):
-  | { ok: true; id: string; pkg: InstalledPackageRow; snapshot: PackageManifest }
+// Zeilen-/Art-Pruefung ohne Manifest (fuer DELETE, ACK und PATCH-Einstieg).
+function loadCapabilityRow(rawId: unknown):
+  | { ok: true; id: string; pkg: InstalledPackageRow }
   | { ok: false; status: number; error: string } {
   const id = String(rawId ?? '');
   const pkg = getInstalledPackage(id);
@@ -396,18 +491,165 @@ function loadCapability(rawId: unknown):
   if (pkg.kind !== 'capability') {
     return { ok: false, status: 409, error: `"${id}" ist keine Faehigkeit (kind=${pkg.kind})` };
   }
-  const snapshot = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
-  if (!snapshot) return { ok: false, status: 400, error: `Manifest der Faehigkeit "${id}" ist nicht lesbar` };
-  return { ok: true, id, pkg, snapshot };
+  return { ok: true, id, pkg };
+}
+
+function emptyReport(): PackageReport {
+  return {
+    created: [],
+    updated: [],
+    unchanged: [],
+    conflicts: [],
+    kept: [],
+    removed: [],
+    keptLocal: [],
+    keptShared: [],
+    restored: [],
+    dangerous: false,
+    dangerousItems: [],
+    infoItems: [],
+    restartRequired: false,
+    npmServers: [],
+  };
+}
+
+// PATCH fuer Alt-Faehigkeiten ohne lesbares Manifest: nur Titel und Regeln
+// innerhalb des sicheren Regelrahmens; nichts Ausfuehrbares wird geschrieben.
+function patchLegacyCapability(
+  res: Response,
+  id: string,
+  pkg: InstalledPackageRow,
+  rawBody: unknown
+): void {
+  const body =
+    rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : null;
+  if (!body) {
+    res.status(400).json({ error: 'Body muss ein JSON-Objekt sein' });
+    return;
+  }
+  if (
+    body.expectedManifestHash !== undefined &&
+    body.expectedManifestHash !== null &&
+    String(body.expectedManifestHash) !== (pkg.manifest_hash ?? '')
+  ) {
+    res.status(409).json({
+      error: `Manifest-Hash weicht ab (erwartet ${String(body.expectedManifestHash)}, aktuell ${pkg.manifest_hash ?? ''})`,
+    });
+    return;
+  }
+  const paramsRes = parseParamInput(body.params);
+  if (!paramsRes.ok) {
+    res.status(400).json({ error: paramsRes.error });
+    return;
+  }
+  if (Object.keys(paramsRes.value).length > 0) {
+    res.status(400).json({
+      error: 'Parameter koennen bei einer Faehigkeit ohne gespeichertes Manifest nicht geaendert werden',
+    });
+    return;
+  }
+  if (body.allowPrivate !== undefined && (!Array.isArray(body.allowPrivate) || body.allowPrivate.length > 0)) {
+    res.status(400).json({
+      error: 'LAN-Freigaben koennen bei einer Faehigkeit ohne gespeichertes Manifest nicht geaendert werden',
+    });
+    return;
+  }
+  const decisionsRes = parseDecisions(body.decisions);
+  if (!decisionsRes.ok) {
+    res.status(400).json({ error: decisionsRes.error });
+    return;
+  }
+  if (decisionsRes.value && Object.keys(decisionsRes.value).length > 0) {
+    res.status(400).json({
+      error: 'Entscheidungen sind bei einer Faehigkeit ohne gespeichertes Manifest nicht erlaubt',
+    });
+    return;
+  }
+  const oldTitle = pkg.title ?? id;
+  let title = oldTitle;
+  if (body.title !== undefined) {
+    if (typeof body.title !== 'string' || !body.title.trim()) {
+      res.status(400).json({ error: 'title darf nicht leer sein' });
+      return;
+    }
+    title = body.title.trim();
+  }
+  const slug = id.startsWith('cap_') ? id.slice('cap_'.length) : id;
+  let rules = parseCapabilityRules(pkg.rules);
+  let rulesToWrite: PackageRules | undefined;
+  if (body.rules !== undefined) {
+    const rulesRes = validateCapabilityRules(undefined, body.rules);
+    if (!rulesRes.ok) {
+      res.status(400).json({ error: rulesRes.errors.join('; '), errors: rulesRes.errors });
+      return;
+    }
+    rules = rulesRes.rules;
+    rulesToWrite = rulesRes.rules;
+  } else if (!rules) {
+    const fallback = validateCapabilityRules(undefined, undefined);
+    if (!fallback.ok) {
+      res.status(400).json({ error: fallback.errors.join('; '), errors: fallback.errors });
+      return;
+    }
+    rules = fallback.rules;
+  }
+  if (title !== oldTitle) {
+    const check = titleCheck(id, title);
+    if (check.exact.length) {
+      res.status(409).json({
+        error: check.exact.map(describeMatch).join('; '),
+        exact: check.exact,
+        similar: check.similar,
+      });
+      return;
+    }
+    if (check.similar.length && body.confirmSimilar !== true) {
+      res.status(409).json({
+        error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+        needsConfirmation: true,
+        similar: check.similar,
+      });
+      return;
+    }
+  }
+  updateCapabilityTitleRules(id, {
+    ...(title !== oldTitle ? { title } : {}),
+    ...(rulesToWrite !== undefined ? { rules: rulesToWrite } : {}),
+  });
+  setPackageAttention(id, false);
+  invalidateMcpCache();
+  invalidateIndex();
+  const row = getInstalledPackage(id);
+  res.json({
+    id,
+    slug,
+    title,
+    template_id: pkg.template_id,
+    kind: 'capability',
+    enabled: row?.enabled !== 0,
+    attention: 0,
+    rules,
+    manifestHash: row?.manifest_hash ?? null,
+    report: emptyReport(),
+    restartRequired: false,
+    restartHint: null,
+  });
 }
 
 // Bearbeiten: Parameter, Titel (Slug/ID bleibt) und Regeln. Nutzt immer den
 // gespeicherten Snapshot, nie die aktuelle Vorlage.
 capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, res) => {
   try {
-    const loaded = loadCapability(req.params.id);
+    const loaded = loadCapabilityRow(req.params.id);
     if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
-    const { id, pkg, snapshot } = loaded;
+    const { id, pkg } = loaded;
+    const snapshot = pkg.manifest ? parseStoredManifest(pkg.manifest) : null;
+    if (!snapshot) {
+      patchLegacyCapability(res, id, pkg, req.body);
+      return;
+    }
     const body =
       req.body && typeof req.body === 'object' && !Array.isArray(req.body)
         ? (req.body as Record<string, unknown>)
@@ -461,7 +703,9 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     } catch (e) {
       return res.status(400).json({ error: errMsg(e) });
     }
-    const updatedSnapshot: PackageManifest = { ...snapshot, id, name: title };
+    const lanRes = applyLanTargets({ ...stripExamples(snapshot), id, name: title }, body.allowPrivate);
+    if (!lanRes.ok) return res.status(400).json({ error: lanRes.errors.join('; '), errors: lanRes.errors });
+    const updatedSnapshot: PackageManifest = lanRes.manifest;
     const withCap: PackageManifest = { ...substituteTemplateCap(updatedSnapshot, slug), id, name: title };
     let applied: PackageManifest;
     try {
@@ -479,6 +723,7 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       previousApplied = null;
     }
     const changes = previousApplied ? shellCommandChanges(previousApplied, applied) : [];
+    const urlChanges = previousApplied ? connectionUrlChanges(previousApplied, applied) : [];
 
     if (title !== oldTitle) {
       const check = titleCheck(id, title);
@@ -518,9 +763,9 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       if (e instanceof DangerAckRequiredError) {
         return res.status(400).json(
           dangerAckPayload(
-            'Shell-Befehl geaendert: Bestaetigung erforderlich (dangerous_ack)',
+            'Gefaehrliche Aktion geaendert: Bestaetigung erforderlich (dangerous_ack)',
             applied,
-            changes
+            { changes, urlChanges }
           )
         );
       }
@@ -557,7 +802,7 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
 // z. B. nach einem Treiber-Update ohne Neu-Anlage.
 capabilitiesRoutes.post('/admin/api/capabilities/:id/ack', requireAdminAuth, (req, res) => {
   try {
-    const loaded = loadCapability(req.params.id);
+    const loaded = loadCapabilityRow(req.params.id);
     if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
     setPackageAttention(loaded.id, false);
     res.json({ id: loaded.id, attention: 0 });
@@ -570,7 +815,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/:id/ack', requireAdminAuth, (re
 // (lokal geaenderte Items bleiben erhalten und werden gemeldet).
 capabilitiesRoutes.delete('/admin/api/capabilities/:id', requireAdminAuth, (req, res) => {
   try {
-    const loaded = loadCapability(req.params.id);
+    const loaded = loadCapabilityRow(req.params.id);
     if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
     const report = uninstallPackage(loaded.id);
     invalidateMcpCache();

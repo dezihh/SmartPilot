@@ -300,6 +300,10 @@ function showHelpPop(btn) {
     btn.getAttribute('title') ||
     '';
   if (!text.trim()) return;
+  // Native <dialog>-Elemente liegen im Top-Layer; ein Popup am Body bliebe
+  // dahinter. Deshalb an den aufrufenden Dialog haengen, sonst an den Body.
+  const dialog = btn.closest('dialog');
+  (dialog ?? document.body).append(helpPop);
   helpPop.textContent = text.trim();
   helpPop.classList.remove('hidden');
   const r = btn.getBoundingClientRect();
@@ -329,6 +333,9 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hideHelpPop();
 });
+// Dialog schliesst (auch programmatisch): Popup verstecken, damit es beim
+// naechsten Oeffnen nicht sichtbar nachhaengt.
+document.addEventListener('close', hideHelpPop, true);
 window.addEventListener('scroll', hideHelpPop, true);
 window.addEventListener('resize', hideHelpPop);
 

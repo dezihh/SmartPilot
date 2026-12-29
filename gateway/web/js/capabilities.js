@@ -8,11 +8,14 @@ import {
   FOLLOWUP_OPTIONS,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
+  capabilityAckSignature,
   capabilityPreviewModel,
+  capabilityQuestionsHtml,
   clampRulesToTemplate,
   commandRiskHtml,
   confirmSimilarSatisfied,
   deriveCapabilityTiles,
+  exampleFormState,
   filterCapabilities,
   guideHtml,
   isDangerAckRejection,
@@ -23,6 +26,12 @@ import {
   ruleSummary,
   rulesSelectionError,
   similarHints,
+  singleLineValue,
+  templateDescriptionHtml,
+  testRunButtonLabel,
+  testRunResultHtml,
+  testRunSectionHtml,
+  visibleParamKeys,
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
 import { openExpert } from './expert.js';
@@ -123,9 +132,16 @@ function toPackagesTab() {
 
 // ---- Regeln-Formular ----
 
+// Ausgeblendete Regeln bleiben als verstecktes input[data-rule] erhalten,
+// damit gespeicherte/template-Werte nicht verloren gehen.
+const HIDDEN_RULE_KEYS = new Set(['ssml', 'index', 'internet']);
+
 function switchControlHtml(control) {
-  const lockedAttr = control.locked ? ' disabled' : '';
   const checkedAttr = control.checked ? ' checked' : '';
+  if (HIDDEN_RULE_KEYS.has(control.key)) {
+    return `<input type="checkbox" data-rule="${esc(control.key)}" class="hidden"${checkedAttr}>`;
+  }
+  const lockedAttr = control.locked ? ' disabled' : '';
   const lock = control.lockReason ? ` (gesperrt: ${control.lockReason})` : '';
   return `<div class="cap-rule">
     <label class="pkg-check"><input type="checkbox" data-rule="${esc(control.key)}"${checkedAttr}${lockedAttr}> ${esc(control.label)}</label>
@@ -150,6 +166,8 @@ function rulesFormHtml(templateRules, currentRules) {
         <label class="pkg-check"><input id="cap-shell-ack" type="checkbox"> Ich habe das Risiko verstanden und erlaube Kommando/Shell.</label>
       </div>`
     : '';
+  const allowedModes = new Set(controls.template.modes);
+  const modeControls = controls.modes.filter((m) => allowedModes.has(m.mode));
   const followUpOptions = FOLLOWUP_OPTIONS.map(
     (opt) =>
       `<option value="${esc(opt.value)}"${controls.followUp.value === opt.value ? ' selected' : ''}>${esc(opt.label)}</option>`
@@ -160,7 +178,7 @@ function rulesFormHtml(templateRules, currentRules) {
     </div>
     ${shellWarn}
     <h4>Arbeitsweise</h4>
-    <div class="cap-rules">${controls.modes.map(modeControlHtml).join('')}</div>
+    <div class="cap-rules">${modeControls.map(modeControlHtml).join('')}</div>
     <h4>Nachfrage offen halten</h4>
     <div class="field">
       <div class="field-head">
@@ -180,10 +198,60 @@ function rulesFormHtml(templateRules, currentRules) {
     </div>`;
 }
 
+function isSingleLineField(target) {
+  return target?.dataset?.singleLine !== undefined;
+}
+
+function normalizeSingleLineField(target) {
+  if (!isSingleLineField(target) || typeof target.value !== 'string') return;
+  const next = singleLineValue(target.value);
+  if (next !== target.value) target.value = next;
+}
+
+function bindSingleLineGuard(root) {
+  root.addEventListener('keydown', (e) => {
+    if (e?.key === 'Enter' && isSingleLineField(e.target)) e.preventDefault?.();
+  });
+}
+
 function collectParams(root) {
   const params = {};
-  for (const input of root.querySelectorAll('[data-param]')) params[input.dataset.param] = input.value;
+  for (const input of root.querySelectorAll('[data-param]')) {
+    const field = typeof input.closest === 'function' ? input.closest('.field') : null;
+    if (field?.classList?.contains('hidden')) continue;
+    const value = String(input.value ?? '');
+    params[input.dataset.param] = isSingleLineField(input) ? singleLineValue(value) : value;
+  }
   return params;
+}
+
+function collectAllowPrivate(root) {
+  const keys = [];
+  for (const cb of root.querySelectorAll('[data-lan-param]')) {
+    if (cb.checked !== true) continue;
+    const field = typeof cb.closest === 'function' ? cb.closest('.field') : null;
+    if (field?.classList?.contains('hidden')) continue;
+    keys.push(cb.dataset.lanParam);
+  }
+  return keys;
+}
+
+function collectFunctions(root) {
+  return [...root.querySelectorAll('[data-fn-check]')]
+    .filter((cb) => cb.checked === true)
+    .map((cb) => cb.dataset.fnCheck);
+}
+
+function syncVisibleParams(root, params, functions, hasFunctionChoice) {
+  const visible = hasFunctionChoice
+    ? new Set(visibleParamKeys(params, functions, collectFunctions(root)))
+    : null;
+  for (const input of root.querySelectorAll('[data-param]')) {
+    const field = typeof input.closest === 'function' ? input.closest('.field') : null;
+    if (!field) continue;
+    const hidden = visible ? !visible.has(input.dataset.param) : false;
+    field.classList.toggle('hidden', hidden);
+  }
 }
 
 function collectRulesSelection(root) {
@@ -272,8 +340,17 @@ function renderTemplateChooser() {
   const body = $('cap-dialog-body');
   if (!body) return;
   for (const btn of body.querySelectorAll('[data-cap-template]')) {
-    btn.addEventListener('click', () => openCreateForTemplate(btn.dataset.capTemplate));
+    btn.addEventListener('click', () => chooseCreateTemplate(btn.dataset.capTemplate));
   }
+}
+
+// Klick auf eine Vorlagenkachel: gewaehlte Vorlage im Dialogzustand merken,
+// damit openCreateForTemplate die Antwort laden darf und der Guard spaetere,
+// veraltete Antworten einer anderen Vorlage verwirft.
+function chooseCreateTemplate(templateId) {
+  if (capState.dialog?.mode !== 'create' || !templateId) return undefined;
+  capState.dialog.templateId = templateId;
+  return openCreateForTemplate(templateId);
 }
 
 async function openCreateForTemplate(templateId) {
@@ -292,21 +369,46 @@ async function openCreateForTemplate(templateId) {
   const tpl = capState.templates.find((t) => t.id === templateId);
   const templateName = tpl?.title ?? tpl?.name ?? cfg.title ?? templateId;
   const params = cfg.params ?? [];
+  const functions = Array.isArray(cfg.functions) ? cfg.functions : [];
+  const examples = Array.isArray(cfg.examples) ? cfg.examples : [];
+  const hasFunctionChoice = functions.length > 1;
   const templateRules = manifestRulesOfConfig(cfg);
+  const exampleField = examples.length
+    ? `<div class="field">
+        <div class="field-head"><label for="cap-example">Beispiel</label></div>
+        <select id="cap-example" data-example-select>
+          <option value="">— leer —</option>
+          ${examples.map((ex) => `<option value="${esc(ex.id)}">${esc(ex.label ?? ex.id)}</option>`).join('')}
+        </select>
+        <div class="field-help" id="cap-example-desc"></div>
+      </div>`
+    : '';
+  const functionSection = hasFunctionChoice
+    ? `<h4>Funktionen</h4>
+      <div id="cap-functions" class="cap-rules">
+        ${functions.map((fn) => `<div class="cap-rule">
+          <label class="pkg-check"><input type="checkbox" data-fn-check="${esc(fn.name)}" checked> ${esc(fn.name)}</label>
+          ${fn.description ? `<span class="field-help">${esc(fn.description)}</span>` : ''}
+        </div>`).join('')}
+      </div>`
+    : '';
   const html = `
     <p class="field-help">Vorlage: <strong>${esc(templateName)}</strong> · v${esc(cfg.version ?? tpl?.version ?? '')}</p>
+    ${templateDescriptionHtml(cfg)}
+    ${exampleField}
     <div class="field">
       <div class="field-head"><label for="cap-title">Titel</label></div>
       <input id="cap-title" type="text" value="" placeholder="z. B. Wetter Berlin">
       <div class="field-help">So heißt die Fähigkeit in der Übersicht. Der Titel wird einmal in einen festen Namen umgewandelt, der beim späteren Umbenennen bleibt.</div>
     </div>
+    ${functionSection}
     <h4>Fragen der Vorlage</h4>
     ${params.length
-      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>`
+      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {}, { allowPrivate: [] })}</div>`
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
     ${guideHtml(cfg.guide, { open: true })}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; die Nachfrage-Einstellung ist frei wählbar.</p>
+    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined)}</div>
     <div id="cap-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
@@ -316,9 +418,107 @@ async function openCreateForTemplate(templateId) {
     <div id="cap-create-status" class="field-help"></div>`;
   showCapDialog(`Neue Fähigkeit aus „${templateName}“`, html);
   bindShellToggle(body);
-  const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate);
+  bindCreateForm(body, { params, functions, examples, templateRules, hasFunctionChoice });
+  const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice });
   body.querySelector('#cap-preview-go')?.addEventListener('click', handle(false));
   body.querySelector('#cap-create-go')?.addEventListener('click', handle(true));
+}
+
+function applyCreateFormState(body, state, { templateRules }) {
+  const titleInput = body.querySelector('#cap-title');
+  if (titleInput) titleInput.value = state.title ?? '';
+  for (const input of body.querySelectorAll('[data-param]')) {
+    const key = input.dataset.param;
+    input.value = state.params?.[key] ?? '';
+  }
+  for (const cb of body.querySelectorAll('[data-lan-param]')) {
+    cb.checked = (state.allowPrivate ?? []).includes(cb.dataset.lanParam);
+  }
+  for (const cb of body.querySelectorAll('[data-fn-check]')) {
+    cb.checked = (state.functions ?? []).includes(cb.dataset.fnCheck);
+  }
+  const rulesForm = body.querySelector('#cap-rules-form');
+  if (rulesForm) {
+    rulesForm.innerHTML = rulesFormHtml(templateRules, state.rules);
+    bindShellToggle(body);
+  }
+}
+
+function clearCreatePreview(body) {
+  const previewEl = body.querySelector('#cap-preview');
+  if (previewEl) previewEl.innerHTML = '';
+  if (capState.dialog) {
+    capState.dialog.dangerSig = null;
+    capState.dialog.dangerAck = false;
+    capState.dialog.similarSig = null;
+    capState.dialog.similarAck = false;
+  }
+}
+
+function bindCreateForm(body, ctx) {
+  const { params, functions, examples, templateRules, hasFunctionChoice } = ctx;
+  const dialog = capState.dialog;
+  if (dialog) {
+    dialog.dirty = false;
+    dialog.exampleId = '';
+    dialog.dangerSig = null;
+    dialog.dangerAck = false;
+    dialog.similarSig = null;
+    dialog.similarAck = false;
+  }
+  const syncParams = () => syncVisibleParams(body, params, functions, hasFunctionChoice);
+  syncParams();
+  for (const cb of body.querySelectorAll('[data-fn-check]')) {
+    cb.addEventListener('change', syncParams);
+  }
+  const select = body.querySelector('[data-example-select]');
+  if (select) {
+    const describe = (id) => {
+      const ex = examples.find((e) => e.id === id) ?? null;
+      const desc = body.querySelector('#cap-example-desc');
+      if (!desc) return;
+      desc.textContent = ex
+        ? [ex.description, 'Beispiel – vor dem Anlegen prüfen'].filter(Boolean).join(' · ')
+        : '';
+    };
+    select.addEventListener('change', () => {
+      const prev = capState.dialog?.exampleId ?? '';
+      const nextId = select.value ?? '';
+      if (nextId === prev) return;
+      if (capState.dialog?.dirty && !confirm('Eigene Änderungen verwerfen und das Beispiel wechseln?')) {
+        select.value = prev;
+        return;
+      }
+      const ex = examples.find((e) => e.id === nextId) ?? null;
+      const state = exampleFormState({ params, functions, templateRules, example: ex });
+      applyCreateFormState(body, state, { templateRules });
+      syncParams();
+      clearCreatePreview(body);
+      if (capState.dialog) {
+        capState.dialog.exampleId = nextId;
+        capState.dialog.dirty = false;
+        capState.dialog.dangerSig = null;
+        capState.dialog.dangerAck = false;
+      }
+      describe(nextId);
+    });
+    describe('');
+  }
+  const onFormChange = (e) => {
+    const target = e.target;
+    normalizeSingleLineField(target);
+    if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
+    if (target?.matches?.('[data-example-select]')) return;
+    clearCreatePreview(body);
+    if (capState.dialog) {
+      capState.dialog.dirty = true;
+      capState.dialog.dangerSig = null;
+      capState.dialog.dangerAck = false;
+    }
+  };
+  body.addEventListener('input', onFormChange);
+  body.addEventListener('change', onFormChange);
+  bindSingleLineGuard(body);
 }
 
 function renderPreviewPreview(el, model) {
@@ -342,6 +542,7 @@ function renderPreviewPreview(el, model) {
   } else if ((model.dangerousItems ?? []).length) {
     parts.push(`<h4>Hinweis</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
+  parts.push(testRunSectionHtml(model));
   if ((model.infoItems ?? []).length) {
     parts.push(`<p class="field-help">${model.infoItems.map((s) => esc(s)).join(' · ')}</p>`);
   }
@@ -352,7 +553,7 @@ function renderPreviewPreview(el, model) {
   el.innerHTML = parts.join('');
 }
 
-function collectCreateForm(body, templateId, templateRules) {
+function collectCreateForm(body, templateId, templateRules, ctx = {}) {
   const raw = collectRulesSelection(body);
   const rulesError = rulesSelectionError(templateRules, raw);
   if (rulesError) return { error: rulesError };
@@ -361,18 +562,33 @@ function collectCreateForm(body, templateId, templateRules) {
   const title = String(body.querySelector('#cap-title')?.value ?? '');
   if (!title.trim()) return { error: 'Bitte einen Titel angeben.' };
   const ack = body.querySelector('#cap-similar-ack');
+  const functions = ctx.hasFunctionChoice ? collectFunctions(body) : undefined;
   const payload = buildCapabilityCreateBody({
     templateId,
     title,
     params: collectParams(body),
     rules,
+    functions,
+    allowPrivate: collectAllowPrivate(body),
     confirmSimilar: ack ? ack.checked === true : false,
   });
   return { payload, rules };
 }
 
-function commandSignature(commands) {
-  return JSON.stringify((Array.isArray(commands) ? commands : []).map((c) => [String(c?.name ?? ''), String(c?.command ?? '')]));
+function commandSignature(model) {
+  return capabilityAckSignature(model);
+}
+
+function syncTestRunState(root) {
+  if (!root) return;
+  const ack = root.querySelector('#cap-danger-ack');
+  const enabled = ack ? ack.checked === true : false;
+  for (const btn of root.querySelectorAll('[data-test-run]')) {
+    if (btn.dataset?.running === '1') continue;
+    btn.disabled = !enabled;
+  }
+  const hint = root.querySelector('#cap-testrun-hint');
+  if (hint) hint.hidden = enabled;
 }
 
 function bindCreateDangerAck(root, sig) {
@@ -384,13 +600,72 @@ function bindCreateDangerAck(root, sig) {
     if (!capState.dialog) return;
     capState.dialog.dangerSig = sig;
     capState.dialog.dangerAck = cb.checked === true;
+    syncTestRunState(root);
+  });
+  syncTestRunState(root);
+}
+
+// Bindet die Testlauf-Knoepfe im Vorschau-Abschnitt: sendet den
+// Vorschau-Payload plus dangerousAck und dem gewaehlten Server-Eintrag.
+function bindTestRun(root, model, payload) {
+  if (!root) return;
+  const commands = model.commands ?? [];
+  for (const btn of root.querySelectorAll('[data-test-run]')) {
+    const index = Number(btn.dataset.testRun);
+    const entry = commands[index];
+    if (!entry) continue;
+    const label = testRunButtonLabel(commands.length, entry.name);
+    btn.addEventListener('click', async () => {
+      const ack = root.querySelector('#cap-danger-ack');
+      if (!(ack && ack.checked === true)) return;
+      const resultEl = root.querySelector('#cap-testrun-result');
+      btn.disabled = true;
+      btn.dataset.running = '1';
+      btn.textContent = 'Wird ausgeführt …';
+      try {
+        const result = await api('/capabilities/preview/run', {
+          method: 'POST',
+          body: { ...payload, dangerousAck: true, run: { name: entry.name, command: entry.command } },
+        });
+        if (resultEl) resultEl.innerHTML = testRunResultHtml(result);
+      } catch (e) {
+        const status = e?.status;
+        const detail = String(e?.data?.error ?? e?.message ?? '').trim();
+        const message = status === 409 ? 'Bitte Vorschau erneut ausführen.' : detail || 'Testlauf fehlgeschlagen.';
+        if (resultEl) {
+          resultEl.innerHTML = testRunResultHtml({ httpError: true, command: entry.command, error: message });
+        }
+      } finally {
+        delete btn.dataset.running;
+        btn.textContent = label;
+        btn.disabled = true;
+        syncTestRunState(root);
+      }
+    });
+  }
+  syncTestRunState(root);
+}
+
+function similarSignature(model) {
+  return JSON.stringify(Array.isArray(model?.similar) ? model.similar.map(String) : []);
+}
+
+function bindCreateSimilarAck(root, sig) {
+  const cb = root?.querySelector('#cap-similar-ack');
+  if (!cb) return;
+  const dialog = capState.dialog;
+  cb.checked = Boolean(dialog && dialog.similarSig === sig && dialog.similarAck === true);
+  cb.addEventListener('change', () => {
+    if (!capState.dialog) return;
+    capState.dialog.similarSig = sig;
+    capState.dialog.similarAck = cb.checked === true;
   });
 }
 
-async function handleCreate(body, templateId, templateRules, doCreate) {
+async function handleCreate(body, templateId, templateRules, doCreate, ctx = {}) {
   const previewEl = body.querySelector('#cap-preview');
   const status = body.querySelector('#cap-create-status');
-  const collected = collectCreateForm(body, templateId, templateRules);
+  const collected = collectCreateForm(body, templateId, templateRules, ctx);
   if (collected.error) {
     if (status) status.textContent = collected.error;
     return;
@@ -403,7 +678,9 @@ async function handleCreate(body, templateId, templateRules, doCreate) {
     const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
     const model = capabilityPreviewModel(preview);
     renderPreviewPreview(previewEl, model);
-    bindCreateDangerAck(previewEl, commandSignature(model.commands));
+    bindCreateDangerAck(previewEl, commandSignature(model));
+    bindCreateSimilarAck(previewEl, similarSignature(model));
+    bindTestRun(previewEl, model, payload);
     if (!model.ok) {
       if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
       return;
@@ -417,7 +694,10 @@ async function handleCreate(body, templateId, templateRules, doCreate) {
     if (model.dangerous) {
       const dangerAck = previewEl?.querySelector('#cap-danger-ack');
       if (!(dangerAck && dangerAck.checked === true)) {
-        if (status) status.textContent = 'Bitte die Warnung zum Shell-Befehl lesen und bestätigen.';
+        const warn = (model.commands ?? []).length
+          ? 'Bitte die Warnung zum Shell-Befehl lesen und bestätigen.'
+          : 'Bitte die Warnung lesen und bestätigen.';
+        if (status) status.textContent = warn;
         return;
       }
     }
@@ -435,9 +715,16 @@ async function handleCreate(body, templateId, templateRules, doCreate) {
           commands: cmds,
           reasons: data?.dangerousItems ?? [],
           changes: data?.changes ?? [],
+          urlChanges: data?.urlChanges ?? [],
           ackId: 'cap-danger-ack',
         });
-        bindCreateDangerAck(previewEl, commandSignature(cmds));
+        bindCreateDangerAck(previewEl, commandSignature({
+          commands: cmds,
+          changes: data?.changes ?? [],
+          urlChanges: data?.urlChanges ?? [],
+          connections: data?.connections ?? [],
+          dangerousItems: data?.dangerousItems ?? [],
+        }));
       }
       if (status) status.textContent = data?.error ?? 'Bestätigung erforderlich (dangerous_ack).';
       return;
@@ -495,20 +782,18 @@ async function openCapabilityDialog(id) {
       <span class="pkg-state">${enabled ? 'Aktiv' : 'Deaktiviert'}</span>
       <span class="chip kind-template">Vorlage: ${esc(templateTitle)}</span>
     </div>
+    ${templateDescriptionHtml(cfg)}
     ${attentionHtml}
     <div class="field">
       <div class="field-head"><label for="cap-edit-title">Titel</label></div>
       <input id="cap-edit-title" type="text" value="${esc(cap.title ?? cfg.title ?? id)}">
       <div class="field-help">Umbenennen ändert nur den sichtbaren Titel; der feste Name bleibt unverändert.</div>
     </div>
-    <h4>Fragen der Vorlage</h4>
-    ${params.length
-      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>`
-      : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
+    ${capabilityQuestionsHtml(cfg)}
     <div id="cap-command-warning"></div>
     ${guideHtml(cfg.guide, { open: true })}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; die Nachfrage-Einstellung ist frei wählbar.</p>
+    <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
     <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules)}</div>
     <div id="cap-edit-preview" class="pkg-dialog-section"></div>
@@ -523,8 +808,11 @@ async function openCapabilityDialog(id) {
   bindShellToggle(body);
 
   const commandParams = params.filter((p) => p?.type === 'command');
+  const urlParams = params.filter((p) => p?.type === 'url');
   const initialCommands = {};
   for (const p of commandParams) initialCommands[p.key] = String(cfg.values?.[p.key] ?? '');
+  const initialUrls = {};
+  for (const p of urlParams) initialUrls[p.key] = String(cfg.values?.[p.key] ?? p.default ?? '');
   const commandWarningEl = body.querySelector('#cap-command-warning');
   const commandChangesNow = () => commandParams
     .map((p) => ({
@@ -534,18 +822,97 @@ async function openCapabilityDialog(id) {
     }))
     .filter((c) => c.from !== c.to)
     .map(({ name, from, to }) => ({ name, from, to }));
-  const renderCommandWarning = (changes, reasons = []) => {
-    if (!commandWarningEl) return;
-    if (!changes.length) {
-      commandWarningEl.innerHTML = '';
+  const urlChangesNow = () => urlParams
+    .map((p) => ({
+      name: p.label ?? p.key,
+      from: initialUrls[p.key],
+      to: String(body.querySelector(`[data-param="${p.key}"]`)?.value ?? ''),
+    }))
+    .filter((c) => c.from !== c.to)
+    .map(({ name, from, to }) => ({ name, from, to }));
+  const initialAllowPrivate = new Set(Array.isArray(cfg.allowPrivate) ? cfg.allowPrivate.map(String) : []);
+  const lanCheckedNow = () => {
+    const keys = [];
+    for (const cb of body.querySelectorAll('[data-lan-param]')) {
+      if (cb.checked === true) keys.push(String(cb.dataset.lanParam ?? ''));
+    }
+    return keys;
+  };
+  const liveDangerWarning = () => {
+    const changes = commandChangesNow();
+    const urlChanges = urlChangesNow();
+    const lanNow = lanCheckedNow();
+    const lanChanged = lanNow.length !== initialAllowPrivate.size
+      || lanNow.some((k) => !initialAllowPrivate.has(k));
+    const urlRelevant = urlChanges.length > 0 && lanNow.length > 0;
+    const lanTurnedOn = lanChanged && lanNow.length > 0;
+    if (!changes.length && !urlRelevant && !lanTurnedOn) {
+      renderCommandWarning({});
       return;
     }
-    commandWarningEl.innerHTML = commandRiskHtml({ changes, reasons, ackId: 'cap-command-ack' });
+    renderCommandWarning({
+      changes,
+      urlChanges: urlRelevant ? urlChanges : [],
+      reasons: [],
+    });
   };
-  for (const p of commandParams) {
-    const input = body.querySelector(`[data-param="${p.key}"]`);
-    input?.addEventListener('input', () => renderCommandWarning(commandChangesNow()));
+  const renderCommandWarning = (payload = {}) => {
+    if (!commandWarningEl) return;
+    const changes = Array.isArray(payload.changes) ? payload.changes : [];
+    const urlChanges = Array.isArray(payload.urlChanges) ? payload.urlChanges : [];
+    const commands = Array.isArray(payload.commands) ? payload.commands : [];
+    const reasons = Array.isArray(payload.reasons) ? payload.reasons : [];
+    const connections = Array.isArray(payload.connections) ? payload.connections : [];
+    if (!changes.length && !urlChanges.length && !commands.length && !reasons.length) {
+      commandWarningEl.innerHTML = '';
+      if (capState.dialog) {
+        capState.dialog.dangerSig = null;
+        capState.dialog.dangerAck = false;
+      }
+      return;
+    }
+    const sig = commandSignature({ commands, changes, urlChanges, connections, dangerousItems: reasons });
+    commandWarningEl.innerHTML = commandRiskHtml({
+      commands,
+      changes,
+      urlChanges,
+      reasons,
+      ackId: 'cap-command-ack',
+    });
+    const cb = commandWarningEl.querySelector('#cap-command-ack');
+    if (!cb) return;
+    cb.checked = Boolean(capState.dialog && capState.dialog.dangerSig === sig && capState.dialog.dangerAck === true);
+    cb.addEventListener('change', () => {
+      if (!capState.dialog) return;
+      capState.dialog.dangerSig = sig;
+      capState.dialog.dangerAck = cb.checked === true;
+    });
+  };
+  if (capState.dialog) {
+    capState.dialog.dangerSig = null;
+    capState.dialog.dangerAck = false;
   }
+  const onEditChange = (e) => {
+    const target = e.target;
+    normalizeSingleLineField(target);
+    const inPreview = typeof target?.closest === 'function' && target.closest('#cap-edit-preview');
+    const inWarning = typeof target?.closest === 'function' && target.closest('#cap-command-warning');
+    if (inPreview || inWarning) return;
+    if (capState.dialog) {
+      capState.dialog.dangerSig = null;
+      capState.dialog.dangerAck = false;
+    }
+    const previewEl = body.querySelector('#cap-edit-preview');
+    if (previewEl) previewEl.innerHTML = '';
+    if (commandWarningEl) commandWarningEl.innerHTML = '';
+    const isCommandParam = target?.dataset?.param && commandParams.some((p) => p.key === target.dataset.param);
+    const isUrlParam = target?.dataset?.param && urlParams.some((p) => p.key === target.dataset.param);
+    const isLanBox = target?.dataset?.lanParam !== undefined;
+    if (isCommandParam || isUrlParam || isLanBox) liveDangerWarning();
+  };
+  body.addEventListener('input', onEditChange);
+  body.addEventListener('change', onEditChange);
+  bindSingleLineGuard(body);
 
   body.querySelector('#cap-edit-expert')?.addEventListener('click', () => {
     openExpert(id, { items: cap.items ?? [] });
@@ -579,13 +946,14 @@ async function openCapabilityDialog(id) {
     if (saveBtn) saveBtn.disabled = true;
     try {
       const commandAck = body.querySelector('#cap-command-ack');
-      const dangerousAck = commandChangesNow().length > 0 && commandAck?.checked === true;
+      const dangerousAck = capState.dialog?.dangerAck === true && commandAck?.checked === true;
       const payload = buildCapabilityPatchBody({
         title,
         params: collectParams(body),
         rules,
         confirmSimilar: ack ? ack.checked === true : false,
         dangerousAck,
+        allowPrivate: collectAllowPrivate(body),
       });
       await api(`/capabilities/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
       alert('Fähigkeit gespeichert.');
@@ -595,13 +963,23 @@ async function openCapabilityDialog(id) {
       const data = e?.data;
       if (isDangerAckRejection(e)) {
         const serverChanges = Array.isArray(data?.changes) ? data.changes : [];
+        const serverUrlChanges = Array.isArray(data?.urlChanges) ? data.urlChanges : [];
+        const serverCommands = Array.isArray(data?.commands) ? data.commands : [];
         const fallback = serverChanges.length
           ? serverChanges
-          : Array.isArray(data?.commands)
-            ? data.commands.map((c) => ({ name: c?.name ?? '', from: '', to: c?.command ?? '' }))
-            : commandChangesNow();
-        renderCommandWarning(fallback, Array.isArray(data?.dangerousItems) ? data.dangerousItems : []);
-        if (status) status.textContent = 'Der Befehl wurde geändert — bitte die Warnung alt → neu bestätigen und erneut speichern.';
+          : serverUrlChanges.length
+            ? []
+            : serverCommands.length
+              ? serverCommands.map((c) => ({ name: c?.name ?? '', from: '', to: c?.command ?? '' }))
+              : commandChangesNow();
+        renderCommandWarning({
+          commands: serverCommands,
+          changes: fallback,
+          urlChanges: serverUrlChanges,
+          reasons: Array.isArray(data?.dangerousItems) ? data.dangerousItems : [],
+          connections: Array.isArray(data?.connections) ? data.connections : [],
+        });
+        if (status) status.textContent = 'Die Änderung muss bestätigt werden — bitte die Warnung alt → neu bestätigen und erneut speichern.';
         return;
       }
       const previewEl = body.querySelector('#cap-edit-preview');

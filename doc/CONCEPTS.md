@@ -15,25 +15,74 @@ Für die Einrichtung genügen vier Bausteine:
 
 Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
 Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
-Eine Vorlage legt nichts Funktionierendes an und wird **ohne**
-Installationsbestätigung installiert. Gefährliche Bausteine wie `shell()`
-bestätigt erst das Anlegen (und bei Befehlsänderungen das Ändern) einer
-Fähigkeit mit vollständiger Befehlsanzeige; Treiber verlangen beim
-Install/Update weiterhin eine Bestätigung. Auf der Seite **Paketmanagement**
-werden Treiber und Vorlagen gemeinsam angezeigt (Art-Chip und
-Filter „Treiber“/„Vorlagen“); installierte Vorlagen lassen sich dort
-aktualisieren.
+Die Vorlage ist der **Rahmen**; optionale **Beispiele** (`examples`) befüllen
+das Formular „Neue Fähigkeit“ mit Titel, Parametern, Regeln und
+Funktionsauswahl vor. Alles bleibt änderbar; wirksam wird nur, was beim
+Anlegen im Formular steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen
+prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
+`examples` weder beim Anlegen noch beim Bearbeiten. Eine Vorlage legt nichts
+Funktionierendes an und wird **ohne** Installationsbestätigung installiert.
+Gefährliche Bausteine wie `shell()` oder eine LAN-Freigabe bestätigt erst das
+Anlegen (und bei Befehls-/Zieländerungen das Ändern) einer Fähigkeit mit
+vollständiger Anzeige; Treiber verlangen beim Install/Update weiterhin eine
+Bestätigung. Auf der Seite **Paketmanagement** werden Treiber und Vorlagen
+gemeinsam angezeigt (Art-Chip und Filter „Treiber“/„Vorlagen“); installierte
+Vorlagen lassen sich dort aktualisieren. Fähigkeiten sind Snapshots und
+laufen weiter; installierte Altvorlagen bleiben lokal, bis der Nutzer sie
+entfernt.
 
 Was SmartPilot tatsächlich tut, ist eine **Fähigkeit**: Sie entsteht auf der
 Seite **Fähigkeiten** aus einer installierten Vorlage und trägt einen eigenen
-Titel (z. B. „Wetter Berlin“). Beim Anlegen zeigt eine Vorschau, welche
-Funktionen und Vorgänge entstehen; ähnliche Namen müssen bestätigt werden.
-Die **Regeln** (z. B. „Nur lesen“, „Vorher nachfragen“, „Internet benutzen“,
-Arbeitsweise fest/KI/beides) gibt die Vorlage als Vorgabe vor; der Nutzer kann
-sie nur enger einschränken. Deaktivieren ist weich (bleibt gespeichert),
-Entfernen ist endgültig; lokal geänderte Elemente bleiben erhalten.
-Vorlagen-Updates ändern bestehende Fähigkeiten nicht — sie zeigt höchstens
-einen Hinweis, dass die Vorlage neuer ist.
+Titel (z. B. „Wetter Berlin“). Beim Anlegen wählt man optional ein Beispiel,
+bei mehreren Funktionen die **Funktionsauswahl** (Checkboxen, Vorgabe alle;
+Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
+nicht gesendet) und eine **Vorschau** zeigt, welche Funktionen, Vorgänge und
+Verbindungen entstehen; ähnliche Namen müssen bestätigt werden. Jede
+Formularänderung leert die Vorschau und verwirft einen gesetzten
+Bestätigungshaken. Bei Fähigkeiten mit Shell-Befehl erscheint direkt unter dem
+Warnblock im Vorschau-Bereich ein Abschnitt **Testlauf**: Erst mit gesetztem
+Bestätigungshaken führt „Befehl testweise ausführen“ genau den angezeigten
+Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/run`,
+ohne Template-Rendering, ohne Anlegen und ohne DB-Schreiben) und zeigt „Das
+hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau selbst führt
+nichts aus. Die **Regeln** (z. B. „Darf auch schalten“,
+„Kommando/Shell erlauben“, Arbeitsweise fest/KI/beides) gibt die Vorlage als
+Rahmen vor; Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
+nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Zur Laufzeit
+wirken derzeit nur die Nachfrage-Regeln (`followUp`/`followUpKeywords`); die
+übrigen Regeln sind Metadaten und Validierungsrahmen. Im Dialog ist „Vorher
+nachfragen“ sichtbar und frei schaltbar; `ssml`, `index` und `internet` werden
+ausgeblendet, ihre gespeicherten Werte bleiben erhalten. Deaktivieren ist
+weich (bleibt gespeichert), Entfernen ist endgültig; lokal geänderte Elemente
+bleiben erhalten. Vorlagen-Updates ändern bestehende Fähigkeiten nicht — sie
+zeigt höchstens einen Hinweis, dass die Vorlage neuer ist.
+
+**Alt-Fähigkeiten** aus früheren Versionen ohne gespeichertes oder mit
+unlesbarem Manifest bleiben erhalten und laufen weiter. Im
+Bearbeiten-Dialog gibt es dafür keine Parameterfelder; stattdessen erklärt
+ein Hinweis, dass die gespeicherte Konfiguration fehlt. Änderbar sind Titel
+und Regeln (Regeln fail-closed auf die Standardvorgaben: `write`, `shell`
+und `internet` nicht aktivierbar, „Vorher nachfragen“ frei schaltbar), die
+Inhalte lassen sich in der Experten-Sicht bearbeiten; Deaktivieren und Entfernen bleiben
+möglich. Es gibt keine Migration und kein Nachbefüllen des Manifests. Eine
+Neuanlage mit Parameterfeldern ist nur nach dem Entfernen und nur aus einer
+passenden installierten Vorlage möglich (fehlt sie, bleibt die
+Experten-Sicht). Paketliste und Sicherung ohne Tokens maskieren bei
+Alt-Fähigkeiten jeden nichtleeren Parameterwert als `(gesetzt)`.
+
+**Freie URL-Felder** (`type: "url"`, z. B. in `beispiel-http`): Eine URL aus
+dem Formular landet nie im Template-Code, sondern nur in
+`httpConnections[].baseUrl`; damit gelten IP-Pinning, Same-Origin,
+Pfad-Containment und LAN-Sperre zur Laufzeit. Erlaubt sind öffentliche
+http(s)-Basis-URLs ohne Query, Fragment oder Zugangsdaten; Loopback- und
+Metadaten-Adressen werden immer abgelehnt. Ein Ziel im lokalen Netz braucht
+die Checkbox „Ziel liegt im lokalen Netz“ und eine Bestätigung (Ack mit
+Anzeige der URL; eine Zieländerung verlangt ein neues Ack). Öffentliche URLs
+brauchen keinen Ack. Nach dem Anlegen ist die URL im Bearbeiten-Dialog mit
+denselben Prüfungen änderbar. Grenzen: keine Query, kein abschließender `/`,
+Redirects auf fremde Hosts werden geblockt, keine Header/Auth. Die Antwort
+einer freien URL-Abfrage (`${cap}_abruf`) ist Fremdinhalt an das LLM
+(Prompt-Injection-Restrisiko).
 
 Ändert, deaktiviert oder entfernt man einen **Treiber**, warnen die Dialoge
 vor den betroffenen Fähigkeiten („Achtung, betroffen“ / „bleibt nutzbar“ /
@@ -57,10 +106,12 @@ Die Seitenleiste ist in zwei sichtbare Gruppen geteilt:
   versteckt; die Tab-IDs bleiben stabil erreichbar (Paketmanagement unter
   `maintenance`, Basiseinstellungen unter `settings`).
 
-Die Experten-Sicht öffnet sich pro Objekt über **„Experten“** an der Kachel
-oder **„Experten-Sicht“** im Detail-Dialog einer Vorlage, eines Treibers oder
-einer Fähigkeit. Sie zeigt den Kontext (Art, ID, Version bzw. Vorlagenversion,
-Titel), das Manifest-JSON pretty-printed und **read-only** (Secrets maskiert)
+Die Experten-Sicht öffnet sich pro Paket ausschließlich über
+**„Experten-Sicht“** im Detail-Dialog einer Vorlage oder eines Treibers
+(die Paket-Kachel hat keinen Experten-Knopf mehr); bei Fähigkeiten zusätzlich
+über **„Experten“** an der Fähigkeits-Kachel oder **„Experten-Sicht“** im
+Dialog. Sie zeigt den Kontext (Art, ID, Version bzw. Vorlagenversion, Titel),
+das Manifest-JSON pretty-printed und **read-only** (Secrets maskiert)
 sowie die enthaltenen Bausteine als Monospace-Text: Funktionen mit
 Nunjucks-Template, Vorgänge mit Trigger-Phrasen, Modus, `function_ref`,
 System-Prompt und Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen,
@@ -144,21 +195,23 @@ erscheint ein Warnbanner.
 reduzierter Umgebung (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL`, `TMPDIR=/tmp`),
 Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
 Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
-Read-only-Zusage. Die festen Systemabfragen (Uptime, CPU-Typ) bleiben im
-eigenen Rezept **`system-info`** („Shell-Aufrufe“) und sind von freien
-Befehlen getrennt. Die Vorlage wird ohne Installationsbestätigung installiert;
-die daraus angelegten Funktionen entstehen erst beim Anlegen einer Fähigkeit
-und werden dort bestätigt.
+Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
+Systemabfragen (Uptime, CPU-Typ, Speicherplatz) sind jetzt **Beispiele**
+(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.1.0) und
+keine eigenen Funktionen mehr. Die Vorlage wird ohne Installationsbestätigung
+installiert; die daraus angelegten Funktionen entstehen erst beim Anlegen
+einer Fähigkeit und werden dort bestätigt.
 
-Die Vorlage **`shell-command`** („Eigener Shell-Befehl“) ist ein Rezept und
-legt pro Fähigkeit genau **einen** frei wählbaren Befehl an (`${cap}_run`,
+Die Vorlage **`shell-command`** („Shell-Aufrufe“) ist ein Rezept und legt pro
+Fähigkeit genau **einen** frei wählbaren Befehl an (`${cap}_run`,
 `sideEffect: write`, Regeln `shell`/`write`). Beschreibung und Befehl sind
 fähigkeitsbezogene Parameter (`scope: "capability"`/`type: "command"`): Die
 Vorlage wird ohne sie und ohne Installationsbestätigung installiert und
-vererbt sie nicht. Der Befehl ist einzeilig, max. 2000 Zeichen, wird
-base64-kodiert (`spcmd64:`) ins Template geschrieben und erst bei der
-Ausführung dekodiert (keine Quotes-/Template-Ausbrüche); keine Secrets oder
-Tokens hineinschreiben.
+vererbt sie nicht. Die Beispiele Uptime, CPU-Typ und Speicherplatz füllen
+Beschreibung und Befehl vor; alles bleibt änderbar. Der Befehl ist einzeilig,
+max. 2000 Zeichen, wird base64-kodiert (`spcmd64:`) ins Template geschrieben
+und erst bei der Ausführung dekodiert (keine Quotes-/Template-Ausbrüche);
+keine Secrets oder Tokens hineinschreiben.
 
 **Nur Admins, nie aus Modell- oder Sprachargumenten:** Beliebig gewählte
 Befehle entstehen ausschließlich über die Fähigkeits-Konfiguration

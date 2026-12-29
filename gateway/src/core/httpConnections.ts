@@ -6,6 +6,9 @@ import { getHttpConnectionByName } from '../db/httpConnections.js';
 import { fetchHttp } from './http.js';
 import { normalizeHeaders, parseHeaders } from './normalize.js';
 import { isPrivateHost } from './ssrf.js';
+import { normalizeBaseUrl } from './baseUrl.js';
+
+export { normalizeBaseUrl };
 
 export interface HttpConnectionInput {
   name: string;
@@ -23,20 +26,6 @@ export interface ConnectionRequestOptions {
   body?: unknown;
   query?: unknown;
   ttlMs?: unknown;
-}
-
-export function normalizeBaseUrl(raw: string): string {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error('base_url: gueltige http(s)-URL erwartet');
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('base_url: nur http/https');
-  if (url.username || url.password) throw new Error('base_url: Zugangsdaten gehoeren in headers, nicht in die URL');
-  if (url.search || url.hash) throw new Error('base_url: ohne Query/Fragment');
-  url.pathname = url.pathname.replace(/\/+$/, '');
-  return url.toString().replace(/\/$/, '');
 }
 
 export function normalizeHttpConnectionInput(body: Record<string, unknown>): HttpConnectionInput {
@@ -67,12 +56,17 @@ export function normalizeHttpConnectionInput(body: Record<string, unknown>): Htt
 
 /** Baut die Ziel-URL aus Base + Pfad und haelt sie auf der Base-Origin. */
 export function buildConnectionUrl(baseUrl: string, path: string): URL {
-  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
+  if (typeof path !== 'string') {
+    throw new Error('path muss ein String sein');
+  }
+  const base = new URL(baseUrl);
+  // path === '' = exakt die Base-URL (voller Endpunkt ohne angehaengten /).
+  if (path === '') return new URL(base.toString());
+  if (!path.startsWith('/') || path.startsWith('//')) {
     throw new Error('path muss mit genau einem / beginnen');
   }
   if (/[\r\n\0]/.test(path)) throw new Error('path enthaelt Steuerzeichen');
   if (path.split('/').includes('..')) throw new Error('path darf keine ..-Segmente enthalten');
-  const base = new URL(baseUrl);
   const prefix = base.pathname.replace(/\/+$/, '');
   const url = new URL(prefix + path, base);
   if (url.origin !== base.origin) throw new Error('path verlaesst die Verbindungs-Origin');
