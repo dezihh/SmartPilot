@@ -52,10 +52,10 @@ async function run(cmd: string): Promise<string> {
   return out ?? '';
 }
 
-test('shell-command: Manifest „Shell-Aufrufe“ 1.1.1, Index und Beispiele', { skip: SKIP }, () => {
+test('shell-command: Manifest „Shell-Aufrufe“ 1.1.2, Index und Beispiele', { skip: SKIP }, () => {
   const manifest = loadManifest();
   assert.equal(manifest.id, 'shell-command');
-  assert.equal(manifest.version, '1.1.1');
+  assert.equal(manifest.version, '1.1.2');
   assert.equal(manifest.name, 'Shell-Aufrufe');
   assert.equal(manifest.minGatewayVersion, '0.11.0');
   assert.equal(manifest.functions?.length, 1);
@@ -87,7 +87,7 @@ test('shell-command: Manifest „Shell-Aufrufe“ 1.1.1, Index und Beispiele', {
   const entry = index.packages?.find((p) => p.id === 'shell-command');
   assert.ok(entry, 'shell-command fehlt im Registry-Index');
   assert.equal(entry.name, 'Shell-Aufrufe');
-  assert.equal(entry.version, '1.1.1');
+  assert.equal(entry.version, '1.1.2');
   assert.equal(
     index.packages?.some((p) => p.id === 'system-info'),
     false,

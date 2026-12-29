@@ -159,12 +159,12 @@
       "id": "shell-command",
       "name": "Shell-Aufrufe",
       "summary": "Shell-Vorlage: befähigt zu einem eigenen Shell-Befehl im Gateway-Container – Beispiele für Uptime, CPU-Typ und Speicherplatz. Sicherheitskritisch.",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "kind": "template",
       "category": "function",
       "minGatewayVersion": "0.11.0",
       "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9InNoZWxsLWNvbW1hbmQiPgogIDxyZWN0IHg9IjIiIHk9IjIiIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCIgcng9IjE0IiBmaWxsPSIjMUYyOTM3Ii8+CiAgPHRleHQgeD0iMzIiIHk9IjM0IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBkb21pbmFudC1iYXNlbGluZT0iY2VudHJhbCIgZm9udC1mYW1pbHk9InVpLW1vbm9zcGFjZSwgU0ZNb25vLVJlZ3VsYXIsIE1lbmxvLCBDb25zb2xhcywgbW9ub3NwYWNlIiBmb250LXNpemU9IjI0IiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjRjhGQUZDIiBsZXR0ZXItc3BhY2luZz0iMC41Ij4mZ3Q7XzwvdGV4dD4KPC9zdmc+Cg==",
-      "sha256": "59b1e146aa2b4948d9498a57c1848b0a8877e846221c015843cb7c88e3bf92e9"
+      "sha256": "041803a3885e26a59366eb73494cd55afb818b0dc5fea010849e16e0981ed5af"
     }
   ]
 }

@@ -4,7 +4,8 @@ Vorlage (Rezept) für **eine** Fähigkeit mit **einem** frei wählbaren
 Shell-Befehl: Beim Anlegen der Fähigkeit entsteht `${cap}_run`, die den beim
 Anlegen hinterlegten Befehl im Gateway-Container ausführt. Die Vorlage selbst
 legt noch keine Funktion an. Beispiele füllen Beschreibung und Befehl für
-**Uptime**, **CPU-Typ** oder **Speicherplatz** vor; alles bleibt änderbar.
+**Uptime**, **CPU-Typ** oder **Speicherplatz** vor; alternativ schlägt die KI
+auf einen Wunsch hin Titel, Beschreibung und Befehl vor. Alles bleibt änderbar.
 
 > **Antwortweg:** deterministisch — die Funktion liefert die Ausgabe des
 > Befehls direkt (bis 4000 Zeichen, Timeout 5 s).
@@ -59,9 +60,10 @@ Beispiele setzen `write: false`.
 1. Auf der Seite **Fähigkeiten** → **Neue Fähigkeit** die Vorlage
    „Shell-Aufrufe“ wählen (die Vorlage ist bereits ohne Bestätigung
    installiert).
-2. Ein Beispiel wählen (z. B. „Uptime“) oder Titel, Beschreibung und Befehl
-   frei eintragen, z. B. `df -h` für freien Speicher oder `ls -la /app` für das
-   Arbeitsverzeichnis. Die Warnung mit dem vollständigen Befehl bestätigen.
+2. Ein Beispiel wählen (z. B. „Uptime“), die KI einen Vorschlag machen lassen
+   oder Titel, Beschreibung und Befehl frei eintragen, z. B. `df -h` für freien
+   Speicher oder `ls -la /app` für das Arbeitsverzeichnis. Die Warnung mit dem
+   vollständigen Befehl bestätigen.
 3. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ — die Antwort
    kommt aus dem hinterlegten Befehl.
 

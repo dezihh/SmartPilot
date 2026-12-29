@@ -133,10 +133,12 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
 
 ### Vorlagen-Rahmen, Beispiele und Funktionsauswahl
 
-Eine Vorlage ist der **Rahmen**; im Formular „Neue Fähigkeit“ wählt der Admin
-optional ein **Beispiel** (`examples`), das Titel, Parameter, Regeln und die
-Funktionsauswahl vorbefüllt. Alles bleibt änderbar; wirksam wird nur, was beim
-Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und der
+Eine Vorlage ist der **Rahmen**; im Formular „Neue Fähigkeit“ bündelt der
+Abschnitt „Vorlage ausfüllen“ die Vorbefüllhilfen: ein optionales **Beispiel**
+(`examples`), das Titel, Parameter, Regeln und die Funktionsauswahl vorbefüllt,
+sowie die **KI-Ausfüllhilfe** („Mit KI vorschlagen“); darunter steht „Oder
+manuell ausfüllen“ für die gleichwertige Handeingabe. Alles bleibt änderbar;
+wirksam wird nur, was beim Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und der
 Server liest `examples` weder beim Anlegen noch beim Bearbeiten. Nach dem
 Laden zeigt die UI den Hinweis „Beispiel – vor dem Anlegen prüfen“; ein
 Beispielwechsel setzt das Formular zurück, löscht die Vorschau und verwirft

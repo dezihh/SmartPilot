@@ -159,7 +159,7 @@ beforeEach(() => {
 });
 
 test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, () => {
-  assert.equal(MANIFEST.version, '1.1.1');
+  assert.equal(MANIFEST.version, '1.1.2');
   assert.equal(MANIFEST.name, 'Shell-Aufrufe');
   assert.deepEqual(MANIFEST.examples?.map((e) => e.id), ['uptime', 'cpu-type', 'speicherplatz']);
   assert.equal(MANIFEST.servers, undefined);
@@ -177,8 +177,10 @@ test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, ()
   assert.equal(cmd?.secret, undefined);
   assert.equal(cmd?.placeholder, 'z. B. cat /proc/uptime');
   assert.match(cmd?.help ?? '', /Beispiel: cat \/proc\/uptime/);
-  assert.match(MANIFEST.guide ?? '', /^Hinweise für die Nutzung dieser Fähigkeit:/);
+  assert.match(MANIFEST.guide ?? '', /^Hinweise für das Anlegen dieser Fähigkeit:/);
   assert.equal((MANIFEST.guide ?? '').includes('spätere KI'), false, 'guide ist reine UI-Anzeige, kein Agent-Prompt');
+  assert.equal(MANIFEST.description?.startsWith('Shell-Aufrufe:'), false, 'Description wiederholt den Namen nicht');
+  assert.match(MANIFEST.description ?? '', /Beispiele und KI-Vorschlag füllen das Formular vor/);
   assert.equal(desc?.scope, 'capability');
   assert.equal(cmd?.scope, 'capability');
   const fn = MANIFEST.functions?.[0];

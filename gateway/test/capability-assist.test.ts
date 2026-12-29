@@ -126,7 +126,7 @@ function stubLlm(replies: MockReply[]): void {
 
 const SHELL_TEMPLATE = {
   id: 'shell-command',
-  version: '1.1.1',
+  version: '1.1.2',
   name: 'Shell-Aufrufe',
   summary: 'Shell',
   params: [

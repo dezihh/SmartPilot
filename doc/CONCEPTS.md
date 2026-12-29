@@ -15,9 +15,11 @@ Für die Einrichtung genügen vier Bausteine:
 
 Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
 Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
-Die Vorlage ist der **Rahmen**; optionale **Beispiele** (`examples`) befüllen
-das Formular „Neue Fähigkeit“ mit Titel, Parametern, Regeln und
-Funktionsauswahl vor. Alles bleibt änderbar; wirksam wird nur, was beim
+Die Vorlage ist der **Rahmen**; optionale **Beispiele** (`examples`) und die
+**KI-Ausfüllhilfe** befüllen das Formular „Neue Fähigkeit“ als
+Vorbefüllhilfen vor (Abschnitt „Vorlage ausfüllen“ mit „Beispiel der Vorlage“
+und „Mit KI vorschlagen“; darunter steht „Oder manuell ausfüllen“ für die
+gleichwertige Handeingabe). Alles bleibt änderbar; wirksam wird nur, was beim
 Anlegen im Formular steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen
 prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
 `examples` weder beim Anlegen noch beim Bearbeiten. Eine Vorlage legt nichts

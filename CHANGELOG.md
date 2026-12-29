@@ -32,6 +32,24 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   an bestehenden Fähigkeiten, Vorlagen oder Regeln; keine „nur lesen“-Zusage,
   keine Secrets im Freitext (UI-Hinweis).
 
+### Geändert
+
+- **Fähigkeiten-Dialog klarer gruppiert:** Kopfblock mit Vorlage, Version (wenn
+  vorhanden) und Beschreibung; neuer Abschnitt **„Vorlage ausfüllen“** bündelt
+  die beiden Vorbefüllhilfen **„Beispiel der Vorlage“** und **„Mit KI
+  vorschlagen“**; vor dem Titel-Feld steht sichtbar **„Oder manuell
+  ausfüllen“**. Alle drei Wege bleiben gleichwertig und änderbar; die
+  bestehende Assist-/Beispiel-Logik bleibt unverändert.
+- **Leitlinien als lesbarer Text:** `guideHtml` rendert Zeilen als Absätze und
+  `- `-Einträge als echte `<ul><li>`-Liste (weiterhin HTML-maskiert) statt als
+  Monospace-`<pre>`.
+- **Vorlage `shell-command` 1.1.2:** Beschreibung ohne doppelte
+  Namensnennung und ohne Prozedur; UI-Hinweise (`guide`) für die Admin-Anlage
+  neu gefasst (Container/keine Sandbox/Timeout/Ausgabe, keine Secrets,
+  Beispiel und KI-Vorschlag nur Vorbefüllung, Vorschau/Testlauf, Beschreibung
+  für die Assistenten-Nutzung, Befehlsänderung über die Konfiguration oder
+  eine neue Fähigkeit); README und Registry-Index angepasst.
+
 ## [0.12.0] – 2026-12-29
 
 ### Hinzugefügt
