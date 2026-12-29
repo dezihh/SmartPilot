@@ -60,8 +60,9 @@ Beispiele setzen `write: false`.
 1. Auf der Seite **Fähigkeiten** → **Neue Fähigkeit** die Vorlage
    „Shell-Aufrufe“ wählen (die Vorlage ist bereits ohne Bestätigung
    installiert).
-2. Ein Beispiel wählen (z. B. „Uptime“), die KI einen Vorschlag machen lassen
-   oder Titel, Beschreibung und Befehl frei eintragen, z. B. `df -h` für freien
+2. Im Abschnitt „Vorlage ausfüllen“ per Radio „Beispiel der Vorlage“ wählen
+   (z. B. „Uptime“), „Mit der KI vorschlagen“ nutzen oder „Selbst entwerfen“
+   und Titel, Beschreibung und Befehl frei eintragen, z. B. `df -h` für freien
    Speicher oder `ls -la /app` für das Arbeitsverzeichnis. Die Warnung mit dem
    vollständigen Befehl bestätigen.
 3. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ — die Antwort

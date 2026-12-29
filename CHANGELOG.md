@@ -35,20 +35,33 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 ### Geändert
 
 - **Fähigkeiten-Dialog klarer gruppiert:** Kopfblock mit Vorlage, Version (wenn
-  vorhanden) und Beschreibung; neuer Abschnitt **„Vorlage ausfüllen“** bündelt
-  die beiden Vorbefüllhilfen **„Beispiel der Vorlage“** und **„Mit KI
-  vorschlagen“**; vor dem Titel-Feld steht sichtbar **„Oder manuell
-  ausfüllen“**. Alle drei Wege bleiben gleichwertig und änderbar; die
-  bestehende Assist-/Beispiel-Logik bleibt unverändert.
+  vorhanden) und Beschreibung; neuer Abschnitt **„Vorlage ausfüllen“** mit
+  einer Radio-Gruppe: **„Beispiel der Vorlage“** (nur wenn Beispiele
+  vorhanden), **„Mit der KI vorschlagen“** (nur wenn die Vorlage die
+  KI-Ausfüllhilfe unterstützt) und **„Selbst entwerfen“** (immer). Nur das
+  gewählte Panel ist sichtbar; der erste verfügbare Vorbefüllweg ist
+  voreingestellt. Das Umschalten ändert nur die Sichtbarkeit und leert weder
+  Felder noch Vorschau oder Bestätigungen; ein Wechsel weg von der KI bzw.
+  eine Beispielwahl verwirft eine offene KI-Karte. Der frühere Trenner
+  „Oder manuell ausfüllen“ entfällt. Alle Wege bleiben gleichwertig und
+  änderbar; die bestehende Assist-/Beispiel-Logik bleibt unverändert.
 - **Leitlinien als lesbarer Text:** `guideHtml` rendert Zeilen als Absätze und
   `- `-Einträge als echte `<ul><li>`-Liste (weiterhin HTML-maskiert) statt als
-  Monospace-`<pre>`.
+  Monospace-`<pre>`. Die Leitlinien sind im Anlegen- und Bearbeiten-Dialog
+  standardmäßig eingeklappt („Leitlinien / Hinweise“) und lassen sich per
+  Klick öffnen.
 - **Vorlage `shell-command` 1.1.2:** Beschreibung ohne doppelte
   Namensnennung und ohne Prozedur; UI-Hinweise (`guide`) für die Admin-Anlage
   neu gefasst (Container/keine Sandbox/Timeout/Ausgabe, keine Secrets,
   Beispiel und KI-Vorschlag nur Vorbefüllung, Vorschau/Testlauf, Beschreibung
   für die Assistenten-Nutzung, Befehlsänderung über die Konfiguration oder
   eine neue Fähigkeit); README und Registry-Index angepasst.
+- **Vorlage `shell-command` 1.1.3:** Beschreibung auf allgemeine Einordnung
+  und Sicherheitshinweis gekürzt (Vorbefüll-Prozedur nur noch in der UI);
+  Anlegen-Hinweise (`guide`) entdoppelt und ohne Wiederholung von
+  Container/Sandbox/Timeout/4000/Secrets, dafür mit dem festen Befehl des
+  Assistenten, der Beschreibung als Nutzungshinweis, Vorschau/Testlauf und
+  einem Befehl pro Fähigkeit; Registry-Index aktualisiert.
 
 ## [0.12.0] – 2026-12-29
 

@@ -159,7 +159,7 @@ beforeEach(() => {
 });
 
 test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, () => {
-  assert.equal(MANIFEST.version, '1.1.2');
+  assert.equal(MANIFEST.version, '1.1.3');
   assert.equal(MANIFEST.name, 'Shell-Aufrufe');
   assert.deepEqual(MANIFEST.examples?.map((e) => e.id), ['uptime', 'cpu-type', 'speicherplatz']);
   assert.equal(MANIFEST.servers, undefined);
@@ -179,8 +179,24 @@ test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, ()
   assert.match(cmd?.help ?? '', /Beispiel: cat \/proc\/uptime/);
   assert.match(MANIFEST.guide ?? '', /^Hinweise für das Anlegen dieser Fähigkeit:/);
   assert.equal((MANIFEST.guide ?? '').includes('spätere KI'), false, 'guide ist reine UI-Anzeige, kein Agent-Prompt');
+  assert.match(MANIFEST.guide ?? '', /Der Assistent führt immer genau den hier hinterlegten Befehl aus/);
+  assert.match(MANIFEST.guide ?? '', /Die Beschreibung sagt dem Assistenten, wann er die Fähigkeit nutzen soll/);
+  assert.match(MANIFEST.guide ?? '', /Beispiel und KI-Vorschlag füllen nur das Formular vor/);
+  assert.match(MANIFEST.guide ?? '', /Vorschau prüfst du den vollständigen Befehl/);
+  assert.match(MANIFEST.guide ?? '', /Ein Befehl pro Fähigkeit/);
+  assert.equal(
+    /Gateway-Container|Sandbox|Timeout|4000|Secrets|Tokens|Passwörter/i.test(MANIFEST.guide ?? ''),
+    false,
+    'guide wiederholt Kopf-Beschreibung und Shell-Warnung nicht'
+  );
   assert.equal(MANIFEST.description?.startsWith('Shell-Aufrufe:'), false, 'Description wiederholt den Namen nicht');
-  assert.match(MANIFEST.description ?? '', /Beispiele und KI-Vorschlag füllen das Formular vor/);
+  assert.match(MANIFEST.description ?? '', /Shell-Zugriff ist sicherheitskritisch/);
+  assert.match(MANIFEST.description ?? '', /ohne Sandbox/);
+  assert.equal(
+    MANIFEST.description?.includes('Beispiele und KI-Vorschlag'),
+    false,
+    'Description enthält keine Vorbefüll-Prozedur mehr'
+  );
   assert.equal(desc?.scope, 'capability');
   assert.equal(cmd?.scope, 'capability');
   const fn = MANIFEST.functions?.[0];
