@@ -14,6 +14,21 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Testlauf in der Fähigkeit-Vorschau:** Neuer Admin-Endpunkt
+  `POST /admin/api/capabilities/preview/run` (Create-Body + `dangerousAck: true`
+  + `run: { name, command }`) führt genau den angezeigten Server-Befehl aus
+  `shellCommandsOf(ev.applied)` per `runShell` im Gateway-Container aus — ohne
+  `renderActionTemplate`, ohne MCP-Kontext und ohne DB-Schreiben; der
+  Client-Befehl dient nur dem Abgleich. Antwort
+  `{ name, command, ok, output, error, durationMs }`, HTTP 400 bei ungültigem
+  Body oder fehlendem/nicht strikt booleschem Ack (`code: "dangerous_ack"`),
+  HTTP 409 ohne passenden Eintrag (z. B. geänderte Vorschau). Die Vorschau
+  bleibt ausführungsfrei; im Anlegen-Dialog erscheint der Abschnitt
+  „Testlauf“ nur bei gültiger Vorschau mit Befehlen, der Knopf ist bis zum
+  gesetzten Bestätigungshaken deaktiviert, sendet den Vorschau-Payload plus
+  `run` und zeigt „Das hier wurde ausgeführt: … Ergebnis: …“ maskiert an.
+  Logzeile ohne Befehl/Ausgabe; Fehlertexte für Zeitüberschreitung,
+  Output-Cap und Exit-Code mit `stderr` (max. 300 Zeichen).
 - **Vorlagen-Rahmen mit Beispielen (`examples`):** Vorlagen dürfen bis zu zehn
   `examples` tragen (Titel, Parameter, Regeln, Funktionsauswahl);
   unbekannte Felder und `${…}` in Beispielwerten werden abgelehnt. Im

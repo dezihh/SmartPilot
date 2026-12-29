@@ -346,8 +346,20 @@ Klartext.
   Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`, `rules`,
   `functions`, `actions`, `httpConnections`, `indexes`, `allowTools`, `items`,
   `exact`, `similar`, `confirmRequired`, `dangerous`/`dangerousItems`,
-  `infoItems` und `commands` (`[{ name, command }]`, dekodierte Shell-Befehle).
-  Schreibt nichts.
+  `infoItems`, `commands` (`[{ name, command }]`, dekodierte Shell-Befehle),
+  `connections`. Schreibt nichts und führt nichts aus.
+- `POST /admin/api/capabilities/preview/run` — Testlauf für Admins: Create-Body
+  wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`.
+  Sucht den Eintrag mit gleichem `name` und `command` in
+  `shellCommandsOf(ev.applied)` und führt genau diesen Server-Befehl direkt per
+  `runShell` aus (kein `renderActionTemplate`, kein MCP-Kontext); der
+  Client-Befehl dient nur dem Abgleich. HTTP 400 bei ungültigem Body oder
+  fehlendem/nicht strikt booleschem Ack (`code: "dangerous_ack"`), HTTP 409
+  ohne passenden Eintrag (z. B. geänderte Vorschau oder Vorlage ohne Shell).
+  Antwort `{ name, command, ok, output, error, durationMs }` (HTTP 200 auch bei
+  fehlgeschlagenem Befehl); Fehlertext nennt „Zeitüberschreitung (5 s)“,
+  „Ausgabe zu groß“ oder „Exit-Code N“ mit `stderr` (max. 300 Zeichen).
+  Schreibt nichts in die Datenbank; Logzeile ohne Befehl und Ausgabe.
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
   `title`, `rules`, Items über den Install-Mechanismus). Body zusätzlich

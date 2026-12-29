@@ -39,7 +39,13 @@ Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
 nicht gesendet) und eine **Vorschau** zeigt, welche Funktionen, Vorgänge und
 Verbindungen entstehen; ähnliche Namen müssen bestätigt werden. Jede
 Formularänderung leert die Vorschau und verwirft einen gesetzten
-Bestätigungshaken. Die **Regeln** (z. B. „Darf auch schalten“,
+Bestätigungshaken. Bei Fähigkeiten mit Shell-Befehl erscheint direkt unter dem
+Warnblock im Vorschau-Bereich ein Abschnitt **Testlauf**: Erst mit gesetztem
+Bestätigungshaken führt „Befehl testweise ausführen“ genau den angezeigten
+Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/run`,
+ohne Template-Rendering, ohne Anlegen und ohne DB-Schreiben) und zeigt „Das
+hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau selbst führt
+nichts aus. Die **Regeln** (z. B. „Darf auch schalten“,
 „Kommando/Shell erlauben“, Arbeitsweise fest/KI/beides) gibt die Vorlage als
 Rahmen vor; Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
 nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Zur Laufzeit

@@ -90,7 +90,16 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
    leere Teilmenge der Funktionsnamen) und `allowPrivate` (Parameter-Keys von
    `url`-Feldern) im Body. Die Antwort enthält `dangerous`, `dangerousItems`,
    `infoItems`, `commands` (`[{ name, command }]`, der vollständige dekodierte
-   Befehl) und `connections` (`[{ name, baseUrl, allowPrivate }]`).
+   Befehl) und `connections` (`[{ name, baseUrl, allowPrivate }]`). Vorschau
+   und Testlauf schreiben nichts; die Vorschau führt nichts aus.
+   Ein **Testlauf** (`POST /admin/api/capabilities/preview/run`) führt für
+   Admins auf ausdrücklichen Klick mit `dangerousAck: true` und
+   `run: { name, command }` genau den Server-Eintrag aus `commands` per
+   `runShell` im Gateway-Container aus (kein Template-Rendering, kein
+   MCP-Kontext); der Client-Befehl ist nur Abgleich. Antwort
+   `{ name, command, ok, output, error, durationMs }`, HTTP 400 bei
+   ungültigem Body oder fehlendem Ack, HTTP 409 ohne passenden Eintrag; eine
+   Logzeile ohne Befehl und Ausgabe.
 2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
    params, rules?, functions?, allowPrivate?, confirmSimilar?, dangerousAck? }`
    legt die Paket-Zeile (`kind=capability`, `id=cap_<slug>`, `template_id`,
@@ -260,7 +269,11 @@ Fähigkeiten aus `system-info` sind Snapshots und bleiben nutzbar.
   lesbar und veränderbar. **Keine Secrets, Tokens oder Passwörter in den
   Befehl schreiben** — er wird im Klartext in der Datenbank, im Manifest und
   im Trace gespeichert. Manuelle Shell-Funktionen im Tab **Funktionen** bleiben
-  Expertenweg ohne Fähigkeitsregeln oder Anlege-/Änderungs-Ack.
+  Expertenweg ohne Fähigkeitsregeln oder Anlege-/Änderungs-Ack. Restrisiken
+  (unverändert gegenüber dem Live-Betrieb): Die reduzierte Umgebung ist keine
+  Sandbox — ein Befehl kann Dateien und voraussichtlich auch
+  `/proc/<pid>/environ` des Gateways lesen; nach einem Timeout können
+  Kindprozesse der Shell weiterlaufen.
 
 ### Vorlage `beispiel-http` („HTTP-Abruf“)
 
