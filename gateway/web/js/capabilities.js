@@ -145,6 +145,9 @@ function toPackagesTab() {
 // damit gespeicherte/template-Werte nicht verloren gehen.
 const HIDDEN_RULE_KEYS = new Set(['ssml', 'index', 'internet']);
 
+const RULES_INTRO =
+  'Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; wo die Vorlage Arbeitsweisen zur Auswahl stellt, ist „Deterministisch“ immer aktiv und weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang (deterministisch oder hybrid) und „Vorher nachfragen“ die Rückfrage bei erkanntem Auslöser; freie Fragen des Assistenten fragen nicht nach. Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Arbeitsweise ein zulässiger Rahmen und die Vorlage legt den Modus je Vorgang fest; die übrigen Regelschalter (z. B. „Darf auch schalten“, Betonung) bleiben Metadaten.';
+
 function switchControlHtml(control) {
   const checkedAttr = control.checked ? ' checked' : '';
   if (HIDDEN_RULE_KEYS.has(control.key)) {
@@ -483,7 +486,7 @@ async function openCreateForTemplate(templateId) {
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
     ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; „Deterministisch“ ist immer aktiv, weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
+    <p class="field-help">${esc(RULES_INTRO)}</p>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined, { hasRuleActions })}</div>
     <div id="cap-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
@@ -1090,7 +1093,7 @@ async function openCapabilityDialog(id) {
     <div id="cap-command-warning"></div>
     ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; „Deterministisch“ ist immer aktiv, weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
+    <p class="field-help">${esc(RULES_INTRO)}</p>
     <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules, { hasRuleActions })}</div>
     <div id="cap-edit-preview" class="pkg-dialog-section"></div>

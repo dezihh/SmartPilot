@@ -921,7 +921,7 @@ export const FOLLOWUP_HELP =
 export const FOLLOWUP_KEYWORDS_HELP =
   'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.';
 export const MODES_HELP =
-  'Deterministisch: Antwort ist die Ausgabe des Befehls, schnell, ohne LLM. Hybrid (hybrid): LLM formuliert aus der Ausgabe. Gilt bei erkanntem Auslöser; freie Fragen beantwortet der Assistent. Die Funktion bleibt für den Assistenten als Werkzeug verfügbar. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Welche Arbeitsweisen zulässig sind, legt die Vorlage fest; die Auswahl hier ist derzeit ein zulässiger Rahmen (Vermerk).';
+  'Deterministisch: Antwort ist die Ausgabe der Funktion bzw. des Befehls, schnell, ohne LLM (bei erkanntem Auslöser). Hybrid (hybrid): LLM formuliert aus der Ausgabe – mit dem Hybrid-Prompt (bei erkanntem Auslöser). Freie Fragen beantwortet der Assistent. Die Funktion bleibt für den Assistenten als Werkzeug verfügbar. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und die Antwortart (deterministisch oder hybrid). Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen; die Vorlage legt den Modus je Vorgang fest.';
 export const MODE_FIXED_HINT = 'Die Arbeitsweise legt die Vorlage je Vorgang fest.';
 export function manifestHasRuleActions(manifest) {
   const actions = Array.isArray(manifest?.actions) ? manifest.actions : [];
@@ -946,7 +946,7 @@ export const DEFAULT_RULES = {
 
 export const RULE_DEFS = [
   { key: 'write', label: 'Darf auch schalten', help: 'Aus = nur lesen. Ein = darf Geräte schalten und etwas ändern.' },
-  { key: 'confirm', label: 'Vorher nachfragen', help: 'Vor dem Schalten oder Ändern fragt SmartPilot erst nach. Hinweis: Derzeit nur Vermerk – Rückfragen werden je Vorgang festgelegt.' },
+  { key: 'confirm', label: 'Vorher nachfragen', help: 'Bei Vorlagen mit mode_from_rules-Aktion steuert diese Einstellung, ob der erzeugte Vorgang vor der Ausführung nachfragt (bei erkanntem Auslöser). Freie Fragen des Assistenten fragen nicht nach. Vorlagen-Beispiele setzen die Rückfrage aus (confirm:false), eigene Befehle erben die Vorgabe der Vorlage (standardmäßig an).' },
   { key: 'ssml', label: 'Sprachausgabe mit Betonung', help: 'Antworten dürfen mit Sprechpausen und Betonung gestaltet werden.' },
   { key: 'askWhenUnsure', label: 'Bei Unsicherheit nachfragen', help: 'Wenn etwas unklar ist, fragt SmartPilot lieber nach, statt zu raten.' },
   { key: 'index', label: 'Geräteliste benutzen', help: 'Darf die lokale Geräteliste zum Suchen von Geräten nutzen.' },

@@ -555,7 +555,11 @@ test('Regeln: confirm frei sichtbar, ssml/index/internet ausgeblendet; Anlegen s
   assert.equal(inputs.ssml!.checked, true, 'versteckte ssml uebernimmt Vorlagenwert');
   assert.equal(inputs.index!.checked, true, 'versteckte index uebernimmt Vorlagenwert');
   assert.equal(inputs.internet!.checked, true, 'versteckte internet uebernimmt Vorlagenwert');
-  assert.match(dialogBody.innerHTML, /Derzeit nur Vermerk/, 'confirm-Hinweis sichtbar');
+  assert.match(dialogBody.innerHTML, /mode_from_rules-Aktion/, 'confirm-Hinweis nennt die verdrahtete Wirkung');
+  assert.match(dialogBody.innerHTML, /Freie Fragen des Assistenten fragen nicht nach/, 'confirm-Hinweis grenzt Agent-Fragen ab');
+  assert.match(dialogBody.innerHTML, /Vorlagen-Beispiele setzen die R체ckfrage aus/, 'confirm-Hinweis nennt Beispiele');
+  assert.doesNotMatch(dialogBody.innerHTML, /Vermerk|Derzeit nur/, 'kein Vermerk-Alttext mehr');
+  assert.match(dialogBody.innerHTML, /metadaten/i, '체brige Regelschalter ehrlich als Metadaten');
   assert.doesNotMatch(dialogBody.innerHTML, /Sprachausgabe mit Betonung|Ger채teliste benutzen|Internet benutzen/);
 
   const createBtn = dialogBody.querySelector('#cap-create-go');
@@ -736,11 +740,14 @@ test('Arbeitsweise: Deterministisch ist gesperrter Standard, Hybrid-LLM-Unterst�
   assert.match(modesHelp.getAttribute('class') ?? '', /\bhelp\b/);
   const modesHelpText = modesHelp.getAttribute('data-help') ?? '';
   assert.match(modesHelpText, /Deterministisch/);
+  assert.match(modesHelpText, /deterministisch/);
   assert.match(modesHelpText, /hybrid/);
   assert.match(modesHelpText, /LLM/);
   assert.match(modesHelpText, /KI/);
-  assert.match(modesHelpText, /Vermerk/);
-  assert.match(modesHelpText, /Rahmen/);
+  assert.match(modesHelpText, /Hybrid-Prompt/);
+  assert.match(modesHelpText, /mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang/);
+  assert.match(modesHelpText, /ohne mode_from_rules-Aktion bleibt die Auswahl ein zul채ssiger Rahmen/);
+  assert.equal(modesHelpText.includes('Vermerk'), false, 'kein Vermerk-Alttext im Hilfe-Text');
 
   // Hybrid anhaken sendet Det + Hybrid.
   const createBtn = dialogBody.querySelector('#cap-create-go');
@@ -2312,6 +2319,9 @@ test('E8: ohne mode_from_rules keine Checkboxen, Hinweis statt Arbeitsweise, Reg
   await openCreateForm();
   assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0, 'keine Arbeitsweise-Checkboxen');
   assert.match(dialogBody.innerHTML, /Die Arbeitsweise legt die Vorlage je Vorgang fest\./);
+  assert.match(dialogBody.innerHTML, /ohne mode_from_rules-Aktion bleibt die Arbeitsweise ein zul채ssiger Rahmen/);
+  assert.match(dialogBody.innerHTML, /체brigen Regelschalter .* bleiben Metadaten/);
+  assert.equal(dialogBody.innerHTML.includes('Vermerk'), false);
   assert.ok(dialogBody.querySelector('[aria-label="Hilfe zu Arbeitsweise"]'), 'Hilfe bleibt');
   const fixed = dialogBody.querySelector('[data-rule-modes-fixed]')!;
   assert.ok(fixed);
@@ -2391,6 +2401,9 @@ test('E8: ohne mode_from_rules keine Checkboxen, Hinweis statt Arbeitsweise, Reg
   await settle();
   assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0);
   assert.match(dialogBody.innerHTML, /Die Arbeitsweise legt die Vorlage je Vorgang fest\./);
+  assert.match(dialogBody.innerHTML, /Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang/);
+  assert.match(dialogBody.innerHTML, /체brigen Regelschalter .* bleiben Metadaten/);
+  assert.equal(dialogBody.innerHTML.includes('Vermerk'), false);
   assert.equal(dialogBody.querySelector('[data-rule-modes-fixed]')!.dataset.ruleModesFixed, 'deterministic,hybrid');
   await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
   await settle();

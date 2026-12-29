@@ -13,7 +13,9 @@ import {
   CONFIG_DANGER_ACK_LABEL,
   HYBRID_SENDER_HINT,
   MODE_FIXED_HINT,
+  MODES_HELP,
   MULTILINE_PARAM_MAX_LENGTH,
+  RULE_DEFS,
   assistApplyValues,
   assistBlocked,
   assistCardNotesHtml,
@@ -1721,6 +1723,24 @@ test('Regel-Marker: mode_from_rules wird erkannt, fixed-Hinweis ist Text', () =>
   assert.equal(configHasRuleActions({ manifest: { actions: [] } }), false);
   assert.equal(configHasRuleActions({}), false);
   assert.equal(MODE_FIXED_HINT, 'Die Arbeitsweise legt die Vorlage je Vorgang fest.');
+});
+
+test('Help-Texte: Arbeitsweise und Vorher nachfragen ohne Vermerk-Altlast', () => {
+  assert.match(MODES_HELP, /Deterministisch: Antwort ist die Ausgabe der Funktion bzw\. des Befehls, schnell, ohne LLM/);
+  assert.match(MODES_HELP, /Hybrid \(hybrid\): LLM formuliert aus der Ausgabe – mit dem Hybrid-Prompt/);
+  assert.match(MODES_HELP, /KI \(LLM\)/);
+  assert.match(MODES_HELP, /mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und die Antwortart/);
+  assert.match(MODES_HELP, /ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen/);
+  assert.equal(MODES_HELP.includes('Vermerk'), false);
+
+  const confirmHelp = RULE_DEFS.find((d) => d.key === 'confirm')!.help;
+  assert.match(confirmHelp, /mode_from_rules-Aktion/);
+  assert.match(confirmHelp, /bei erkanntem Auslöser/);
+  assert.match(confirmHelp, /Freie Fragen des Assistenten fragen nicht nach/);
+  assert.match(confirmHelp, /Vorlagen-Beispiele setzen die Rückfrage aus \(confirm:false\)/);
+  assert.match(confirmHelp, /eigene Befehle erben die Vorgabe der Vorlage/);
+  assert.equal(confirmHelp.includes('Vermerk'), false);
+  assert.equal(RULE_DEFS.some((d) => d.help.includes('Vermerk') || d.label.includes('Vermerk')), false);
 });
 
 test('paramForm: KI-Kennzeichnung am Befehlsfeld nur mit Option', () => {
