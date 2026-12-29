@@ -309,8 +309,17 @@ function renderTemplateChooser() {
   const body = $('cap-dialog-body');
   if (!body) return;
   for (const btn of body.querySelectorAll('[data-cap-template]')) {
-    btn.addEventListener('click', () => openCreateForTemplate(btn.dataset.capTemplate));
+    btn.addEventListener('click', () => chooseCreateTemplate(btn.dataset.capTemplate));
   }
+}
+
+// Klick auf eine Vorlagenkachel: gewaehlte Vorlage im Dialogzustand merken,
+// damit openCreateForTemplate die Antwort laden darf und der Guard spaetere,
+// veraltete Antworten einer anderen Vorlage verwirft.
+function chooseCreateTemplate(templateId) {
+  if (capState.dialog?.mode !== 'create' || !templateId) return undefined;
+  capState.dialog.templateId = templateId;
+  return openCreateForTemplate(templateId);
 }
 
 async function openCreateForTemplate(templateId) {
@@ -409,6 +418,8 @@ function clearCreatePreview(body) {
   if (capState.dialog) {
     capState.dialog.dangerSig = null;
     capState.dialog.dangerAck = false;
+    capState.dialog.similarSig = null;
+    capState.dialog.similarAck = false;
   }
 }
 
@@ -420,6 +431,8 @@ function bindCreateForm(body, ctx) {
     dialog.exampleId = '';
     dialog.dangerSig = null;
     dialog.dangerAck = false;
+    dialog.similarSig = null;
+    dialog.similarAck = false;
   }
   const syncParams = () => syncVisibleParams(body, params, functions, hasFunctionChoice);
   syncParams();
@@ -543,6 +556,22 @@ function bindCreateDangerAck(root, sig) {
   });
 }
 
+function similarSignature(model) {
+  return JSON.stringify(Array.isArray(model?.similar) ? model.similar.map(String) : []);
+}
+
+function bindCreateSimilarAck(root, sig) {
+  const cb = root?.querySelector('#cap-similar-ack');
+  if (!cb) return;
+  const dialog = capState.dialog;
+  cb.checked = Boolean(dialog && dialog.similarSig === sig && dialog.similarAck === true);
+  cb.addEventListener('change', () => {
+    if (!capState.dialog) return;
+    capState.dialog.similarSig = sig;
+    capState.dialog.similarAck = cb.checked === true;
+  });
+}
+
 async function handleCreate(body, templateId, templateRules, doCreate, ctx = {}) {
   const previewEl = body.querySelector('#cap-preview');
   const status = body.querySelector('#cap-create-status');
@@ -560,6 +589,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
     const model = capabilityPreviewModel(preview);
     renderPreviewPreview(previewEl, model);
     bindCreateDangerAck(previewEl, commandSignature(model));
+    bindCreateSimilarAck(previewEl, similarSignature(model));
     if (!model.ok) {
       if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
       return;

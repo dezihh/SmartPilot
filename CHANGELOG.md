@@ -73,6 +73,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **Vorlagenauswahl beim Anlegen:** Ein Klick auf eine Vorlagenkachel im
+  Dialog „Neue Fähigkeit“ öffnet jetzt das Create-Formular und lädt die
+  Paket-Konfiguration; der Dialogzustand merkt sich die gewählte Vorlage
+  (späte Antworten einer anderen Vorlage werden weiter verworfen).
+- **Ähnlichkeits-Bestätigung beim Anlegen:** Der Haken „Namen sind sich
+  ähnlich — ich möchte trotzdem anlegen“ bleibt beim erneuten Vorschau-Rendern
+  erhalten, solange die Ähnlichkeits-Signatur unverändert ist; Formular- oder
+  Beispieländerungen setzen ihn zurück. `confirmSimilar` und die
+  Serverprüfung bleiben unverändert.
 - **Ack-Signatur bei URL-/Zielwechsel:** Die Bestätigungssignatur deckte
   bisher nur Befehle ab; ein gesetzter Haken konnte eine URL-Änderung
   überleben. Sie enthält jetzt Verbindungen (`baseUrl`, `allowPrivate`),
