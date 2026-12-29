@@ -107,8 +107,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   `rulesFormHtml`/`ruleControls`/`clampRulesToTemplate`/`exampleFormState`
   berücksichtigen `ruleDefaults`; Hybrid-Prompt-Sichtbarkeit wird mit
   realistischeren DOM-/Event-Tests (verschachtelte Elemente, `classList`,
-  Event-Bubbling) nach Beispiel-/KI-Übernahme abgesichert.- **KI-Ausfüllhilfe `shell-command`:** füllt zusätzlich den Auslöser
-  (`triggers`) vor.
+  Event-Bubbling) nach Beispiel-/KI-Übernahme abgesichert.
+- **Fähigkeiten-Dialog (UI-Feinschliff):** Im Abschnitt „Vorlage ausfüllen“
+  ist der erste verfügbare Vorbefüllweg voreingestellt (Beispiel, sonst KI,
+  sonst Selbst entwerfen); die Vorlagen-Leitlinien erscheinen als
+  standardmäßig eingeklappter Abschnitt „Leitlinien / Hinweise“. Beim Anhaken
+  von „Hybrid-LLM-Unterstützung“ scrollt die UI den eingeblendeten
+  Hybrid-Prompt ins Sichtfeld und fokussiert ihn. Der KI-Vorschlag heißt
+  **„In Felder übernehmen“** und zeigt den Hinweis „Noch nicht übernommen – mit
+  „In Felder übernehmen“ in das Formular schreiben.“
 
 ### Behoben
 
