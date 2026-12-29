@@ -65,14 +65,20 @@ Felder fallen auf sichere Defaults zurück:
 | `followUp` | `inherit` \| `yes` \| `no` \| `llm` | `inherit` | Nachfrage offen halten: `inherit` = globaler Schalter (`session_followup`), sonst Vorrang der Fähigkeit |
 | `followUpKeywords` | `string[]` | `[]` | Weiter-Wörter für den Modus `llm` (max. 50 Einträge, je max. 60 Zeichen, trim/lowercase); leer = globale `session_keywords` als Fallback |
 
-Zur Laufzeit wirken derzeit nur `followUp` und `followUpKeywords`; die übrigen
-Regeln sind Metadaten und Validierungsrahmen (keine Durchsetzung). Im
-Fähigkeit-Dialog ist `confirm` („Vorher nachfragen“) sichtbar und frei
-schaltbar; `ssml`, `index` und `internet` werden ausgeblendet, ihre
-gespeicherten bzw. Vorlagen-Werte bleiben erhalten. Erlaubt die Vorlage
-`deterministic`, ist „Deterministisch“ gesperrt angehakt und „Hybrid-LLM-
-Unterstützung“ (sowie „KI“, falls die Vorlage `llm` erlaubt) ein optionaler
-Zusatzhaken; der UI-Default ohne Auswahl ist `deterministic`.
+Zur Laufzeit wirken `followUp` und `followUpKeywords`; bei Vorgängen mit
+`mode_from_rules: true` setzen `modes` (Hybrid-Wahl) und `confirm` den Vorgang
+(siehe `actions[]` und Vorlage `shell-command`), die übrigen Regeln sind
+Metadaten und Validierungsrahmen. Fehlt `modes` in einer API-Anfrage und
+erlaubt die Vorlage `deterministic`, gilt `['deterministic']` (sonst die
+Vorlagen-Modi); die Regel „nicht-leere Teilmenge“ bleibt. Im Fähigkeit-Dialog
+ist `confirm` („Vorher nachfragen“) sichtbar und frei schaltbar; `ssml`,
+`index` und `internet` werden ausgeblendet, ihre gespeicherten bzw.
+Vorlagen-Werte bleiben erhalten. Arbeitsweise-Checkboxen erscheinen nur, wenn
+das Manifest bzw. der gespeicherte Snapshot eine `mode_from_rules`-Aktion hat
+(sonst Hinweis „Die Arbeitsweise legt die Vorlage je Vorgang fest.“). Erlaubt
+die Vorlage `deterministic`, ist „Deterministisch“ gesperrt angehakt und
+„Hybrid-LLM-Unterstützung“ (sowie „KI“, falls die Vorlage `llm` erlaubt) ein
+optionaler Zusatzhaken; der UI-Default ohne Auswahl ist `deterministic`.
 
 Vorlagen werden **ohne Installationsbestätigung** installiert: Sie speichern
 nur ihr Manifest und legen keine Artefakte an. Die Gefahrenprüfung (`shell()`,
@@ -88,13 +94,17 @@ Artefakte an und berührt keine bestehenden Fähigkeiten.
 Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template`):
 
 1. **Vorschau** (`POST /admin/api/capabilities/preview`) berechnet Titel, Slug,
-   technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, Artefakte
-   und Namensprüfung — ohne zu schreiben. Optional sind `functions` (nicht
-   leere Teilmenge der Funktionsnamen) und `allowPrivate` (Parameter-Keys von
-   `url`-Feldern) im Body. Die Antwort enthält `dangerous`, `dangerousItems`,
-   `infoItems`, `commands` (`[{ name, command }]`, der vollständige dekodierte
-   Befehl) und `connections` (`[{ name, baseUrl, allowPrivate }]`). Vorschau
-   und Testlauf schreiben nichts; die Vorschau führt nichts aus.
+   technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, wirksame
+   Regeln (`rules`; fehlendes `modes` → `['deterministic']`, wenn die Vorlage
+   `deterministic` erlaubt), aufgelöste Vorgänge (`actions` mit `name`, `mode`,
+   `trigger_phrases`; `mode_from_rules` wird vor Namens-/Kollisionsprüfung
+   aufgelöst), Artefakte und Namensprüfung — ohne zu schreiben. Optional sind
+   `functions` (nicht leere Teilmenge der Funktionsnamen) und `allowPrivate`
+   (Parameter-Keys von `url`-Feldern) im Body. Die Antwort enthält
+   `dangerous`, `dangerousItems`, `infoItems`, `commands`
+   (`[{ name, command }]`, der vollständige dekodierte Befehl) und
+   `connections` (`[{ name, baseUrl, allowPrivate }]`). Vorschau und Testlauf
+   schreiben nichts; die Vorschau führt nichts aus.
    Ein **Testlauf** (`POST /admin/api/capabilities/preview/run`) führt für
    Admins auf ausdrücklichen Klick mit `dangerousAck: true` und
    `run: { name, command }` genau den Server-Eintrag aus `commands` per
@@ -118,7 +128,10 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
    Titel (Slug/ID bleiben unverändert), Regeln und `allowPrivate`. Es wird
    immer der beim Anlegen gespeicherte **Snapshot** verwendet — Vorlagen-Updates
    werden nie automatisch übernommen; lokal geänderte Items bleiben erhalten
-   und stehen als `kept` im Bericht. Fehlt `allowPrivate`, bleibt der Stand;
+   und stehen als `kept` im Bericht. Bei einer lokal geänderten Aktion mit
+   `mode_from_rules: true` werden bei geänderter Hybrid-Wahl bzw. `confirm` in
+   den Regeln nur genau `mode` bzw. `confirm` aktualisiert; alle anderen Felder
+   (z. B. lokal geänderte Trigger) bleiben. Fehlt `allowPrivate`, bleibt der Stand;
    eine Liste ersetzt ihn (nur genannte `url`-Parameter-Keys bekommen
    `allowPrivate`). Ein neues `dangerousAck` verlangt die Route nur, wenn sich
    der Gefahreninhalt ändert (z. B. der Befehl oder ein Verbindungsziel); die
@@ -221,46 +234,71 @@ werden mit HTTP 409 abgelehnt, ohne fremde Zeilen zu überschreiben oder zu
 teilen.
 
 **Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes; zur
-Laufzeit wirken derzeit nur `followUp` und `followUpKeywords` (die übrigen
-Regeln sind Metadaten und Validierungsrahmen). Der Nutzer darf
+Laufzeit wirken `followUp`/`followUpKeywords`, und bei Vorgängen mit
+`mode_from_rules` setzen `modes` (Hybrid-Wahl) und `confirm` den Vorgang (die
+übrigen Regeln sind Metadaten und Validierungsrahmen). Der Nutzer darf
 Sicherheitsregeln nur einschränken: `write`, `ssml`, `askWhenUnsure`, `index`,
 `internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
 umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein
-(im Fähigkeit-Dialog ist „Deterministisch“ bei erlaubter Vorlage immer aktiv,
+(fehlt `modes` in der API-Anfrage und erlaubt die Vorlage `deterministic`, gilt
+`['deterministic']`; die API-Regel „nicht-leere Teilmenge“ bleibt unverändert;
+im Fähigkeit-Dialog ist „Deterministisch“ bei erlaubter Vorlage immer aktiv,
 „Hybrid-LLM-Unterstützung“ und „KI“ sind optionale Zusatzhaken; der
 UI-Default ohne Auswahl ist `deterministic`).
 `confirm`, `followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
 Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung, die Fähigkeit
 darf `confirm` ein- oder ausschalten, jede `followUp`-Option bzw. eine eigene
-Wortliste (auch leer) setzen. Fehlende Angaben erben den Vorlagen-Default;
-unbekannte Felder oder falsche Typen ergeben HTTP 400. Beim Bearbeiten wird
-gegen den Snapshot der Vorlage geprüft, nicht gegen einen späteren
-Vorlagenstand. Im Fähigkeit-Dialog ist `confirm` sichtbar und frei schaltbar;
-`ssml`, `index` und `internet` werden nicht angezeigt, ihre gespeicherten
-Werte bleiben erhalten.
+Wortliste (auch leer) setzen. Arbeitsweise-Checkboxen zeigt der Dialog nur,
+wenn das Manifest (bzw. der Snapshot) eine `mode_from_rules`-Aktion hat; sonst
+erscheint „Die Arbeitsweise legt die Vorlage je Vorgang fest.“ Fehlende
+Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
+ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
+nicht gegen einen späteren Vorlagenstand. Im Fähigkeit-Dialog ist `confirm`
+sichtbar und frei schaltbar; `ssml`, `index` und `internet` werden nicht
+angezeigt, ihre gespeicherten Werte bleiben erhalten.
 
 ### Vorlage `shell-command` („Shell-Aufrufe“)
 
-Die Vorlage ist ein Rezept und legt bei Installation nur ihr Manifest an; pro
-Fähigkeit entsteht genau **ein** frei wählbarer Shell-Befehl als `${cap}_run`
+Die Vorlage (1.2.0, `minGatewayVersion: 0.14.0`) ist ein Rezept und legt bei
+Installation nur ihr Manifest an; pro Fähigkeit entstehen genau **ein** frei
+wählbarer Shell-Befehl `${cap}_run` und **ein** Vorgang `${cap}`
 (`sideEffect: write`, Regeln `write`/`shell`, Modi `deterministic`+`hybrid`,
-`minGatewayVersion: 0.11.0`). Beschreibung und Befehl sind fähigkeitsbezogene
-Parameter (`scope: "capability"`/`type: "command"`): Beim Install der Vorlage
-werden sie weder abgefragt noch gespeichert noch an Fähigkeiten vererbt; der
-Befehl gehört immer zu genau einer Fähigkeit (zweiter Befehl = weitere
-Fähigkeit mit eigenem Titel/Slug). Die Vorlage selbst verlangt **kein**
-Installations-Ack; der Paketdialog zeigt nur einen Hinweis.
+`rules.confirm: true`). Beschreibung, Befehl (`scope: "capability"`/
+`type: "command"`), Auslöser (`triggers`, Pflicht, `scope: "capability"`) und
+Hybrid-Prompt (`hybrid_prompt`, `type: "text"`, `scope: "capability"`,
+`multiline: true`, `showWhenMode: "hybrid"`, Standardprompt, max. 2000
+Zeichen; leer ergibt den Default) sind fähigkeitsbezogene Parameter: Beim
+Install der Vorlage werden sie weder abgefragt noch gespeichert noch an
+Fähigkeiten vererbt; der Befehl gehört immer zu genau einer Fähigkeit (zweiter
+Befehl = weitere Fähigkeit mit eigenem Titel/Slug). Die Vorlage selbst
+verlangt **kein** Installations-Ack; der Paketdialog zeigt nur einen Hinweis.
 
 Mit 1.1.0 heißt die Vorlage **„Shell-Aufrufe“** und liefert drei `examples`
 (**Uptime**, **CPU-Typ**, **Speicherplatz**) mit fertigen deutschen Sätzen
-(Dezimalkomma, Fehlersatz); die Beispielbefehle sind lesend (`write: false`)
-und enthalten keine `${…}`-Shellvariablen. Aktueller Stand ist **1.1.3**
-(Beispiele plus entdoppelte `guide`-Hinweise und KI-Ausfüllhilfe). Damit
-übernimmt `shell-command` die Rolle der entfernten Vorlage `system-info`
-(„Shell-Aufrufe“); deren feste Abfragen sind jetzt Beispiele, keine eigenen
-Funktionen mehr. Installierte alte Vorlagen bleiben lokal erhalten, bis der
-Nutzer sie entfernt; vorhandene Fähigkeiten aus `system-info` sind Snapshots
-und bleiben nutzbar.
+(Dezimalkomma, Fehlersatz), Auslösern (`triggers`) und `confirm: false` (keine
+Rückfrage); die Beispielbefehle sind lesend (`write: false`) und enthalten
+keine `${…}`-Shellvariablen. Eigene Befehle erben die Vorlagenregeln mit
+`confirm: true`. Aktueller Stand ist **1.2.0** (Hybrid-Arbeitsweise:
+`triggers`, `hybrid_prompt`, Vorgang `${cap}` mit `mode_from_rules: true`,
+`minGatewayVersion: 0.14.0`). Damit übernimmt `shell-command` die Rolle der
+entfernten Vorlage `system-info` („Shell-Aufrufe“); deren feste Abfragen sind
+jetzt Beispiele, keine eigenen Funktionen mehr. Installierte alte Vorlagen
+bleiben lokal erhalten, bis der Nutzer sie entfernt; vorhandene Fähigkeiten
+aus `system-info` sind Snapshots und bleiben nutzbar.
+
+Der Vorgang `${cap}` trägt `trigger_phrases: ["${triggers}"]`,
+`system_prompt: "${hybrid_prompt}"`, `function_ref: "${cap}_run"`,
+`side_effect: "write"`, `mode_from_rules: true` und `mode: "deterministic"`
+(Startwert). `mode_from_rules` löst beim Anlegen/Ändern `mode` aus
+`rules.modes` (`hybrid` angehakt → `hybrid`, sonst `deterministic`; `llm` wird
+ignoriert) und `confirm` aus `rules.confirm`; die Trigger werden an
+Komma/Zeilenumbruch getrennt, getrimmt und leere Einträge entfernt (nur
+Getrenntes leer ergibt einen Fehler). Freie oder kombinierte Fragen beantwortet
+der Assistent über `${cap}_run`; der Assistent-Pfad fragt nicht nach
+(`confirm` gilt nur für den Vorgang). Bei Hybrid gehen Befehlsausgabe und
+Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
+**Hinweis:** Gateways mit 0.13.0 können 1.2.0 wegen
+`minGatewayVersion: 0.14.0` nicht neu aus der Registry installieren.
 
 - **Befehlswert:** einzeilig, nicht leer, max. 2000 Zeichen, kein `default`
   und nicht `secret`; nur als einziges Argument von `shell('${command}')` in
@@ -273,7 +311,10 @@ und bleiben nutzbar.
   angelegt); die Antwort nennt `commands`, `dangerousItems` und `infoItems`.
   Ändern zeigt alt → neu (`changes`) und verlangt ein neues Ack nur bei
   geändertem Befehl; Titel-, Beschreibungs- oder Regeländerungen allein
-  brauchen keins.
+  brauchen keins. Die Rückfrage vor der Ausführung (`confirm`) ist je
+  Fähigkeit geregelt: Beispiele setzen `confirm: false`, eigene Befehle erben
+  `confirm: true`; sie gilt nur für den Vorgangspfad, nicht für den
+  Agent-Tool-Aufruf von `${cap}_run`.
 - **Sicherheitshinweise:** Der Befehl läuft **ohne Sandbox** im
   **Gateway-Container**, mit reduzierter Umgebung (`PATH`, `HOME=/tmp`,
   `LANG`/`LC_ALL=C.UTF-8`, `TMPDIR=/tmp`), Timeout 5 s und Output-Cap 4000
@@ -289,9 +330,10 @@ und bleiben nutzbar.
 
 - **KI-Ausfüllhilfe:** Im Anlege-Dialog unterstützter Vorlagen (derzeit nur
   `shell-command`) erzeugt das Sprachmodell aus einem Wunsch einen
-  **ungeprüften Vorschlag** für Titel, Beschreibung und Befehl samt Erklärung
-  und Warnungen; der Admin übernimmt oder verwirft ihn (Verfeinern per neuem
-  Wunsch, kein Verlauf). Voraussetzung ist der bestandene KI-Akzeptanztest.
+  **ungeprüften Vorschlag** für Titel, Beschreibung, Befehl und Auslöser
+  (`triggers`) samt Erklärung und Warnungen; der Admin übernimmt oder verwirft
+  ihn (Verfeinern per neuem Wunsch, kein Verlauf). Voraussetzung ist der
+  bestandene KI-Akzeptanztest.
   Die KI füllt nur das Formular: sie speichert nichts, führt nichts aus,
   liefert kein Ack und ändert keine Regeln. Keine Secrets oder Passwörter in
   den Wunsch schreiben (die Eingabe geht an den Provider). Der Vorschlag ist
@@ -413,6 +455,8 @@ Jeder Parameter kann die Darstellung steuern:
 | `type` | `text`, `password`, `number`, `command` oder `url` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl, max. 2000 Zeichen, nur als einziges Argument von `shell('${param}')` in Funktions-Templates, kein `default`/`secret`, wird base64-kodiert (`spcmd64:`) ins Template geschrieben; `url` ist eine freie http(s)-Basis-URL, siehe unten) |
 | `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"` und immer für `type: "url"`) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
+| `multiline` | optional; mehrzeiliges Textfeld nur bei `type: "text"` bzw. ohne `type`, nicht `secret`/`password`; Zeilenumbrüche bleiben erhalten, Wert und `default` max. 2000 Zeichen, leer/Leerzeichen fällt in `paramValues` auf den `default` zurück; die UI nutzt ein `<textarea>` mit `maxlength` |
+| `showWhenMode` | optional; nur `"hybrid"` erlaubt und nur mit `scope: "capability"`, nicht `secret`; Feld erscheint im Dialog nur bei angehakter Hybrid-Unterstützung (live), ausgeblendete Felder werden nicht gesendet, der gespeicherte Wert bleibt erhalten |
 
 Nach dem Install lassen sich die Werte über **Konfigurieren** in der
 Paketliste erneut ändern — ohne Version oder Quelle anzutasten. Secrets
@@ -560,6 +604,7 @@ Felder:
 | `tools` | nein | erlaubte Tools (Array; `[]` = keine) |
 | `side_effect` | nein | `read`/`write` (Default `write`) — deklarierte Wirkung |
 | `confirm` | nein | `true` = vor dem Ausführen nachfragen (nur bei `write`) |
+| `mode_from_rules` | nein | `true` = Modus (`hybrid`, wenn `rules.modes` `hybrid` enthält, sonst `deterministic`; `llm` wird ignoriert) und `confirm` folgen den Fähigkeitsregeln; `trigger_phrases` werden an Komma/Zeilenumbruch getrennt, getrimmt, Leeres entfernt (nur Leeres = Fehler). Nur mit `function_ref` und `mode` `deterministic`/`hybrid` erlaubt; ohne Marker bleibt die Aktion unverändert |
 | `tool_params` | nein | Objekt Tool → erlaubte Parameter-Keys (LLM-Modi; das Gateway blockt Extras) |
 | `enabled` | nein | Default `true` |
 
@@ -577,11 +622,11 @@ Verstoesse im Klartext:
 
 - `id`: `a-z`, `0-9`, `_`, `-` (1–40 Zeichen); `version`: `x.y.z`.
 - Funktionsname: `a-z`, `0-9`, `_` (1–60) — direkt als `fn_<name>` nutzbar.
-- Action-Name: `a-z`, `0-9`, `_`, `-` (1–60); `mode` aus `deterministic`/`llm`/`hybrid`; `fuzzy_threshold` 0–1.
+- Action-Name: `a-z`, `0-9`, `_`, `-` (1–60); `mode` aus `deterministic`/`llm`/`hybrid`; `fuzzy_threshold` 0–1. `mode_from_rules` (boolean) ist nur mit `function_ref` und `mode` `deterministic` oder `hybrid` erlaubt.
 - Index-Key: `a-z`, `0-9`, `_` (0–30); `config.tool` erforderlich.
 - `allowTools`: Tool-Namen aus `a-z`, `0-9`, `_`, `*`.
 - `dangerousItems`: Array aus nicht-leeren Hinweistexten (max. 300 Zeichen).
-- Param-Key: `a-z`, `0-9`, `_` (1–40) mit `label`.
+- Param-Key: `a-z`, `0-9`, `_` (1–40) mit `label`. `multiline` (boolean) nur bei `type` `text`/ohne `type`, nicht `secret`/`password`; `default` max. 2000 Zeichen. `showWhenMode` nur `"hybrid"` und nur mit `scope: "capability"`, nicht `secret`.
 - `sideEffect`: nur `read` oder `write`.
 - `language`: z. B. `de`; `minGatewayVersion`: `x.y.z`.
 - `logo`: nur `data:image/svg+xml;base64,…` oder `data:image/png;base64,…`,
