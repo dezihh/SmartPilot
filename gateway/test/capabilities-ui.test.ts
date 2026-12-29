@@ -100,6 +100,14 @@ class FakeElement {
   textContent = '';
   className = '';
   open = false;
+  scrollCalls: unknown[] = [];
+  focusCalls: unknown[] = [];
+  focus(opts?: unknown): void {
+    this.focusCalls.push(opts);
+  }
+  scrollIntoView(opts?: unknown): void {
+    this.scrollCalls.push(opts);
+  }
   onclick: (() => unknown) | null = null;
   parent: FakeElement | null = null;
   children: FakeElement[] = [];
@@ -1805,6 +1813,8 @@ test('KI-Anfrage: Ladezustand, Request-Body ohne current, Karte, Verfeinern mit 
   assert.equal(goBtn.textContent, 'Neu vorschlagen');
   assert.equal(statusEl.textContent, '');
   assert.match(resultEl.innerHTML, /KI-Vorschlag/);
+  assert.match(resultEl.innerHTML, /Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben\./);
+  assert.match(resultEl.innerHTML, /id="cap-assist-apply"[^>]*>In Felder übernehmen<\/button>/);
   assert.match(resultEl.innerHTML, /Speicherplatz/);
   assert.match(resultEl.innerHTML, /Freier Speicher auf \//);
   assert.match(resultEl.innerHTML, /<pre class="cap-assist-command mono" id="cap-assist-cmd">df -h \/<\/pre>/);
@@ -2243,6 +2253,8 @@ test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, a
   assert.equal(prompt.hidden, true, 'Prompt anfangs ausgeblendet');
   assert.ok(field, 'Feld-Wrapper ist mit showWhenMode ausgezeichnet');
   assert.equal(prompt.getAttribute('required'), null, 'required nur sichtbar');
+  assert.equal(field.scrollCalls.length, 0, 'initiales Rendern scrollt nicht');
+  assert.equal(prompt.focusCalls.length, 0, 'initiales Rendern fokussiert nicht');
 
   triggers.value = 'wetter, regen';
   prompt.value = 'Eigener Prompt\nZeile zwei';
@@ -2260,6 +2272,8 @@ test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, a
   assert.notEqual(prompt.getAttribute('required'), null, 'required bei Hybrid gesetzt');
   assert.equal(prompt.value, 'Eigener Prompt\nZeile zwei', 'Prompt-Wert bleibt erhalten');
   assert.equal(previewEl.innerHTML, '', 'Regeländerung leert Vorschau wie bisher');
+  assert.deepEqual(field.scrollCalls, [{ block: 'center', behavior: 'smooth' }], 'Prompt-Feld wird ins Sichtfeld gescrollt');
+  assert.deepEqual(prompt.focusCalls, [{ preventScroll: true }], 'Prompt wird fokussiert');
 
   await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
   await settle();
@@ -2273,6 +2287,8 @@ test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, a
   dialogBody.dispatch('change', { target: hybrid });
   assert.equal(prompt.hidden, true);
   assert.equal(prompt.value, 'Eigener Prompt\nZeile zwei', 'Wert bleibt beim Ausblenden erhalten');
+  assert.equal(field.scrollCalls.length, 1, 'Ausblenden scrollt nicht');
+  assert.equal(prompt.focusCalls.length, 1, 'Ausblenden fokussiert nicht');
   await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
   await settle();
   previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
@@ -2336,6 +2352,8 @@ test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt, ausgeblendet nic
   assert.equal(prompt.hidden, false);
   assert.ok(field);
   assert.notEqual(prompt.getAttribute('required'), null);
+  assert.equal(field.scrollCalls.length, 0, 'initiales Rendern scrollt nicht');
+  assert.equal(prompt.focusCalls.length, 0, 'initiales Rendern fokussiert nicht');
   hybrid.checked = false;
   dialogBody.dispatch('change', { target: hybrid });
   assert.equal(prompt.hidden, true, 'ausgeblendet');
@@ -2345,8 +2363,11 @@ test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt, ausgeblendet nic
   dialogBody.dispatch('change', { target: hybrid });
   assert.equal(prompt.hidden, false);
   assert.equal(prompt.value, 'Gespeichert\nPrompt');
+  assert.deepEqual(field.scrollCalls, [{ block: 'center', behavior: 'smooth' }], 'Prompt-Feld wird im Bearbeiten-Dialog gescrollt');
+  assert.deepEqual(prompt.focusCalls, [{ preventScroll: true }], 'Prompt wird im Bearbeiten-Dialog fokussiert');
   hybrid.checked = false;
   dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(field.scrollCalls.length, 1, 'Ausblenden scrollt nicht');
   await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
   await settle();
   let patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_hybrid_edit');

@@ -425,6 +425,7 @@ export function assistSuggestionHtml(response, opts = {}) {
     : '';
   return `<div class="cap-assist-card" id="cap-assist-card">
     <h4>KI-Vorschlag</h4>
+    <p class="field-help cap-assist-pending" id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben.</p>
     <p class="cap-assist-field"><strong>Titel:</strong> <span id="cap-assist-title">${esc(values.title)}</span></p>
     <p class="cap-assist-field"><strong>Beschreibung:</strong> <span id="cap-assist-desc">${esc(values.description)}</span></p>
     <div class="cap-assist-field"><strong>Befehl:</strong><pre class="cap-assist-command mono" id="cap-assist-cmd">${esc(values.command)}</pre></div>
@@ -433,7 +434,7 @@ export function assistSuggestionHtml(response, opts = {}) {
     ${warningHtml}
     <div id="cap-assist-notes">${notes}</div>
     <div class="pkg-dialog-actions">
-      <button id="cap-assist-apply" class="btn primary" type="button">Übernehmen</button>
+      <button id="cap-assist-apply" class="btn primary" type="button">In Felder übernehmen</button>
       <button id="cap-assist-discard" class="btn" type="button">Verwerfen</button>
     </div>
   </div>`;

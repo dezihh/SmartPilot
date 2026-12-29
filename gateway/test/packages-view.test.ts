@@ -1724,6 +1724,7 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
     { overwritten: ['title'], exampleSelected: true },
   );
   assert.match(card, /KI-Vorschlag/);
+  assert.match(card, /id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben\.<\/p>/);
   assert.equal(card.includes('<script>alert(1)</script>'), false);
   assert.match(card, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(card, /Beschreibung &lt;b&gt;fett&lt;\/b&gt;/);
@@ -1736,7 +1737,7 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
   assert.match(card, /Aendert &lt;u&gt;Dateien&lt;\/u&gt;/);
   assert.match(card, /Beim Übernehmen werden ersetzt: Titel\./);
   assert.match(card, /Vorlagen-Standard/);
-  assert.match(card, /id="cap-assist-apply"[^>]*>Übernehmen<\/button>/);
+  assert.match(card, /id="cap-assist-apply"[^>]*>In Felder übernehmen<\/button>/);
   assert.match(card, /id="cap-assist-discard"[^>]*>Verwerfen<\/button>/);
 
   const noTriggers = assistSuggestionHtml({

@@ -284,8 +284,23 @@ function setParamFieldHidden(input, hidden) {
   }
 }
 
-function syncParamVisibility(root, params, functions, hasFunctionChoice) {
+function revealModeField(input) {
+  const field = typeof input.closest === 'function' ? input.closest('.field') : null;
+  const target = field && field.hidden !== true ? field : input;
+  if (typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  if (typeof input.focus === 'function') input.focus({ preventScroll: true });
+}
+
+function syncParamVisibility(root, params, functions, hasFunctionChoice, opts = {}) {
   const hybridOn = hybridModeOn(root);
+  const revealHybrid = opts?.revealModeHybrid === true;
+  const hiddenModeInputs = revealHybrid
+    ? [...root.querySelectorAll('[data-param]')].filter(
+        (input) => input.dataset?.showWhenMode === 'hybrid' && input.hidden === true
+      )
+    : [];
   const visible = hasFunctionChoice
     ? new Set(visibleParamKeys(params, functions, collectFunctions(root)))
     : null;
@@ -293,6 +308,10 @@ function syncParamVisibility(root, params, functions, hasFunctionChoice) {
     let hidden = visible ? !visible.has(input.dataset.param) : false;
     if (!hybridOn && input.dataset?.showWhenMode === 'hybrid') hidden = true;
     setParamFieldHidden(input, hidden);
+  }
+  if (revealHybrid) {
+    const input = hiddenModeInputs.find((candidate) => candidate.hidden !== true);
+    if (input) revealModeField(input);
   }
 }
 
@@ -749,7 +768,7 @@ function bindCreateForm(body, ctx) {
     dialog.similarAck = false;
     dialog.previewModel = null;
   }
-  const syncParams = () => syncParamVisibility(body, params, functions, hasFunctionChoice);
+  const syncParams = (opts) => syncParamVisibility(body, params, functions, hasFunctionChoice, opts);
   syncParams();
   bindFillModes(body, { assist });
   for (const cb of body.querySelectorAll('[data-fn-check]')) {
@@ -795,7 +814,10 @@ function bindCreateForm(body, ctx) {
     const target = e.target;
     if (inAssistTarget(target) || inFillModeTarget(target)) return;
     normalizeSingleLineField(target);
-    if (target?.dataset?.ruleMode !== undefined) syncParams();
+    if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
+      const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
+      syncParams({ revealModeHybrid: revealHybrid });
+    }
     if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
     if (target?.matches?.('[data-example-select]') || target?.dataset?.exampleSelect !== undefined) return;
     clearCreatePreview(body);
@@ -1107,7 +1129,7 @@ async function openCapabilityDialog(id) {
     <div id="cap-edit-status" class="field-help"></div>`;
   showCapDialog(cap.title ?? id, html);
   bindShellToggle(body);
-  const syncModeFields = () => syncParamVisibility(body, params, [], false);
+  const syncModeFields = (opts) => syncParamVisibility(body, params, [], false, opts);
   syncModeFields();
 
   const commandParams = params.filter((p) => p?.type === 'command');
@@ -1199,7 +1221,10 @@ async function openCapabilityDialog(id) {
     if (capState.dialog !== editDialog) return;
     const target = e.target;
     normalizeSingleLineField(target);
-    if (target?.dataset?.ruleMode !== undefined) syncModeFields();
+    if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
+      const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
+      syncModeFields({ revealModeHybrid: revealHybrid });
+    }
     const inPreview = typeof target?.closest === 'function' && target.closest('#cap-edit-preview');
     const inWarning = typeof target?.closest === 'function' && target.closest('#cap-command-warning');
     if (inPreview || inWarning) return;
