@@ -350,7 +350,7 @@ Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
   den Wunsch schreiben (die Eingabe geht an den Provider). Der Vorschlag ist
   weder geprüft noch „nur lesend“; **Vorschau, Bestätigung (`dangerousAck`
   bzw. `dangerous_ack`), manueller Testlauf und Anlegen bleiben Pflicht** und
-  laufen unverändert wie von Hand. „Übernehmen“ leert Vorschau und Acks. Der
+  laufen unverändert wie von Hand. „In Felder übernehmen“ leert Vorschau und Acks. Der
   manuelle Testlauf (`POST /admin/api/capabilities/preview/run`) bleibt davon
   getrennt: er führt auf ausdrücklichen Klick mit `dangerousAck: true` genau
   den angezeigten Server-Befehl im Gateway-Container aus, ohne die KI

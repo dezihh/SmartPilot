@@ -277,7 +277,7 @@ mit Erklärung und Warnungen, oder begründete Ablehnung). Der Nutzer übernimmt
 den Vorschlag ausdrücklich oder verwirft ihn, kann ihn per neuem Wunsch
 verfeinern (mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
 Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis er den
-Befehl ändert oder ein Beispiel wählt. „Übernehmen“ füllt nur diese Felder,
+Befehl ändert oder ein Beispiel wählt. „In Felder übernehmen“ füllt nur diese Felder,
 leert Vorschau und Bestätigungen und setzt eine gewählte Beispielauswahl
 zurück auf leer samt Vorlagen-Regeln (Beispiele setzen `write: false`, neue
 Fähigkeiten starten dank `ruleDefaults.write: false` ebenfalls mit `write` aus).
