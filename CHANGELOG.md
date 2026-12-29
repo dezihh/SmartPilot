@@ -12,6 +12,8 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+## [0.14.0] – 2026-12-29
+
 ### Hinzugefügt
 
 - **Hybrid-Testlauf in der Fähigkeiten-Vorschau:** `POST
@@ -1952,7 +1954,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/dezihh/SmartPilot/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/dezihh/SmartPilot/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/dezihh/SmartPilot/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dezihh/SmartPilot/compare/v0.11.0...v0.11.1
