@@ -1,15 +1,19 @@
 # Shell-Aufrufe — ⚠️ gefährliche Aktion
 
-Vorlage (Rezept, Version 1.1.3) für **eine** Fähigkeit mit **einem** frei
+Vorlage (Rezept, Version 1.2.0) für **eine** Fähigkeit mit **einem** frei
 wählbaren Shell-Befehl: Beim Anlegen der Fähigkeit entsteht `${cap}_run`, die
-den beim Anlegen hinterlegten Befehl im Gateway-Container ausführt. Die Vorlage
-selbst legt noch keine Funktion an. Beispiele füllen Beschreibung und Befehl
-für **Uptime**, **CPU-Typ** oder **Speicherplatz** vor; alternativ schlägt die
-KI auf einen Wunsch hin Titel, Beschreibung und Befehl vor. Alles bleibt
-änderbar.
+den beim Anlegen hinterlegten Befehl im Gateway-Container ausführt, sowie
+**ein** Vorgang `${cap}` für erkannte Auslöser. Die Vorlage selbst legt noch
+keine Funktion an. Beispiele füllen Beschreibung, Auslöser und Befehl für
+**Uptime**, **CPU-Typ** oder **Speicherplatz** vor; alternativ schlägt die KI
+auf einen Wunsch hin Titel, Beschreibung, Auslöser und Befehl vor. Alles
+bleibt änderbar.
 
-> **Antwortweg:** deterministisch — die Funktion liefert die Ausgabe des
-> Befehls direkt (bis 4000 Zeichen, Timeout 5 s).
+> **Antwortwege:** **Deterministisch** liefert die Ausgabe des Befehls direkt
+> (bis 4000 Zeichen, Timeout 5 s; kein LLM). **Hybrid** lässt die Ausgabe von
+> der KI in ein bis zwei kurzen Sätzen formulieren; dabei gehen Befehlsausgabe
+> und Anfrage an den LLM-Anbieter. Freie oder kombinierte Fragen beantwortet
+> der Assistent über `${cap}_run`.
 
 ## Was es braucht (Gegenseite)
 
@@ -18,7 +22,8 @@ Der Befehl kann Dateien lesen und verändern sowie den Containerzustand
 beeinflussen. Die Umgebung ist reduziert (`PATH`, `HOME`, `LANG`/`LC_ALL`,
 `TMPDIR`); Dateien im Container bleiben trotzdem lesbar. **Keine Secrets,
 Tokens oder Passwörter in den Befehl schreiben** — er ist vollständig sichtbar
-und wird in der Fähigkeit gespeichert.
+und wird in der Fähigkeit gespeichert. Das gilt ebenso für einen eigenen
+Hybrid-Prompt und die Befehlsausgabe, wenn Hybrid aktiv ist.
 
 ## Parameter beim Anlegen einer Fähigkeit
 
@@ -27,6 +32,14 @@ und wird in der Fähigkeit gespeichert.
 - **Shell-Befehl** (Pflicht): einzeilig, max. 2000 Zeichen. Er wird **nicht**
   an der Vorlage gespeichert, sondern erst beim Anlegen einer Fähigkeit
   erhoben und mit ausdrücklicher Bestätigung gesichert.
+- **Auslöser** (Pflicht): Wörter oder kurze Sätze, kommagetrennt (z. B.
+  `speicherplatz, festplatte`). Ein Stichwort trifft jeden Satz, der es
+  enthält; Phrasen mit „und“ greifen nicht, weil kombinierte Fragen an den
+  Assistenten gehen.
+- **Prompt für KI-Formulierung (Hybrid)**: nur bei angehakter
+  Hybrid-Unterstützung sichtbar, mehrzeilig, max. 2000 Zeichen. Leer oder
+  weggelassen gilt der Standardprompt. Befehlsausgabe und Anfrage gehen an den
+  LLM-Anbieter; keine Secrets in Befehl, Ausgabe oder Prompt.
 
 Die Vorlage selbst wird **ohne** Befehl und **ohne** Installationsbestätigung
 installiert; die Bestätigung wegen `shell()` erfolgt erst beim Anlegen bzw.
@@ -35,14 +48,15 @@ einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
 
 ## Beispiele
 
-| Beispiel | Befehl (Auszug) | Ausgabe |
-|---|---|---|
-| Uptime | `/proc/uptime` per `awk` | „Die System-Uptime beträgt 2,5 Tage.“ (Dezimalkomma, Fehlersatz) |
-| CPU-Typ | `/proc/cpuinfo` per `awk` | „Die CPU ist ….“ (Fehlersatz) |
-| Speicherplatz | `df -h /` per `awk` | „Der Speicherplatz auf /: … frei von … (… belegt).“ (Fehlersatz) |
+| Beispiel | Auslöser | Regeln | Befehl (Auszug) | Ausgabe |
+|---|---|---|---|---|
+| Uptime | `uptime, laufzeit, wie lange läuft der server` | `write:false, confirm:false` | `/proc/uptime` per `awk` | „Die System-Uptime beträgt 2,5 Tage.“ (Dezimalkomma, Fehlersatz) |
+| CPU-Typ | `cpu, prozessor` | `write:false, confirm:false` | `/proc/cpuinfo` per `awk` | „Die CPU ist ….“ (Fehlersatz) |
+| Speicherplatz | `speicherplatz, festplatte` | `write:false, confirm:false` | `df -h /` per `awk` | „Der Speicherplatz auf /: … frei von … (… belegt).“ (Fehlersatz) |
 
 Die Befehle verwenden keine `${…}`-Shellvariablen und sind lesend; die
-Beispiele setzen `write: false`.
+Beispiele setzen `write: false` und `confirm: false` (keine Rückfrage). Eigene
+Befehle erben die Vorlagenregeln mit `confirm: true`.
 
 ## KI-Ausfüllhilfe und Leitlinien
 
@@ -51,8 +65,9 @@ Beispiele setzen `write: false`.
   trägt am Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis
   der Befehl geändert oder ein Beispiel gewählt wird. Der Admin übernimmt den
   Vorschlag ausdrücklich oder verwirft ihn; Vorschau, Bestätigung
-  (`dangerousAck`), Testlauf und Anlegen bleiben Pflicht. Die KI speichert und
-  führt nichts aus und ändert keine Regeln.
+  (`dangerousAck`), Testlauf und Anlegen bleiben Pflicht. Die KI füllt auch
+  die Auslöser vor, speichert und führt aber nichts aus und ändert keine
+  Regeln.
 - **Leitlinien / Hinweise:** Das Manifest-Feld `guide` zeigt die Admin-UI im
   Anlegen-/Bearbeiten-Dialog standardmäßig eingeklappt als Abschnitt
   „Leitlinien / Hinweise“ (Zeilen als Absätze, `- `-Einträge als echte Liste,
@@ -68,8 +83,10 @@ Beispiele setzen `write: false`.
   zeigt **alt → neu** und verlangt erneut eine Bestätigung. Nur Titel,
   Beschreibung oder Regeln zu ändern braucht keine neue Befehlsbestätigung.
 - Die Bestätigung gilt dem Befehl selbst (Anlegen/Ändern), nicht der
-  Ausführung: Die Vorlage hat keine Vorgänge; ein LLM-Tool-Aufruf von
-  `${cap}_run` läuft ohne Rückfrage.
+  Ausführung: Eigene Fähigkeiten haben `confirm: true` und fragen bei einem
+  Vorgangs-Treffer nach; die Beispiele sind mit `confirm: false` ohne
+  Rückfrage eingestellt. Ein LLM-Tool-Aufruf von `${cap}_run` läuft ohne
+  Rückfrage.
 
 ## Nach dem Anlegen der Fähigkeit
 
@@ -78,11 +95,15 @@ Beispiele setzen `write: false`.
    installiert).
 2. Im Abschnitt „Vorlage ausfüllen“ per Radio „Beispiel der Vorlage“ wählen
    (z. B. „Uptime“), „Mit der KI vorschlagen“ nutzen oder „Selbst entwerfen“
-   und Titel, Beschreibung und Befehl frei eintragen, z. B. `df -h` für freien
-   Speicher oder `ls -la /app` für das Arbeitsverzeichnis. Die Warnung mit dem
-   vollständigen Befehl bestätigen.
-3. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ — die Antwort
-   kommt aus dem hinterlegten Befehl.
+   und Titel, Beschreibung, Auslöser und Befehl frei eintragen, z. B.
+   `df -h` für freien Speicher oder `ls -la /app` für das Arbeitsverzeichnis.
+   Die Warnung mit dem vollständigen Befehl bestätigen. Für die Hybrid-Antwort
+   optional die Checkbox „Hybrid-LLM-Unterstützung“ anhaken und den Prompt
+   anpassen.
+3. Die Vorschau zeigt Vorgang, Modus und Trigger sowie den vollständigen
+   Befehl. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ — die
+   Antwort kommt aus dem hinterlegten Befehl; bei Hybrid formuliert die KI die
+   Ausgabe.
 
 `systemctl` oder andere Host-Werkzeuge sind im Container meist nicht verfügbar;
 Befehle vorher im Container testen.
@@ -92,4 +113,5 @@ Befehle vorher im Container testen.
 Den Befehl änderst du über die **Fähigkeits-Konfiguration** (mit Warnung und
 Bestätigung alt → neu). Ein neuer Titel erzeugt keinen neuen Befehl; der
 technische Name bleibt stabil. Für einen anderen Zweck lieber eine neue
-Fähigkeit anlegen.
+Fähigkeit anlegen. Auslöser und Hybrid-Prompt änderst du ebenfalls in der
+Fähigkeits-Konfiguration oder über die Arbeitsweise der Fähigkeit.
