@@ -49,8 +49,9 @@ Bestätigungshaken führt „Befehl testweise ausführen“ genau den angezeigte
 Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/run`,
 ohne Template-Rendering, ohne Anlegen und ohne DB-Schreiben) und zeigt „Das
 hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau selbst führt
-nichts aus. Die **Regeln** (z. B. „Darf auch schalten“,
-„Kommando/Shell erlauben“ und die Arbeitsweise) gibt die Vorlage als Rahmen
+nichts aus. Die **Regeln** (z. B. „Darf auch schalten“ und die
+Arbeitsweise; Kommando/Shell ist kein Listenschalter, sondern wird bei
+erlaubter Vorlage über die Risiko-Warnbox bestätigt) gibt die Vorlage als Rahmen
 vor: Erlaubt sie `deterministic`, ist „Deterministisch“ immer aktiv und nicht
 abwählbar; „Hybrid-LLM-Unterstützung“ (und „KI“, wenn die Vorlage `llm`
 erlaubt) sind optionale Zusatzhaken. Ein `?` neben „Arbeitsweise“ erklärt die
@@ -64,8 +65,9 @@ bzw. der gespeicherte Snapshot keinen `mode_from_rules`-Vorgang, zeigt der
 Dialog keine Arbeitsweise-Checkboxen, sondern den Hinweis „Die Arbeitsweise
 legt die Vorlage je Vorgang fest.“ `followUp`/`followUpKeywords` wirken zur
 Laufzeit; die übrigen Schutzregeln bleiben Metadaten und Validierungsrahmen.
-Im Dialog ist „Vorher nachfragen“ sichtbar und frei schaltbar; `ssml`, `index`
-und `internet` werden ausgeblendet, ihre gespeicherten Werte bleiben erhalten.
+Im Dialog ist „Vorher nachfragen“ sichtbar und frei schaltbar; `ssml`, `index`,
+`internet` und `shell` werden ausgeblendet, ihre gespeicherten Werte bleiben
+erhalten (für `shell` bleibt die Risiko-Warnbox mit Bestätigungshaken).
 Deaktivieren ist weich (bleibt gespeichert), Entfernen ist endgültig; lokal
 geänderte Elemente bleiben erhalten. Vorlagen-Updates ändern bestehende
 Fähigkeiten nicht — sie zeigt höchstens einen Hinweis, dass die Vorlage neuer
@@ -73,7 +75,7 @@ ist.
 
 **Vorgang und Auslöser bei Fähigkeiten:** Eine Fähigkeit kann einen Vorgang
 anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
-`shell-command` 1.2.0 sind die Auslöser ein Pflicht-Parameter (`triggers`,
+`shell-command` 1.2.1 sind die Auslöser ein Pflicht-Parameter (`triggers`,
 kommagetrennt oder je Zeile; ein Stichwort wie „speicherplatz“ trifft „Wie
 viel Speicherplatz ist frei?“, Phrasen mit „und“ gehen an den Assistenten).
 **Deterministisch** liefert die Funktionsausgabe 1:1 (schnell, ohne LLM);
@@ -225,7 +227,7 @@ Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
 Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
 Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
 Systemabfragen (Uptime, CPU-Typ, Speicherplatz) sind jetzt **Beispiele**
-(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.2.0) und
+(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.2.1) und
 keine eigenen Funktionen mehr. Die Vorlage wird ohne Installationsbestätigung
 installiert; die daraus angelegten Funktionen entstehen erst beim Anlegen
 einer Fähigkeit und werden dort bestätigt.
@@ -237,8 +239,9 @@ Beschreibung, Befehl, Auslöser und Hybrid-Prompt sind fähigkeitsbezogene
 Parameter (`scope: "capability"`): Die Vorlage wird ohne sie und ohne
 Installationsbestätigung installiert und vererbt sie nicht. Die Beispiele
 Uptime, CPU-Typ und Speicherplatz füllen Beschreibung, Auslöser und Befehl vor
-und setzen `confirm: false`; eigene Befehle erben `confirm: true`. Alles
-bleibt änderbar. Der Befehl ist einzeilig, max. 2000 Zeichen, wird
+und setzen `confirm: false`; eigene Befehle erben `confirm: true`. „Darf
+auch schalten“ ist über `ruleDefaults.write: false` standardmäßig aus und
+bleibt bei `rules.write: true` einschaltbar. Alles bleibt änderbar. Der Befehl ist einzeilig, max. 2000 Zeichen, wird
 base64-kodiert (`spcmd64:`) ins Template geschrieben und erst bei der
 Ausführung dekodiert (keine Quotes-/Template-Ausbrüche); keine Secrets oder
 Tokens hineinschreiben. Der Parameter `triggers` (Pflicht, kommagetrennt oder
@@ -265,7 +268,8 @@ verfeinern (mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
 Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis er den
 Befehl ändert oder ein Beispiel wählt. „Übernehmen“ füllt nur diese Felder,
 leert Vorschau und Bestätigungen und setzt eine gewählte Beispielauswahl
-zurück auf leer samt Vorlagen-Regeln (Beispiele setzen `write: false`).
+zurück auf leer samt Vorlagen-Regeln (Beispiele setzen `write: false`, neue
+Fähigkeiten starten dank `ruleDefaults.write: false` ebenfalls mit `write` aus).
 Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
 (`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, führt
 nichts aus, liefert kein Ack und ändert keine Regeln; sie ist ein reiner

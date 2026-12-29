@@ -162,14 +162,20 @@ export function createApp(): Express {
   });
 
   // Login-Seite samt Assets ist ohne Session erreichbar (legt das Cookie).
+  // Admin-HTML/JS/CSS nie im Browser cachen: nach einem Upgrade darf kein
+  // altes JS mit einem neuen Backend laufen (Strg+Shift+R soll nicht noetig sein).
+  const sendAdminAsset = (res: Response, relative: string) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(join(process.cwd(), 'web', relative));
+  };
   admin.get('/admin/login.html', (_req, res) => {
-    res.sendFile(join(process.cwd(), 'web', 'login.html'));
+    sendAdminAsset(res, 'login.html');
   });
   admin.get('/admin/css/login.css', (_req, res) => {
-    res.sendFile(join(process.cwd(), 'web', 'css', 'login.css'));
+    sendAdminAsset(res, join('css', 'login.css'));
   });
   admin.get('/admin/js/login.js', (_req, res) => {
-    res.sendFile(join(process.cwd(), 'web', 'js', 'login.js'));
+    sendAdminAsset(res, join('js', 'login.js'));
   });
 
   // Statische Admin-UI: Bearer-Token ODER Session-Cookie. Ein vorgelagerter
@@ -203,7 +209,14 @@ export function createApp(): Express {
     }
     next();
   });
-  admin.use('/admin', express.static(join(process.cwd(), 'web')));
+  admin.use(
+    '/admin',
+    express.static(join(process.cwd(), 'web'), {
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'no-store');
+      },
+    })
+  );
 
   // Admin-API-Routen (Pfade sind relativ zum Mount, z. B. '/admin/api/...')
   admin.use(adminRoutes);

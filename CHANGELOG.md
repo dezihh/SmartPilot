@@ -35,6 +35,16 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   höchstens 500 Zeichen lang und kein JSON ist; Trace-Schritt
   `hybrid.fallback`. Sonst bleibt es beim Fehler. Deterministische Vorgänge
   rufen nie den LLM-Provider.
+- **Manifestfeld `ruleDefaults`:** Optionales Teilmenge-Objekt zu `rules`
+  liefert die Voreinstellung neuer Fähigkeiten (z. B. `{ "write": false }` bei
+  erlaubtem `write: true`); Anheben über `rules` hinaus, unbekannte Felder und
+  falsche Typen werden abgelehnt. Die UI startet damit, die API nutzt es beim
+  Anlegen ohne `rules`-Angabe; bestehende Fähigkeiten bleiben unverändert.
+- **Vorlage `shell-command` 1.2.1:** `ruleDefaults: { "write": false }` – neue
+  Fähigkeiten starten mit „Darf auch schalten“ aus und können es bei
+  `rules.write: true` einschalten; Beispiele bleiben `write: false`, Guide
+  nennt den Standard; `minGatewayVersion` bleibt 0.14.0. Registry-Index
+  erneuert.
 - **Vorlage `shell-command` 1.2.0:** Pflicht-Parameter `triggers` (Auslöser,
   kommagetrennt/je Zeile), optionaler mehrzeiliger `hybrid_prompt`
   (Standardprompt, max. 2000 Zeichen, nur bei Hybrid sichtbar), genau ein
@@ -65,10 +75,27 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   bleiben vollständig). Ein manueller Modus-Edit im Vorgangs-Editor ändert die
   Fähigkeits-Checkbox nicht.
 - **KI-Ausfüllhilfe `shell-command`:** füllt zusätzlich den Auslöser
+  (`triggers`) vor; das Modell darf dafür auch ein String-Array liefern oder
+  leere Komma-Teile/trailing commas enthalten – normalisiert zu einem
+  kommagetrennten String (trimmen, leere verwerfen), Länge und Steuerzeichen
+  bleiben validiert; System-Prompt verlangt ausdrücklich einen String.
+- **Fähigkeiten-Regeln in der UI:** `shell` („Kommando/Shell erlauben“) ist
+  kein sichtbarer Regelschalter mehr; der Wert bleibt als hidden Input
+  erhalten, Warnbox und Pflicht-Haken (`#cap-shell-ack`) bleiben das
+  Bestätigungs-Gate. „Darf auch schalten“ ist bei neuen `shell-command`-
+  Fähigkeiten standardmäßig aus (`ruleDefaults`, einschaltbar).
+  `rulesFormHtml`/`ruleControls`/`clampRulesToTemplate`/`exampleFormState`
+  berücksichtigen `ruleDefaults`; Hybrid-Prompt-Sichtbarkeit wird mit
+  realistischeren DOM-/Event-Tests (verschachtelte Elemente, `classList`,
+  Event-Bubbling) nach Beispiel-/KI-Übernahme abgesichert.- **KI-Ausfüllhilfe `shell-command`:** füllt zusätzlich den Auslöser
   (`triggers`) vor.
 
 ### Behoben
 
+- **Admin-UI-Assets nicht mehr browser-gecacht:** `/admin`-HTML/JS/CSS und die
+  Login-Assets werden mit `Cache-Control: no-store` ausgeliefert, damit nach
+  einem Upgrade kein altes JS mit neuem Backend läuft (u. a. fehlender
+  Hybrid-Prompt/fehlende Vorlagenfelder im Browser).
 - **Usage-Erfassung für Hybrid-Vorgänge:** Der formulierende LLM-Aufruf im
   Hybrid-Zweig schreibt jetzt `llm.usage` in den Trace und zählt so in
   `/admin/api/usage` (LLM-Call, Prompt-/Completion-Tokens, Modell) sowie in die
@@ -77,7 +104,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinweis zu bestehenden Installationen
 
-- **`shell-command` 1.2.0 verlangt Gateway 0.14.0:** Gateways mit 0.13.0 können
+- **`shell-command` 1.2.0/1.2.1 verlangt Gateway 0.14.0:** Gateways mit 0.13.0 können
   die Vorlage wegen `minGatewayVersion: 0.14.0` nicht neu aus der Registry
   installieren. Bestehende Fähigkeiten sind Snapshots und behalten ihre
   Arbeitsweise; `rules.modes` erfährt keine Migration (Vorlagen ohne

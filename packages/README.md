@@ -72,7 +72,7 @@ Metadaten und Validierungsrahmen. Fehlt `modes` in einer API-Anfrage und
 erlaubt die Vorlage `deterministic`, gilt `['deterministic']` (sonst die
 Vorlagen-Modi); die Regel „nicht-leere Teilmenge“ bleibt. Im Fähigkeit-Dialog
 ist `confirm` („Vorher nachfragen“) sichtbar und frei schaltbar; `ssml`,
-`index` und `internet` werden ausgeblendet, ihre gespeicherten bzw.
+`index`, `internet` und `shell` werden ausgeblendet, ihre gespeicherten bzw.
 Vorlagen-Werte bleiben erhalten. Arbeitsweise-Checkboxen erscheinen nur, wenn
 das Manifest bzw. der gespeicherte Snapshot eine `mode_from_rules`-Aktion hat
 (sonst Hinweis „Die Arbeitsweise legt die Vorlage je Vorgang fest.“). Erlaubt
@@ -254,12 +254,13 @@ erscheint „Die Arbeitsweise legt die Vorlage je Vorgang fest.“ Fehlende
 Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
 ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
 nicht gegen einen späteren Vorlagenstand. Im Fähigkeit-Dialog ist `confirm`
-sichtbar und frei schaltbar; `ssml`, `index` und `internet` werden nicht
-angezeigt, ihre gespeicherten Werte bleiben erhalten.
+sichtbar und frei schaltbar; `ssml`, `index`, `internet` und `shell` werden
+nicht angezeigt, ihre gespeicherten Werte bleiben erhalten (bei erlaubtem
+`shell` bleibt die Risiko-Warnbox mit Bestätigungshaken als Pflicht-Gate).
 
 ### Vorlage `shell-command` („Shell-Aufrufe“)
 
-Die Vorlage (1.2.0, `minGatewayVersion: 0.14.0`) ist ein Rezept und legt bei
+Die Vorlage (1.2.1, `minGatewayVersion: 0.14.0`) ist ein Rezept und legt bei
 Installation nur ihr Manifest an; pro Fähigkeit entstehen genau **ein** frei
 wählbarer Shell-Befehl `${cap}_run` und **ein** Vorgang `${cap}`
 (`sideEffect: write`, Regeln `write`/`shell`, Modi `deterministic`+`hybrid`,
@@ -278,9 +279,11 @@ Mit 1.1.0 heißt die Vorlage **„Shell-Aufrufe“** und liefert drei `examples`
 (Dezimalkomma, Fehlersatz), Auslösern (`triggers`) und `confirm: false` (keine
 Rückfrage); die Beispielbefehle sind lesend (`write: false`) und enthalten
 keine `${…}`-Shellvariablen. Eigene Befehle erben die Vorlagenregeln mit
-`confirm: true`. Aktueller Stand ist **1.2.0** (Hybrid-Arbeitsweise:
-`triggers`, `hybrid_prompt`, Vorgang `${cap}` mit `mode_from_rules: true`,
-`minGatewayVersion: 0.14.0`). Damit übernimmt `shell-command` die Rolle der
+`confirm: true`; `ruleDefaults: { "write": false }` startet neue Fähigkeiten
+mit „Darf auch schalten“ aus, `rules.write: true` lässt es einschaltbar.
+Aktueller Stand ist **1.2.1** (Hybrid-Arbeitsweise: `triggers`,
+`hybrid_prompt`, Vorgang `${cap}` mit `mode_from_rules: true`,
+`ruleDefaults.write:false`, `minGatewayVersion: 0.14.0`). Damit übernimmt `shell-command` die Rolle der
 entfernten Vorlage `system-info` („Shell-Aufrufe“); deren feste Abfragen sind
 jetzt Beispiele, keine eigenen Funktionen mehr. Installierte alte Vorlagen
 bleiben lokal erhalten, bis der Nutzer sie entfernt; vorhandene Fähigkeiten
@@ -297,7 +300,7 @@ Getrenntes leer ergibt einen Fehler). Freie oder kombinierte Fragen beantwortet
 der Assistent über `${cap}_run`; der Assistent-Pfad fragt nicht nach
 (`confirm` gilt nur für den Vorgang). Bei Hybrid gehen Befehlsausgabe und
 Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
-**Hinweis:** Gateways mit 0.13.0 können 1.2.0 wegen
+**Hinweis:** Gateways mit 0.13.0 können 1.2.0/1.2.1 wegen
 `minGatewayVersion: 0.14.0` nicht neu aus der Registry installieren.
 
 - **Befehlswert:** einzeilig, nicht leer, max. 2000 Zeichen, kein `default`
@@ -529,6 +532,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `language` | optional | Sprachkuerzel, Default `de` |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
 | `rules` | optional | Regel-Vorgaben der Vorlage (`write`, `confirm`, `ssml`, `askWhenUnsure`, `index`, `internet`, `shell`, `modes`); fehlende Felder → sichere Defaults |
+| `ruleDefaults` | optional | Voreinstellung für neue Fähigkeiten innerhalb des `rules`-Rahmens (z. B. `{ "write": false }` bei erlaubtem `write: true`); Fehlendes erbt `rules`, Anheben über `rules` hinaus wird abgelehnt; bestehende Fähigkeiten bleiben unverändert |
 | `uses` | optional | Treiber-Abhängigkeiten einer Vorlage: `[{ driver, tools?, indexes? }]`; validiert, ergänzt den Live-Scan (siehe unten) |
 | `examples` | optional | Vorgabe-Beispiele einer Vorlage (nur beim Anlegen, max. 10): `id` (`[a-z0-9_-]{1,40}`, eindeutig), `label` (max. 60), `description` (max. 200), `title` (max. 60), `params` (Key → String, kein Secret/`password`, `command`/`url` validiert), `rules` (muss zu `template.rules` passen), `functions` (nicht leere Teilmenge der Funktionsnamen); unbekannte Felder und `${` in Beispiel-Strings (außer `functions`) werden abgelehnt; Beispiele setzen nie LAN-Freigabe oder Ack; `examples` wird nie in den Fähigkeits-Snapshot übernommen |
 | `requires`, `setupDocs` | optional | benoetigte Gegenseite / Einrichtungshinweise |

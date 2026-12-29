@@ -115,8 +115,11 @@ Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
    Die Leitlinien der Vorlage zeigt ein standardmäßig eingeklappter Abschnitt
    **„Leitlinien / Hinweise“** als reine UI-Hinweise. Die Vorlage legt fest,
    was erlaubt ist und was voreingestellt ist; du kannst nur enger
-   einschränken. Gesperrte Schalter nennen den Grund. Kommando/Shell
-   einschalten verlangt einen Bestätigungshaken.
+   einschränken. Gesperrte Schalter nennen den Grund. Kommando/Shell ist
+   kein sichtbarer Listenschalter; erlaubt die Vorlage Shell, verlangt die
+   Risiko-Warnbox einen Bestätigungshaken. „Darf auch schalten“ startet bei
+   neuen `shell-command`-Fähigkeiten aus (einschaltbar, wenn die Vorlage es
+   erlaubt).
 4. Bei **URL-Feldern** (`type: "url"`, z. B. in `beispiel-http`) eine
    öffentliche http(s)-Basis-URL ohne Query/Fragment/Zugangsdaten eintragen.
    Für Ziele im lokalen Netz die Checkbox „Ziel liegt im lokalen Netz“ setzen
@@ -148,7 +151,7 @@ im Dialog mit **Erledigt** bestätigst.
 
 ## Shell-Fähigkeit mit Auslöser und Hybrid
 
-Die Vorlage `shell-command` 1.2.0 („Shell-Aufrufe“) legt pro Fähigkeit genau
+Die Vorlage `shell-command` 1.2.1 („Shell-Aufrufe“) legt pro Fähigkeit genau
 einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
 
 1. **Neue Fähigkeit** → Vorlage „Shell-Aufrufe“ wählen (die Vorlage ist ohne
@@ -165,10 +168,11 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
    mehrzeilig (max. 2000 Zeichen) und mit Standardprompt vorbelegt (leer =
    Default). Befehlsausgabe und Anfrage gehen dann an den LLM-Anbieter —
    keine Secrets in Befehl, Ausgabe oder Prompt.
-4. **Rückfrage:** Eigene Befehle erben `confirm: true` („Vorher nachfragen“)
-   und fragen bei einem Vorgangs-Treffer nach; die Beispiele setzen
-   `confirm: false` (ohne Rückfrage). Ein LLM-Tool-Aufruf von `${cap}_run`
-   läuft ohne Rückfrage.
+4. **Rückfrage und Schalten:** Eigene Befehle erben `confirm: true`
+   („Vorher nachfragen“) und fragen bei einem Vorgangs-Treffer nach; die
+   Beispiele setzen `confirm: false` (ohne Rückfrage). „Darf auch schalten“
+   ist voreingestellt aus und bei erlaubter Vorlage einschaltbar. Ein
+   LLM-Tool-Aufruf von `${cap}_run` läuft ohne Rückfrage.
 5. **Vorschau** prüfen: sie zeigt den Vorgang mit Modus und Auslösern sowie
    den vollständigen Befehl; mit gesetztem Bestätigungshaken ist der Testlauf
    erlaubt.

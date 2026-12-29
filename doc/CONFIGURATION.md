@@ -157,7 +157,7 @@ Assistenten gehen.
 **Vorgang vs. Agent:** Ein Vorgang gilt nur bei erkanntem Auslöser. Freie oder
 kombinierte Fragen übernimmt immer der Agent; die Funktion bleibt als
 `fn_<name>` verfügbar. Bei `mode_from_rules`-Vorgängen (derzeit
-`shell-command` 1.2.0) steuert die Arbeitsweise der Fähigkeit den Vorgang:
+`shell-command` 1.2.1) steuert die Arbeitsweise der Fähigkeit den Vorgang:
 „Hybrid-LLM-Unterstützung“ angehakt ergibt `hybrid`, sonst `deterministic`;
 `rules.confirm` wird zu `confirm` des Vorgangs (`llm` in `modes` wird für
 diesen Vorgang ignoriert). Fehlt `rules.modes` in der API-Anfrage und erlaubt
@@ -182,7 +182,8 @@ bleibt `write` (kein „nur lesen“-Versprechen); Prompt-Injection aus der
 Ausgabe kann ohne Werkzeuge nur den Antworttext verfälschen. Die Bestätigung
 (`confirm`) gilt nur für den Vorgangspfad; der Agent-Pfad ruft Funktionen ohne
 Rückfrage auf. Beispiele der Vorlage `shell-command` setzen `confirm: false`,
-eigene Befehle erben `confirm: true`.
+eigene Befehle erben `confirm: true`; `ruleDefaults.write: false` lässt neue
+Fähigkeiten mit „Darf auch schalten“ aus starten, einschaltbar bei `write: true`.
 
 ### Erlaubte Tools
 

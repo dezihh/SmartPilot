@@ -120,7 +120,10 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
   der Wert `"hybrid"` ist zulässig, andere Werte ergeben einen
   Validierungsfehler.
 
-**Vorlage `shell-command` 1.2.0:** neue fähigkeitsbezogene Parameter `triggers`
+**Vorlage `shell-command` 1.2.1:** Regeln wie 1.2.0, zusätzlich
+`ruleDefaults: { "write": false }` (neue Fähigkeiten starten mit „Darf auch
+schalten“ aus, `write: true` bleibt einschaltbar). Fähigkeitsbezogene
+Parameter `triggers`
 (Pflicht, `type: "text"`, `scope: "capability"`, kommagetrennt oder je Zeile)
 und `hybrid_prompt` (`type: "text"`, `scope: "capability"`, `multiline: true`,
 `showWhenMode: "hybrid"`, Standardprompt; leer/Leerzeichen ergibt den Default,
@@ -335,8 +338,8 @@ Klartext.
   unverändert.
 - `GET /admin/api/packages/:id/config` — Parameter eines installierten Pakets
   (`values` mit maskierten Secrets, `params` aus dem Manifest,
-  `manifestSource`: `stored`, `registry` oder bei Fähigkeiten ohne lesbares
-  Manifest `none`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
+  `ruleDefaults` für neue Fähigkeiten, `manifestSource`: `stored`, `registry`
+  oder bei Fähigkeiten ohne lesbares Manifest `none`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
   und `legacy: true`, `params: []`, `values: {}`, `examples: []`,
   `allowPrivate: []`, ohne `guide`/`dangerous`/`dangerousItems`,
   `functions` aus den Items (`{ name, description: '', params: [] }`),
@@ -376,8 +379,9 @@ Klartext.
   `cap_<slug>`-ID, substituiert `${cap}` und Parameter, löst
   `mode_from_rules`-Aktionen vor Namens-/Kollisionsprüfung auf, validiert das
   Manifest, Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`,
-  `rules` (wirksame Regeln; fehlendes `rules.modes` → `['deterministic']`, wenn
-  die Vorlage `deterministic` erlaubt), `functions`, `actions`
+  `rules` (wirksame Regeln; fehlende Felder erben `ruleDefaults` bzw. `rules`,
+  fehlendes `rules.modes` → `['deterministic']`, wenn die Vorlage
+  `deterministic` erlaubt), `functions`, `actions`
   (`[{ name, mode, trigger_phrases }]` mit aufgelöstem Modus und getrennten
   Triggern), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
   `similar`, `confirmRequired`, `dangerous`/`dangerousItems`, `infoItems`,
@@ -402,11 +406,14 @@ Klartext.
   installiert sein). Gate: `llmCheckStatus().status === 'passed'`, sonst HTTP
   422 `llm_check_required` mit `status` (`missing`/`unchecked`/`failed`/
   `stale`). Request `{ templateId, wish, current?: { title?, description?,
-  command? } }`; `wish` 1–500 Zeichen, `current`-Felder begrenzt wie die
-  Felder selbst (title 60, description 300, command 2000), unbekannte Felder
-  werden ignoriert. Response 200: `{ suggestion: { title, description,
-  command }, explanation, warnings[] }` oder bei begründeter Ablehnung durch
-  das Modell `{ suggestion: null, message }`. Fehlercodes: HTTP 400
+  command?, triggers? } }`; `wish` 1–500 Zeichen, `current`-Felder begrenzt
+  wie die Felder selbst (title 60, description 300, command 2000, triggers
+  300), unbekannte Felder werden ignoriert. Response 200: `{ suggestion:
+  { title, description, command, triggers? }, explanation, warnings[] }` oder
+  bei begründeter Ablehnung durch das Modell `{ suggestion: null, message }`.
+  `triggers` darf vom Modell als String oder String-Array kommen und wird zu
+  einem kommagetrennten String normalisiert (trimmen, leere Teile verwerfen);
+  Länge (≤ 300) und Steuer-/unsichtbare Zeichen bleiben validiert. Fehlercodes: HTTP 400
   `assist_bad_request` (leerer/zu langer Wunsch, `current` zu lang/falscher
   Typ), HTTP 422 `assist_unsupported_template` bzw. `llm_check_required`,
   HTTP 502 `assist_llm_error` (Timeout/HTTP-Fehler, 1 Aufruf, kein
@@ -474,8 +481,11 @@ Klartext.
   API-Default `['deterministic']` (sonst bleiben die Vorlagen-Modi); ungültige
   Eingaben → 400. Die API-Regel „nicht-leere Teilmenge“ bleibt unverändert.
   Im Fähigkeit-Dialog ist `confirm` sichtbar und frei schaltbar; `ssml`,
-  `index` und `internet` werden nicht angezeigt (gespeicherte Werte bleiben
-  erhalten). Erlaubt die Vorlage `deterministic`, ist „Deterministisch“ im
+  `index`, `internet` und `shell` werden nicht angezeigt (gespeicherte Werte
+  bleiben erhalten; bei erlaubtem `shell` bleibt die Risiko-Warnbox mit
+  Bestätigungshaken Pflicht). Optionales Manifestfeld `ruleDefaults` liefert
+  die Voreinstellung neuer Fähigkeiten innerhalb von `rules` (Teilmenge;
+  fehlende Angaben in `rules` erben `rules`). Erlaubt die Vorlage `deterministic`, ist „Deterministisch“ im
   Dialog gesperrt angehakt, „Hybrid-LLM-Unterstützung“ und „KI“ sind optionale
   Zusatzhaken; der UI-Default ohne Auswahl ist `deterministic` (ein Altwert
   wie `hybrid` wird beim Speichern um `deterministic` ergänzt).
