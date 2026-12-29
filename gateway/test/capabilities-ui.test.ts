@@ -51,6 +51,7 @@ class FakeElement {
       if (key.startsWith('data-')) this.dataset[camel(key.slice(5))] = val;
     }
     if ('checked' in attrs) this.checked = true;
+    if ('disabled' in attrs) this.disabled = true;
     if ('value' in attrs) this.value = attrs.value ?? '';
   }
 
@@ -637,4 +638,91 @@ test('Bearbeiten erhaelt gespeicherte ausgeblendete Werte (internet:false bei Vo
   assert.equal(sent.index, false, 'gespeichertes index:false bleibt erhalten');
   assert.equal(sent.ssml, false, 'gespeichertes ssml:false bleibt erhalten');
   assert.equal(sent.confirm, true, 'gespeichertes confirm:true bleibt erhalten');
+});
+
+test('Arbeitsweise: nicht erlaubte Modi ausgeblendet, Teilmenge waehlbar, leere Auswahl blockiert', async () => {
+  calls = [];
+  const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: { ...TEMPLATE_CONFIG, rules: templateRules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: { ...PREVIEW_OK, rules: templateRules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities') {
+      return { json: { title: 'Wetter Berlin' } };
+    }
+    return null;
+  });
+
+  await openCreateForm();
+  const modeInputs = dialogBody.querySelectorAll('[data-rule-mode]');
+  assert.equal(modeInputs.length, 2, 'genau zwei erlaubte Arbeitsweisen sichtbar');
+  assert.deepEqual(modeInputs.map((i) => i.dataset.ruleMode), ['deterministic', 'hybrid']);
+  assert.equal(modeInputs.every((i) => i.checked), true, 'erlaubte Arbeitsweisen starten angehakt');
+  assert.equal(modeInputs.every((i) => i.disabled === false), true, 'mehrere erlaubte Arbeitsweisen sind frei waehlbar');
+  assert.equal(dialogBody.querySelector('[data-rule-mode="llm"]'), null, 'nicht erlaubtes KI-Feld fehlt');
+  assert.doesNotMatch(dialogBody.innerHTML, /KI/, 'kein KI-Text im Dialog');
+  assert.doesNotMatch(dialogBody.innerHTML, /erlaubt diese Arbeitsweise nicht/, 'kein Sperrgrund fuer nicht erlaubte Modi');
+
+  const createBtn = dialogBody.querySelector('#cap-create-go');
+  assert.ok(createBtn, 'Anlegen-Knopf vorhanden');
+  for (const input of modeInputs) input.checked = false;
+  await createBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(
+    dialogBody.querySelector('#cap-create-status')?.textContent,
+    'Bitte mindestens eine Arbeitsweise wählen.',
+    'leere Arbeitsweise nennt den Fehler',
+  );
+  assert.equal(
+    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length,
+    0,
+    'ohne Arbeitsweise wird nichts angelegt',
+  );
+
+  for (const input of modeInputs) input.checked = input.dataset.ruleMode === 'deterministic';
+  await createBtn.dispatch('click')[0];
+  await settle();
+  const created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created, 'Anlegen wird abgeschickt');
+  assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['deterministic'], 'nur gewaehlte Teilmenge gesendet');
+});
+
+test('Arbeitsweise: einzelne erlaubte Arbeitsweise sichtbar, angehakt und gesperrt', async () => {
+  calls = [];
+  const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['llm'] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: { ...TEMPLATE_CONFIG, rules: templateRules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: { ...PREVIEW_OK, rules: templateRules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities') {
+      return { json: { title: 'Wetter Berlin' } };
+    }
+    return null;
+  });
+
+  await openCreateForm();
+  const modeInputs = dialogBody.querySelectorAll('[data-rule-mode]');
+  assert.equal(modeInputs.length, 1, 'genau eine Arbeitsweise sichtbar');
+  const modeInput = modeInputs[0]!;
+  assert.equal(modeInput.dataset.ruleMode, 'llm');
+  assert.equal(modeInput.checked, true, 'einzige Arbeitsweise ist angehakt');
+  assert.equal(modeInput.disabled, true, 'einzige Arbeitsweise ist gesperrt');
+  assert.match(dialogBody.innerHTML, /erlaubt nur diese Arbeitsweise/);
+  assert.doesNotMatch(dialogBody.innerHTML, /erlaubt diese Arbeitsweise nicht/);
+
+  const createBtn = dialogBody.querySelector('#cap-create-go');
+  assert.ok(createBtn, 'Anlegen-Knopf vorhanden');
+  await createBtn.dispatch('click')[0];
+  await settle();
+  const created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created, 'Anlegen wird abgeschickt');
+  assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['llm']);
 });

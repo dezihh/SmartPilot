@@ -163,6 +163,8 @@ function rulesFormHtml(templateRules, currentRules) {
         <label class="pkg-check"><input id="cap-shell-ack" type="checkbox"> Ich habe das Risiko verstanden und erlaube Kommando/Shell.</label>
       </div>`
     : '';
+  const allowedModes = new Set(controls.template.modes);
+  const modeControls = controls.modes.filter((m) => allowedModes.has(m.mode));
   const followUpOptions = FOLLOWUP_OPTIONS.map(
     (opt) =>
       `<option value="${esc(opt.value)}"${controls.followUp.value === opt.value ? ' selected' : ''}>${esc(opt.label)}</option>`
@@ -173,7 +175,7 @@ function rulesFormHtml(templateRules, currentRules) {
     </div>
     ${shellWarn}
     <h4>Arbeitsweise</h4>
-    <div class="cap-rules">${controls.modes.map(modeControlHtml).join('')}</div>
+    <div class="cap-rules">${modeControls.map(modeControlHtml).join('')}</div>
     <h4>Nachfrage offen halten</h4>
     <div class="field">
       <div class="field-head">

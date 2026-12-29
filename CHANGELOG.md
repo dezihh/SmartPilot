@@ -51,7 +51,9 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   und `internet` werden ausgeblendet; ihre gespeicherten bzw.
   Vorlagen-Werte bleiben als versteckte Felder erhalten. Die
   Regel-Zusammenfassung nennt `confirm`/`ssml` nicht mehr und zeigt `index`
-  bzw. `internet` nur bei `true` als Angabe der Vorlage. Keine
+  bzw. `internet` nur bei `true` als Angabe der Vorlage. Arbeitsweisen, die
+  die Vorlage nicht erlaubt, werden ausgeblendet; erlaubt die Vorlage genau
+  eine, bleibt diese sichtbar, angehakt und gesperrt. Keine
   Verhaltensänderung zur Laufzeit; Hinweistexte im Dialog erklären, dass eine
   Rückfrage vor der Ausführung derzeit nur bei Vorgängen mit Bestätigung
   erfolgt. Doku (`packages/README.md`, `doc/REFERENCE.md`, `doc/CONCEPTS.md`,
