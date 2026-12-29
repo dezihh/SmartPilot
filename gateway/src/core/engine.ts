@@ -489,6 +489,7 @@ async function executeAction(
   let result: Awaited<ReturnType<typeof chatCompletion>>;
   try {
     result = await chatCompletion(messages);
+    traceUsage(trace, config.llm.model, result);
   } catch (e) {
     // E7: Der Befehl lief bereits - bei LLM-Fehler die Funktionsausgabe
     // zurueckgeben, sofern sie kurz und kein JSON ist (kein erneuter Lauf).

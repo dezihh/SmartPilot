@@ -5,6 +5,7 @@ import { initDb, closeDb, getDb } from '../src/db/schema.js';
 import { createFunction } from '../src/db/functions.js';
 import { createAction } from '../src/db/actions.js';
 import { setSetting, deleteSetting } from '../src/db/settings.js';
+import { summarizeUsage } from '../src/db/logs.js';
 import { resetSessionsForTests, setPendingConfirm, CONFIRM_TTL_MS } from '../src/core/session.js';
 import { indexInvalidationsForTests } from '../src/core/entityIndex.js';
 import type { TraceEvent } from '../src/types.js';
@@ -333,10 +334,36 @@ test('hybrid-Action: Funktion liefert Daten, LLM formuliert', async () => {
     enabled: 1,
   });
   setSetting('assistant_name', 'Dein Helfer');
-  llmScript = [content('Kurzfassung der Datenbasis.')];
+  // Provider-Antwort mit Token-Usage und serviertem Modell (Proxy-Echo).
+  llmScript = [
+    {
+      choices: [{ message: { role: 'assistant', content: 'Kurzfassung der Datenbasis.' } }],
+      usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 },
+      model: 'served-hybrid-model',
+    },
+  ];
+  const usageBefore = summarizeUsage();
   const r = await q('hybrid-test', 'hyb1');
+  const usageAfter = summarizeUsage();
   assert.equal(r.route, 'action');
   assert.match(r.response.speech, /Kurzfassung/);
+  assert.equal(llmCalls, 1, 'genau ein LLM-Call im Hybrid-Zweig');
+  const usageEvent = findStep(r.trace, 'llm.usage');
+  assert.ok(usageEvent, 'Trace enthaelt llm.usage');
+  const usageDetail = usageEvent.detail as { model?: string; prompt_tokens?: number; completion_tokens?: number };
+  assert.equal(usageDetail.model, 'served-hybrid-model');
+  assert.equal(usageDetail.prompt_tokens, 11);
+  assert.equal(usageDetail.completion_tokens, 4);
+  const logRow = getDb()
+    .prepare('SELECT prompt_tokens, completion_tokens, llm_model, trace FROM logs WHERE session_id = ? ORDER BY id DESC LIMIT 1')
+    .get('hyb1') as { prompt_tokens?: number | null; completion_tokens?: number | null; llm_model?: string | null; trace: string };
+  assert.equal(logRow.prompt_tokens, 11);
+  assert.equal(logRow.completion_tokens, 4);
+  assert.equal(logRow.llm_model, 'served-hybrid-model');
+  assert.match(logRow.trace, /"step":"llm\.usage"/);
+  assert.equal(usageAfter.llmRequests - usageBefore.llmRequests, 1, 'Usage zaehlt genau einen LLM-Call');
+  assert.equal(usageAfter.promptTokens - usageBefore.promptTokens, 11);
+  assert.equal(usageAfter.completionTokens - usageBefore.completionTokens, 4);
   deleteSetting('assistant_name');
 });
 
@@ -354,12 +381,24 @@ test('T9 hybrid-Fallback: LLM-Fehler liefert rendered-Ausgabe mit Trace hybrid.f
     enabled: 1,
   });
   llmFail = true;
+  const usageBefore = summarizeUsage();
   const r = await q('hybrid-fallback-test', 'hybf1');
+  const usageAfter = summarizeUsage();
   assert.equal(r.route, 'action');
   assert.equal(r.response.speech, 'Deterministisch: Kurz');
   assert.ok(findStep(r.trace, 'hybrid.fallback'), 'Trace hybrid.fallback gesetzt');
   assert.ok(findStep(r.trace, 'route.action'));
+  assert.equal(findStep(r.trace, 'llm.usage'), undefined, 'Fallback ohne llm.usage');
   assert.ok(llmCalls >= 1, 'Provider wurde versucht');
+  assert.equal(usageAfter.llmRequests - usageBefore.llmRequests, 0, 'Fallback zaehlt keinen LLM-Call');
+  assert.equal(usageAfter.promptTokens - usageBefore.promptTokens, 0);
+  assert.equal(usageAfter.completionTokens - usageBefore.completionTokens, 0);
+  const logRow = getDb()
+    .prepare('SELECT prompt_tokens, completion_tokens, llm_model FROM logs WHERE session_id = ? ORDER BY id DESC LIMIT 1')
+    .get('hybf1') as { prompt_tokens?: number | null; completion_tokens?: number | null; llm_model?: string | null };
+  assert.equal(logRow.prompt_tokens, null);
+  assert.equal(logRow.completion_tokens, null);
+  assert.equal(logRow.llm_model, null);
 });
 
 test('T9 hybrid-Fallback: JSON oder >500 Zeichen ergibt Fehlersatz', async () => {
@@ -432,10 +471,22 @@ test('T9 deterministisch ruft nie den Provider', async () => {
     tools: '[]',
     enabled: 1,
   });
+  const usageBefore = summarizeUsage();
   const r = await q('det-provider-test', 'detp1');
+  const usageAfter = summarizeUsage();
   assert.equal(r.route, 'action');
   assert.equal(r.response.speech, 'Deterministisch: Direkt');
   assert.equal(llmCalls, 0, 'kein LLM-Call im deterministischen Zweig');
+  assert.equal(findStep(r.trace, 'llm.usage'), undefined, 'kein llm.usage bei deterministischem Pfad');
+  assert.equal(usageAfter.llmRequests - usageBefore.llmRequests, 0);
+  assert.equal(usageAfter.promptTokens - usageBefore.promptTokens, 0);
+  assert.equal(usageAfter.completionTokens - usageBefore.completionTokens, 0);
+  const logRow = getDb()
+    .prepare('SELECT prompt_tokens, completion_tokens, llm_model FROM logs WHERE session_id = ? ORDER BY id DESC LIMIT 1')
+    .get('detp1') as { prompt_tokens?: number | null; completion_tokens?: number | null; llm_model?: string | null };
+  assert.equal(logRow.prompt_tokens, null);
+  assert.equal(logRow.completion_tokens, null);
+  assert.equal(logRow.llm_model, null);
 });
 
 test('llm-Action ohne Tools: System-Prompt + Agent-Antwort', async () => {

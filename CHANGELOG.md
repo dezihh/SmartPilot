@@ -67,6 +67,14 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **KI-Ausfüllhilfe `shell-command`:** füllt zusätzlich den Auslöser
   (`triggers`) vor.
 
+### Behoben
+
+- **Usage-Erfassung für Hybrid-Vorgänge:** Der formulierende LLM-Aufruf im
+  Hybrid-Zweig schreibt jetzt `llm.usage` in den Trace und zählt so in
+  `/admin/api/usage` (LLM-Call, Prompt-/Completion-Tokens, Modell) sowie in die
+  Log-Spalten; deterministischer Pfad und Hybrid-Fallback bleiben ohne
+  Usage-Eintrag.
+
 ### Hinweis zu bestehenden Installationen
 
 - **`shell-command` 1.2.0 verlangt Gateway 0.14.0:** Gateways mit 0.13.0 können
