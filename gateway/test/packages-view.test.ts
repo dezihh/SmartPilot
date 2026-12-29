@@ -11,6 +11,9 @@ import {
   ASSIST_PRIVACY_HINT,
   ASSIST_UNVERIFIED_LABEL,
   CONFIG_DANGER_ACK_LABEL,
+  HYBRID_SENDER_HINT,
+  MODE_FIXED_HINT,
+  MULTILINE_PARAM_MAX_LENGTH,
   assistApplyValues,
   assistBlocked,
   assistCardNotesHtml,
@@ -29,6 +32,7 @@ import {
   clampRulesToTemplate,
   commandRiskHtml,
   configDangerHtml,
+  configHasRuleActions,
   configSaveControl,
   confirmSimilarSatisfied,
   dangerAckRequired,
@@ -51,8 +55,10 @@ import {
   isDangerAckRejection,
   isLogoDataUri,
   isLongTextParam,
+  isMultilineParam,
   LEGACY_CAPABILITY_HINT,
   localDeviationCount,
+  manifestHasRuleActions,
   newDangerItems,
   normalizeFollowUpKeywords,
   normalizeRuleInput,
@@ -960,13 +966,13 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
   assert.deepEqual(model.dangerousItems, ['shell()']);
   assert.deepEqual(previewCreateLines(model), [
     'Funktion „wetter_berlin“',
-    'Vorgang „wetter_berlin“ (Arbeitsweise: Hybrid-LLM-Unterstützung) — Auslöser: „wetter berlin“',
+    'Vorgang „wetter_berlin“ (Modus: hybrid) — Auslöser: „wetter berlin“',
     'Verbindung „conn_wetter_berlin“',
     'Nachschlageliste „idx_wetter_berlin“',
   ]);
   const plain = capabilityPreviewModel({ ok: true, actions: [{ name: 'a', mode: 'deterministic' }] });
   assert.equal(plain.needsConfirm, false);
-  assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Arbeitsweise: Deterministisch)']);
+  assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Modus: deterministisch)']);
   assert.deepEqual(previewCreateLines(null), []);
   const broken = capabilityPreviewModel({ ok: false, errors: ['title fehlt', 'Kollision'] });
   assert.equal(broken.ok, false);
@@ -1194,6 +1200,50 @@ test('paramForm: beschreibungsartige Textfelder als Textarea, andere Textfelder 
   );
   assert.match(html, /<div class="field span-full"><div class="field-head"><label for="param-description">Beschreibung<\/label><\/div><textarea id="param-description" data-param="description" rows="2" class="plain" placeholder="z\. B\. System-Uptime in Tagen abfragen" data-single-line>System-\/Host-Uptime/);
   assert.match(html, /<div class="field"><div class="field-head"><label for="param-host">Host<\/label><\/div><input id="param-host" data-param="host" type="text" placeholder="a\.example" value="a\.example" title="a\.example">/);
+});
+
+test('paramForm: multiline-Textarea ohne data-single-line, maxlength 2000, Umbrueche und Hilfe bleiben', () => {
+  assert.equal(MULTILINE_PARAM_MAX_LENGTH, 2000);
+  assert.equal(isMultilineParam({ key: 'hybrid_prompt', type: 'text', multiline: true }), true);
+  assert.equal(isMultilineParam({ key: 'hybrid_prompt', type: 'text', multiline: false }), false);
+  assert.equal(isMultilineParam({ key: 'p', type: 'text', multiline: true, secret: true }), false);
+  assert.equal(isMultilineParam({ key: 'p', type: 'password', multiline: true }), false);
+  assert.equal(isMultilineParam({ key: 'p', type: 'command', multiline: true }), false);
+  assert.equal(isMultilineParam(null), false);
+
+  const value = 'Zeile eins\nZeile zwei\n\nEnde <x>';
+  const html = paramForm(
+    {
+      params: [
+        {
+          key: 'hybrid_prompt',
+          label: 'Hybrid-Prompt',
+          type: 'text',
+          required: true,
+          multiline: true,
+          showWhenMode: 'hybrid',
+          placeholder: 'Prompt-Text',
+          help: 'Nur bei Hybrid.',
+        },
+      ],
+    },
+    { hybrid_prompt: value },
+  );
+  assert.match(html, /<div class="field span-full" data-show-when-mode-field="hybrid">/);
+  assert.match(html, /<textarea id="param-hybrid_prompt" data-param="hybrid_prompt" rows="5" class="plain" maxlength="2000" placeholder="Prompt-Text" data-show-when-mode="hybrid" data-required="1">/);
+  assert.equal(html.includes('data-single-line'), false, 'multiline ist nicht einzeilig markiert');
+  assert.match(html, />Zeile eins\nZeile zwei\n\nEnde &lt;x&gt;<\/textarea>/);
+  assert.match(html, /class="help" data-help="Nur bei Hybrid\."/);
+  assert.match(html, new RegExp(HYBRID_SENDER_HINT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(html.includes('data-required="1"'), true);
+
+  // multiline hat Vorrang vor der description-Heuristik.
+  const description = paramForm(
+    { params: [{ key: 'description', label: 'Beschreibung', type: 'text', multiline: true }] },
+    { description: 'a\nb' },
+  );
+  assert.match(description, /rows="5" class="plain" maxlength="2000"/);
+  assert.equal(description.includes('data-single-line'), false);
 });
 
 test('singleLineValue normalisiert Zeilenumbrueche fuer einzeilige Felder', () => {
@@ -1575,6 +1625,18 @@ test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', 
     },
   );
   assert.deepEqual(
+    buildAssistRequest({
+      templateId: 'shell-command',
+      wish: 'kuerzer',
+      current: { triggers: 'speicherplatz, festplatte' },
+    }),
+    {
+      templateId: 'shell-command',
+      wish: 'kuerzer',
+      current: { triggers: 'speicherplatz, festplatte' },
+    },
+  );
+  assert.deepEqual(
     buildAssistRequest({ templateId: 'shell-command', wish: 'x', current: { title: '', description: ' ' } }),
     { templateId: 'shell-command', wish: 'x' },
   );
@@ -1585,8 +1647,20 @@ test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
     title: 'T',
     description: 'D',
     command: 'C',
+    triggers: '',
+  });
+  assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', triggers: 'a, b' }), {
+    title: 'T',
+    description: 'D',
+    command: 'C',
+    triggers: 'a, b',
   });
   assert.deepEqual(assistOverwrittenFields({ title: ' ', description: 'D', command: 'C' }), ['description', 'command']);
+  assert.deepEqual(
+    assistOverwrittenFields({ title: 'T', triggers: 'alt' }, { title: 'Neu', triggers: '' }),
+    ['title'],
+    'ohne Vorschlag fuer triggers wird es nicht als ersetzt gemeldet',
+  );
   assert.equal(assistCardNotesHtml({ overwritten: [], resetExample: false }), '');
   const notes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true });
   assert.match(notes, /Beim Übernehmen werden ersetzt: Titel, Befehl\./);
@@ -1607,6 +1681,7 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
         title: '<script>alert(1)</script>',
         description: 'Beschreibung <b>fett</b>',
         command: "echo '<img src=x>' && df -h /",
+        triggers: 'speicherplatz, <b>festplatte</b>',
       },
       explanation: 'Erklaerung <i>kursiv</i>',
       warnings: ['Aendert <u>Dateien</u>', 'Zweite Warnung'],
@@ -1618,6 +1693,8 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
   assert.match(card, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(card, /Beschreibung &lt;b&gt;fett&lt;\/b&gt;/);
   assert.match(card, /<pre class="cap-assist-command mono" id="cap-assist-cmd">echo &#39;&lt;img src=x&gt;&#39; &amp;&amp; df -h \/<\/pre>/);
+  assert.match(card, /<strong>Auslöser:<\/strong> <span id="cap-assist-triggers">speicherplatz, &lt;b&gt;festplatte&lt;\/b&gt;<\/span>/);
+  assert.equal(card.includes('<b>festplatte</b>'), false, 'Auslöser maskiert');
   assert.match(card, /Erklaerung &lt;i&gt;kursiv&lt;\/i&gt;/);
   assert.equal(card.includes('<img src=x>'), false);
   assert.equal(card.includes('<u>Dateien</u>'), false);
@@ -1626,6 +1703,24 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
   assert.match(card, /Vorlagen-Standard/);
   assert.match(card, /id="cap-assist-apply"[^>]*>Übernehmen<\/button>/);
   assert.match(card, /id="cap-assist-discard"[^>]*>Verwerfen<\/button>/);
+
+  const noTriggers = assistSuggestionHtml({
+    suggestion: { title: 'T', description: 'D', command: 'C' },
+    explanation: 'E',
+    warnings: [],
+  });
+  assert.equal(noTriggers.includes('cap-assist-triggers'), false, 'ohne Vorschlag keine Auslöser-Zeile');
+});
+
+test('Regel-Marker: mode_from_rules wird erkannt, fixed-Hinweis ist Text', () => {
+  assert.equal(manifestHasRuleActions({ actions: [{ mode_from_rules: true }] }), true);
+  assert.equal(manifestHasRuleActions({ actions: [{ mode: 'llm' }] }), false);
+  assert.equal(manifestHasRuleActions({ actions: [{ mode_from_rules: false }] }), false);
+  assert.equal(manifestHasRuleActions(null), false);
+  assert.equal(configHasRuleActions({ manifest: { actions: [{ mode_from_rules: true }] } }), true);
+  assert.equal(configHasRuleActions({ manifest: { actions: [] } }), false);
+  assert.equal(configHasRuleActions({}), false);
+  assert.equal(MODE_FIXED_HINT, 'Die Arbeitsweise legt die Vorlage je Vorgang fest.');
 });
 
 test('paramForm: KI-Kennzeichnung am Befehlsfeld nur mit Option', () => {

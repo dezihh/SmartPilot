@@ -192,6 +192,7 @@ const VALID_SUGGESTION = {
   title: 'System-Uptime',
   description: 'System-Uptime in Tagen abfragen',
   command: "cat /proc/uptime | awk '{print int($1/86400)}'",
+  triggers: 'uptime, laufzeit, wie lange laeuft der server',
   explanation: 'Liest die Uptime aus /proc/uptime.',
   warnings: [],
 };
@@ -296,6 +297,7 @@ test('passed: 200 mit Vorschlag, ein Aufruf, LLM_MODEL/2000/ohne Tools, keine Se
       title: VALID_SUGGESTION.title,
       description: VALID_SUGGESTION.description,
       command: VALID_SUGGESTION.command,
+      triggers: VALID_SUGGESTION.triggers,
     },
     explanation: VALID_SUGGESTION.explanation,
     warnings: [],
@@ -310,6 +312,9 @@ test('passed: 200 mit Vorschlag, ein Aufruf, LLM_MODEL/2000/ohne Tools, keine Se
   assert.equal(messages[0]!.role, 'system');
   assert.match(messages[0]!.content, /awk/);
   assert.match(messages[0]!.content, /Nicht vorhanden/);
+  assert.match(messages[0]!.content, /triggers/);
+  assert.match(messages[0]!.content, /kommagetrennte Ausloeser/);
+  assert.equal(messages[0]!.content.includes('hybrid_prompt'), false, 'kein hybrid_prompt vom Modell');
   assert.equal(
     messages[1]!.content,
     JSON.stringify({ wunsch: VALID_BODY.wish, aktuell: VALID_BODY.current })
@@ -319,6 +324,56 @@ test('passed: 200 mit Vorschlag, ein Aufruf, LLM_MODEL/2000/ohne Tools, keine Se
   assert.equal(serialized.includes(ADMIN), false, 'kein Admin-Token im Request');
   assert.equal(serialized.includes('SUPER-SECRET-VALUE'), false, 'keine Secret-Werte im Request');
   assert.equal(r.text.includes('assist-llm-key'), false);
+});
+
+test('triggers: optional im Vorschlag toleriert, current wird mitgeschickt, ungueltige triggers verworfen', async () => {
+  installTemplate();
+  seedResult(true);
+  stubLlm([{ content: VALID_CONTENT }]);
+  const withCurrent = await call('POST', '/admin/api/capabilities/assist', {
+    ...VALID_BODY,
+    current: { ...VALID_BODY.current, triggers: 'alt, ausloeser' },
+  });
+  assert.equal(withCurrent.status, 200, withCurrent.text);
+  const messages = calls[0]!.body.messages as { role: string; content: string }[];
+  assert.deepEqual(JSON.parse(messages[1]!.content), {
+    wunsch: VALID_BODY.wish,
+    aktuell: { ...VALID_BODY.current, triggers: 'alt, ausloeser' },
+  });
+
+  // Ohne triggers im Modell bleibt der Vorschlag gueltig (aeltere Vorlagen).
+  const noTriggers = JSON.stringify({
+    ok: true,
+    title: 'Titel',
+    description: 'Beschreibung',
+    command: 'cat /proc/uptime',
+    explanation: 'Erklaerung',
+    warnings: [],
+  });
+  stubLlm([{ content: noTriggers }]);
+  const without = await call('POST', '/admin/api/capabilities/assist', VALID_BODY);
+  assert.equal(without.status, 200, without.text);
+  assert.deepEqual(without.json, {
+    suggestion: { title: 'Titel', description: 'Beschreibung', command: 'cat /proc/uptime' },
+    explanation: 'Erklaerung',
+    warnings: [],
+  });
+  assert.equal('triggers' in ((without.json as { suggestion: object }).suggestion), false);
+
+  // Ungueltige triggers werden ueber die Reparatur verworfen.
+  const bad = JSON.stringify({
+    ok: true,
+    title: 'Titel',
+    description: 'Beschreibung',
+    command: 'cat /proc/uptime',
+    triggers: 'a,,b',
+    explanation: 'Erklaerung',
+    warnings: [],
+  });
+  stubLlm([{ content: bad }, { content: bad }]);
+  const rejected = await call('POST', '/admin/api/capabilities/assist', VALID_BODY);
+  assert.equal(rejected.status, 502);
+  assert.equal((rejected.json as { code?: string }).code, 'assist_invalid_response');
 });
 
 test('Ablehnung des Modells: 200 mit suggestion:null und message', async () => {
@@ -452,6 +507,14 @@ test('Validierung der Modellantwort: ungueltige Formen werden verworfen', async 
     payload({ command: 5 }),
     payload({ command: '' }),
     payload({ command: 'x'.repeat(2001) }),
+    payload({ triggers: 5 }),
+    payload({ triggers: '   ' }),
+    payload({ triggers: 'x'.repeat(301) }),
+    payload({ triggers: 'uptime\nlaufzeit' }),
+    payload({ triggers: 'uptime\u200Blaufzeit' }),
+    payload({ triggers: 'a,,b' }),
+    payload({ triggers: 'a,b,' }),
+    payload({ triggers: ',a' }),
     payload({ explanation: undefined }),
     payload({ explanation: '' }),
     payload({ explanation: 'x'.repeat(501) }),
@@ -520,6 +583,14 @@ test('Request-Validierung: 400 assist_bad_request, 0 Modellaufrufe', async () =>
         wish: 'x',
         current: { command: 'x'.repeat(2001) },
       },
+    },
+    {
+      label: 'current.triggers kein String',
+      body: { templateId: 'shell-command', wish: 'x', current: { triggers: 5 } },
+    },
+    {
+      label: 'current.triggers zu lang',
+      body: { templateId: 'shell-command', wish: 'x', current: { triggers: 'x'.repeat(301) } },
     },
   ];
   for (const item of badBodies) {

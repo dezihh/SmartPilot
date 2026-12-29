@@ -238,6 +238,7 @@ const TEMPLATE_CONFIG = {
   examples: [],
   values: {},
   guide: '',
+  manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
   rules: {
     write: false,
     confirm: true,
@@ -872,6 +873,7 @@ test('Arbeitsweise bearbeiten: Altmodus hybrid wird mit Deterministisch gespeich
     const editCfg = {
       id: cap.id, title: cap.title, version: '1.0.0', enabled: true, template_id: 'shell-command',
       params: [], values: {}, examples: [], guide: '', allowPrivate: [],
+      manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
       rules: templateRules, manifestRules: templateRules,
     };
     handler = baseHandler((call) => {
@@ -1400,7 +1402,7 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Kopf -> Vorlage ausfüllen -> Ra
   assert.equal(html.includes('cap-prefill-title'), false, 'keine doppelten Untertitel in den Panels');
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
-  assert.match(html, /Wunsch, Titel, Beschreibung und Befehl gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
+  assert.match(html, /Wunsch, Titel, Beschreibung, Befehl und Auslöser gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
   assert.equal(dialogBody.querySelector('[data-fill-mode="example"]')!.checked, true, 'Default: Beispiel');
   assert.equal(dialogBody.querySelector('#cap-example-block')!.hidden, false, 'Beispiel-Panel sichtbar');
   assert.equal(dialogBody.querySelector('#cap-assist')!.hidden, true, 'KI-Panel verborgen');
@@ -2115,4 +2117,380 @@ test('Faehigkeitskachel: kein Experten-Button, Detaildialog behaelt Experten-Sic
     expertCalls.some((c) => c.method === 'GET' && pathOf(c.url) === '/bootstrap'),
     'openExpert laedt Bootstrap-Kontext',
   );
+});
+
+// ---- Hybrid-Arbeitsweise: multiline/showWhenMode, Checkboxen nach E8, Vorschau ----
+
+const HYBRID_PARAMS_CONFIG = {
+  ...TEMPLATE_CONFIG,
+  rules: { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] },
+  params: [
+    { key: 'triggers', label: 'Auslöser', type: 'text', required: true, scope: 'capability' },
+    {
+      key: 'hybrid_prompt',
+      label: 'Hybrid-Prompt',
+      type: 'text',
+      required: true,
+      multiline: true,
+      showWhenMode: 'hybrid',
+      scope: 'capability',
+      default: 'Standardprompt\nZeile zwei',
+      help: 'Nur bei Hybrid wirksam.',
+    },
+  ],
+};
+
+test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, ausgeblendet nicht gesendet', async () => {
+  calls = [];
+  const templateRules = HYBRID_PARAMS_CONFIG.rules;
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: HYBRID_PARAMS_CONFIG };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return {
+        json: {
+          ...PREVIEW_OK,
+          actions: [{ name: 'wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter', 'berlin'] }],
+          rules: templateRules,
+        },
+      };
+    }
+    return null;
+  });
+  await openCreateForm();
+  const field = dialogBody.querySelector('[data-show-when-mode-field="hybrid"]')!;
+  const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
+  const triggers = dialogBody.querySelector('#param-triggers')!;
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  assert.ok(field && prompt && triggers && hybrid);
+  assert.equal(prompt.tagName, 'textarea');
+  assert.equal(prompt.attrs['data-single-line'], undefined, 'multiline ohne data-single-line');
+  assert.equal(prompt.attrs.rows, '5');
+  assert.equal(prompt.attrs.maxlength, '2000');
+  assert.match(dialogBody.innerHTML, /data-help="Nur bei Hybrid wirksam\."/);
+  assert.match(dialogBody.innerHTML, />Standardprompt\nZeile zwei<\/textarea>/);
+  assert.equal(prompt.hidden, true, 'Prompt anfangs ausgeblendet');
+  assert.ok(field, 'Feld-Wrapper ist mit showWhenMode ausgezeichnet');
+  assert.equal(prompt.getAttribute('required'), null, 'required nur sichtbar');
+
+  triggers.value = 'wetter, regen';
+  prompt.value = 'Eigener Prompt\nZeile zwei';
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  let previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, { triggers: 'wetter, regen' }, 'ausgeblendeter Prompt nicht gesendet');
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.match(previewEl.innerHTML, /Vorgang „wetter_berlin“ \(Modus: hybrid\) — Auslöser: „wetter“, „berlin“/);
+
+  hybrid.checked = true;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, false, 'Prompt bei Hybrid sichtbar');
+  assert.ok(field);
+  assert.notEqual(prompt.getAttribute('required'), null, 'required bei Hybrid gesetzt');
+  assert.equal(prompt.value, 'Eigener Prompt\nZeile zwei', 'Prompt-Wert bleibt erhalten');
+  assert.equal(previewEl.innerHTML, '', 'Regeländerung leert Vorschau wie bisher');
+
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, {
+    triggers: 'wetter, regen',
+    hybrid_prompt: 'Eigener Prompt\nZeile zwei',
+  }, 'mehrzeiliger Prompt bleibt mit Umbrüchen erhalten');
+
+  hybrid.checked = false;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, true);
+  assert.equal(prompt.value, 'Eigener Prompt\nZeile zwei', 'Wert bleibt beim Ausblenden erhalten');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, { triggers: 'wetter, regen' });
+});
+
+test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt, ausgeblendet nicht im PATCH', async () => {
+  calls = [];
+  const templateRules = HYBRID_PARAMS_CONFIG.rules;
+  const cap = {
+    id: 'cap_hybrid_edit',
+    title: 'Hybrid Edit',
+    template_id: 'shell-command',
+    template_title: 'Shell-Befehl',
+    template_installed: true,
+    template_version: '1.0.0',
+    template_update_available: false,
+    enabled: true,
+    attention: 0,
+    version: '1.0.0',
+    rules: { ...templateRules, modes: ['deterministic', 'hybrid'], confirm: true },
+    items: [],
+  };
+  const editCfg = {
+    id: cap.id,
+    title: cap.title,
+    version: '1.0.0',
+    enabled: true,
+    template_id: 'shell-command',
+    params: HYBRID_PARAMS_CONFIG.params,
+    values: { triggers: 'uptime', hybrid_prompt: 'Gespeichert\nPrompt' },
+    examples: [],
+    guide: '',
+    allowPrivate: [],
+    manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
+    rules: templateRules,
+    manifestRules: templateRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [cap] } };
+    if (call.method === 'GET' && path === '/packages/cap_hybrid_edit/config') return { json: editCfg };
+    if (call.method === 'PATCH' && path === '/capabilities/cap_hybrid_edit') return { json: { title: cap.title } };
+    return null;
+  });
+  const openEdit = async () => {
+    await loadCapabilities();
+    const tile = grid.querySelector('[data-cap-open="cap_hybrid_edit"]');
+    assert.ok(tile, 'Fähigkeitskachel vorhanden');
+    await tile.dispatch('click')[0];
+    await settle();
+    const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
+    prompt.value = 'Gespeichert\nPrompt';
+    return prompt;
+  };
+
+  let prompt = await openEdit();
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  const field = dialogBody.querySelector('[data-show-when-mode-field="hybrid"]')!;
+  assert.equal(hybrid.checked, true, 'gespeicherte Hybrid-Wahl aktiv');
+  assert.equal(prompt.hidden, false);
+  assert.ok(field);
+  assert.notEqual(prompt.getAttribute('required'), null);
+  hybrid.checked = false;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, true, 'ausgeblendet');
+  assert.equal(prompt.getAttribute('required'), null, 'required nur sichtbar');
+  assert.equal(prompt.value, 'Gespeichert\nPrompt', 'Wert bleibt erhalten');
+  hybrid.checked = true;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, false);
+  assert.equal(prompt.value, 'Gespeichert\nPrompt');
+  hybrid.checked = false;
+  dialogBody.dispatch('change', { target: hybrid });
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  let patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_hybrid_edit');
+  assert.ok(patch, 'PATCH gesendet');
+  assert.deepEqual(patch.body?.params, { triggers: 'uptime' }, 'ausgeblendeter Prompt nicht im PATCH');
+
+  calls = [];
+  prompt = await openEdit();
+  prompt.value = 'Neu\nZeile';
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_hybrid_edit');
+  assert.ok(patch, 'zweiter PATCH gesendet');
+  assert.deepEqual(patch.body?.params, { triggers: 'uptime', hybrid_prompt: 'Neu\nZeile' });
+});
+
+test('E8: ohne mode_from_rules keine Checkboxen, Hinweis statt Arbeitsweise, Regeln/Preview bleiben funktional', async () => {
+  calls = [];
+  const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    manifest: { actions: [{ name: '${cap}_a', mode: 'deterministic', function_ref: '${cap}_f' }] },
+    rules: templateRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...PREVIEW_OK, rules: templateRules } };
+    if (call.method === 'POST' && path === '/capabilities') return { json: { title: 'Wetter Berlin' } };
+    return null;
+  });
+  await openCreateForm();
+  assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0, 'keine Arbeitsweise-Checkboxen');
+  assert.match(dialogBody.innerHTML, /Die Arbeitsweise legt die Vorlage je Vorgang fest\./);
+  assert.ok(dialogBody.querySelector('[aria-label="Hilfe zu Arbeitsweise"]'), 'Hilfe bleibt');
+  const fixed = dialogBody.querySelector('[data-rule-modes-fixed]')!;
+  assert.ok(fixed);
+  assert.equal(fixed.dataset.ruleModesFixed, 'deterministic');
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
+  await settle();
+  let created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created, 'Anlegen funktioniert');
+  assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['deterministic']);
+
+  // LLM-only ohne Marker bleibt funktional (Modus wird fest mitgesendet).
+  calls = [];
+  const llmRules = { ...TEMPLATE_CONFIG.rules, modes: ['llm'] };
+  const llmCfg = {
+    ...TEMPLATE_CONFIG,
+    manifest: { actions: [{ name: '${cap}_a', mode: 'llm' }] },
+    rules: llmRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: llmCfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...PREVIEW_OK, rules: llmRules } };
+    if (call.method === 'POST' && path === '/capabilities') return { json: { title: 'Wetter Berlin' } };
+    return null;
+  });
+  await openCreateForm();
+  assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0);
+  assert.equal(dialogBody.querySelector('[data-rule-modes-fixed]')!.dataset.ruleModesFixed, 'llm');
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
+  await settle();
+  created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created);
+  assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['llm']);
+
+  // Bearbeiten einer Bestands-Fähigkeit: gespeicherte Modi bleiben erhalten.
+  calls = [];
+  const cap = {
+    id: 'cap_plain_bestand',
+    title: 'Bestand',
+    template_id: 'shell-command',
+    template_title: 'Shell-Befehl',
+    template_installed: true,
+    template_version: '1.0.0',
+    template_update_available: false,
+    enabled: true,
+    attention: 0,
+    version: '1.0.0',
+    rules: { ...templateRules, modes: ['deterministic', 'hybrid'] },
+    items: [],
+  };
+  const editCfg = {
+    id: cap.id,
+    title: cap.title,
+    version: '1.0.0',
+    enabled: true,
+    template_id: 'shell-command',
+    params: [],
+    values: {},
+    examples: [],
+    guide: '',
+    allowPrivate: [],
+    manifest: { actions: [{ name: 'bestand_a', mode: 'deterministic' }] },
+    rules: templateRules,
+    manifestRules: templateRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [cap] } };
+    if (call.method === 'GET' && path === '/packages/cap_plain_bestand/config') return { json: editCfg };
+    if (call.method === 'PATCH' && path === '/capabilities/cap_plain_bestand') return { json: { title: cap.title } };
+    return null;
+  });
+  await loadCapabilities();
+  const tile = grid.querySelector('[data-cap-open="cap_plain_bestand"]')!;
+  assert.ok(tile);
+  await tile.dispatch('click')[0];
+  await settle();
+  assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0);
+  assert.match(dialogBody.innerHTML, /Die Arbeitsweise legt die Vorlage je Vorgang fest\./);
+  assert.equal(dialogBody.querySelector('[data-rule-modes-fixed]')!.dataset.ruleModesFixed, 'deterministic,hybrid');
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  const patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_plain_bestand');
+  assert.ok(patch);
+  assert.deepEqual((patch.body?.rules as Record<string, unknown>).modes, ['deterministic', 'hybrid']);
+});
+
+test('KI-Vorschlag: triggers in current/Karte/Übernehmen, ohne triggers toleriert; Beispiel füllt triggers', async () => {
+  calls = [];
+  const cfg = {
+    ...ASSIST_PARAMS_CONFIG,
+    params: [
+      { key: 'triggers', label: 'Auslöser', type: 'text', scope: 'capability' },
+      ...ASSIST_PARAMS_CONFIG.params,
+    ],
+    assist: { status: 'passed' },
+  };
+  let reply: Record<string, unknown> = {
+    suggestion: {
+      title: 'Speicherplatz',
+      description: 'Freier Speicher auf /',
+      command: 'df -h /',
+      triggers: 'speicherplatz, <festplatte>',
+    },
+    explanation: 'Liest /.',
+    warnings: [],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') return { json: reply };
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const triggers = dialogBody.querySelector('[data-param="triggers"]')!;
+  const title = dialogBody.querySelector('#cap-title')!;
+  const desc = dialogBody.querySelector('[data-param="description"]')!;
+  const command = dialogBody.querySelector('[data-param="command"]')!;
+  triggers.value = 'alt, auslöser';
+  title.value = 'Alt';
+  desc.value = 'Alt';
+  command.value = 'echo alt';
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Zeige Speicherplatz';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.deepEqual(assistCalls()[0]!.body?.current, {
+    title: 'Alt',
+    description: 'Alt',
+    command: 'echo alt',
+    triggers: 'alt, auslöser',
+  }, 'triggers geht als current mit');
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  assert.match(resultEl.innerHTML, /<strong>Auslöser:<\/strong> <span id="cap-assist-triggers">speicherplatz, &lt;festplatte&gt;<\/span>/);
+  assert.match(resultEl.innerHTML, /Beim Übernehmen werden ersetzt: Titel, Beschreibung, Befehl, Auslöser\./);
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(triggers.value, 'speicherplatz, <festplatte>', 'Auslöser werden übernommen');
+  assert.equal(title.value, 'Speicherplatz');
+  assert.equal(desc.value, 'Freier Speicher auf /');
+  assert.equal(command.value, 'df -h /');
+
+  // Ohne triggers im Vorschlag bleibt der vorhandene Auslöser unveraendert.
+  triggers.value = 'bleibt';
+  reply = {
+    suggestion: { title: 'Neu', description: 'Neu', command: 'uptime' },
+    explanation: 'Ohne Auslöser.',
+    warnings: [],
+  };
+  wish.value = 'Nochmal';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(resultEl.innerHTML.includes('cap-assist-triggers'), false);
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(triggers.value, 'bleibt', 'fehlender triggers-Vorschlag leert das Feld nicht');
+
+  // Beispiel der Vorlage füllt triggers automatisch mit.
+  calls = [];
+  const exampleCfg = {
+    ...cfg,
+    examples: [
+      {
+        id: 'speicher',
+        label: 'Speicherplatz',
+        title: 'Speicherplatz',
+        params: { triggers: 'speicherplatz, festplatte', description: 'Speicher', command: 'df -h /' },
+        functions: [],
+      },
+    ],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: exampleCfg };
+    return null;
+  });
+  await openAssistCreate(exampleCfg);
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'speicher';
+  select.dispatch('change');
+  assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'speicherplatz, festplatte');
+  assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Speicher');
+  assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'df -h /');
 });
