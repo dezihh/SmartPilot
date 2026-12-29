@@ -47,6 +47,12 @@ import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { runShell, shellErrorText } from '../core/shell.js';
 import { log } from '../core/logger.js';
+import { llmCheckStatus } from '../core/llmCheck.js';
+import {
+  getCapabilityAssistSpec,
+  parseAssistRequest,
+  runCapabilityAssist,
+} from '../core/capabilityAssist.js';
 import type { TraceEvent } from '../types.js';
 
 export const capabilitiesRoutes = Router();
@@ -392,6 +398,56 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
     res.json({ name: match.name, command: match.command, ok, output: output ?? '', error, durationMs });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// KI-Ausfuellhilfe: nur Vorschlag, keine DB-Aenderung und keine Ausfuehrung.
+// Logzeile ohne Wunsch, Befehl oder Modellantwort.
+capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, async (req, res) => {
+  const started = Date.now();
+  let templateId = '';
+  let code = 'ok';
+  let calls = 0;
+  try {
+    const parsed = parseAssistRequest(req.body);
+    if (!parsed.ok) {
+      code = 'assist_bad_request';
+      res.status(400).json({ error: parsed.error, code });
+      return;
+    }
+    templateId = parsed.value.templateId;
+    const spec = getCapabilityAssistSpec(templateId);
+    if (!spec) {
+      code = 'assist_unsupported_template';
+      res.status(422).json({ error: `Vorlage "${templateId}" wird nicht unterstuetzt`, code });
+      return;
+    }
+    const template = getInstalledPackage(templateId);
+    if (!template || template.kind !== 'template') {
+      code = 'assist_unsupported_template';
+      res.status(422).json({ error: `Vorlage "${templateId}" ist nicht installiert`, code });
+      return;
+    }
+    const gate = llmCheckStatus();
+    if (gate.status !== 'passed') {
+      code = 'llm_check_required';
+      res.status(422).json({
+        error: 'KI-Test nicht bestanden; bitte zuerst den KI-Test in den Einstellungen ausfuehren',
+        code,
+        status: gate.status,
+      });
+      return;
+    }
+    const outcome = await runCapabilityAssist(parsed.value, spec);
+    calls = outcome.calls;
+    if (!outcome.ok) {
+      code = outcome.code;
+      res.status(502).json({ error: outcome.error, code });
+      return;
+    }
+    res.json(outcome.body);
+  } finally {
+    log.info('Capability-Assist', { templateId, durationMs: Date.now() - started, code, calls });
   }
 });
 
