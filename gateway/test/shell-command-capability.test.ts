@@ -164,7 +164,7 @@ beforeEach(() => {
 });
 
 test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, () => {
-  assert.equal(MANIFEST.version, '1.2.0');
+  assert.equal(MANIFEST.version, '1.2.1');
   assert.equal(MANIFEST.name, 'Shell-Aufrufe');
   assert.deepEqual(MANIFEST.examples?.map((e) => e.id), ['uptime', 'cpu-type', 'speicherplatz']);
   assert.equal(MANIFEST.servers, undefined);
@@ -254,6 +254,7 @@ test('Vorlage shell-command: Manifest, Regeln und Parameter', { skip: SKIP }, ()
   assert.deepEqual(MANIFEST.rules?.modes, ['deterministic', 'hybrid']);
   assert.equal(MANIFEST.rules?.shell, true);
   assert.equal(MANIFEST.rules?.write, true);
+  assert.deepEqual(MANIFEST.ruleDefaults, { write: false }, 'neue Faehigkeiten starten mit write aus');
   assert.deepEqual(MANIFEST.allowTools, ['fn_${cap}_run']);
 });
 
@@ -296,7 +297,14 @@ test('Anlegen ohne dangerousAck -> 400 dangerous_ack, kein DB-Eintrag; mit Ack F
   assert.deepEqual(pv.commands, [{ name: 'speicherplatz_run', command: 'df -h' }]);
   assert.ok((pv.dangerousItems as string[]).some((i) => /shell\(\)/.test(i)));
   assert.equal((pv.rules as Record<string, unknown>).shell, true);
-  assert.equal((pv.rules as Record<string, unknown>).write, true);
+  assert.equal((pv.rules as Record<string, unknown>).write, false, 'Default write false aus ruleDefaults');
+  const withWrite = await call('POST', '/admin/api/capabilities/preview', {
+    ...createBody('Speicherplatz', 'df -h', 'Freier Speicher'),
+    rules: { write: true },
+  });
+  assert.equal(withWrite.status, 200, withWrite.text);
+  assert.equal((withWrite.json as { ok: boolean }).ok, true);
+  assert.equal((withWrite.json as { rules: Record<string, unknown> }).rules.write, true, 'write:true bleibt erlaubt');
   assert.equal(getInstalledPackage('cap_speicherplatz'), undefined, 'Vorschau schreibt nichts');
 
   const denied = await call('POST', '/admin/api/capabilities', createBody('Speicherplatz', 'df -h', 'Freier Speicher'));
@@ -338,7 +346,7 @@ test('Anlegen ohne dangerousAck -> 400 dangerous_ack, kein DB-Eintrag; mit Ack F
   assert.equal(fn.side_effect, 'write');
   const rules = JSON.parse(row.rules ?? '{}') as Record<string, unknown>;
   assert.equal(rules.shell, true);
-  assert.equal(rules.write, true);
+  assert.equal(rules.write, false, 'ohne rules-Angabe gilt ruleDefaults.write:false');
   assert.deepEqual(rules.modes, ['deterministic']);
   assert.ok(
     listPackageItems('cap_speicherplatz').some((i) => i.kind === 'function' && i.name === 'speicherplatz_run')
@@ -493,7 +501,7 @@ test('Shell-Aufrufe-Beispiel: Vorlagen-Install ohne Ack; Faehigkeit mit Beispiel
   assert.deepEqual(decodedCommands('system_uptime_run'), [ex.params?.command]);
 });
 
-test('T12 Vorlage 1.2.0: alle Beispiele anlegbar (Create) und PATCH auf Hybrid', { skip: SKIP }, async () => {
+test('T12 Vorlage 1.2.1: alle Beispiele anlegbar (Create) und PATCH auf Hybrid', { skip: SKIP }, async () => {
   installTemplate();
   const expectedTriggers: Record<string, string[]> = {
     uptime: ['uptime', 'laufzeit', 'wie lange läuft der server'],

@@ -404,15 +404,21 @@ function defaultCapabilityModes(template: PackageRules): PackageRuleMode[] {
 
 export function validateCapabilityRules(
   templateRaw: unknown,
-  requestedRaw: unknown
+  requestedRaw: unknown,
+  defaultsRaw?: unknown
 ): { ok: true; rules: PackageRules } | { ok: false; errors: string[] } {
   const tplRes = normalizeRules(templateRaw);
   if (!tplRes.ok) return { ok: false, errors: tplRes.errors.map((e) => `Vorlage: ${e}`) };
   const template = tplRes.rules;
+  let base = cloneRules(template);
+  base.modes = defaultCapabilityModes(template);
+  if (defaultsRaw !== undefined) {
+    const defaultsRes = validateCapabilityRules(templateRaw, defaultsRaw);
+    if (!defaultsRes.ok) return defaultsRes;
+    base = defaultsRes.rules;
+  }
   if (requestedRaw === undefined) {
-    const rules = cloneRules(template);
-    rules.modes = defaultCapabilityModes(template);
-    return { ok: true, rules };
+    return { ok: true, rules: cloneRules(base) };
   }
   if (requestedRaw === null || typeof requestedRaw !== 'object' || Array.isArray(requestedRaw)) {
     return { ok: false, errors: ['rules muss ein Objekt sein'] };
@@ -424,8 +430,7 @@ export function validateCapabilityRules(
       errors.push(`rules: unbekanntes Feld "${key}"`);
     }
   }
-  const out = cloneRules(template);
-  out.modes = defaultCapabilityModes(template);
+  const out = cloneRules(base);
   for (const key of RULE_BOOLEAN_KEYS) {
     const value = requested[key];
     if (value === undefined) continue;
@@ -575,6 +580,13 @@ export interface PackageManifest {
   guide?: string;
   /** Regel-Vorgaben der Vorlage (fehlende Felder -> sichere Defaults). */
   rules?: Partial<PackageRules>;
+  /**
+   * Optionale Voreinstellungen fuer neue Faehigkeiten innerhalb von `rules`
+   * (Teilmenge der Erlaubnisse, z. B. `write: false` bei erlaubtem `write`).
+   * Fehlende Felder erben `rules`; die UI startet damit, die API nutzt sie
+   * beim Anlegen ohne `rules`-Angabe. Bestehende Faehigkeiten bleiben gleich.
+   */
+  ruleDefaults?: Partial<PackageRules>;
   /** Optionale Treiber-Abhaengigkeiten einer Vorlage (Live-Scan bleibt massgeblich). */
   uses?: PackageUse[];
   /** Vorgabe-Beispiele einer Vorlage (nur UI-Vorbefuellung, nie serverseitig angewandt). */
@@ -1177,6 +1189,14 @@ export function validateManifest(
   if (m.rules !== undefined) {
     const rules = normalizeRules(m.rules);
     if (!rules.ok) errors.push(...rules.errors);
+  }
+  if (m.ruleDefaults !== undefined) {
+    if (m.rules === undefined) {
+      errors.push('ruleDefaults braucht rules');
+    } else {
+      const defaults = validateCapabilityRules(m.rules, m.ruleDefaults);
+      if (!defaults.ok) errors.push(...defaults.errors.map((e) => `ruleDefaults: ${e}`));
+    }
   }
   if (m.uses !== undefined) {
     if ((m.servers?.length ?? 0) > 0) {

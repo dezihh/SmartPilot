@@ -274,6 +274,25 @@ test('validateCapabilityRules: Entscheidungstabelle (einschraenken, verbieten, D
   ]) {
     assert.equal(validateCapabilityRules(followTemplate, bad).ok, false, JSON.stringify(bad).slice(0, 120));
   }
+  // ruleDefaults: neue Faehigkeiten starten mit der Voreinstellung, duerfen
+  // aber innerhalb der Vorlage (write:true) wieder auf true gestellt werden.
+  const withDefaults = validateCapabilityRules(allTrue, undefined, { write: false });
+  assert.equal(withDefaults.ok, true);
+  if (withDefaults.ok) {
+    assert.equal(withDefaults.rules.write, false, 'Default aus');
+    assert.equal(withDefaults.rules.confirm, true);
+  }
+  const enabled = validateCapabilityRules(allTrue, { write: true }, { write: false });
+  assert.equal(enabled.ok, true);
+  if (enabled.ok) assert.equal(enabled.rules.write, true, 'einschalten erlaubt');
+  const otherDefaults = validateCapabilityRules(allTrue, { confirm: false }, { write: false });
+  assert.equal(otherDefaults.ok, true);
+  if (otherDefaults.ok) {
+    assert.equal(otherDefaults.rules.write, false, 'fehlendes Feld erbt Default');
+    assert.equal(otherDefaults.rules.confirm, false, 'gesetztes Feld schlaegt Default');
+  }
+  const defaultsForbidden = validateCapabilityRules(allFalse, undefined, { write: true });
+  assert.equal(defaultsForbidden.ok, false, 'Defaults duerfen nicht ueber die Vorlage hinausgehen');
 });
 
 test('checkCapabilityNames: exakt, aehnlich, unterscheidbar, Trigger-Gruppen, Schwelle 0.85', () => {

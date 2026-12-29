@@ -1027,9 +1027,10 @@ export function followUpLabel(rulesRaw) {
 // waehlen darf. Was die Vorlage nicht erlaubt, ist gesperrt und nennt den
 // Grund. Nachfragen (`confirm`) ist frei waehlbar: die Vorlage liefert nur die
 // Voreinstellung.
-export function ruleControls(templateRaw, currentRaw) {
+export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
   const template = normalizeRuleInput(templateRaw);
-  const current = normalizeRuleInput(currentRaw, template);
+  const defaults = normalizeRuleInput(defaultsRaw, template);
+  const current = normalizeRuleInput(currentRaw, defaults);
   const switches = RULE_DEFS.map((def) => {
     if (def.key === 'confirm') {
       return {
@@ -1096,16 +1097,17 @@ export function ruleControls(templateRaw, currentRaw) {
 // bleibt aus; Arbeitsweisen nur aus der erlaubten Menge. Nachfragen,
 // Nachfrage-Modus und Weiter-Woerter sind frei waehlbar (Vorgabe aus der
 // Vorlage, sofern nichts gewaehlt wurde).
-export function clampRulesToTemplate(templateRaw, selectionRaw) {
+export function clampRulesToTemplate(templateRaw, selectionRaw, defaultsRaw) {
   const template = normalizeRuleInput(templateRaw);
+  const defaults = normalizeRuleInput(defaultsRaw, template);
   const sel = rulesObject(selectionRaw);
-  const out = { ...template, modes: [...template.modes], followUpKeywords: [...template.followUpKeywords] };
+  const out = { ...defaults, modes: [...defaults.modes], followUpKeywords: [...defaults.followUpKeywords] };
   for (const def of RULE_DEFS) {
     if (def.key === 'confirm') {
-      out.confirm = typeof sel.confirm === 'boolean' ? sel.confirm : template.confirm;
+      out.confirm = typeof sel.confirm === 'boolean' ? sel.confirm : defaults.confirm;
       continue;
     }
-    const chosen = sel[def.key] === undefined ? template[def.key] === true : sel[def.key] === true;
+    const chosen = sel[def.key] === undefined ? defaults[def.key] === true : sel[def.key] === true;
     out[def.key] = template[def.key] === true && chosen;
   }
   const detAllowed = template.modes.includes('deterministic');
@@ -1121,7 +1123,7 @@ export function clampRulesToTemplate(templateRaw, selectionRaw) {
   }
   out.followUp = typeof sel.followUp === 'string' && FOLLOWUP_MODES.includes(sel.followUp)
     ? sel.followUp
-    : template.followUp;
+    : defaults.followUp;
   if (sel.followUpKeywords !== undefined) {
     out.followUpKeywords = normalizeFollowUpKeywords(sel.followUpKeywords);
   }
@@ -1317,7 +1319,7 @@ export function visibleParamKeys(params, functions, selectedNames) {
 // Formularzustand fuer „Beispiel“ (Anwenden) bzw. Ausgangszustand (Reset).
 // Geheimnis-Parameter werden nie aus dem Beispiel uebernommen, die
 // LAN-Freigabe bleibt aus.
-export function exampleFormState({ params = [], functions = [], templateRules = undefined, example = null } = {}) {
+export function exampleFormState({ params = [], functions = [], templateRules = undefined, ruleDefaults = undefined, example = null } = {}) {
   const ex = example && typeof example === 'object' ? example : null;
   const values = {};
   for (const p of Array.isArray(params) ? params : []) {
@@ -1336,7 +1338,7 @@ export function exampleFormState({ params = [], functions = [], templateRules = 
     const picked = allFunctions.filter((name) => wanted.has(name));
     if (picked.length) selectedFunctions = picked;
   }
-  const rules = clampRulesToTemplate(templateRules, ex?.rules);
+  const rules = clampRulesToTemplate(templateRules, ex?.rules, ruleDefaults);
   return {
     title: ex && typeof ex.title === 'string' ? ex.title : '',
     params: values,

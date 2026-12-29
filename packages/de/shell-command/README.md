@@ -1,6 +1,6 @@
 # Shell-Aufrufe — ⚠️ gefährliche Aktion
 
-Vorlage (Rezept, Version 1.2.0) für **eine** Fähigkeit mit **einem** frei
+Vorlage (Rezept, Version 1.2.1) für **eine** Fähigkeit mit **einem** frei
 wählbaren Shell-Befehl: Beim Anlegen der Fähigkeit entsteht `${cap}_run`, die
 den beim Anlegen hinterlegten Befehl im Gateway-Container ausführt, sowie
 **ein** Vorgang `${cap}` für erkannte Auslöser. Die Vorlage selbst legt noch
@@ -56,7 +56,9 @@ einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
 
 Die Befehle verwenden keine `${…}`-Shellvariablen und sind lesend; die
 Beispiele setzen `write: false` und `confirm: false` (keine Rückfrage). Eigene
-Befehle erben die Vorlagenregeln mit `confirm: true`.
+Befehle erben die Vorlagenregeln mit `confirm: true`; „Darf auch schalten“ ist
+über `ruleDefaults` standardmäßig aus und bleibt bei `write: true` der Vorlage
+einschaltbar.
 
 ## KI-Ausfüllhilfe und Leitlinien
 

@@ -46,11 +46,46 @@ function camel(name: string): string {
 
 function attrMatches(el: FakeElement, selector: string): boolean {
   if (selector.startsWith('#')) return el.id === selector.slice(1);
+  if (selector.startsWith('.')) return el.classList.contains(selector.slice(1));
   const m = selector.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
   if (!m) return false;
   const key = m[1] ?? '';
   if (!(key in el.attrs)) return false;
   return m[2] === undefined || el.attrs[key] === m[2];
+}
+
+class FakeClassList {
+  constructor(private readonly el: FakeElement) {}
+
+  private names(): string[] {
+    return this.el.className.split(/\s+/).filter(Boolean);
+  }
+
+  private save(names: string[]): void {
+    this.el.className = names.join(' ');
+  }
+
+  add(...names: string[]): void {
+    const current = this.names();
+    for (const name of names) if (name && !current.includes(name)) current.push(name);
+    this.save(current);
+  }
+
+  remove(...names: string[]): void {
+    this.save(this.names().filter((name) => !names.includes(name)));
+  }
+
+  contains(name: string): boolean {
+    return this.names().includes(name);
+  }
+
+  toggle(name: string, force?: boolean): boolean {
+    const has = this.contains(name);
+    const next = force === undefined ? !has : Boolean(force);
+    if (next && !has) this.add(name);
+    else if (!next && has) this.remove(name);
+    return next;
+  }
 }
 
 class FakeElement {
@@ -68,10 +103,7 @@ class FakeElement {
   onclick: (() => unknown) | null = null;
   parent: FakeElement | null = null;
   children: FakeElement[] = [];
-  classList = {
-    toggle: () => {},
-    contains: () => false,
-  };
+  classList: FakeClassList;
   private listeners = new Map<string, Listener[]>();
   private html = '';
 
@@ -80,6 +112,7 @@ class FakeElement {
     this.attrs = { ...attrs };
     this.id = attrs.id ?? '';
     if (attrs.class) this.className = attrs.class;
+    this.classList = new FakeClassList(this);
     for (const [key, val] of Object.entries(attrs)) {
       if (key.startsWith('data-')) this.dataset[camel(key.slice(5))] = val;
     }
@@ -96,9 +129,24 @@ class FakeElement {
   set innerHTML(html: string) {
     this.html = html;
     this.children = [];
-    for (const tagMatch of html.matchAll(/<([a-zA-Z][\w-]*)([^>]*)>/g)) {
-      const tag = tagMatch[1] ?? 'div';
-      const attrText = tagMatch[2] ?? '';
+    const voidTags = new Set([
+      'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+      'link', 'meta', 'param', 'source', 'track', 'wbr',
+    ]);
+    const stack: FakeElement[] = [this];
+    for (const tagMatch of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g)) {
+      const closing = tagMatch[1] === '/';
+      const tag = (tagMatch[2] ?? 'div').toLowerCase();
+      const attrText = tagMatch[3] ?? '';
+      if (closing) {
+        for (let i = stack.length - 1; i > 0; i -= 1) {
+          if (stack[i]!.tagName === tag) {
+            stack.length = i;
+            break;
+          }
+        }
+        continue;
+      }
       const attrs: FakeAttrs = {};
       for (const attrMatch of attrText.matchAll(/([a-zA-Z_:][\w:.-]*)(?:="([^"]*)")?/g)) {
         const key = attrMatch[1] ?? '';
@@ -106,8 +154,10 @@ class FakeElement {
         attrs[key] = attrMatch[2] ?? '';
       }
       const child = new FakeElement(tag, attrs);
-      child.parent = this;
-      this.children.push(child);
+      const parent = stack[stack.length - 1]!;
+      child.parent = parent;
+      parent.children.push(child);
+      if (!voidTags.has(tag) && !attrText.trim().endsWith('/')) stack.push(child);
     }
   }
 
@@ -516,7 +566,17 @@ const PREVIEW_OK = {
 };
 
 function isHidden(el: FakeElement): boolean {
-  return el.className.split(/\s+/).includes('hidden');
+  return el.hidden || el.classList.contains('hidden');
+}
+
+// Browser-Events bubbeln vom Ziel zu den Vorfahren (die Handler der UI
+// haengen u. a. am Dialog-Body). Der Stub bildet das fuer neue Tests nach.
+function fireBubbling(el: FakeElement, type: string, event: { target?: FakeElement } = {}): unknown[] {
+  const results: unknown[] = [];
+  for (let current: FakeElement | null = el; current; current = current.parent) {
+    results.push(...current.dispatch(type, { target: event.target ?? el }));
+  }
+  return results;
 }
 
 test('Regeln: confirm frei sichtbar, ssml/index/internet ausgeblendet; Anlegen sendet Vorlagenwerte', async () => {
@@ -540,16 +600,18 @@ test('Regeln: confirm frei sichtbar, ssml/index/internet ausgeblendet; Anlegen s
   const inputs = Object.fromEntries(
     Array.from(dialogBody.querySelectorAll('[data-rule]')).map((i) => [i.dataset.rule, i]),
   );
-  for (const key of ['write', 'confirm', 'askWhenUnsure', 'shell']) {
+  for (const key of ['write', 'confirm', 'askWhenUnsure']) {
     const el = inputs[key];
     assert.ok(el, `${key} Checkbox vorhanden`);
     assert.equal(isHidden(el), false, `${key} sichtbar`);
   }
-  for (const key of ['ssml', 'index', 'internet']) {
+  for (const key of ['ssml', 'index', 'internet', 'shell']) {
     const el = inputs[key];
     assert.ok(el, `${key} versteckte Checkbox vorhanden`);
     assert.equal(isHidden(el), true, `${key} ausgeblendet`);
   }
+  assert.equal(inputs.shell!.checked, false, 'shell uebernimmt den Vorlagenwert (false)');
+  assert.doesNotMatch(dialogBody.innerHTML, />\s*Kommando\/Shell erlauben\s*</, 'kein sichtbarer Shell-Regelschalter');
   assert.equal(inputs.confirm!.disabled, false, 'confirm nicht gesperrt');
   assert.equal(inputs.confirm!.checked, true, 'confirm uebernimmt Vorlagen-Vorgabe');
   assert.equal(inputs.ssml!.checked, true, 'versteckte ssml uebernimmt Vorlagenwert');
@@ -665,7 +727,7 @@ test('Bearbeiten erhaelt gespeicherte ausgeblendete Werte (internet:false bei Vo
   const inputs = Object.fromEntries(
     Array.from(dialogBody.querySelectorAll('[data-rule]')).map((i) => [i.dataset.rule, i]),
   );
-  for (const key of ['ssml', 'index', 'internet']) {
+  for (const key of ['ssml', 'index', 'internet', 'shell']) {
     assert.ok(inputs[key], `${key} versteckte Checkbox vorhanden`);
     assert.equal(isHidden(inputs[key]!), true, `${key} ausgeblendet`);
     assert.equal(inputs[key]!.checked, false, `${key} behaelt gespeicherten Wert false`);
@@ -2506,4 +2568,217 @@ test('KI-Vorschlag: triggers in current/Karte/Übernehmen, ohne triggers tolerie
   assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'speicherplatz, festplatte');
   assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Speicher');
   assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'df -h /');
+});
+
+// ---- Testfeedback: Shell-Schalter hidden, write-Default, Hybrid-Prompt ----
+
+test('Shell-Regelschalter ist ausgeblendet; Warnbox und #cap-shell-ack bleiben Pflicht-Gate', async () => {
+  calls = [];
+  const rules = { ...TEMPLATE_CONFIG.rules, shell: true, write: true, modes: ['deterministic', 'hybrid'] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: { ...TEMPLATE_CONFIG, rules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SHELL_COMMAND_PREVIEW };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.value = 'Wetter Berlin';
+
+  const shellInput = dialogBody.querySelector('[data-rule="shell"]');
+  assert.ok(shellInput, 'shell-Wert bleibt als hidden input erhalten');
+  assert.equal(isHidden(shellInput), true, 'shell-Regelschalter ist ausgeblendet');
+  assert.equal(shellInput.checked, true, 'hidden input uebernimmt den Vorlagenwert');
+  assert.equal(
+    dialogBody.innerHTML.includes('>Kommando/Shell erlauben<'),
+    false,
+    'kein sichtbarer Shell-Regelschalter',
+  );
+  const warn = dialogBody.querySelector('#cap-shell-warning');
+  assert.ok(warn, 'Shell-Warnbox vorhanden');
+  assert.equal(isHidden(warn), false, 'Shell-Warnbox sichtbar, weil die Vorlage Shell erlaubt');
+  const ack = dialogBody.querySelector('#cap-shell-ack');
+  assert.ok(ack, 'Risiko-Haken vorhanden');
+  assert.equal(ack.checked, false);
+
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(
+    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').length,
+    0,
+    'ohne Shell-Risiko-Haken keine Vorschau',
+  );
+  assert.equal(
+    dialogBody.querySelector('#cap-create-status')!.textContent,
+    'Bitte das Risiko für Kommando/Shell bestätigen.',
+  );
+
+  ack.checked = true;
+  ack.dispatch('change');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.ok(previewCall, 'mit Haken startet die Vorschau');
+  assert.equal((previewCall.body?.rules as Record<string, unknown>).shell, true, 'shell true bleibt erhalten');
+});
+
+test('Darf auch schalten: neue shell-command-Faehigkeit startet aus und ist einschaltbar', async () => {
+  calls = [];
+  const rules = { ...TEMPLATE_CONFIG.rules, shell: true, write: true, modes: ['deterministic', 'hybrid'] };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    rules,
+    ruleDefaults: { write: false },
+    params: [
+      { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability' },
+      { key: 'command', label: 'Shell-Befehl', type: 'command', scope: 'capability' },
+    ],
+    manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: { ...SHELL_COMMAND_PREVIEW, rules } };
+    }
+    return null;
+  });
+  await openCreateForm();
+  const writeBox = dialogBody.querySelector('[data-rule="write"]')!;
+  assert.ok(writeBox);
+  assert.equal(isHidden(writeBox), false, 'Darf auch schalten ist sichtbar');
+  assert.equal(writeBox.disabled, false, 'Vorlage erlaubt write -> einschaltbar');
+  assert.equal(writeBox.checked, false, 'Default ist aus (ruleDefaults.write:false)');
+  const shellAck = dialogBody.querySelector('#cap-shell-ack')!;
+  shellAck.checked = true;
+  shellAck.dispatch('change');
+
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  let preview = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').at(-1);
+  assert.ok(preview);
+  assert.equal((preview.body?.rules as Record<string, unknown>).write, false, 'Vorschau sendet write false');
+
+  writeBox.checked = true;
+  fireBubbling(writeBox, 'change');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  preview = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').at(-1);
+  assert.ok(preview);
+  assert.equal((preview.body?.rules as Record<string, unknown>).write, true, 'Anhaken sendet write true');
+});
+
+test('Sequenz Beispiel -> KI-Uebernehmen -> Hybrid anhaken zeigt den Hybrid-Prompt', async () => {
+  calls = [];
+  const rules = { ...TEMPLATE_CONFIG.rules, shell: true, write: true, modes: ['deterministic', 'hybrid'] };
+  const params = [
+    { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability' },
+    { key: 'command', label: 'Shell-Befehl', type: 'command', scope: 'capability' },
+    { key: 'triggers', label: 'Auslöser', type: 'text', required: true, scope: 'capability' },
+    {
+      key: 'hybrid_prompt',
+      label: 'Prompt für KI-Formulierung (Hybrid)',
+      type: 'text',
+      required: true,
+      multiline: true,
+      showWhenMode: 'hybrid',
+      scope: 'capability',
+      default: 'Standardprompt\nZeile zwei',
+      help: 'Nur bei Hybrid wirksam.',
+    },
+  ];
+  const example = {
+    id: 'uptime',
+    label: 'Uptime',
+    title: 'Beispiel-Titel',
+    params: { description: 'Beispiel-Beschreibung', command: 'cat /proc/uptime', triggers: 'uptime, laufzeit' },
+    rules: { write: false, confirm: false },
+    functions: [],
+  };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    rules,
+    ruleDefaults: { write: false },
+    params,
+    examples: [example],
+    assist: { status: 'passed' },
+    manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return {
+        json: {
+          suggestion: {
+            title: 'Speicherplatz',
+            description: 'Freier Speicher auf /',
+            command: 'df -h /',
+            triggers: 'speicherplatz, festplatte',
+          },
+          explanation: 'Liest /.',
+          warnings: [],
+        },
+      };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...PREVIEW_OK, rules } };
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'uptime';
+  fireBubbling(select, 'change');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Beispiel-Titel');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Beispiel setzt write:false');
+
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Zeige Speicherplatz';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Speicherplatz');
+  assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Freier Speicher auf /');
+  assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'df -h /');
+  assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'speicherplatz, festplatte');
+  assert.equal(dialogBody.querySelector('[data-example-select]')!.value, '', 'Beispiel-Dropdown geleert');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Regeln zurueck auf ruleDefaults');
+
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
+  assert.equal(hybrid.checked, false);
+  assert.equal(isHidden(prompt), true, 'Prompt vor Hybrid ausgeblendet');
+  hybrid.checked = true;
+  fireBubbling(hybrid, 'change');
+  assert.equal(isHidden(prompt), false, 'Prompt nach Hybrid sichtbar');
+  const field = prompt.closest('.field');
+  assert.ok(field, 'Feld-Wrapper im DOM');
+  assert.equal(field.classList.contains('hidden'), false, 'Feld-Wrapper nicht mehr hidden');
+  assert.equal(field.hidden, false);
+  assert.notEqual(prompt.getAttribute('required'), null, 'Pflichtfeld bei Hybrid');
+  assert.equal(prompt.value, 'Standardprompt\nZeile zwei', 'Default-Prompt bleibt erhalten');
+  prompt.value = 'Eigener Prompt\nZeile zwei';
+  fireBubbling(prompt, 'input');
+
+  const shellAck = dialogBody.querySelector('#cap-shell-ack')!;
+  shellAck.checked = true;
+  shellAck.dispatch('change');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewCall = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').at(-1);
+  assert.ok(previewCall, 'Vorschau gesendet');
+  assert.deepEqual(previewCall.body?.params, {
+    description: 'Freier Speicher auf /',
+    command: 'df -h /',
+    triggers: 'speicherplatz, festplatte',
+    hybrid_prompt: 'Eigener Prompt\nZeile zwei',
+  });
+  const sentRules = previewCall.body?.rules as Record<string, unknown>;
+  assert.deepEqual(sentRules.modes, ['deterministic', 'hybrid']);
+  assert.equal(sentRules.write, false);
 });

@@ -835,6 +835,39 @@ test('clampRulesToTemplate: nur einschraenken, nie erweitern; Nachfragen frei wa
   assert.equal(invalidFollow.followUp, 'yes', 'ungueltiger Wert faellt auf die Vorlage zurueck');
 });
 
+test('ruleDefaults: Voreinstellung aus, innerhalb der Vorlage einschaltbar', () => {
+  const template = { ...ALL_FALSE_RULES, write: true, modes: ['deterministic', 'hybrid'] as RuleMode[] };
+  const controls = ruleControls(template, undefined, { write: false });
+  const byKey = Object.fromEntries(controls.switches.map((s) => [s.key, s]));
+  assert.equal(byKey.write!.locked, false, 'Vorlage erlaubt write');
+  assert.equal(byKey.write!.checked, false, 'neue Faehigkeit startet mit write aus');
+  assert.equal(controls.current.write, false);
+
+  const explicit = ruleControls(template, { write: true }, { write: false });
+  assert.equal(explicit.current.write, true, 'gespeicherte/gewaehlte true bleibt');
+  assert.equal(Object.fromEntries(explicit.switches.map((s) => [s.key, s]))['write']!.checked, true);
+
+  const clampedDefault = clampRulesToTemplate(template, undefined, { write: false });
+  assert.equal(clampedDefault.write, false);
+  const clampedOn = clampRulesToTemplate(template, { write: true }, { write: false });
+  assert.equal(clampedOn.write, true, 'einschalten bleibt erlaubt');
+  const clampedOff = clampRulesToTemplate(template, { write: false }, { write: false });
+  assert.equal(clampedOff.write, false);
+
+  const exampleApplied = exampleFormState({
+    templateRules: template,
+    ruleDefaults: { write: false },
+    example: { id: 'x', label: 'X', title: 'X', params: {}, rules: undefined, functions: [] },
+  });
+  assert.equal(exampleApplied.rules.write, false, 'Beispiel ohne write erbt ruleDefaults');
+  const exampleWrite = exampleFormState({
+    templateRules: template,
+    ruleDefaults: { write: false },
+    example: { id: 'x', label: 'X', title: 'X', params: {}, rules: { write: true }, functions: [] },
+  });
+  assert.equal(exampleWrite.rules.write, true, 'Beispiel darf write true setzen, wenn Vorlage es erlaubt');
+});
+
 test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise, Det-Vorlagen nie leer', () => {
   const noDet = { ...ALL_FALSE_RULES, modes: ['hybrid'] as RuleMode[] };
   assert.equal(rulesSelectionError(noDet, { modes: [] }), 'Bitte mindestens eine Arbeitsweise wählen.');

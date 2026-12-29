@@ -54,10 +54,10 @@ async function run(cmd: string): Promise<string> {
   return out ?? '';
 }
 
-test('shell-command: Manifest „Shell-Aufrufe“ 1.2.0, Index und Beispiele', { skip: SKIP }, () => {
+test('shell-command: Manifest „Shell-Aufrufe“ 1.2.1, Index und Beispiele', { skip: SKIP }, () => {
   const manifest = loadManifest();
   assert.equal(manifest.id, 'shell-command');
-  assert.equal(manifest.version, '1.2.0');
+  assert.equal(manifest.version, '1.2.1');
   assert.equal(manifest.name, 'Shell-Aufrufe');
   assert.equal(manifest.minGatewayVersion, '0.14.0');
   assert.equal(manifest.functions?.length, 1);
@@ -65,6 +65,7 @@ test('shell-command: Manifest „Shell-Aufrufe“ 1.2.0, Index und Beispiele', {
   assert.deepEqual(manifest.allowTools, ['fn_${cap}_run']);
   assert.deepEqual(manifest.rules?.modes, ['deterministic', 'hybrid']);
   assert.equal(manifest.rules?.confirm, true);
+assert.deepEqual(manifest.ruleDefaults, { write: false });
 
   const params = new Map((manifest.params ?? []).map((p) => [p.key, p]));
   assert.equal(params.size, 4);
@@ -136,7 +137,7 @@ test('shell-command: Manifest „Shell-Aufrufe“ 1.2.0, Index und Beispiele', {
   const entry = index.packages?.find((p) => p.id === 'shell-command');
   assert.ok(entry, 'shell-command fehlt im Registry-Index');
   assert.equal(entry.name, 'Shell-Aufrufe');
-  assert.equal(entry.version, '1.2.0');
+  assert.equal(entry.version, '1.2.1');
   assert.equal(entry.minGatewayVersion, '0.14.0');
   assert.equal(
     entry.sha256,
@@ -169,7 +170,7 @@ test('shell-command: Beispiel füllt Funktion ${cap}_run mit kodiertem Befehl', 
   }
 });
 
-test('shell-command 1.2.0: resolveRuleActions fuer deterministisch und hybrid', { skip: SKIP }, () => {
+test('shell-command 1.2.1: resolveRuleActions fuer deterministisch und hybrid', { skip: SKIP }, () => {
   const manifest = loadManifest();
   const ex = example('speicherplatz');
   const values = paramValues(manifest, ex.params);

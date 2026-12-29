@@ -231,7 +231,7 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
     else effectiveTemplate = selection.manifest;
   }
   if (effectiveTemplate) {
-    const rulesRes = validateCapabilityRules(effectiveTemplate.rules, body.rules);
+    const rulesRes = validateCapabilityRules(effectiveTemplate.rules, body.rules, effectiveTemplate.ruleDefaults);
     if (!rulesRes.ok) ev.errors.push(...rulesRes.errors);
     else ev.rules = rulesRes.rules;
   }
@@ -734,11 +734,11 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     const slug = id.startsWith('cap_') ? id.slice('cap_'.length) : id;
     let rules = parseCapabilityRules(pkg.rules);
     if (body.rules !== undefined) {
-      const rulesRes = validateCapabilityRules(snapshot.rules, body.rules);
+      const rulesRes = validateCapabilityRules(snapshot.rules, body.rules, snapshot.ruleDefaults);
       if (!rulesRes.ok) return res.status(400).json({ error: rulesRes.errors.join('; '), errors: rulesRes.errors });
       rules = rulesRes.rules;
     } else if (!rules) {
-      const fallback = validateCapabilityRules(snapshot.rules, undefined);
+      const fallback = validateCapabilityRules(snapshot.rules, undefined, snapshot.ruleDefaults);
       if (!fallback.ok) return res.status(400).json({ error: fallback.errors.join('; '), errors: fallback.errors });
       rules = fallback.rules;
     }

@@ -232,8 +232,8 @@ export function configHasRuleActions(cfg?: unknown): boolean;
 export const DEFAULT_RULES: PackageRules;
 export const RULE_DEFS: { key: string; label: string; help: string; risky?: boolean }[];
 export function normalizeRuleInput(raw: unknown, base?: unknown): PackageRules;
-export function ruleControls(templateRaw?: unknown, currentRaw?: unknown): RuleControlsView;
-export function clampRulesToTemplate(templateRaw: unknown, selectionRaw: unknown): PackageRules;
+export function ruleControls(templateRaw?: unknown, currentRaw?: unknown, defaultsRaw?: unknown): RuleControlsView;
+export function clampRulesToTemplate(templateRaw: unknown, selectionRaw: unknown, defaultsRaw?: unknown): PackageRules;
 export function rulesSelectionError(templateRaw: unknown, selectionRaw: unknown): string | null;
 export function ruleSummary(rulesRaw?: unknown): string[];
 export function parseFollowUpKeywords(raw: unknown): string[];
@@ -306,6 +306,7 @@ export function exampleFormState(opts?: {
   params?: unknown;
   functions?: unknown;
   templateRules?: unknown;
+  ruleDefaults?: unknown;
   example?: unknown;
 }): {
   title: string;
