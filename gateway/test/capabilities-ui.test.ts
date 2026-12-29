@@ -284,6 +284,73 @@ test('Vorlagenkachel-Klick laedt die Paket-Konfiguration und oeffnet das Create-
   assert.match(dialogTitle.textContent, /Shell-Befehl/, 'Dialogtitel zeigt die Vorlage');
 });
 
+test('Create-Formular zeigt Vorlagenbeschreibung, Command-Textarea und befuellt Beispiele weiter', async () => {
+  calls = [];
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    manifest: { description: 'Shell-Aufrufe: Vorlagenbeschreibung sichtbar.', summary: 'Kurz' },
+    params: [
+      { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability', placeholder: 'z. B. System-Uptime in Tagen abfragen' },
+      { key: 'command', label: 'Shell-Befehl', type: 'command', scope: 'capability', placeholder: 'z. B. cat /proc/uptime' },
+    ],
+    examples: [
+      {
+        id: 'uptime',
+        label: 'Uptime',
+        title: 'System-Uptime',
+        params: { description: 'System-Uptime in Tagen', command: 'cat /proc/uptime' },
+        functions: [],
+      },
+    ],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: cfg };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: SIMILAR_PREVIEW };
+    }
+    return null;
+  });
+
+  await openCreateForm();
+  assert.match(dialogBody.innerHTML, /Vorlage: <strong>Shell-Befehl<\/strong>/);
+  assert.match(dialogBody.innerHTML, /<p class="field-help pkg-template-desc">Shell-Aufrufe: Vorlagenbeschreibung sichtbar\.<\/p>/);
+
+  const desc = dialogBody.querySelector('#param-description');
+  const command = dialogBody.querySelector('#param-command');
+  assert.ok(desc, 'Beschreibungsfeld vorhanden');
+  assert.ok(command, 'Befehlsfeld vorhanden');
+  assert.equal(desc.tagName, 'textarea', 'Beschreibung als Textarea');
+  assert.equal(desc.attrs.rows, '2');
+  assert.equal(desc.attrs.class, 'plain');
+  assert.equal(desc.attrs.placeholder, 'z. B. System-Uptime in Tagen abfragen');
+  assert.equal(command.tagName, 'textarea', 'command als Textarea');
+  assert.equal(command.attrs.rows, '3');
+  assert.equal(command.attrs.class, 'mono');
+  assert.notEqual(command.attrs['data-single-line'], undefined, 'command ist einzeilig markiert');
+  assert.equal(command.attrs.placeholder, 'z. B. cat /proc/uptime');
+
+  const select = dialogBody.querySelector('[data-example-select]');
+  assert.ok(select, 'Beispielauswahl vorhanden');
+  select.value = 'uptime';
+  select.dispatch('change');
+  assert.equal(desc.value, 'System-Uptime in Tagen', 'Beispiel fuellt die Beschreibung');
+  assert.equal(command.value, 'cat /proc/uptime', 'Beispiel fuellt den Befehl');
+
+  command.value = 'cat\n/proc/uptime';
+  const previewBtn = dialogBody.querySelector('#cap-preview-go');
+  assert.ok(previewBtn, 'Vorschau-Knopf vorhanden');
+  await previewBtn.dispatch('click')[0];
+  const previewCall = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').pop();
+  assert.ok(previewCall, 'Vorschau wird angefragt');
+  assert.deepEqual(previewCall.body?.params, {
+    description: 'System-Uptime in Tagen',
+    command: 'cat /proc/uptime',
+  }, 'Zeilenumbrueche werden beim Sammeln zu Leerzeichen normalisiert');
+});
+
 test('Similar-Ack ueberlebt das erneute Vorschau-Rendern beim Anlegen', async () => {
   calls = [];
   handler = baseHandler((call) => {

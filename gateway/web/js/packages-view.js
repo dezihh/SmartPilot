@@ -193,6 +193,23 @@ export function filterPackageTiles(tiles, { query = '', onlyUpdates = false, kin
   });
 }
 
+// Werte dieser Parameter bleiben einzeilig; Zeilenumbrueche werden beim
+// Sammeln zu Leerzeichen normalisiert (der Server prueft weiterhin).
+export function singleLineValue(raw) {
+  return String(raw ?? '').replace(/[\r\n]+/g, ' ');
+}
+
+// Lange freie Textfelder (z. B. Beschreibung) als mehrzeiliges Feld, damit der
+// Wert auch im Grid vollstaendig lesbar ist. Kein eigener Param-Typ.
+export function isLongTextParam(param) {
+  if (!param || typeof param !== 'object' || param.secret === true) return false;
+  const type = param.type ?? 'text';
+  if (type !== 'text') return false;
+  const key = String(param.key ?? '');
+  const label = String(param.label ?? '');
+  return /(^|_)(description|beschreibung)$/i.test(key) || /beschreibung/i.test(label);
+}
+
 // Ein Parameter = eine Grid-Zelle. Label, Eingabe und Hilfe muessen zusammen
 // bleiben, sonst legt das Formular-Grid sie als eigene Zellen nebeneinander
 // und die Hilfe steht beim falschen Feld. Lange Hilfetexte liegen wie in den
@@ -203,6 +220,8 @@ export function paramForm(manifest, current = {}, opts = {}) {
   return (manifest?.params ?? []).map((p) => {
     const isSet = current[p.key] != null && current[p.key] !== '';
     const isUrl = p.type === 'url';
+    const isCommand = p.type === 'command';
+    const isLongText = isLongTextParam(p);
     const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : isUrl ? 'url' : 'text';
     const placeholder = p.placeholder ?? p.default ?? (isUrl ? 'https://…' : '');
     const required = p.required && !(type === 'password' && isSet) ? ' *' : '';
@@ -215,11 +234,27 @@ export function paramForm(manifest, current = {}, opts = {}) {
       return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
     }
     const val = isSet ? current[p.key] : (p.default ?? '');
+    if (isCommand) {
+      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
+    }
+    if (isLongText) {
+      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="2" class="plain" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
+    }
     const lan = isUrl
       ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> Ziel liegt im lokalen Netz</label>`
       : '';
-    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}">${lan}</div>`;
+    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}">${lan}</div>`;
   }).join('');
+}
+
+// Kurzbeschreibung der Vorlage im Create-/Bearbeiten-Dialog (nur UI, dezent
+// unter der Kopfzeile). Alt-Faehigkeiten ohne Manifest liefern ''.
+export function templateDescriptionHtml(cfg) {
+  const manifest = cfg?.manifest && typeof cfg.manifest === 'object' ? cfg.manifest : null;
+  const raw = manifest?.description ?? manifest?.summary ?? '';
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return '';
+  return `<p class="field-help pkg-template-desc">${esc(text)}</p>`;
 }
 
 // Parameter, die nur zur Faehigkeit gehoeren (scope "capability" oder

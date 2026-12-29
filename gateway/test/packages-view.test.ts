@@ -39,6 +39,7 @@ import {
   isCapabilityOnlyParam,
   isDangerAckRejection,
   isLogoDataUri,
+  isLongTextParam,
   LEGACY_CAPABILITY_HINT,
   localDeviationCount,
   newDangerItems,
@@ -53,6 +54,8 @@ import {
   restartHint,
   ruleControls,
   ruleSummary,
+  singleLineValue,
+  templateDescriptionHtml,
   rulesSelectionError,
   similarHints,
   TEMPLATE_DIALOG_HINT,
@@ -1061,6 +1064,78 @@ test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () =
 test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () => {
   const html = paramForm({ params: [{ key: 'host', label: 'Host', default: 'a.example' }] }, {});
   assert.match(html, /value="a\.example"/);
+});
+
+test('paramForm: command wird als vollbreite Textarea dargestellt, Platzhalter und Hilfe bleiben', () => {
+  const html = paramForm(
+    {
+      params: [
+        {
+          key: 'command',
+          label: 'Shell-Befehl',
+          type: 'command',
+          required: true,
+          placeholder: 'z. B. cat /proc/uptime',
+          help: 'Läuft im Container.',
+        },
+      ],
+    },
+    { command: 'df -h / && echo "<ok>"' }
+  );
+  assert.match(html, /<div class="field span-full">/);
+  assert.match(html, /<textarea id="param-command" data-param="command" rows="3" class="mono" placeholder="z\. B\. cat \/proc\/uptime" data-single-line>/);
+  assert.match(html, />df -h \/ &amp;&amp; echo &quot;&lt;ok&gt;&quot;<\/textarea>/);
+  assert.equal(html.includes('<input'), false, 'command nutzt kein einzeiliges input');
+  assert.match(html, /class="help" data-help="Läuft im Container\."/);
+  const empty = paramForm(
+    { params: [{ key: 'command', label: 'Shell-Befehl', type: 'command', placeholder: 'z. B. cat /proc/uptime' }] },
+    {}
+  );
+  assert.match(empty, /placeholder="z\. B\. cat \/proc\/uptime"/);
+});
+
+test('paramForm: beschreibungsartige Textfelder als Textarea, andere Textfelder mit Werte-Titel', () => {
+  assert.equal(isLongTextParam({ key: 'description', label: 'Beschreibung', type: 'text' }), true);
+  assert.equal(isLongTextParam({ key: 'url_description', label: 'URL' }), true);
+  assert.equal(isLongTextParam({ key: 'host', label: 'Host', type: 'text' }), false);
+  assert.equal(isLongTextParam({ key: 'description', label: 'Beschreibung', type: 'text', secret: true }), false);
+  const html = paramForm(
+    {
+      params: [
+        { key: 'description', label: 'Beschreibung', type: 'text', placeholder: 'z. B. System-Uptime in Tagen abfragen' },
+        { key: 'host', label: 'Host', type: 'text', default: 'a.example' },
+      ],
+    },
+    { description: 'System-/Host-Uptime des Kernels in Tagen (im Container nicht zwingend die Gateway-Laufzeit)' }
+  );
+  assert.match(html, /<div class="field span-full"><div class="field-head"><label for="param-description">Beschreibung<\/label><\/div><textarea id="param-description" data-param="description" rows="2" class="plain" placeholder="z\. B\. System-Uptime in Tagen abfragen" data-single-line>System-\/Host-Uptime/);
+  assert.match(html, /<div class="field"><div class="field-head"><label for="param-host">Host<\/label><\/div><input id="param-host" data-param="host" type="text" placeholder="a\.example" value="a\.example" title="a\.example">/);
+});
+
+test('singleLineValue normalisiert Zeilenumbrueche fuer einzeilige Felder', () => {
+  assert.equal(singleLineValue('echo a\nrm -rf /'), 'echo a rm -rf /');
+  assert.equal(singleLineValue('a\r\nb\rc'), 'a b c');
+  assert.equal(singleLineValue(''), '');
+  assert.equal(singleLineValue(undefined), '');
+  assert.equal(singleLineValue(42), '42');
+});
+
+test('templateDescriptionHtml zeigt manifest.description mit Fallback summary, maskiert und Legacy-sicher', () => {
+  const desc = templateDescriptionHtml({
+    manifest: { description: 'Shell-Aufrufe: <b>Beschreibung</b>', summary: 'Kurz' },
+  });
+  assert.match(desc, /^<p class="field-help pkg-template-desc">/);
+  assert.ok(desc.includes('Shell-Aufrufe: &lt;b&gt;Beschreibung&lt;/b&gt;'));
+  assert.equal(desc.includes('<b>'), false);
+  const fallback = templateDescriptionHtml({ manifest: { summary: 'Nur Kurzfassung' } });
+  assert.ok(fallback.includes('Nur Kurzfassung'));
+  assert.equal(templateDescriptionHtml({ manifest: { description: '   ', summary: 'Kurz' } }), '');
+  assert.equal(templateDescriptionHtml({ manifest: { description: 42 } }), '');
+  assert.equal(templateDescriptionHtml({ manifest: {} }), '');
+  assert.equal(templateDescriptionHtml({ legacy: true, manifest: { id: 'alt', functions: [] } }), '');
+  assert.equal(templateDescriptionHtml(null), '');
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.equal(src.split('${templateDescriptionHtml(cfg)}').length - 1, 2, 'Create- und Bearbeiten-Dialog zeigen die Vorlagenbeschreibung');
 });
 
 

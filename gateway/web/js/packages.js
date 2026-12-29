@@ -20,6 +20,7 @@ import {
   TEMPLATE_SHELL_HINT,
   restartHint,
   ruleSummary,
+  singleLineValue,
   templateParamList,
   tileStatusText,
   updateNotice,
@@ -218,7 +219,10 @@ function closeDialog() {
 
 function collectParams(root) {
   const params = {};
-  for (const input of root.querySelectorAll('[data-param]')) params[input.dataset.param] = input.value;
+  for (const input of root.querySelectorAll('[data-param]')) {
+    const value = String(input.value ?? '');
+    params[input.dataset.param] = input.dataset?.singleLine !== undefined ? singleLineValue(value) : value;
+  }
   return params;
 }
 

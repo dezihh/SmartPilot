@@ -127,6 +127,8 @@ input[type="text"], input[type="password"], input[type="number"], textarea, sele
 }
 
 textarea { font-family: ui-monospace, "SF Mono", Consolas, monospace; resize: vertical; }
+.mono { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+textarea.plain { font-family: inherit; }
 
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--primary); }
 

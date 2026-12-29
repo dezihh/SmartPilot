@@ -26,6 +26,8 @@ import {
   ruleSummary,
   rulesSelectionError,
   similarHints,
+  singleLineValue,
+  templateDescriptionHtml,
   visibleParamKeys,
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
@@ -184,12 +186,29 @@ function rulesFormHtml(templateRules, currentRules) {
     </div>`;
 }
 
+function isSingleLineField(target) {
+  return target?.dataset?.singleLine !== undefined;
+}
+
+function normalizeSingleLineField(target) {
+  if (!isSingleLineField(target) || typeof target.value !== 'string') return;
+  const next = singleLineValue(target.value);
+  if (next !== target.value) target.value = next;
+}
+
+function bindSingleLineGuard(root) {
+  root.addEventListener('keydown', (e) => {
+    if (e?.key === 'Enter' && isSingleLineField(e.target)) e.preventDefault?.();
+  });
+}
+
 function collectParams(root) {
   const params = {};
   for (const input of root.querySelectorAll('[data-param]')) {
     const field = typeof input.closest === 'function' ? input.closest('.field') : null;
     if (field?.classList?.contains('hidden')) continue;
-    params[input.dataset.param] = input.value;
+    const value = String(input.value ?? '');
+    params[input.dataset.param] = isSingleLineField(input) ? singleLineValue(value) : value;
   }
   return params;
 }
@@ -363,6 +382,7 @@ async function openCreateForTemplate(templateId) {
     : '';
   const html = `
     <p class="field-help">Vorlage: <strong>${esc(templateName)}</strong> · v${esc(cfg.version ?? tpl?.version ?? '')}</p>
+    ${templateDescriptionHtml(cfg)}
     ${exampleField}
     <div class="field">
       <div class="field-head"><label for="cap-title">Titel</label></div>
@@ -474,6 +494,7 @@ function bindCreateForm(body, ctx) {
   }
   const onFormChange = (e) => {
     const target = e.target;
+    normalizeSingleLineField(target);
     if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
     if (target?.matches?.('[data-example-select]')) return;
     clearCreatePreview(body);
@@ -485,6 +506,7 @@ function bindCreateForm(body, ctx) {
   };
   body.addEventListener('input', onFormChange);
   body.addEventListener('change', onFormChange);
+  bindSingleLineGuard(body);
 }
 
 function renderPreviewPreview(el, model) {
@@ -691,6 +713,7 @@ async function openCapabilityDialog(id) {
       <span class="pkg-state">${enabled ? 'Aktiv' : 'Deaktiviert'}</span>
       <span class="chip kind-template">Vorlage: ${esc(templateTitle)}</span>
     </div>
+    ${templateDescriptionHtml(cfg)}
     ${attentionHtml}
     <div class="field">
       <div class="field-head"><label for="cap-edit-title">Titel</label></div>
@@ -802,6 +825,7 @@ async function openCapabilityDialog(id) {
   }
   const onEditChange = (e) => {
     const target = e.target;
+    normalizeSingleLineField(target);
     const inPreview = typeof target?.closest === 'function' && target.closest('#cap-edit-preview');
     const inWarning = typeof target?.closest === 'function' && target.closest('#cap-command-warning');
     if (inPreview || inWarning) return;
@@ -819,6 +843,7 @@ async function openCapabilityDialog(id) {
   };
   body.addEventListener('input', onEditChange);
   body.addEventListener('change', onEditChange);
+  bindSingleLineGuard(body);
 
   body.querySelector('#cap-edit-expert')?.addEventListener('click', () => {
     openExpert(id, { items: cap.items ?? [] });

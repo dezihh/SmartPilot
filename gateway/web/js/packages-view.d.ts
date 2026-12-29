@@ -94,6 +94,9 @@ export function paramForm(
   current?: Record<string, string>,
   opts?: { allowPrivate?: unknown },
 ): string;
+export function singleLineValue(raw: unknown): string;
+export function isLongTextParam(param: unknown): boolean;
+export function templateDescriptionHtml(cfg?: unknown): string;
 export function isCapabilityOnlyParam(param: unknown): boolean;
 export function templateParamList(params: unknown): unknown[];
 export function commandRiskHtml(opts?: {
