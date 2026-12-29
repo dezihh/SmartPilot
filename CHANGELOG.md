@@ -62,6 +62,9 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Container/Sandbox/Timeout/4000/Secrets, dafür mit dem festen Befehl des
   Assistenten, der Beschreibung als Nutzungshinweis, Vorschau/Testlauf und
   einem Befehl pro Fähigkeit; Registry-Index aktualisiert.
+- **Fähigkeiten-Übersicht:** Der doppelte Knopf **„Experten“** unter
+  Fähigkeitskacheln ist entfernt; die Experten-Sicht bleibt über
+  **„Experten-Sicht“** im Fähigkeits-Detaildialog erreichbar.
 
 ## [0.12.0] – 2026-12-29
 

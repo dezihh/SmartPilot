@@ -102,8 +102,7 @@ function capabilityTileHtml(tile) {
       ${hintLines}
     </span>
   </button>`;
-  const expertBtn = `<button type="button" class="btn small pkg-expert-btn" data-cap-expert="${esc(tile.id)}" aria-label="${esc(`Experten-Sicht für ${tile.title}`)}">Experten</button>`;
-  return `<div class="pkg-tile-cell">${tileBtn}${expertBtn}</div>`;
+  return `<div class="pkg-tile-cell">${tileBtn}</div>`;
 }
 
 function renderCapabilities() {
@@ -128,10 +127,6 @@ function renderCapabilities() {
   grid.innerHTML = shown.map(capabilityTileHtml).join('');
   for (const btn of grid.querySelectorAll('[data-cap-open]')) {
     btn.addEventListener('click', () => openCapabilityDialog(btn.dataset.capOpen));
-  }
-  for (const btn of grid.querySelectorAll('[data-cap-expert]')) {
-    const tile = shown.find((t) => t.id === btn.dataset.capExpert);
-    btn.addEventListener('click', () => openExpert(btn.dataset.capExpert, { items: tile?.items ?? [] }));
   }
 }
 

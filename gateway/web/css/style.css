@@ -338,7 +338,6 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-logo-fallback { color: var(--text); }
 .pkg-tile-cell { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
 .pkg-tile-cell > .pkg-tile { flex: 1 1 auto; }
-.pkg-tile-cell > .pkg-expert-btn { margin-top: 0; align-self: flex-end; }
 
 /* Detail-Dialog (natives <dialog>) */
 .pkg-dialog { width: min(760px, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 0.6rem; padding: 0; margin: 1.5rem auto; overflow: hidden; }

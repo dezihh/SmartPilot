@@ -1865,3 +1865,70 @@ test('KI-Antwort verwerfen, wenn die Vorlage gewechselt hat', async () => {
   assert.equal(dialogBody.querySelector('#cap-assist-card'), null);
   assert.equal(dialogBody.querySelector('#cap-title')!.value, '', 'neue Vorlage bleibt unberuehrt');
 });
+
+test('Faehigkeitskachel: kein Experten-Button, Detaildialog behaelt Experten-Sicht', async () => {
+  calls = [];
+  const cap = {
+    id: 'cap_shell_test',
+    title: 'Shell Test',
+    template_id: 'shell-command',
+    template_title: 'Shell-Befehl',
+    template_installed: true,
+    template_version: '1.0.0',
+    template_update_available: false,
+    enabled: true,
+    attention: 0,
+    version: '1.0.0',
+    rules: TEMPLATE_CONFIG.rules,
+    items: [],
+  };
+  const cfg = {
+    id: cap.id,
+    title: cap.title,
+    version: '1.0.0',
+    enabled: true,
+    template_id: 'shell-command',
+    params: [],
+    values: {},
+    examples: [],
+    guide: '',
+    allowPrivate: [],
+    rules: TEMPLATE_CONFIG.rules,
+    manifestRules: TEMPLATE_CONFIG.rules,
+    manifest: { description: 'Shell-Aufrufe', summary: 'Kurz' },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [cap] } };
+    if (call.method === 'GET' && path === '/packages/cap_shell_test/config') return { json: cfg };
+    if (call.method === 'GET' && path === '/bootstrap') return { json: {} };
+    if (call.method === 'GET' && path === '/indexes') return { json: { indexes: [] } };
+    return null;
+  });
+
+  await loadCapabilities();
+  assert.ok(grid.querySelector('[data-cap-open="cap_shell_test"]'), 'Faehigkeitskachel vorhanden');
+  assert.equal(grid.querySelectorAll('[data-cap-expert]').length, 0, 'kein Experten-Einstieg an der Kachel');
+  assert.equal(grid.innerHTML.includes('data-cap-expert'), false, 'kein data-cap-expert im Grid');
+  assert.equal(grid.innerHTML.includes('pkg-expert-btn'), false, 'kein Experten-Button an der Kachel');
+  assert.equal(grid.innerHTML.includes('>Experten</button>'), false, 'kein Experten-Button-Text an der Kachel');
+
+  const tileBtn = grid.querySelector('[data-cap-open="cap_shell_test"]')!;
+  await tileBtn.dispatch('click')[0];
+  await settle();
+  const expertBtn = dialogBody.querySelector('#cap-edit-expert');
+  assert.ok(expertBtn, 'Experten-Sicht im Detaildialog vorhanden');
+
+  const before = calls.length;
+  await expertBtn!.dispatch('click')[0];
+  await settle();
+  const expertCalls = calls.slice(before);
+  assert.ok(
+    expertCalls.some((c) => c.method === 'GET' && pathOf(c.url) === '/packages/cap_shell_test/config'),
+    'openExpert laedt die Faehigkeit',
+  );
+  assert.ok(
+    expertCalls.some((c) => c.method === 'GET' && pathOf(c.url) === '/bootstrap'),
+    'openExpert laedt Bootstrap-Kontext',
+  );
+});
