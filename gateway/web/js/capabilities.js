@@ -9,6 +9,7 @@ import {
   FOLLOWUP_HELP,
   FOLLOWUP_KEYWORDS_HELP,
   FOLLOWUP_OPTIONS,
+  MODES_HELP,
   assistApplyValues,
   assistBlocked,
   assistCardNotesHtml,
@@ -183,7 +184,10 @@ function rulesFormHtml(templateRules, currentRules) {
       ${controls.switches.map(switchControlHtml).join('')}
     </div>
     ${shellWarn}
-    <h4>Arbeitsweise</h4>
+    <div class="field-head">
+      <h4>Arbeitsweise</h4>
+      <button type="button" class="help" data-help="${esc(MODES_HELP)}" aria-label="Hilfe zu Arbeitsweise">?</button>
+    </div>
     <div class="cap-rules">${modeControls.map(modeControlHtml).join('')}</div>
     <h4>Nachfrage offen halten</h4>
     <div class="field">

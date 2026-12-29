@@ -883,6 +883,8 @@ export const FOLLOWUP_HELP =
   'Ob SmartPilot nach dieser Antwort nachfragt. „Standard (global)“ nutzt die Einstellung in den Basiseinstellungen; „Ja“ hält immer offen, „Nein“ nie, „Modell entscheidet“ öffnet bei der Rückfrage des Modells oder bei einem Weiter-Wort.';
 export const FOLLOWUP_KEYWORDS_HELP =
   'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.';
+export const MODES_HELP =
+  'Fest (deterministisch): Die Fähigkeit gibt eine feste Ausgabe aus – die KI formuliert nichts um. Beides (hybrid): Die Daten kommen fest aus der Fähigkeit, die KI darf daraus die Antwort in eigenen Worten formulieren. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge. Welche Arbeitsweisen zulässig sind, legt die Vorlage fest; die Auswahl hier ist derzeit ein zulässiger Rahmen (Vermerk).';
 export const DEFAULT_RULES = {
   write: false,
   confirm: true,

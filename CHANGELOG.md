@@ -14,6 +14,10 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Hilfe zur Arbeitsweise bei Fähigkeiten:** Neben „Arbeitsweise“ im
+  Anlegen- und Bearbeiten-Dialog erklärt ein `?`-Hilfetext die Begriffe
+  fest/deterministisch, beides/hybrid und KI/LLM und weist darauf hin, dass die
+  Auswahl derzeit nur den von der Vorlage erlaubten Rahmen (Vermerk) darstellt.
 - **KI-Ausfüllhilfe für Shell-Fähigkeiten:** Im Anlegen-Dialog der Vorlage
   `shell-command` schlägt das Sprachmodell auf Basis eines Wunsches (max. 500
   Zeichen) Titel, Beschreibung, Befehl, Erklärung und Warnungen vor; der

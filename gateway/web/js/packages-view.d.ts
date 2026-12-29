@@ -222,6 +222,7 @@ export const FOLLOWUP_LABELS: Record<RuleFollowUp, string>;
 export const FOLLOWUP_OPTIONS: { value: string; label: string }[];
 export const FOLLOWUP_HELP: string;
 export const FOLLOWUP_KEYWORDS_HELP: string;
+export const MODES_HELP: string;
 export const DEFAULT_RULES: PackageRules;
 export const RULE_DEFS: { key: string; label: string; help: string; risky?: boolean }[];
 export function normalizeRuleInput(raw: unknown, base?: unknown): PackageRules;

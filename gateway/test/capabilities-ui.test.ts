@@ -705,8 +705,29 @@ test('Arbeitsweise: nicht erlaubte Modi ausgeblendet, Teilmenge waehlbar, leere 
   assert.equal(modeInputs.every((i) => i.checked), true, 'erlaubte Arbeitsweisen starten angehakt');
   assert.equal(modeInputs.every((i) => i.disabled === false), true, 'mehrere erlaubte Arbeitsweisen sind frei waehlbar');
   assert.equal(dialogBody.querySelector('[data-rule-mode="llm"]'), null, 'nicht erlaubtes KI-Feld fehlt');
-  assert.doesNotMatch(dialogBody.innerHTML, /KI/, 'kein KI-Text im Dialog');
+  const modeSection =
+    dialogBody.innerHTML.match(/<h4>Arbeitsweise<\/h4>[\s\S]*?<div class="cap-rules">([\s\S]*?)<\/div>/)?.[1] ?? '';
+  assert.match(modeSection, /data-rule-mode="deterministic"[^>]*> fest</, 'Checkbox-Label fest');
+  assert.match(modeSection, /data-rule-mode="hybrid"[^>]*> beides</, 'Checkbox-Label beides');
+  assert.doesNotMatch(modeSection, /KI/, 'kein KI-Label bei den Checkboxen');
   assert.doesNotMatch(dialogBody.innerHTML, /erlaubt diese Arbeitsweise nicht/, 'kein Sperrgrund fuer nicht erlaubte Modi');
+
+  assert.match(
+    dialogBody.innerHTML,
+    /<div class="field-head">\s*<h4>Arbeitsweise<\/h4>\s*<button type="button" class="help" data-help="[^"]+" aria-label="Hilfe zu Arbeitsweise">\?<\/button>\s*<\/div>/,
+    'Arbeitsweise traegt einen Hilfe-Button im field-head',
+  );
+  const modesHelp = dialogBody.querySelector('[aria-label="Hilfe zu Arbeitsweise"]');
+  assert.ok(modesHelp, 'Hilfe-Button zu Arbeitsweise vorhanden');
+  assert.equal(modesHelp.tagName, 'button');
+  assert.match(modesHelp.getAttribute('class') ?? '', /\bhelp\b/);
+  const modesHelpText = modesHelp.getAttribute('data-help') ?? '';
+  assert.match(modesHelpText, /deterministisch/);
+  assert.match(modesHelpText, /hybrid/);
+  assert.match(modesHelpText, /LLM/);
+  assert.match(modesHelpText, /KI/);
+  assert.match(modesHelpText, /Vermerk/);
+  assert.match(modesHelpText, /Rahmen/);
 
   const createBtn = dialogBody.querySelector('#cap-create-go');
   assert.ok(createBtn, 'Anlegen-Knopf vorhanden');
@@ -1124,6 +1145,9 @@ test('Regression: alter Bearbeiten-Listener setzt den Danger-Ack im Anlegen-Dial
   await editTile.dispatch('click')[0];
   await settle();
   assert.ok(dialogBody.querySelector('#cap-edit-save'), 'Bearbeiten-Dialog geoeffnet');
+  const editModesHelp = dialogBody.querySelector('[aria-label="Hilfe zu Arbeitsweise"]');
+  assert.ok(editModesHelp, 'Bearbeiten-Formular zeigt Hilfe zu Arbeitsweise');
+  assert.match(editModesHelp.getAttribute('data-help') ?? '', /deterministisch/);
 
   openCapabilityCreate('shell-command');
   await settle();

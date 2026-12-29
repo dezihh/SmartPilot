@@ -50,8 +50,10 @@ Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/ru
 ohne Template-Rendering, ohne Anlegen und ohne DB-Schreiben) und zeigt „Das
 hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau selbst führt
 nichts aus. Die **Regeln** (z. B. „Darf auch schalten“,
-„Kommando/Shell erlauben“, Arbeitsweise fest/KI/beides) gibt die Vorlage als
-Rahmen vor; Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
+„Kommando/Shell erlauben“, Arbeitsweise fest/KI/beides; ein `?` neben
+„Arbeitsweise“ erklärt fest/deterministisch, beides/hybrid und KI/LLM) gibt
+die Vorlage als Rahmen vor; Schutzregeln kann der Nutzer nur enger
+einschränken, „Vorher
 nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Zur Laufzeit
 wirken derzeit nur die Nachfrage-Regeln (`followUp`/`followUpKeywords`); die
 übrigen Regeln sind Metadaten und Validierungsrahmen. Im Dialog ist „Vorher
