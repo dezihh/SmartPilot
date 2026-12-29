@@ -73,6 +73,11 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **Hilfe-Popup in Dialogen:** Das „?“-Popup (Beschreibung, Shell-Befehl,
+  Nachfrage, Weiter-Wörter) wird an den geöffneten Dialog gehängt und liegt
+  damit im Top-Layer sichtbar vor dem Dialog statt dahinter; außerhalb von
+  Dialogen bleibt das Popup am Body. Beim Schließen des Dialogs wird es
+  versteckt.
 - **Vorlagenauswahl beim Anlegen:** Ein Klick auf eine Vorlagenkachel im
   Dialog „Neue Fähigkeit“ öffnet jetzt das Create-Formular und lädt die
   Paket-Konfiguration; der Dialogzustand merkt sich die gewählte Vorlage
