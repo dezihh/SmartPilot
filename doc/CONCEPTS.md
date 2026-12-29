@@ -39,9 +39,14 @@ Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
 nicht gesendet) und eine **Vorschau** zeigt, welche Funktionen, Vorgänge und
 Verbindungen entstehen; ähnliche Namen müssen bestätigt werden. Jede
 Formularänderung leert die Vorschau und verwirft einen gesetzten
-Bestätigungshaken. Die **Regeln** (z. B. „Nur lesen“, „Vorher nachfragen“,
-„Internet benutzen“, Arbeitsweise fest/KI/beides) gibt die Vorlage als
-Vorgabe vor; der Nutzer kann sie nur enger einschränken. Deaktivieren ist
+Bestätigungshaken. Die **Regeln** (z. B. „Darf auch schalten“,
+„Kommando/Shell erlauben“, Arbeitsweise fest/KI/beides) gibt die Vorlage als
+Rahmen vor; Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
+nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Zur Laufzeit
+wirken derzeit nur die Nachfrage-Regeln (`followUp`/`followUpKeywords`); die
+übrigen Regeln sind Metadaten und Validierungsrahmen. Im Dialog ist „Vorher
+nachfragen“ sichtbar und frei schaltbar; `ssml`, `index` und `internet` werden
+ausgeblendet, ihre gespeicherten Werte bleiben erhalten. Deaktivieren ist
 weich (bleibt gespeichert), Entfernen ist endgültig; lokal geänderte Elemente
 bleiben erhalten. Vorlagen-Updates ändern bestehende Fähigkeiten nicht — sie
 zeigt höchstens einen Hinweis, dass die Vorlage neuer ist.
@@ -51,8 +56,8 @@ unlesbarem Manifest bleiben erhalten und laufen weiter. Im
 Bearbeiten-Dialog gibt es dafür keine Parameterfelder; stattdessen erklärt
 ein Hinweis, dass die gespeicherte Konfiguration fehlt. Änderbar sind Titel
 und Regeln (Regeln fail-closed auf die Standardvorgaben: `write`, `shell`
-und `internet` nicht aktivierbar, Nachfragen bleibt an), die Inhalte lassen
-sich in der Experten-Sicht bearbeiten; Deaktivieren und Entfernen bleiben
+und `internet` nicht aktivierbar, „Vorher nachfragen“ frei schaltbar), die
+Inhalte lassen sich in der Experten-Sicht bearbeiten; Deaktivieren und Entfernen bleiben
 möglich. Es gibt keine Migration und kein Nachbefüllen des Manifests. Eine
 Neuanlage mit Parameterfeldern ist nur nach dem Entfernen und nur aus einer
 passenden installierten Vorlage möglich (fehlt sie, bleibt die

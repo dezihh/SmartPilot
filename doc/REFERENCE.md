@@ -380,8 +380,8 @@ Klartext.
   Regeländerungen ohne Befehlswechsel brauchen kein neues Command-Ack. Bei
   Alt-Fähigkeiten ohne lesbares Manifest ändert `PATCH` nur `title` und
   `rules` (Regeln fail-closed auf die Standardvorgaben: `write`, `shell` und
-  `internet` nicht aktivierbar, `confirm` bleibt an; `followUp` und
-  Weiter-Wörter frei); nichtleere `params`, `allowPrivate` oder `decisions`
+  `internet` nicht aktivierbar; `confirm`, `followUp` und Weiter-Wörter frei);
+  nichtleere `params`, `allowPrivate` oder `decisions`
   antworten mit 400, ohne etwas zu schreiben; `manifest`, Hash, `params` und
   Items bleiben unberührt (`report` leer, `restartRequired: false`).
 - `POST /admin/api/capabilities/:id/ack` — „erledigt": setzt `attention = 0`
@@ -392,11 +392,15 @@ Klartext.
 - `DELETE /admin/api/capabilities/:id` — nur `kind=capability` (sonst 409);
   nutzt die Uninstall-Mechanik, lokal geänderte Items bleiben als `kept`.
   Bei Alt-Fähigkeiten ohne Manifest entfällt die Manifest-Prüfung.
-- Regeln: Vorlage liefert Vorgaben/Erlaubtes. `write`, `ssml`,
-  `askWhenUnsure`, `index`, `internet`, `shell` nur von `true` auf `false`;
-  `modes` nur nicht-leere Teilmenge der Vorlagen-Modi; `confirm` darf nur
-  aktiviert oder (wenn Vorlage `true`) nicht deaktiviert werden; fehlende
-  Felder = Vorlagen-Default; ungültige Eingaben → 400.
+- Regeln: Vorlage liefert Vorgaben/Erlaubtes. Zur Laufzeit wirken derzeit nur
+  `followUp` und `followUpKeywords`; die übrigen Regeln sind Metadaten und
+  Validierungsrahmen. `write`, `ssml`, `askWhenUnsure`, `index`, `internet`,
+  `shell` nur von `true` auf `false`; `modes` nur nicht-leere Teilmenge der
+  Vorlagen-Modi; `confirm`, `followUp` und `followUpKeywords` sind frei wählbar
+  (Vorlage nur Voreinstellung); fehlende Felder = Vorlagen-Default; ungültige
+  Eingaben → 400. Im Fähigkeit-Dialog ist `confirm` sichtbar und frei
+  schaltbar; `ssml`, `index` und `internet` werden nicht angezeigt (gespeicherte
+  Werte bleiben erhalten).
 
 ## Vorgangsfelder
 

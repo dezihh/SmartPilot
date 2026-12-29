@@ -45,6 +45,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Geändert
 
+- **Regeln im Fähigkeit-Dialog:** `confirm` („Vorher nachfragen“) ist jetzt
+  sichtbar und frei schaltbar (Vorlage liefert nur die Voreinstellung; der
+  Server lehnt `confirm: false` nicht mehr ab). Die Schalter `ssml`, `index`
+  und `internet` werden ausgeblendet; ihre gespeicherten bzw.
+  Vorlagen-Werte bleiben als versteckte Felder erhalten. Die
+  Regel-Zusammenfassung nennt `confirm`/`ssml` nicht mehr und zeigt `index`
+  bzw. `internet` nur bei `true` als Angabe der Vorlage. Keine
+  Verhaltensänderung zur Laufzeit; Hinweistexte im Dialog erklären, dass eine
+  Rückfrage vor der Ausführung derzeit nur bei Vorgängen mit Bestätigung
+  erfolgt. Doku (`packages/README.md`, `doc/REFERENCE.md`, `doc/CONCEPTS.md`,
+  `packages/de/shell-command/README.md`) nachgezogen.
 - **Paketübersicht:** Der Knopf **„Experten“** unter installierten
   Paketkacheln ist entfernt; die Experten-Sicht bleibt über
   **„Experten-Sicht“** im Paket-Detaildialog erreichbar.

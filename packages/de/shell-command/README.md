@@ -50,6 +50,9 @@ Beispiele setzen `write: false`.
 - Beim **Ändern** ist der Befehl sichtbar bearbeitbar; eine Befehlsänderung
   zeigt **alt → neu** und verlangt erneut eine Bestätigung. Nur Titel,
   Beschreibung oder Regeln zu ändern braucht keine neue Befehlsbestätigung.
+- Die Bestätigung gilt dem Befehl selbst (Anlegen/Ändern), nicht der
+  Ausführung: Die Vorlage hat keine Vorgänge; ein LLM-Tool-Aufruf von
+  `${cap}_run` läuft ohne Rückfrage.
 
 ## Nach dem Anlegen der Fähigkeit
 

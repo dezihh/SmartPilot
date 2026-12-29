@@ -65,6 +65,12 @@ Felder fallen auf sichere Defaults zurück:
 | `followUp` | `inherit` \| `yes` \| `no` \| `llm` | `inherit` | Nachfrage offen halten: `inherit` = globaler Schalter (`session_followup`), sonst Vorrang der Fähigkeit |
 | `followUpKeywords` | `string[]` | `[]` | Weiter-Wörter für den Modus `llm` (max. 50 Einträge, je max. 60 Zeichen, trim/lowercase); leer = globale `session_keywords` als Fallback |
 
+Zur Laufzeit wirken derzeit nur `followUp` und `followUpKeywords`; die übrigen
+Regeln sind Metadaten und Validierungsrahmen (keine Durchsetzung). Im
+Fähigkeit-Dialog ist `confirm` („Vorher nachfragen“) sichtbar und frei
+schaltbar; `ssml`, `index` und `internet` werden ausgeblendet, ihre
+gespeicherten bzw. Vorlagen-Werte bleiben erhalten.
+
 Vorlagen werden **ohne Installationsbestätigung** installiert: Sie speichern
 nur ihr Manifest und legen keine Artefakte an. Die Gefahrenprüfung (`shell()`,
 `dangerousItems`, `httpConnections.allowPrivate`) wird in der Vorschau als
@@ -198,18 +204,21 @@ technische Namen. Kollisionen von ID, technischen Namen oder Auslösesätzen
 werden mit HTTP 409 abgelehnt, ohne fremde Zeilen zu überschreiben oder zu
 teilen.
 
-**Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes, der
-Nutzer darf Sicherheitsregeln nur einschränken. `write`, `ssml`,
-`askWhenUnsure`, `index`, `internet` und `shell` dürfen nur von `true` auf
-`false` gedreht werden (nicht umgekehrt); `modes` nur eine nicht-leere
-Teilmenge der Vorlagen-Modi sein. `confirm` ist eine Schutzregel: aktivieren
-darf man sie immer, abschalten nur, wenn die Vorlage es nicht verlangt.
-`followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
+**Regeln einer Fähigkeit:** Die Vorlage liefert Vorgaben und Erlaubtes; zur
+Laufzeit wirken derzeit nur `followUp` und `followUpKeywords` (die übrigen
+Regeln sind Metadaten und Validierungsrahmen). Der Nutzer darf
+Sicherheitsregeln nur einschränken: `write`, `ssml`, `askWhenUnsure`, `index`,
+`internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
+umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
+`confirm`, `followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
 Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung, die Fähigkeit
-darf jede Option bzw. eine eigene Wortliste (auch leer) setzen. Fehlende
-Angaben erben den Vorlagen-Default; unbekannte Felder oder falsche Typen
-ergeben HTTP 400. Beim Bearbeiten wird gegen den Snapshot der Vorlage geprüft,
-nicht gegen einen späteren Vorlagenstand.
+darf `confirm` ein- oder ausschalten, jede `followUp`-Option bzw. eine eigene
+Wortliste (auch leer) setzen. Fehlende Angaben erben den Vorlagen-Default;
+unbekannte Felder oder falsche Typen ergeben HTTP 400. Beim Bearbeiten wird
+gegen den Snapshot der Vorlage geprüft, nicht gegen einen späteren
+Vorlagenstand. Im Fähigkeit-Dialog ist `confirm` sichtbar und frei schaltbar;
+`ssml`, `index` und `internet` werden nicht angezeigt, ihre gespeicherten
+Werte bleiben erhalten.
 
 ### Vorlage `shell-command` („Shell-Aufrufe“)
 
