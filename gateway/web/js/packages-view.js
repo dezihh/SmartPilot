@@ -217,6 +217,7 @@ export function isLongTextParam(param) {
 export function paramForm(manifest, current = {}, opts = {}) {
   const lanKeys = Array.isArray(opts?.allowPrivate) ? opts.allowPrivate : [];
   const allowPrivate = new Set(lanKeys.map((k) => String(k)));
+  const assistCommandNote = opts?.assistCommandNote === true;
   return (manifest?.params ?? []).map((p) => {
     const isSet = current[p.key] != null && current[p.key] !== '';
     const isUrl = p.type === 'url';
@@ -235,7 +236,10 @@ export function paramForm(manifest, current = {}, opts = {}) {
     }
     const val = isSet ? current[p.key] : (p.default ?? '');
     if (isCommand) {
-      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
+      const note = assistCommandNote
+        ? `<div id="cap-assist-command-note" class="field-help cap-assist-command-note" hidden>${esc(ASSIST_UNVERIFIED_LABEL)}</div>`
+        : '';
+      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea>${note}</div>`;
     }
     if (isLongText) {
       return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="2" class="plain" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
@@ -255,6 +259,147 @@ export function templateDescriptionHtml(cfg) {
   const text = typeof raw === 'string' ? raw.trim() : '';
   if (!text) return '';
   return `<p class="field-help pkg-template-desc">${esc(text)}</p>`;
+}
+
+// Kopfblock des Create-/Bearbeiten-Dialogs: optional Name/Version der Vorlage
+// plus Kurzbeschreibung in einer Karte. Ohne beides liefert er ''.
+export function templateHeadHtml(cfg, opts = {}) {
+  const name = String(opts?.name ?? '').trim();
+  const version = String(opts?.version ?? '').trim();
+  const meta = name
+    ? `<p class="field-help cap-template-meta">Vorlage: <strong>${esc(name)}</strong>${version ? ` · v${esc(version)}` : ''}</p>`
+    : '';
+  const desc = templateDescriptionHtml(cfg);
+  if (!meta && !desc) return '';
+  return `<div class="cap-template-head">${meta}${desc}</div>`;
+}
+
+// ---- KI-Ausfuellhilfe (nur Vorschlag, nichts wird gespeichert) ----
+
+export const ASSIST_WISH_MAX_LENGTH = 500;
+export const ASSIST_PRIVACY_HINT =
+  'Wunsch, Titel, Beschreibung und Befehl gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.';
+export const ASSIST_DISABLED_HINT =
+  'KI-Ausfüllhilfe nicht verfügbar: Der KI-Akzeptanztest ist nicht bestanden. Bitte zuerst in den Einstellungen den KI-Akzeptanztest ausführen.';
+export const ASSIST_UNVERIFIED_LABEL = 'KI-Vorschlag, ungeprüft – bitte lesen';
+export const ASSIST_WISH_EMPTY_ERROR = 'Bitte einen Wunsch eingeben.';
+export const ASSIST_WISH_TOO_LONG_ERROR = `Der Wunsch darf höchstens ${ASSIST_WISH_MAX_LENGTH} Zeichen lang sein.`;
+const ASSIST_FIELD_LABELS = { title: 'Titel', description: 'Beschreibung', command: 'Befehl' };
+
+// Abschnitt nur bei unterstuetzter Vorlage (cfg.assist vom Server).
+export function assistSupported(cfg) {
+  return Boolean(cfg && typeof cfg === 'object' && cfg.assist && typeof cfg.assist === 'object');
+}
+
+// Sperre, solange der KI-Akzeptanztest nicht bestanden ist.
+export function assistBlocked(cfg) {
+  return assistSupported(cfg) && cfg.assist.status !== 'passed';
+}
+
+// Markup des Panels „Mit KI vorschlagen“ im Create-Dialog (Teil von
+// #cap-prefill; die Radio-Auswahl in capabilities.js blendet es ein/aus).
+export function assistSectionHtml(cfg, opts = {}) {
+  if (!assistSupported(cfg)) return '';
+  const blocked = assistBlocked(cfg);
+  const hidden = opts?.hidden === true ? ' hidden' : '';
+  return `<div id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist"${hidden}>
+    <div class="field">
+      <div class="field-head"><label for="cap-assist-wish">Was soll die Fähigkeit tun?</label></div>
+      <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="z. B. Zeige den freien Speicherplatz auf /"></textarea>
+      <div class="field-help">${esc(ASSIST_PRIVACY_HINT)}</div>
+    </div>
+    ${blocked ? `<p id="cap-assist-blocked" class="field-help">${esc(ASSIST_DISABLED_HINT)}</p>` : ''}
+    <div class="pkg-dialog-actions">
+      <button id="cap-assist-go" class="btn" type="button"${blocked ? ' disabled' : ''}>Vorschlag erzeugen</button>
+    </div>
+    <div id="cap-assist-status" class="field-help"></div>
+    <div id="cap-assist-result"></div>
+  </div>`;
+}
+
+// Request-Body fuer POST /admin/api/capabilities/assist. `current` nur
+// mitschicken, wenn mindestens ein Feld gefuellt ist.
+export function buildAssistRequest(opts = {}) {
+  const body = {
+    templateId: String(opts?.templateId ?? ''),
+    wish: String(opts?.wish ?? '').trim(),
+  };
+  const current = opts?.current && typeof opts.current === 'object' ? opts.current : null;
+  if (current) {
+    const picked = {};
+    for (const key of ['title', 'description', 'command']) {
+      const value = current[key];
+      if (typeof value === 'string' && value.trim()) picked[key] = value;
+    }
+    if (Object.keys(picked).length) body.current = picked;
+  }
+  return body;
+}
+
+// Die drei Felder, die „Uebernehmen“ ersetzt.
+export function assistApplyValues(suggestion) {
+  const s = suggestion && typeof suggestion === 'object' ? suggestion : {};
+  return {
+    title: String(s.title ?? ''),
+    description: String(s.description ?? ''),
+    command: String(s.command ?? ''),
+  };
+}
+
+// Gefuellte Felder, die beim Uebernehmen ueberschrieben werden (Schluessel).
+export function assistOverwrittenFields(fields = {}) {
+  return ['title', 'description', 'command'].filter((key) => String(fields?.[key] ?? '').trim() !== '');
+}
+
+// Hinweise in der Vorschlagskarte: ueberschriebene Felder und Beispiel-Reset.
+export function assistCardNotesHtml(opts = {}) {
+  const labels = (Array.isArray(opts?.overwritten) ? opts.overwritten : [])
+    .map((key) => ASSIST_FIELD_LABELS[key])
+    .filter(Boolean);
+  const parts = [];
+  if (labels.length) {
+    parts.push(`<p class="field-help cap-assist-replace">Beim Übernehmen werden ersetzt: ${esc(labels.join(', '))}.</p>`);
+  }
+  if (opts?.resetExample === true) {
+    parts.push('<p class="field-help cap-assist-example-reset">Beim Übernehmen wird das Beispiel auf „leer“ gesetzt und die Regeln werden auf den Vorlagen-Standard zurückgesetzt.</p>');
+  }
+  return parts.join('');
+}
+
+// Karte „KI-Vorschlag“ bzw. Ablehnungsmeldung. Alle LLM-Felder werden maskiert.
+export function assistSuggestionHtml(response, opts = {}) {
+  if (!response || typeof response !== 'object') return '';
+  const suggestion = response.suggestion;
+  if (suggestion === null || suggestion === undefined) {
+    const message = String(response.message ?? '').trim() || 'Die KI hat keinen Vorschlag geliefert.';
+    return `<div class="cap-assist-message" id="cap-assist-message"><p class="field-help">${esc(message)}</p></div>`;
+  }
+  if (typeof suggestion !== 'object') return '';
+  const values = assistApplyValues(suggestion);
+  const explanation = String(response.explanation ?? '');
+  const warnings = (Array.isArray(response.warnings) ? response.warnings : [])
+    .map((w) => String(w ?? '').trim())
+    .filter(Boolean);
+  const notes = assistCardNotesHtml({
+    overwritten: opts?.overwritten,
+    resetExample: opts?.exampleSelected === true,
+  });
+  const warningHtml = warnings.length
+    ? `<div class="cap-assist-warnings" id="cap-assist-warnings"><strong>Warnungen:</strong><ul class="pkg-danger-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
+    : '';
+  return `<div class="cap-assist-card" id="cap-assist-card">
+    <h4>KI-Vorschlag</h4>
+    <p class="cap-assist-field"><strong>Titel:</strong> <span id="cap-assist-title">${esc(values.title)}</span></p>
+    <p class="cap-assist-field"><strong>Beschreibung:</strong> <span id="cap-assist-desc">${esc(values.description)}</span></p>
+    <div class="cap-assist-field"><strong>Befehl:</strong><pre class="cap-assist-command mono" id="cap-assist-cmd">${esc(values.command)}</pre></div>
+    <p class="cap-assist-field" id="cap-assist-explanation"><strong>Erklärung:</strong> <span>${esc(explanation)}</span></p>
+    ${warningHtml}
+    <div id="cap-assist-notes">${notes}</div>
+    <div class="pkg-dialog-actions">
+      <button id="cap-assist-apply" class="btn primary" type="button">Übernehmen</button>
+      <button id="cap-assist-discard" class="btn" type="button">Verwerfen</button>
+    </div>
+  </div>`;
 }
 
 // Parameter, die nur zur Faehigkeit gehoeren (scope "capability" oder
@@ -365,13 +510,34 @@ export function testRunResultHtml(result) {
   return parts.join('');
 }
 
-// Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
+// Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar,
+// Zeilen als Absaetze und "- "-Eintraege als echte Liste. Alles wird
 // HTML-maskiert, damit Manifest-Texte kein Markup ausfuehren koennen.
 export function guideHtml(guide, opts = {}) {
   const text = typeof guide === 'string' ? guide.trim() : '';
   if (!text) return '';
   const open = opts?.open === true ? ' open' : '';
-  return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
+  const blocks = [];
+  let listItems = [];
+  const flushList = () => {
+    if (!listItems.length) return;
+    blocks.push(`<ul>${listItems.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`);
+    listItems = [];
+  };
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('- ')) {
+      const item = line.slice(2).trim();
+      if (item) listItems.push(item);
+      continue;
+    }
+    flushList();
+    const cls = blocks.length === 0 ? ' class="pkg-guide-intro"' : '';
+    blocks.push(`<p${cls}>${esc(line)}</p>`);
+  }
+  flushList();
+  return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><div class="pkg-guide-body">${blocks.join('')}</div></details>`;
 }
 
 // Hinweis fuer Vorlagen in den Paketdialogen (verfuegbar und installiert).
@@ -690,10 +856,21 @@ export function updatePreview(payload) {
   return installPreview(payload);
 }
 
+// Leermeldung der Diff-Vorschau: ein Versionssprung ohne inhaltliche
+// Diff-Eintraege ist kein "bereits auf Registry-Stand".
+export function emptyDiffMessage({ mode, installedVersion, targetVersion } = {}) {
+  const from = String(installedVersion ?? '');
+  const to = String(targetVersion ?? '');
+  if (mode === 'update' && from && to && from !== to) {
+    return `Keine inhaltlichen Änderungen zwischen v${from} und v${to} – nur Version/Metadaten.`;
+  }
+  return 'Keine inhaltlichen Änderungen — bereits auf Registry-Stand.';
+}
+
 // ---- Regeln (Anwender-Sicht: Schalter innerhalb des Vorlagen-Rahmens) ----
 
 export const RULE_MODES = ['deterministic', 'llm', 'hybrid'];
-export const MODE_LABELS = { deterministic: 'fest', llm: 'KI', hybrid: 'beides' };
+export const MODE_LABELS = { deterministic: 'Deterministisch', llm: 'KI', hybrid: 'Hybrid-LLM-Unterstützung' };
 export const FOLLOWUP_MODES = ['inherit', 'yes', 'no', 'llm'];
 export const FOLLOWUP_LABELS = {
   inherit: 'Standard (global)',
@@ -706,6 +883,8 @@ export const FOLLOWUP_HELP =
   'Ob SmartPilot nach dieser Antwort nachfragt. „Standard (global)“ nutzt die Einstellung in den Basiseinstellungen; „Ja“ hält immer offen, „Nein“ nie, „Modell entscheidet“ öffnet bei der Rückfrage des Modells oder bei einem Weiter-Wort.';
 export const FOLLOWUP_KEYWORDS_HELP =
   'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.';
+export const MODES_HELP =
+  'Deterministisch (Standard): Die Fähigkeit gibt eine feste Ausgabe aus – die KI formuliert nichts um. Ist dieser Modus von der Vorlage erlaubt, ist er immer aktiv und nicht abwählbar. Hybrid-LLM-Unterstützung (hybrid, optional): Die Daten kommen fest aus der Fähigkeit, die KI darf daraus die Antwort in eigenen Worten formulieren. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Welche Arbeitsweisen zulässig sind, legt die Vorlage fest; die Auswahl hier ist derzeit ein zulässiger Rahmen (Vermerk).';
 export const DEFAULT_RULES = {
   write: false,
   confirm: true,
@@ -828,14 +1007,31 @@ export function ruleControls(templateRaw, currentRaw) {
       lockReason: allowed ? null : 'Die Vorlage erlaubt das nicht.',
     };
   });
+  const deterministicLed = template.modes.includes('deterministic');
+  const rawCurrent = rulesObject(currentRaw);
+  const currentModes = Array.isArray(rawCurrent.modes)
+    ? RULE_MODES.filter((m) => rawCurrent.modes.includes(m) && template.modes.includes(m))
+    : null;
   const modes = RULE_MODES.map((mode) => {
     const allowed = template.modes.includes(mode);
+    if (deterministicLed && mode === 'deterministic') {
+      return {
+        mode,
+        label: MODE_LABELS[mode] ?? mode,
+        checked: true,
+        locked: true,
+        lockReason: 'Standard, immer aktiv',
+      };
+    }
     const onlyMode = allowed && template.modes.length === 1;
     const locked = !allowed || onlyMode;
+    const checked = deterministicLed
+      ? allowed && currentModes !== null && currentModes.includes(mode)
+      : allowed && (locked ? true : current.modes.includes(mode));
     return {
       mode,
       label: MODE_LABELS[mode] ?? mode,
-      checked: allowed && (locked ? true : current.modes.includes(mode)),
+      checked,
       locked,
       lockReason: !allowed
         ? 'Die Vorlage erlaubt diese Arbeitsweise nicht.'
@@ -866,9 +1062,16 @@ export function clampRulesToTemplate(templateRaw, selectionRaw) {
     const chosen = sel[def.key] === undefined ? template[def.key] === true : sel[def.key] === true;
     out[def.key] = template[def.key] === true && chosen;
   }
+  const detAllowed = template.modes.includes('deterministic');
   if (Array.isArray(sel.modes)) {
     const picked = RULE_MODES.filter((m) => sel.modes.includes(m) && template.modes.includes(m));
-    if (picked.length) out.modes = picked;
+    if (detAllowed) {
+      out.modes = RULE_MODES.filter((m) => m === 'deterministic' || picked.includes(m));
+    } else if (picked.length) {
+      out.modes = picked;
+    }
+  } else if (detAllowed) {
+    out.modes = ['deterministic'];
   }
   out.followUp = typeof sel.followUp === 'string' && FOLLOWUP_MODES.includes(sel.followUp)
     ? sel.followUp
@@ -883,6 +1086,7 @@ export function clampRulesToTemplate(templateRaw, selectionRaw) {
 export function rulesSelectionError(templateRaw, selectionRaw) {
   const template = normalizeRuleInput(templateRaw);
   const sel = rulesObject(selectionRaw);
+  if (template.modes.includes('deterministic')) return null;
   if (Array.isArray(sel.modes) && sel.modes.length === 0) return 'Bitte mindestens eine Arbeitsweise wählen.';
   const picked = (Array.isArray(sel.modes) ? sel.modes : template.modes).filter((m) => template.modes.includes(m));
   if (!picked.length) return 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.';

@@ -69,7 +69,10 @@ Zur Laufzeit wirken derzeit nur `followUp` und `followUpKeywords`; die übrigen
 Regeln sind Metadaten und Validierungsrahmen (keine Durchsetzung). Im
 Fähigkeit-Dialog ist `confirm` („Vorher nachfragen“) sichtbar und frei
 schaltbar; `ssml`, `index` und `internet` werden ausgeblendet, ihre
-gespeicherten bzw. Vorlagen-Werte bleiben erhalten.
+gespeicherten bzw. Vorlagen-Werte bleiben erhalten. Erlaubt die Vorlage
+`deterministic`, ist „Deterministisch“ gesperrt angehakt und „Hybrid-LLM-
+Unterstützung“ (sowie „KI“, falls die Vorlage `llm` erlaubt) ein optionaler
+Zusatzhaken; der UI-Default ohne Auswahl ist `deterministic`.
 
 Vorlagen werden **ohne Installationsbestätigung** installiert: Sie speichern
 nur ihr Manifest und legen keine Artefakte an. Die Gefahrenprüfung (`shell()`,
@@ -133,10 +136,14 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
 
 ### Vorlagen-Rahmen, Beispiele und Funktionsauswahl
 
-Eine Vorlage ist der **Rahmen**; im Formular „Neue Fähigkeit“ wählt der Admin
-optional ein **Beispiel** (`examples`), das Titel, Parameter, Regeln und die
-Funktionsauswahl vorbefüllt. Alles bleibt änderbar; wirksam wird nur, was beim
-Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und der
+Eine Vorlage ist der **Rahmen**; im Formular „Neue Fähigkeit“ bietet der
+Abschnitt „Vorlage ausfüllen“ eine Radio-Gruppe: ein optionales **Beispiel**
+(`examples`), das Titel, Parameter, Regeln und die Funktionsauswahl vorbefüllt,
+die **KI-Ausfüllhilfe** („Mit der KI vorschlagen“) und „Selbst entwerfen“ für
+die gleichwertige Handeingabe. Nur der gewählte Weg zeigt sein Panel, der
+erste verfügbare Vorbefüllweg ist voreingestellt; das Umschalten leert keine
+Felder, Vorschau oder Bestätigungen. Alles bleibt änderbar; wirksam wird nur,
+was beim Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und der
 Server liest `examples` weder beim Anlegen noch beim Bearbeiten. Nach dem
 Laden zeigt die UI den Hinweis „Beispiel – vor dem Anlegen prüfen“; ein
 Beispielwechsel setzt das Formular zurück, löscht die Vorschau und verwirft
@@ -218,7 +225,10 @@ Laufzeit wirken derzeit nur `followUp` und `followUpKeywords` (die übrigen
 Regeln sind Metadaten und Validierungsrahmen). Der Nutzer darf
 Sicherheitsregeln nur einschränken: `write`, `ssml`, `askWhenUnsure`, `index`,
 `internet` und `shell` dürfen nur von `true` auf `false` gedreht werden (nicht
-umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein.
+umgekehrt); `modes` nur eine nicht-leere Teilmenge der Vorlagen-Modi sein
+(im Fähigkeit-Dialog ist „Deterministisch“ bei erlaubter Vorlage immer aktiv,
+„Hybrid-LLM-Unterstützung“ und „KI“ sind optionale Zusatzhaken; der
+UI-Default ohne Auswahl ist `deterministic`).
 `confirm`, `followUp` und `followUpKeywords` sind dagegen frei wählbar (keine
 Sicherheitsgrenze): die Vorlage liefert nur die Voreinstellung, die Fähigkeit
 darf `confirm` ein- oder ausschalten, jede `followUp`-Option bzw. eine eigene
@@ -244,11 +254,13 @@ Installations-Ack; der Paketdialog zeigt nur einen Hinweis.
 Mit 1.1.0 heißt die Vorlage **„Shell-Aufrufe“** und liefert drei `examples`
 (**Uptime**, **CPU-Typ**, **Speicherplatz**) mit fertigen deutschen Sätzen
 (Dezimalkomma, Fehlersatz); die Beispielbefehle sind lesend (`write: false`)
-und enthalten keine `${…}`-Shellvariablen. Damit übernimmt `shell-command`
-die Rolle der entfernten Vorlage `system-info` („Shell-Aufrufe“); deren feste
-Abfragen sind jetzt Beispiele, keine eigenen Funktionen mehr. Installierte
-alte Vorlagen bleiben lokal erhalten, bis der Nutzer sie entfernt; vorhandene
-Fähigkeiten aus `system-info` sind Snapshots und bleiben nutzbar.
+und enthalten keine `${…}`-Shellvariablen. Aktueller Stand ist **1.1.3**
+(Beispiele plus entdoppelte `guide`-Hinweise und KI-Ausfüllhilfe). Damit
+übernimmt `shell-command` die Rolle der entfernten Vorlage `system-info`
+(„Shell-Aufrufe“); deren feste Abfragen sind jetzt Beispiele, keine eigenen
+Funktionen mehr. Installierte alte Vorlagen bleiben lokal erhalten, bis der
+Nutzer sie entfernt; vorhandene Fähigkeiten aus `system-info` sind Snapshots
+und bleiben nutzbar.
 
 - **Befehlswert:** einzeilig, nicht leer, max. 2000 Zeichen, kein `default`
   und nicht `secret`; nur als einziges Argument von `shell('${command}')` in
@@ -274,6 +286,23 @@ Fähigkeiten aus `system-info` sind Snapshots und bleiben nutzbar.
   Sandbox — ein Befehl kann Dateien und voraussichtlich auch
   `/proc/<pid>/environ` des Gateways lesen; nach einem Timeout können
   Kindprozesse der Shell weiterlaufen.
+
+- **KI-Ausfüllhilfe:** Im Anlege-Dialog unterstützter Vorlagen (derzeit nur
+  `shell-command`) erzeugt das Sprachmodell aus einem Wunsch einen
+  **ungeprüften Vorschlag** für Titel, Beschreibung und Befehl samt Erklärung
+  und Warnungen; der Admin übernimmt oder verwirft ihn (Verfeinern per neuem
+  Wunsch, kein Verlauf). Voraussetzung ist der bestandene KI-Akzeptanztest.
+  Die KI füllt nur das Formular: sie speichert nichts, führt nichts aus,
+  liefert kein Ack und ändert keine Regeln. Keine Secrets oder Passwörter in
+  den Wunsch schreiben (die Eingabe geht an den Provider). Der Vorschlag ist
+  weder geprüft noch „nur lesend“; **Vorschau, Bestätigung (`dangerousAck`
+  bzw. `dangerous_ack`), manueller Testlauf und Anlegen bleiben Pflicht** und
+  laufen unverändert wie von Hand. „Übernehmen“ leert Vorschau und Acks. Der
+  manuelle Testlauf (`POST /admin/api/capabilities/preview/run`) bleibt davon
+  getrennt: er führt auf ausdrücklichen Klick mit `dangerousAck: true` genau
+  den angezeigten Server-Befehl im Gateway-Container aus, ohne die KI
+  einzubeziehen. Kein „nur lesen“-Versprechen (ohne Sandbox nicht erzwingbar),
+  keine anderen Vorlagen, kein Bearbeiten bestehender Fähigkeiten.
 
 ### Vorlage `beispiel-http` („HTTP-Abruf“)
 
@@ -596,10 +625,11 @@ welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
 Beispiele (z. B. `beispiel-http`) und Treiber können es leer lassen.
 
 Die Admin-UI zeigt `guide` im Detail-Dialog eines Treibers (installiert und
-verfügbar) als einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit
-maskiertem Text an. Bei Vorlagen erscheinen die Leitlinien im
-Fähigkeiten-Dialog (Anlegen/Bearbeiten der daraus erzeugten Fähigkeit), nicht
-im Paketdialog.
+verfügbar) als standardmäßig eingeklappten Abschnitt **„Leitlinien /
+Hinweise"** mit maskiertem Text an (Zeilen als Absätze, `- `-Einträge als
+echte Liste). Bei Vorlagen erscheinen die Leitlinien
+ebenfalls standardmäßig eingeklappt im Fähigkeiten-Dialog
+(Anlegen/Bearbeiten der daraus erzeugten Fähigkeit), nicht im Paketdialog.
 Das Feld ist **nur UI**: Es fließt weder in Agent-Prompt noch in Inventory
 oder Tool-Beschreibungen ein (keine Prompt-Injection-Fläche). Alte Gateways
 ignorieren unbekannte Manifest-Felder; deshalb ist kein `minGatewayVersion`

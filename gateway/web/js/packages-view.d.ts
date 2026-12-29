@@ -92,11 +92,33 @@ export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?
 export function paramForm(
   manifest: { params?: unknown[] },
   current?: Record<string, string>,
-  opts?: { allowPrivate?: unknown },
+  opts?: { allowPrivate?: unknown; assistCommandNote?: boolean },
 ): string;
 export function singleLineValue(raw: unknown): string;
 export function isLongTextParam(param: unknown): boolean;
 export function templateDescriptionHtml(cfg?: unknown): string;
+export function templateHeadHtml(cfg?: unknown, opts?: { name?: unknown; version?: unknown }): string;
+export const ASSIST_WISH_MAX_LENGTH: number;
+export const ASSIST_PRIVACY_HINT: string;
+export const ASSIST_DISABLED_HINT: string;
+export const ASSIST_UNVERIFIED_LABEL: string;
+export const ASSIST_WISH_EMPTY_ERROR: string;
+export const ASSIST_WISH_TOO_LONG_ERROR: string;
+export function assistSupported(cfg?: unknown): boolean;
+export function assistBlocked(cfg?: unknown): boolean;
+export function assistSectionHtml(cfg?: unknown, opts?: { hidden?: boolean }): string;
+export function buildAssistRequest(opts?: {
+  templateId?: unknown;
+  wish?: unknown;
+  current?: Record<string, unknown> | null;
+}): { templateId: string; wish: string; current?: Record<string, string> };
+export function assistApplyValues(suggestion?: unknown): { title: string; description: string; command: string };
+export function assistOverwrittenFields(fields?: Record<string, unknown>): ('title' | 'description' | 'command')[];
+export function assistCardNotesHtml(opts?: { overwritten?: unknown; resetExample?: unknown }): string;
+export function assistSuggestionHtml(
+  response?: unknown,
+  opts?: { overwritten?: unknown; exampleSelected?: boolean },
+): string;
 export function isCapabilityOnlyParam(param: unknown): boolean;
 export function templateParamList(params: unknown): unknown[];
 export function commandRiskHtml(opts?: {
@@ -143,6 +165,7 @@ export function restartHint(required: unknown, npmServers?: unknown): string;
 export function diffPreview(diff: unknown): UpdatePreview;
 export function installPreview(input: unknown): UpdatePreview;
 export function updatePreview(payload: unknown): UpdatePreview;
+export function emptyDiffMessage(opts?: { mode?: string; installedVersion?: unknown; targetVersion?: unknown }): string;
 
 export type RuleMode = 'deterministic' | 'llm' | 'hybrid';
 export type RuleFollowUp = 'inherit' | 'yes' | 'no' | 'llm';
@@ -199,6 +222,7 @@ export const FOLLOWUP_LABELS: Record<RuleFollowUp, string>;
 export const FOLLOWUP_OPTIONS: { value: string; label: string }[];
 export const FOLLOWUP_HELP: string;
 export const FOLLOWUP_KEYWORDS_HELP: string;
+export const MODES_HELP: string;
 export const DEFAULT_RULES: PackageRules;
 export const RULE_DEFS: { key: string; label: string; help: string; risky?: boolean }[];
 export function normalizeRuleInput(raw: unknown, base?: unknown): PackageRules;

@@ -388,10 +388,10 @@
               <button id="pkg-kind-driver" class="chip pkg-filter-chip" type="button" data-pkg-kind="driver" aria-pressed="false" title="Nur Treiber anzeigen">Treiber</button>
               <button id="pkg-kind-template" class="chip pkg-filter-chip" type="button" data-pkg-kind="template" aria-pressed="false" title="Nur Vorlagen anzeigen">Vorlagen</button>
               <button id="pkg-only-updates" class="chip pkg-filter-chip" type="button" aria-pressed="false" title="Nur Pakete mit verfügbarem Update anzeigen">Updates (0)</button>
-              <button id="pkg-refresh" class="btn">Aktualisieren</button>
+              <button id="pkg-refresh" class="btn" type="button" title="Registry neu abfragen und Update-Hinweise aktualisieren" aria-label="Registry prüfen: Registry neu abfragen und Update-Hinweise aktualisieren">Registry prüfen</button>
             </div>
           </div>
-          <div id="pkg-registry-status" class="field-help"></div>
+          <div id="pkg-registry-status" class="field-help" role="status" aria-live="polite"></div>
           <section class="pkg-section" aria-labelledby="pkg-installed-heading">
             <h3 id="pkg-installed-heading">Installiert</h3>
             <div id="pkg-installed" class="pkg-grid"></div>

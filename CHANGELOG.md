@@ -12,6 +12,65 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Hilfe zur Arbeitsweise bei Fähigkeiten:** Neben „Arbeitsweise“ im
+  Anlegen- und Bearbeiten-Dialog erklärt ein `?`-Hilfetext „Deterministisch“
+  (Standard), „Hybrid-LLM-Unterstützung“ (hybrid, optional) und „KI“ (LLM) und
+  weist darauf hin, dass die Auswahl derzeit nur den von der Vorlage erlaubten
+  Rahmen (Vermerk) darstellt.
+- **KI-Ausfüllhilfe für Shell-Fähigkeiten:** Im Anlegen-Dialog der Vorlage
+  `shell-command` schlägt das Sprachmodell auf Basis eines Wunsches (max. 500
+  Zeichen) Titel, Beschreibung, Befehl, Erklärung und Warnungen vor; der
+  Admin kann den Vorschlag übernehmen, verwerfen oder mit einem neuen Wunsch
+  verfeinern (offener Vorschlag als `current`, kein Verlauf). Übernehmen
+  füllt nur die drei Felder, leert Vorschau und Acks und setzt ein gewähltes
+  Beispiel samt Regeln auf den Vorlagen-Standard zurück; am Befehlsfeld steht
+  „KI-Vorschlag, ungeprüft – bitte lesen“. Die KI speichert nichts, führt
+  nichts aus, liefert kein Ack und ändert keine Regeln; Vorschau, Ack,
+  Testlauf und Anlegen bleiben unverändert Pflicht. Neuer Admin-Endpunkt
+  `POST /admin/api/capabilities/assist` mit KI-Akzeptanztest-Gate (`passed`,
+  sonst 422 `llm_check_required`), Allowlist, 30 s Timeout, höchstens 2
+  Aufrufen, strikter Antwortvalidierung und ohne DB-Schreibvorgänge/Logs mit
+  Wunsch, Befehl oder Antwort. `GET /admin/api/packages/:id/config` liefert
+  bei unterstützten Vorlagen zusätzlich `assist: { status }`. Keine Änderung
+  an bestehenden Fähigkeiten, Vorlagen oder Regeln; keine „nur lesen“-Zusage,
+  keine Secrets im Freitext (UI-Hinweis).
+
+### Geändert
+
+- **Fähigkeiten-Dialog klarer gruppiert:** Kopfblock mit Vorlage, Version (wenn
+  vorhanden) und Beschreibung; neuer Abschnitt **„Vorlage ausfüllen“** mit
+  einer Radio-Gruppe: **„Beispiel der Vorlage“** (nur wenn Beispiele
+  vorhanden), **„Mit der KI vorschlagen“** (nur wenn die Vorlage die
+  KI-Ausfüllhilfe unterstützt) und **„Selbst entwerfen“** (immer). Nur das
+  gewählte Panel ist sichtbar; der erste verfügbare Vorbefüllweg ist
+  voreingestellt. Das Umschalten ändert nur die Sichtbarkeit und leert weder
+  Felder noch Vorschau oder Bestätigungen; ein Wechsel weg von der KI bzw.
+  eine Beispielwahl verwirft eine offene KI-Karte. Der frühere Trenner
+  „Oder manuell ausfüllen“ entfällt. Alle Wege bleiben gleichwertig und
+  änderbar; die bestehende Assist-/Beispiel-Logik bleibt unverändert.
+- **Leitlinien als lesbarer Text:** `guideHtml` rendert Zeilen als Absätze und
+  `- `-Einträge als echte `<ul><li>`-Liste (weiterhin HTML-maskiert) statt als
+  Monospace-`<pre>`. Die Leitlinien sind im Anlegen- und Bearbeiten-Dialog
+  standardmäßig eingeklappt („Leitlinien / Hinweise“) und lassen sich per
+  Klick öffnen.
+- **Vorlage `shell-command` 1.1.2:** Beschreibung ohne doppelte
+  Namensnennung und ohne Prozedur; UI-Hinweise (`guide`) für die Admin-Anlage
+  neu gefasst (Container/keine Sandbox/Timeout/Ausgabe, keine Secrets,
+  Beispiel und KI-Vorschlag nur Vorbefüllung, Vorschau/Testlauf, Beschreibung
+  für die Assistenten-Nutzung, Befehlsänderung über die Konfiguration oder
+  eine neue Fähigkeit); README und Registry-Index angepasst.
+- **Vorlage `shell-command` 1.1.3:** Beschreibung auf allgemeine Einordnung
+  und Sicherheitshinweis gekürzt (Vorbefüll-Prozedur nur noch in der UI);
+  Anlegen-Hinweise (`guide`) entdoppelt und ohne Wiederholung von
+  Container/Sandbox/Timeout/4000/Secrets, dafür mit dem festen Befehl des
+  Assistenten, der Beschreibung als Nutzungshinweis, Vorschau/Testlauf und
+  einem Befehl pro Fähigkeit; Registry-Index aktualisiert.
+- **Fähigkeiten-Übersicht:** Der doppelte Knopf **„Experten“** unter
+  Fähigkeitskacheln ist entfernt; die Experten-Sicht bleibt über
+  **„Experten-Sicht“** im Fähigkeits-Detaildialog erreichbar.
+
 ## [0.12.0] – 2026-12-29
 
 ### Hinzugefügt
@@ -62,6 +121,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Geändert
 
+- **Arbeitsweise im Fähigkeit-Dialog:** Erlaubt die Vorlage `deterministic`,
+  ist „Deterministisch“ jetzt der feste, gesperrt angehakte Standard;
+  „Hybrid-LLM-Unterstützung“ (und „KI“, falls die Vorlage `llm` erlaubt) sind
+  zusätzliche optionale Checkboxen (Default aus). Leere Auswahl ist damit
+  unmöglich; ohne Auswahl oder aus einem Beispiel startet die UI mit
+  `deterministic`, und ein Altmodus wie `['hybrid']` wird beim Speichern um
+  `deterministic` ergänzt (`['deterministic','hybrid']`). Vorlagen ohne
+  `deterministic` (z. B. nur `llm`) bleiben mit gesperrtem Einzelmodus
+  unverändert; API/Manifest-Regel (nicht-leere Teilmenge) unverändert.
 - **Regeln im Fähigkeit-Dialog:** `confirm` („Vorher nachfragen“) ist jetzt
   sichtbar und frei schaltbar (Vorlage liefert nur die Voreinstellung; der
   Server lehnt `confirm: false` nicht mehr ab). Die Schalter `ssml`, `index`

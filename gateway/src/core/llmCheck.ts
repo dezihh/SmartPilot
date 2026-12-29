@@ -82,7 +82,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 // Strikt: nur reines JSON-Objekt, kein Markdown-Codezaun, kein Begleittext.
-function parseStrictObject(raw: string | null): Record<string, unknown> | null {
+export function parseStrictObject(raw: string | null): Record<string, unknown> | null {
   if (typeof raw !== 'string') return null;
   const text = raw.trim();
   if (!text.startsWith('{') || !text.endsWith('}')) return null;

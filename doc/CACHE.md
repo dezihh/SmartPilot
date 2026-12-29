@@ -134,9 +134,9 @@ Netzwerkverkehr entsteht:
 - beim Öffnen der Vorschau eines Pakets für dessen `manifest.json`,
 - bei der Installation, wenn das Manifest erneut geladen wird.
 
-Der Button **Aktualisieren** lädt die Ansicht neu, verwendet innerhalb der
-60 Sekunden aber weiterhin den gültigen Registry-Cache. Er ist daher kein
-erzwungener Netzwerk-Refresh.
+Der Button **Registry prüfen** fragt die Registry mit `force=1` ab und umgeht
+damit den 60-Sekunden-Cache. Er aktualisiert nur Liste und Update-Hinweise;
+Pakete selbst werden nicht aktualisiert (dafür Kachel öffnen → Update-Vorschau).
 
 Agent, Vorgänge und normale Sprachfragen greifen nicht auf die Paket-Registry
 zu. Für den üblichen Betrieb ist dieser Traffic vernachlässigbar.

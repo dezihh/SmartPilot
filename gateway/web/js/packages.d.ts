@@ -8,4 +8,4 @@ export function tileHtml(tile: import('./packages-view').PackageTile): string;
 export function paramForm(manifest: { params?: unknown[] }, current?: Record<string, string>): string;
 export function guideHtml(guide: unknown): string;
 export function cmpVersion(a: unknown, b: unknown): number;
-export function loadMaintenance(force?: boolean): Promise<void>;
+export function loadMaintenance(force?: boolean): Promise<{ ok: boolean; error: string | null; updateCount: number }>;

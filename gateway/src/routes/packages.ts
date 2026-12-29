@@ -39,6 +39,8 @@ import {
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
+import { llmCheckStatus } from '../core/llmCheck.js';
+import { isCapabilityAssistSupported } from '../core/capabilityAssist.js';
 import { packageEffects } from '../db/packageEffects.js';
 import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam } from '../core/packages.js';
 import { extractLiterals } from '../core/extract.js';
@@ -599,6 +601,9 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       examples: manifest.examples ?? [],
       functions: configFunctions(manifest),
       ...(pkg.kind === 'capability' ? { allowPrivate: capabilityAllowPrivateKeys(manifest) } : {}),
+      ...(pkg.kind === 'template' && isCapabilityAssistSupported(id)
+        ? { assist: { status: llmCheckStatus().status } }
+        : {}),
       guide: manifest.guide,
       dangerous: danger.dangerous,
       dangerousItems: danger.items,

@@ -15,11 +15,14 @@ Für die Einrichtung genügen vier Bausteine:
 
 Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
 Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
-Die Vorlage ist der **Rahmen**; optionale **Beispiele** (`examples`) befüllen
-das Formular „Neue Fähigkeit“ mit Titel, Parametern, Regeln und
-Funktionsauswahl vor. Alles bleibt änderbar; wirksam wird nur, was beim
-Anlegen im Formular steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen
-prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
+Die Vorlage ist der **Rahmen**; optionale **Beispiele** (`examples`) und die
+**KI-Ausfüllhilfe** befüllen das Formular „Neue Fähigkeit“ als
+Vorbefüllhilfen vor. Im Abschnitt „Vorlage ausfüllen“ wählt man per Radio
+zwischen **„Beispiel der Vorlage“**, **„Mit der KI vorschlagen“** und
+**„Selbst entwerfen“**; nur der gewählte Weg zeigt sein Panel, der erste
+verfügbare Vorbefüllweg ist voreingestellt, und das Umschalten leert keine
+Felder. Alles bleibt änderbar; wirksam wird nur, was beim Anlegen im Formular
+steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
 `examples` weder beim Anlegen noch beim Bearbeiten. Eine Vorlage legt nichts
 Funktionierendes an und wird **ohne** Installationsbestätigung installiert.
 Gefährliche Bausteine wie `shell()` oder eine LAN-Freigabe bestätigt erst das
@@ -33,9 +36,10 @@ entfernt.
 
 Was SmartPilot tatsächlich tut, ist eine **Fähigkeit**: Sie entsteht auf der
 Seite **Fähigkeiten** aus einer installierten Vorlage und trägt einen eigenen
-Titel (z. B. „Wetter Berlin“). Beim Anlegen wählt man optional ein Beispiel,
-bei mehreren Funktionen die **Funktionsauswahl** (Checkboxen, Vorgabe alle;
-Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
+Titel (z. B. „Wetter Berlin“). Beim Anlegen wählt man im Abschnitt „Vorlage
+ausfüllen“ per Radio ein Beispiel, „Mit der KI vorschlagen“ oder „Selbst
+entwerfen“, bei mehreren Funktionen die **Funktionsauswahl** (Checkboxen,
+Vorgabe alle; Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
 nicht gesendet) und eine **Vorschau** zeigt, welche Funktionen, Vorgänge und
 Verbindungen entstehen; ähnliche Namen müssen bestätigt werden. Jede
 Formularänderung leert die Vorschau und verwirft einen gesetzten
@@ -46,8 +50,11 @@ Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/ru
 ohne Template-Rendering, ohne Anlegen und ohne DB-Schreiben) und zeigt „Das
 hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau selbst führt
 nichts aus. Die **Regeln** (z. B. „Darf auch schalten“,
-„Kommando/Shell erlauben“, Arbeitsweise fest/KI/beides) gibt die Vorlage als
-Rahmen vor; Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
+„Kommando/Shell erlauben“ und die Arbeitsweise) gibt die Vorlage als Rahmen
+vor: Erlaubt sie `deterministic`, ist „Deterministisch“ immer aktiv und nicht
+abwählbar; „Hybrid-LLM-Unterstützung“ (und „KI“, wenn die Vorlage `llm`
+erlaubt) sind optionale Zusatzhaken. Ein `?` neben „Arbeitsweise“ erklärt die
+Begriffe. Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
 nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Zur Laufzeit
 wirken derzeit nur die Nachfrage-Regeln (`followUp`/`followUpKeywords`); die
 übrigen Regeln sind Metadaten und Validierungsrahmen. Im Dialog ist „Vorher
@@ -197,7 +204,7 @@ Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
 Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
 Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
 Systemabfragen (Uptime, CPU-Typ, Speicherplatz) sind jetzt **Beispiele**
-(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.1.0) und
+(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.1.3) und
 keine eigenen Funktionen mehr. Die Vorlage wird ohne Installationsbestätigung
 installiert; die daraus angelegten Funktionen entstehen erst beim Anlegen
 einer Fähigkeit und werden dort bestätigt.
@@ -219,9 +226,29 @@ Befehle entstehen ausschließlich über die Fähigkeits-Konfiguration
 sonst HTTP 400 `dangerous_ack`, bei Änderungen mit alt → neu). Die Funktion
 hat ein leeres Argument-Schema; das LLM und gesprochene Eingaben können
 keinen Befehl einschleusen, sondern nur die festgelegte Fähigkeit aufrufen.
-Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug. Die
-spätere KI-Unterstützung (Phase 4) füllt höchstens dieses Befehl-Feld mit
-derselben Vorschau, demselben Ack und Testlauf — kein eigener Schreibweg.
+Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug.
+
+**KI-Ausfüllhilfe (Phase 4, für `shell-command` umgesetzt):** Im Dialog
+„Neue Fähigkeit“ beschreibt der Admin in einem Satz seinen Wunsch; das
+Sprachmodell schlägt **Titel, Beschreibung und Befehl** vor (Antwort mit
+Erklärung und Warnungen, oder begründete Ablehnung). Der Nutzer übernimmt den
+Vorschlag ausdrücklich oder verwirft ihn, kann ihn per neuem Wunsch verfeinern
+(mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
+Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis er den
+Befehl ändert oder ein Beispiel wählt. „Übernehmen“ füllt nur diese drei
+Felder, leert Vorschau und Bestätigungen und setzt eine gewählte
+Beispielauswahl zurück auf leer samt Vorlagen-Regeln (Beispiele setzen
+`write: false`). Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
+(`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, führt
+nichts aus, liefert kein Ack und ändert keine Regeln; sie ist ein reiner
+Formularfüller ohne eigenen Schreibweg. Voraussetzung ist der bestandene
+KI-Akzeptanztest (`passed`); sonst ist der Abschnitt gesperrt. Es gelten die
+Grenzen: keine Secrets/Passwörter in den Freitext (Hinweis in der UI, Werte
+gehen an den Provider), keine Zusage „nur lesen“ (ohne Sandbox nicht
+erzwingbar), keine Secrets in den Befehl, keine anderen Vorlagen. Weitere
+Vorlagen (`beispiel-http` als Kandidat) und das harte „nur lesen“ bleiben
+offen. Details: `doc/REFERENCE.md`, `packages/README.md`.
+
 Manuelle Shell-Funktionen im Tab **Funktionen** bleiben der Expertenweg: Sie
 unterliegen denselben Laufzeitgrenzen, aber **nicht** den Fähigkeitsregeln
 oder dem Anlege-/Änderungs-Ack.
@@ -302,6 +329,22 @@ Hintergrund (unset = automatisch nur bei `NODE_ENV=production`; `0` aus, `1`
 erzwingt den Lauf auch in dev/test), manuell ist sie jederzeit möglich; im
 Dev-/Testbetrieb bleibt sie manuell. Nach einem Wechsel von Modell, Endpoint
 oder Prüfversion ist das Ergebnis „veraltet“ und muss neu getestet werden.
+
+Der Test ist das Gate der **KI-Ausfüllhilfe** für `shell-command`: nur bei
+Status `passed` ist „Mit der KI vorschlagen“ bedienbar und der Endpunkt
+`POST /admin/api/capabilities/assist` erreichbar (sonst HTTP 422
+`llm_check_required`). Geprüft wird nur das konfigurierte `LLM_MODEL`, nicht
+`TOOL_MODEL`. Der Endpunkt lädt den Vorlagenkontext serverseitig, schickt
+ausschließlich Wunsch und optionale aktuelle Formularwerte als Daten an das
+Modell (keine Keys, keine Konfigurationswerte, keine Tools), prüft die Antwort
+streng (reines JSON-Objekt, Längen, einzeiliger gültiger Befehl, keine
+Steuer-/unsichtbaren Zeichen), erlaubt höchstens zwei Aufrufe (ein
+Reparaturversuch) mit 30 s Timeout und schreibt weder in die Datenbank noch
+führt er Befehle aus. Protokolliert werden nur Vorlagen-ID, Dauer,
+Ergebniscode und Aufrufanzahl. Ein Vorschlag ist **ungeprüft**; die Grenzen
+(keine Secrets, kein Auto-Ack/Ausführen/Speichern, keine Regeländerung, keine
+„nur lesen“-Zusage, andere Vorlagen später) stehen in `doc/CONCEPTS.md` und
+`packages/README.md`.
 
 ## Wo Regeln hingehören
 

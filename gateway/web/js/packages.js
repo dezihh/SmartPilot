@@ -9,6 +9,7 @@ import {
   dangerAckSatisfied,
   dependentLines,
   derivePackageTiles,
+  emptyDiffMessage,
   filterPackageTiles,
   guideHtml,
   isDangerAckRejection,
@@ -51,7 +52,9 @@ let pkgState = {
   kind: '',
   view: null,
   dialog: null,
+  registryNotice: '',
 };
+let registryCheckInFlight = false;
 
 // Art-Chip: trennt Treiber und Vorlagen, unabhaengig von der Kategorie.
 function kindChip(kind) {
@@ -158,9 +161,9 @@ function renderPackages() {
   }
   const status = $('pkg-registry-status');
   if (status) {
-    status.textContent = view.registryError
+    status.textContent = pkgState.registryNotice || (view.registryError
       ? `Registry nicht erreichbar: ${view.registryError} — Update-Status unbekannt.`
-      : '';
+      : '');
   }
   const opts = { query: pkgState.query, onlyUpdates: pkgState.onlyUpdates, kind: pkgState.kind };
   const installed = filterPackageTiles(view.installed, opts);
@@ -174,7 +177,7 @@ function renderPackages() {
     $('pkg-available'),
     available,
     view.registryError
-      ? 'Registry nicht erreichbar — „Aktualisieren“ versucht es erneut.'
+      ? 'Registry nicht erreichbar — „Registry prüfen“ versucht es erneut.'
       : view.available.length
         ? 'Keine verfügbaren Pakete oder Vorlagen für Suche/Filter.'
         : 'Keine Pakete oder Vorlagen in der Registry.',
@@ -191,6 +194,7 @@ async function refreshAfterChange() {
 }
 
 export async function loadMaintenance(force = false) {
+  pkgState.registryNotice = '';
   try {
     const data = await api(`/packages${force ? '?force=1' : ''}`);
     pkgState.installed = Array.isArray(data.installed) ? data.installed : [];
@@ -202,6 +206,44 @@ export async function loadMaintenance(force = false) {
     pkgState.registryError = e.message;
   }
   renderPackages();
+  if (pkgState.registryError) return { ok: false, error: pkgState.registryError, updateCount: 0 };
+  return { ok: true, error: null, updateCount: pkgState.view?.updateCount ?? 0 };
+}
+
+// Toolbar-Button: Registry erzwungen neu abfragen, mit sichtbarem Lade- und
+// Ergebniszustand; parallele Klicks loesen keinen zweiten Request aus.
+async function checkRegistry() {
+  if (registryCheckInFlight) return;
+  registryCheckInFlight = true;
+  const btn = $('pkg-refresh');
+  const status = $('pkg-registry-status');
+  const idleLabel = btn?.textContent || 'Registry prüfen';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Prüfe …';
+  }
+  pkgState.registryNotice = '';
+  if (status) status.textContent = 'Registry wird abgefragt …';
+  try {
+    const result = await loadMaintenance(true);
+    if (result.ok) {
+      const n = result.updateCount;
+      pkgState.registryNotice = n > 0
+        ? `Registry geprüft: ${n} ${n === 1 ? 'Update' : 'Updates'} verfügbar.`
+        : 'Registry geprüft: alles aktuell.';
+    } else {
+      pkgState.registryNotice = `Registry prüfen fehlgeschlagen: ${result.error ?? 'unbekannter Fehler'}`;
+    }
+  } catch (e) {
+    pkgState.registryNotice = `Registry prüfen fehlgeschlagen: ${e.message}`;
+  } finally {
+    registryCheckInFlight = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = idleLabel;
+    }
+    renderPackages();
+  }
 }
 
 // ---- Detail-Dialog ----
@@ -487,7 +529,7 @@ async function loadDiffSection(container, ctx) {
     </div>` : '';
   const linesHtml = preview.lines.length
     ? `<ul class="pkg-preview-lines">${preview.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
-    : '<div class="field-help">Keine inhaltlichen Änderungen — bereits auf Registry-Stand.</div>';
+    : `<div class="field-help">${esc(emptyDiffMessage({ mode, installedVersion: tile.version, targetVersion: target }))}</div>`;
   const templateHint = isTemplate && mode === 'update'
     ? '<p class="field-help">Vorlage aktualisieren ändert nur die Vorlage. Bestehende Fähigkeiten bleiben unverändert; die neue Vorlage wirkt erst bei neu angelegten Fähigkeiten.</p>'
     : '';
@@ -519,10 +561,14 @@ async function loadDiffSection(container, ctx) {
   };
   ack?.addEventListener('change', sync);
   sync();
+  const goLabel = go ? go.textContent : '';
   if (go) go.onclick = async () => {
+    if (go.disabled) return;
     if (!dangerAckSatisfied(required, ack ? ack.checked : false)) return;
     const status = container.querySelector('#pkg-diff-status');
     go.disabled = true;
+    go.textContent = mode === 'update' ? 'Wird aktualisiert …' : 'Wird neu installiert …';
+    if (status) status.textContent = mode === 'update' ? 'Update läuft …' : 'Neuinstallation läuft …';
     try {
       const r = await api(`/packages/${encodeURIComponent(id)}/install`, {
         method: 'POST',
@@ -538,6 +584,7 @@ async function loadDiffSection(container, ctx) {
       closeDialog();
       await refreshAfterChange();
     } catch (e) {
+      go.textContent = goLabel;
       go.disabled = false;
       sync();
       if (status) status.textContent = e.message;
@@ -830,7 +877,7 @@ function openPackageDialog(id, installed) {
 // ---- Verdrahtung ----
 
 const refreshBtn = $('pkg-refresh');
-if (refreshBtn) refreshBtn.onclick = () => loadMaintenance(true);
+if (refreshBtn) refreshBtn.onclick = () => checkRegistry();
 const searchInput = $('pkg-search');
 if (searchInput) searchInput.oninput = () => { pkgState.query = searchInput.value ?? ''; renderPackages(); };
 const updateFilter = $('pkg-only-updates');

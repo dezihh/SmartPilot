@@ -2,10 +2,22 @@
 // bearbeiten, deaktivieren/aktivieren, "erledigt" bestaetigen und entfernen.
 import { $, api, esc } from './lib.js';
 import {
+  ASSIST_WISH_EMPTY_ERROR,
+  ASSIST_WISH_MAX_LENGTH,
+  ASSIST_WISH_TOO_LONG_ERROR,
   DEFAULT_RULES,
   FOLLOWUP_HELP,
   FOLLOWUP_KEYWORDS_HELP,
   FOLLOWUP_OPTIONS,
+  MODES_HELP,
+  assistApplyValues,
+  assistBlocked,
+  assistCardNotesHtml,
+  assistOverwrittenFields,
+  assistSectionHtml,
+  assistSuggestionHtml,
+  assistSupported,
+  buildAssistRequest,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   capabilityAckSignature,
@@ -27,7 +39,7 @@ import {
   rulesSelectionError,
   similarHints,
   singleLineValue,
-  templateDescriptionHtml,
+  templateHeadHtml,
   testRunButtonLabel,
   testRunResultHtml,
   testRunSectionHtml,
@@ -91,8 +103,7 @@ function capabilityTileHtml(tile) {
       ${hintLines}
     </span>
   </button>`;
-  const expertBtn = `<button type="button" class="btn small pkg-expert-btn" data-cap-expert="${esc(tile.id)}" aria-label="${esc(`Experten-Sicht für ${tile.title}`)}">Experten</button>`;
-  return `<div class="pkg-tile-cell">${tileBtn}${expertBtn}</div>`;
+  return `<div class="pkg-tile-cell">${tileBtn}</div>`;
 }
 
 function renderCapabilities() {
@@ -117,10 +128,6 @@ function renderCapabilities() {
   grid.innerHTML = shown.map(capabilityTileHtml).join('');
   for (const btn of grid.querySelectorAll('[data-cap-open]')) {
     btn.addEventListener('click', () => openCapabilityDialog(btn.dataset.capOpen));
-  }
-  for (const btn of grid.querySelectorAll('[data-cap-expert]')) {
-    const tile = shown.find((t) => t.id === btn.dataset.capExpert);
-    btn.addEventListener('click', () => openExpert(btn.dataset.capExpert, { items: tile?.items ?? [] }));
   }
 }
 
@@ -177,7 +184,10 @@ function rulesFormHtml(templateRules, currentRules) {
       ${controls.switches.map(switchControlHtml).join('')}
     </div>
     ${shellWarn}
-    <h4>Arbeitsweise</h4>
+    <div class="field-head">
+      <h4>Arbeitsweise</h4>
+      <button type="button" class="help" data-help="${esc(MODES_HELP)}" aria-label="Hilfe zu Arbeitsweise">?</button>
+    </div>
     <div class="cap-rules">${modeControls.map(modeControlHtml).join('')}</div>
     <h4>Nachfrage offen halten</h4>
     <div class="field">
@@ -373,14 +383,42 @@ async function openCreateForTemplate(templateId) {
   const examples = Array.isArray(cfg.examples) ? cfg.examples : [];
   const hasFunctionChoice = functions.length > 1;
   const templateRules = manifestRulesOfConfig(cfg);
-  const exampleField = examples.length
-    ? `<div class="field">
-        <div class="field-head"><label for="cap-example">Beispiel</label></div>
-        <select id="cap-example" data-example-select>
-          <option value="">— leer —</option>
-          ${examples.map((ex) => `<option value="${esc(ex.id)}">${esc(ex.label ?? ex.id)}</option>`).join('')}
-        </select>
-        <div class="field-help" id="cap-example-desc"></div>
+  const templateVersion = String(cfg.version ?? tpl?.version ?? '').trim();
+  const hasExamples = examples.length > 0;
+  const hasAssist = assistSupported(cfg);
+  const fillModeDefault = hasExamples ? 'example' : hasAssist ? 'assist' : 'self';
+  const panelHidden = (mode) => (fillModeDefault === mode ? '' : ' hidden');
+  const radioOption = (mode, label, available) => available
+    ? `<label class="cap-fill-option"><input type="radio" name="cap-fill-mode" value="${mode}" data-fill-mode="${mode}"${fillModeDefault === mode ? ' checked' : ''}> ${esc(label)}</label>`
+    : '';
+  const exampleBlock = hasExamples
+    ? `<div class="cap-prefill-block" id="cap-example-block" data-fill-panel="example"${panelHidden('example')}>
+        <div class="field">
+          <div class="field-head"><label for="cap-example">Beispiel wählen</label></div>
+          <select id="cap-example" data-example-select>
+            <option value="">— leer —</option>
+            ${examples.map((ex) => `<option value="${esc(ex.id)}">${esc(ex.label ?? ex.id)}</option>`).join('')}
+          </select>
+          <div class="field-help" id="cap-example-desc"></div>
+        </div>
+      </div>`
+    : '';
+  const assistBlock = assistSectionHtml(cfg, { hidden: fillModeDefault !== 'assist' });
+  const selfBlock = `<div class="cap-prefill-block" id="cap-fill-self" data-fill-panel="self"${panelHidden('self')}>
+      <p class="field-help">Fülle Titel, Beschreibung und Befehl unten selbst aus.</p>
+    </div>`;
+  const prefillSection = hasExamples || hasAssist
+    ? `<div id="cap-prefill" class="pkg-dialog-section cap-prefill">
+        <h4>Vorlage ausfüllen</h4>
+        <p class="field-help">Wähle, wie du das Formular vorbefüllen möchtest – alles bleibt danach änderbar.</p>
+        <div class="cap-fill-modes" role="radiogroup" aria-label="Vorlage ausfüllen">
+          ${radioOption('example', 'Beispiel der Vorlage', hasExamples)}
+          ${radioOption('assist', 'Mit der KI vorschlagen', hasAssist)}
+          ${radioOption('self', 'Selbst entwerfen', true)}
+        </div>
+        ${exampleBlock}
+        ${assistBlock}
+        ${selfBlock}
       </div>`
     : '';
   const functionSection = hasFunctionChoice
@@ -393,9 +431,8 @@ async function openCreateForTemplate(templateId) {
       </div>`
     : '';
   const html = `
-    <p class="field-help">Vorlage: <strong>${esc(templateName)}</strong> · v${esc(cfg.version ?? tpl?.version ?? '')}</p>
-    ${templateDescriptionHtml(cfg)}
-    ${exampleField}
+    ${templateHeadHtml(cfg, { name: templateName, version: templateVersion })}
+    ${prefillSection}
     <div class="field">
       <div class="field-head"><label for="cap-title">Titel</label></div>
       <input id="cap-title" type="text" value="" placeholder="z. B. Wetter Berlin">
@@ -404,11 +441,11 @@ async function openCreateForTemplate(templateId) {
     ${functionSection}
     <h4>Fragen der Vorlage</h4>
     ${params.length
-      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {}, { allowPrivate: [] })}</div>`
+      ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {}, { allowPrivate: [], assistCommandNote: assistSupported(cfg) })}</div>`
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
-    ${guideHtml(cfg.guide, { open: true })}
+    ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
+    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; „Deterministisch“ ist immer aktiv, weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined)}</div>
     <div id="cap-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
@@ -418,7 +455,8 @@ async function openCreateForTemplate(templateId) {
     <div id="cap-create-status" class="field-help"></div>`;
   showCapDialog(`Neue Fähigkeit aus „${templateName}“`, html);
   bindShellToggle(body);
-  bindCreateForm(body, { params, functions, examples, templateRules, hasFunctionChoice });
+  const assist = bindAssist(body, { templateId, cfg, params, functions, examples, templateRules, hasFunctionChoice });
+  bindCreateForm(body, { params, functions, examples, templateRules, hasFunctionChoice, assist });
   const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice });
   body.querySelector('#cap-preview-go')?.addEventListener('click', handle(false));
   body.querySelector('#cap-create-go')?.addEventListener('click', handle(true));
@@ -452,11 +490,208 @@ function clearCreatePreview(body) {
     capState.dialog.dangerAck = false;
     capState.dialog.similarSig = null;
     capState.dialog.similarAck = false;
+    capState.dialog.previewModel = null;
   }
 }
 
+function collectAssistFields(body) {
+  return {
+    title: String(body.querySelector('#cap-title')?.value ?? ''),
+    description: String(body.querySelector('[data-param="description"]')?.value ?? ''),
+    command: String(body.querySelector('[data-param="command"]')?.value ?? ''),
+  };
+}
+
+function inAssistTarget(target) {
+  if (target?.dataset?.capAssist !== undefined || target?.id === 'cap-assist-wish') return true;
+  return typeof target?.closest === 'function' && Boolean(target.closest('#cap-assist'));
+}
+
+// KI-Ausfuellhilfe im Create-Dialog: erzeugt nur einen Vorschlag und fuellt
+// nach „Uebernehmen“ die drei Felder. Kein Auto-Uebernehmen, kein Ack, kein POST
+// /capabilities.
+function bindAssist(body, ctx) {
+  const { templateId, cfg, params, functions, examples, templateRules, hasFunctionChoice } = ctx;
+  const dialog = capState.dialog;
+  const noop = {
+    refreshNotes() {},
+    onCommandChanged() {},
+    onExampleChanged() {},
+    discardSuggestion() {},
+  };
+  if (dialog) {
+    dialog.assistSuggestion = null;
+    dialog.assistCommandUnverified = false;
+    dialog.assistBusy = false;
+    dialog.assistUsed = false;
+    dialog.assistModeEpoch = 0;
+  }
+  const section = body.querySelector('#cap-assist');
+  if (!section || !dialog) return noop;
+  const wishInput = body.querySelector('#cap-assist-wish');
+  const goBtn = body.querySelector('#cap-assist-go');
+  const statusEl = body.querySelector('#cap-assist-status');
+  const resultEl = body.querySelector('#cap-assist-result');
+  const blocked = assistBlocked(cfg);
+
+  const setCommandNote = (visible) => {
+    const note = body.querySelector('#cap-assist-command-note');
+    if (note) note.hidden = !visible;
+  };
+  const setStatus = (text, isError = false) => {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    if (typeof statusEl.classList?.toggle === 'function') statusEl.classList.toggle('error-text', isError);
+  };
+  const refreshNotes = () => {
+    const notesEl = resultEl?.querySelector('#cap-assist-notes');
+    if (!notesEl) return;
+    notesEl.innerHTML = assistCardNotesHtml({
+      overwritten: assistOverwrittenFields(collectAssistFields(body)),
+      resetExample: Boolean(capState.dialog?.exampleId),
+    });
+  };
+  const onCommandChanged = () => {
+    if (capState.dialog) capState.dialog.assistCommandUnverified = false;
+    setCommandNote(false);
+  };
+  const onExampleChanged = () => {
+    onCommandChanged();
+    refreshNotes();
+  };
+
+  const applySuggestion = (suggestion) => {
+    const dialogNow = capState.dialog;
+    if (!dialogNow || !suggestion || typeof suggestion !== 'object') return;
+    if (dialogNow.exampleId) {
+      const state = exampleFormState({ params, functions, templateRules, example: null });
+      applyCreateFormState(body, state, { templateRules });
+      const select = body.querySelector('[data-example-select]');
+      if (select) select.value = '';
+      const desc = body.querySelector('#cap-example-desc');
+      if (desc) desc.textContent = '';
+      syncVisibleParams(body, params, functions, hasFunctionChoice);
+      dialogNow.exampleId = '';
+    }
+    const values = assistApplyValues(suggestion);
+    const titleInput = body.querySelector('#cap-title');
+    if (titleInput) titleInput.value = values.title;
+    for (const [key, value] of [['description', values.description], ['command', values.command]]) {
+      const input = body.querySelector(`[data-param="${key}"]`);
+      if (input) input.value = value;
+    }
+    clearCreatePreview(body);
+    dialogNow.dirty = true;
+    dialogNow.assistSuggestion = null;
+    dialogNow.assistCommandUnverified = true;
+    setCommandNote(true);
+    if (resultEl) resultEl.innerHTML = '';
+    setStatus('Vorschlag übernommen.');
+  };
+
+  const discardSuggestion = () => {
+    if (capState.dialog) {
+      capState.dialog.assistSuggestion = null;
+      capState.dialog.assistModeEpoch = (capState.dialog.assistModeEpoch ?? 0) + 1;
+    }
+    if (resultEl) resultEl.innerHTML = '';
+    setStatus('');
+  };
+
+  const runAssist = async () => {
+    if (blocked || !capState.dialog || capState.dialog !== dialog || dialog.assistBusy) return;
+    const wish = String(wishInput?.value ?? '').trim();
+    if (!wish) {
+      setStatus(ASSIST_WISH_EMPTY_ERROR, true);
+      return;
+    }
+    if (wish.length > ASSIST_WISH_MAX_LENGTH) {
+      setStatus(ASSIST_WISH_TOO_LONG_ERROR, true);
+      return;
+    }
+    const current = dialog.assistSuggestion
+      ? assistApplyValues(dialog.assistSuggestion)
+      : collectAssistFields(body);
+    const requestBody = buildAssistRequest({ templateId, wish, current });
+    const dialogRef = dialog;
+    const epoch = dialogRef.assistModeEpoch ?? 0;
+    dialogRef.assistBusy = true;
+    if (goBtn) {
+      goBtn.disabled = true;
+      goBtn.textContent = 'Wird erzeugt …';
+    }
+    setStatus('Wird erzeugt … (bis zu 60 s)');
+    try {
+      const response = await api('/capabilities/assist', { method: 'POST', body: requestBody });
+      if (capState.dialog !== dialogRef || dialogRef.templateId !== templateId) return;
+      if ((dialogRef.assistModeEpoch ?? 0) !== epoch) return;
+      dialogRef.assistUsed = true;
+      dialogRef.assistSuggestion =
+        response?.suggestion && typeof response.suggestion === 'object'
+          ? assistApplyValues(response.suggestion)
+          : null;
+      setStatus('');
+      if (resultEl) {
+        resultEl.innerHTML = assistSuggestionHtml(response, {
+          overwritten: assistOverwrittenFields(collectAssistFields(body)),
+          exampleSelected: Boolean(dialogRef.exampleId),
+        });
+        resultEl.querySelector('#cap-assist-apply')?.addEventListener('click', () => {
+          applySuggestion(dialogRef.assistSuggestion);
+        });
+        resultEl.querySelector('#cap-assist-discard')?.addEventListener('click', discardSuggestion);
+      }
+    } catch (e) {
+      if (capState.dialog !== dialogRef || dialogRef.templateId !== templateId) return;
+      if ((dialogRef.assistModeEpoch ?? 0) !== epoch) return;
+      dialogRef.assistUsed = true;
+      const message = String(e?.data?.error ?? e?.message ?? '').trim() || 'Vorschlag konnte nicht erzeugt werden.';
+      setStatus(message, true);
+    } finally {
+      dialogRef.assistBusy = false;
+      if (capState.dialog === dialogRef && dialogRef.templateId === templateId && goBtn) {
+        goBtn.disabled = blocked;
+        goBtn.textContent = dialogRef.assistUsed ? 'Neu vorschlagen' : 'Vorschlag erzeugen';
+      }
+    }
+  };
+
+  goBtn?.addEventListener('click', runAssist);
+  return { refreshNotes, onCommandChanged, onExampleChanged, discardSuggestion };
+}
+
+// Radio-Gruppe im Abschnitt „Vorlage ausfüllen“: blendet nur die Panels ein/aus
+// und leert keine Felder, Vorschau oder Bestätigungen.
+function bindFillModes(body, ctx = {}) {
+  const { assist } = ctx;
+  const radios = Array.from(body.querySelectorAll('[data-fill-mode]'));
+  const dialog = capState.dialog;
+  if (!radios.length || !dialog) return;
+  const initial = radios.find((r) => r.checked === true)?.dataset?.fillMode ?? null;
+  dialog.fillMode = initial;
+  const sync = (mode) => {
+    for (const panel of body.querySelectorAll('[data-fill-panel]')) {
+      panel.hidden = panel.dataset.fillPanel !== mode;
+    }
+  };
+  sync(initial);
+  for (const radio of radios) {
+    radio.addEventListener('change', () => {
+      const mode = radio.dataset.fillMode ?? null;
+      if (capState.dialog) capState.dialog.fillMode = mode;
+      sync(mode);
+      if (mode !== 'assist') assist?.discardSuggestion?.();
+    });
+  }
+}
+
+function inFillModeTarget(target) {
+  if (target?.dataset?.fillMode !== undefined) return true;
+  return typeof target?.closest === 'function' && Boolean(target.closest('.cap-fill-modes'));
+}
+
 function bindCreateForm(body, ctx) {
-  const { params, functions, examples, templateRules, hasFunctionChoice } = ctx;
+  const { params, functions, examples, templateRules, hasFunctionChoice, assist } = ctx;
   const dialog = capState.dialog;
   if (dialog) {
     dialog.dirty = false;
@@ -465,9 +700,11 @@ function bindCreateForm(body, ctx) {
     dialog.dangerAck = false;
     dialog.similarSig = null;
     dialog.similarAck = false;
+    dialog.previewModel = null;
   }
   const syncParams = () => syncVisibleParams(body, params, functions, hasFunctionChoice);
   syncParams();
+  bindFillModes(body, { assist });
   for (const cb of body.querySelectorAll('[data-fn-check]')) {
     cb.addEventListener('change', syncParams);
   }
@@ -501,20 +738,26 @@ function bindCreateForm(body, ctx) {
         capState.dialog.dangerAck = false;
       }
       describe(nextId);
+      assist?.discardSuggestion?.();
+      assist?.onExampleChanged?.();
     });
     describe('');
   }
   const onFormChange = (e) => {
+    if (!dialog || capState.dialog !== dialog) return;
     const target = e.target;
+    if (inAssistTarget(target) || inFillModeTarget(target)) return;
     normalizeSingleLineField(target);
     if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
-    if (target?.matches?.('[data-example-select]')) return;
+    if (target?.matches?.('[data-example-select]') || target?.dataset?.exampleSelect !== undefined) return;
     clearCreatePreview(body);
     if (capState.dialog) {
       capState.dialog.dirty = true;
       capState.dialog.dangerSig = null;
       capState.dialog.dangerAck = false;
     }
+    if (target?.dataset?.param === 'command') assist?.onCommandChanged?.();
+    assist?.refreshNotes?.();
   };
   body.addEventListener('input', onFormChange);
   body.addEventListener('change', onFormChange);
@@ -672,15 +915,22 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
   }
   const payload = collected.payload;
   const btn = body.querySelector(doCreate ? '#cap-create-go' : '#cap-preview-go');
+  const cachedModel = doCreate && capState.dialog?.previewModel && previewEl?.innerHTML
+    ? capState.dialog.previewModel
+    : null;
   if (btn) btn.disabled = true;
   if (status) status.textContent = '';
   try {
-    const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
-    const model = capabilityPreviewModel(preview);
-    renderPreviewPreview(previewEl, model);
-    bindCreateDangerAck(previewEl, commandSignature(model));
-    bindCreateSimilarAck(previewEl, similarSignature(model));
-    bindTestRun(previewEl, model, payload);
+    let model = cachedModel;
+    if (!model) {
+      const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
+      model = capabilityPreviewModel(preview);
+      renderPreviewPreview(previewEl, model);
+      bindCreateDangerAck(previewEl, commandSignature(model));
+      bindCreateSimilarAck(previewEl, similarSignature(model));
+      bindTestRun(previewEl, model, payload);
+      if (capState.dialog) capState.dialog.previewModel = model;
+    }
     if (!model.ok) {
       if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
       return;
@@ -708,6 +958,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
     await loadCapabilities();
   } catch (e) {
     const data = e?.data;
+    if (capState.dialog) capState.dialog.previewModel = null;
     if (isDangerAckRejection(e)) {
       const cmds = Array.isArray(data?.commands) ? data.commands : [];
       if (previewEl) {
@@ -754,7 +1005,8 @@ function rulesViewHtml(rules) {
 async function openCapabilityDialog(id) {
   const cap = capState.capabilities.find((c) => c.id === id);
   if (!cap) return;
-  capState.dialog = { mode: 'edit', id };
+  const editDialog = { mode: 'edit', id };
+  capState.dialog = editDialog;
   showCapDialog(cap.title ?? id, '<div class="field-help">Lade Fähigkeit …</div>');
   let cfg;
   try {
@@ -782,7 +1034,7 @@ async function openCapabilityDialog(id) {
       <span class="pkg-state">${enabled ? 'Aktiv' : 'Deaktiviert'}</span>
       <span class="chip kind-template">Vorlage: ${esc(templateTitle)}</span>
     </div>
-    ${templateDescriptionHtml(cfg)}
+    ${templateHeadHtml(cfg)}
     ${attentionHtml}
     <div class="field">
       <div class="field-head"><label for="cap-edit-title">Titel</label></div>
@@ -791,9 +1043,9 @@ async function openCapabilityDialog(id) {
     </div>
     ${capabilityQuestionsHtml(cfg)}
     <div id="cap-command-warning"></div>
-    ${guideHtml(cfg.guide, { open: true })}
+    ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
+    <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; „Deterministisch“ ist immer aktiv, weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
     <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules)}</div>
     <div id="cap-edit-preview" class="pkg-dialog-section"></div>
@@ -893,6 +1145,7 @@ async function openCapabilityDialog(id) {
     capState.dialog.dangerAck = false;
   }
   const onEditChange = (e) => {
+    if (capState.dialog !== editDialog) return;
     const target = e.target;
     normalizeSingleLineField(target);
     const inPreview = typeof target?.closest === 'function' && target.closest('#cap-edit-preview');

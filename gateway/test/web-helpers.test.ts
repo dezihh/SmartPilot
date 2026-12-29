@@ -119,9 +119,10 @@ test('guideHtml: leerer guide ergibt nichts, Text wird einklappbar und maskiert 
   assert.equal(guideHtml('   '), '');
   assert.equal(guideHtml(42), '');
   const html = guideHtml('Zeile 1\n<b>Hinweis</b> & ${x}');
-  assert.match(html, /^<details class="pkg-guide"><summary>Leitlinien \/ Hinweise<\/summary><pre class="pkg-docs">/);
-  assert.match(html, /Zeile 1\n&lt;b&gt;Hinweis&lt;\/b&gt; &amp; \$\{x\}/);
+  assert.match(html, /^<details class="pkg-guide"><summary>Leitlinien \/ Hinweise<\/summary><div class="pkg-guide-body">/);
+  assert.match(html, /<p class="pkg-guide-intro">Zeile 1<\/p><p>&lt;b&gt;Hinweis&lt;\/b&gt; &amp; \$\{x\}<\/p>/);
   assert.equal(html.includes('<b>'), false, 'kein rohes HTML aus dem Manifest');
+  assert.equal(html.includes('<pre'), false, 'kein Monospace-Pre mehr');
 });
 
 test('Paketkachel: kein Experten-Button, Kachel oeffnet weiter den Detaildialog', () => {

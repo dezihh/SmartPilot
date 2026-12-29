@@ -1,10 +1,12 @@
 # Shell-Aufrufe — ⚠️ gefährliche Aktion
 
-Vorlage (Rezept) für **eine** Fähigkeit mit **einem** frei wählbaren
-Shell-Befehl: Beim Anlegen der Fähigkeit entsteht `${cap}_run`, die den beim
-Anlegen hinterlegten Befehl im Gateway-Container ausführt. Die Vorlage selbst
-legt noch keine Funktion an. Beispiele füllen Beschreibung und Befehl für
-**Uptime**, **CPU-Typ** oder **Speicherplatz** vor; alles bleibt änderbar.
+Vorlage (Rezept, Version 1.1.3) für **eine** Fähigkeit mit **einem** frei
+wählbaren Shell-Befehl: Beim Anlegen der Fähigkeit entsteht `${cap}_run`, die
+den beim Anlegen hinterlegten Befehl im Gateway-Container ausführt. Die Vorlage
+selbst legt noch keine Funktion an. Beispiele füllen Beschreibung und Befehl
+für **Uptime**, **CPU-Typ** oder **Speicherplatz** vor; alternativ schlägt die
+KI auf einen Wunsch hin Titel, Beschreibung und Befehl vor. Alles bleibt
+änderbar.
 
 > **Antwortweg:** deterministisch — die Funktion liefert die Ausgabe des
 > Befehls direkt (bis 4000 Zeichen, Timeout 5 s).
@@ -42,6 +44,21 @@ einen zweiten Befehl eine weitere Fähigkeit mit eigenem Titel anlegen.
 Die Befehle verwenden keine `${…}`-Shellvariablen und sind lesend; die
 Beispiele setzen `write: false`.
 
+## KI-Ausfüllhilfe und Leitlinien
+
+- **KI-Ausfüllhilfe:** „Mit der KI vorschlagen“ ist nur bei bestandenem
+  KI-Akzeptanztest (`passed`) bedienbar. Der Vorschlag ist **ungeprüft** und
+  trägt am Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis
+  der Befehl geändert oder ein Beispiel gewählt wird. Der Admin übernimmt den
+  Vorschlag ausdrücklich oder verwirft ihn; Vorschau, Bestätigung
+  (`dangerousAck`), Testlauf und Anlegen bleiben Pflicht. Die KI speichert und
+  führt nichts aus und ändert keine Regeln.
+- **Leitlinien / Hinweise:** Das Manifest-Feld `guide` zeigt die Admin-UI im
+  Anlegen-/Bearbeiten-Dialog standardmäßig eingeklappt als Abschnitt
+  „Leitlinien / Hinweise“ (Zeilen als Absätze, `- `-Einträge als echte Liste,
+  HTML-maskiert). Die Hinweise sind reine Admin-UI und fließen nicht in
+  Agent-Prompt, Inventory oder Tool-Beschreibungen ein.
+
 ## ⚠️ Gefährliche Aktion und Bestätigung
 
 - Beim **Anlegen** zeigt der Dialog den vollständigen Befehl und verlangt
@@ -59,9 +76,11 @@ Beispiele setzen `write: false`.
 1. Auf der Seite **Fähigkeiten** → **Neue Fähigkeit** die Vorlage
    „Shell-Aufrufe“ wählen (die Vorlage ist bereits ohne Bestätigung
    installiert).
-2. Ein Beispiel wählen (z. B. „Uptime“) oder Titel, Beschreibung und Befehl
-   frei eintragen, z. B. `df -h` für freien Speicher oder `ls -la /app` für das
-   Arbeitsverzeichnis. Die Warnung mit dem vollständigen Befehl bestätigen.
+2. Im Abschnitt „Vorlage ausfüllen“ per Radio „Beispiel der Vorlage“ wählen
+   (z. B. „Uptime“), „Mit der KI vorschlagen“ nutzen oder „Selbst entwerfen“
+   und Titel, Beschreibung und Befehl frei eintragen, z. B. `df -h` für freien
+   Speicher oder `ls -la /app` für das Arbeitsverzeichnis. Die Warnung mit dem
+   vollständigen Befehl bestätigen.
 3. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ — die Antwort
    kommt aus dem hinterlegten Befehl.
 
