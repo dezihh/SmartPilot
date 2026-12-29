@@ -1,9 +1,15 @@
 // Faehigkeiten aus Vorlagen: Vorschau, Anlegen, Bearbeiten/Umbenennen,
 // Loeschen. Deaktivieren laeuft ueber die bestehende Paket-enabled-Route.
 import { Router, type Response } from 'express';
+import { config } from '../config.js';
 import { requireAdminAuth } from '../auth.js';
 import { errMsg } from './helpers.js';
 import { getDb } from '../db.js';
+import { addLog } from '../db/logs.js';
+import { chatCompletion, type ChatMessage } from '../llm/client.js';
+import { parseAgentAnswer } from '../core/response.js';
+import { traceUsage, sumUsageFromTrace } from '../core/usage.js';
+import { canFallbackToRawHybrid, hybridUserMessage, resolveHybridPrompt } from '../core/hybrid.js';
 import {
   DangerAckRequiredError,
   PackageConflictError,
@@ -320,6 +326,7 @@ function previewPayload(ev: CreateEvaluation) {
         name: a.name,
         mode: a.mode,
         trigger_phrases: a.trigger_phrases ?? [],
+        ...(a.system_prompt ? { system_prompt: a.system_prompt } : {}),
       })) ?? [],
     httpConnections: ev.applied?.httpConnections?.map((c) => c.name) ?? [],
     indexes: ev.applied?.indexes?.map((ix) => ix.key || '(Standard)') ?? [],
@@ -358,6 +365,93 @@ function dangerAckPayload(
   };
 }
 
+const HYBRID_TEST_QUESTION_MAX = 500;
+
+interface HybridTestResult {
+  attempted: boolean;
+  ok: boolean;
+  answer: string;
+  fallback: boolean;
+  testQuestion: string;
+  durationMs: number;
+  error?: string;
+}
+
+// Einmalige Hybrid-Formulierung des Testlaufs: gleicher Prompt-/Nachrichten-
+// Aufbau und E7-Fallback wie in der Engine, ohne Werkzeuge und ohne zweiten
+// Shell-Lauf. Usage-Eintrag ohne Inhalte (nur llm.usage-Events) fuer die
+// Nutzungsstatistik; bei Fallback/Fehler kein LLM-Usage-Event.
+async function formulateHybridTestAnswer(
+  systemPrompt: string,
+  output: string,
+  testQuestion: string
+): Promise<{ hybrid: HybridTestResult; promptTokens?: number; completionTokens?: number }> {
+  const started = Date.now();
+  const trace: TraceEvent[] = [];
+  const messages: ChatMessage[] = [
+    { role: 'system', content: resolveHybridPrompt(systemPrompt) },
+    { role: 'user', content: hybridUserMessage(output, testQuestion) },
+  ];
+  try {
+    const result = await chatCompletion(messages);
+    traceUsage(trace, config.llm.model, result);
+    const parsed = parseAgentAnswer(result.message.content ?? '', trace);
+    const usage = sumUsageFromTrace(trace);
+    const durationMs = Date.now() - started;
+    const usageEvents = trace.filter((e) => e.step === 'llm.usage');
+    if (usageEvents.length > 0) {
+      addLog({
+        sessionId: '',
+        query: '',
+        route: 'capability-test',
+        response: '',
+        durationMs,
+        trace: usageEvents,
+        ...(usage.promptTokens !== undefined ? { promptTokens: usage.promptTokens } : {}),
+        ...(usage.completionTokens !== undefined ? { completionTokens: usage.completionTokens } : {}),
+        ...(usage.model !== undefined ? { model: usage.model } : {}),
+      });
+    }
+    return {
+      hybrid: {
+        attempted: true,
+        ok: true,
+        answer: parsed.speech ?? '',
+        fallback: false,
+        testQuestion,
+        durationMs,
+      },
+      ...(usage.promptTokens !== undefined ? { promptTokens: usage.promptTokens } : {}),
+      ...(usage.completionTokens !== undefined ? { completionTokens: usage.completionTokens } : {}),
+    };
+  } catch {
+    const durationMs = Date.now() - started;
+    if (canFallbackToRawHybrid(output)) {
+      return {
+        hybrid: {
+          attempted: true,
+          ok: true,
+          answer: output,
+          fallback: true,
+          testQuestion,
+          durationMs,
+        },
+      };
+    }
+    return {
+      hybrid: {
+        attempted: true,
+        ok: false,
+        answer: '',
+        fallback: false,
+        testQuestion,
+        durationMs,
+        error: 'LLM-Formulierung fehlgeschlagen',
+      },
+    };
+  }
+}
+
 // Vorschau: alles berechnen, nichts schreiben.
 capabilitiesRoutes.post('/admin/api/capabilities/preview', requireAdminAuth, (req, res) => {
   try {
@@ -386,6 +480,35 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
     const runCommand = typeof run?.command === 'string' ? run.command : '';
     const match = shellCommandsOf(ev.applied).find((c) => c.name === runName && c.command === runCommand);
     if (!match) return res.status(409).json({ error: 'Befehl nicht in der aktuellen Vorschau gefunden - Vorschau bitte erneut ausfuehren', code: 'preview_stale' });
+
+    const rawFormulate = body?.formulateHybrid;
+    if (rawFormulate !== undefined && typeof rawFormulate !== 'boolean') {
+      return res.status(400).json({ error: 'formulateHybrid muss ein Boolescher Wert sein' });
+    }
+    const wantHybrid = rawFormulate === true;
+    const rawQuestion = body?.testQuestion;
+    if (rawQuestion !== undefined && rawQuestion !== null && typeof rawQuestion !== 'string') {
+      return res.status(400).json({ error: 'testQuestion muss ein String sein' });
+    }
+    let testQuestion = typeof rawQuestion === 'string' ? rawQuestion.trim() : '';
+    if (testQuestion.length > HYBRID_TEST_QUESTION_MAX) {
+      return res.status(400).json({ error: `testQuestion darf hoechstens ${HYBRID_TEST_QUESTION_MAX} Zeichen lang sein` });
+    }
+    let hybridSystemPrompt = '';
+    if (wantHybrid) {
+      const action = (ev.applied.actions ?? []).find(
+        (a) => a.enabled !== false && (a.function_ref === match.name || a.name === match.name)
+      );
+      if (!action || action.mode !== 'hybrid' || typeof action.system_prompt !== 'string' || !action.system_prompt.trim()) {
+        return res.status(422).json({
+          error: 'Hybrid-Formulierung ist fuer diesen Befehl nicht verfuegbar',
+          code: 'hybrid_unavailable',
+        });
+      }
+      if (!testQuestion) testQuestion = (action.trigger_phrases?.[0] ?? '').trim();
+      hybridSystemPrompt = action.system_prompt;
+    }
+
     const trace: TraceEvent[] = [];
     const started = Date.now();
     const output = await runShell(match.command, trace);
@@ -396,9 +519,55 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
       const detail = trace.find((e) => e.step === 'template.shell.error')?.detail;
       error = shellErrorText(detail);
     }
-    // Logzeile ohne Befehl und ohne Ausgabe.
-    log.info('Capability-Testlauf', { templateId: ev.templateId, functionName: match.name, ok, durationMs });
-    res.json({ name: match.name, command: match.command, ok, output: output ?? '', error, durationMs });
+    let hybrid: HybridTestResult | undefined;
+    let promptTokens: number | undefined;
+    let completionTokens: number | undefined;
+    if (wantHybrid) {
+      if (!ok || output === null || output.trim() === '') {
+        hybrid = {
+          attempted: false,
+          ok: false,
+          answer: '',
+          fallback: false,
+          testQuestion,
+          durationMs: 0,
+          error: ok ? 'Ausgabe leer - keine Hybrid-Formulierung' : 'Befehl fehlgeschlagen - keine Hybrid-Formulierung',
+        };
+      } else {
+        const formulated = await formulateHybridTestAnswer(hybridSystemPrompt, output, testQuestion);
+        hybrid = formulated.hybrid;
+        promptTokens = formulated.promptTokens;
+        completionTokens = formulated.completionTokens;
+      }
+    }
+    // Logzeile ohne Befehl, Ausgabe, Testfrage, Antwort oder Prompt-Inhalte.
+    log.info('Capability-Testlauf', {
+      templateId: ev.templateId,
+      functionName: match.name,
+      ok,
+      durationMs,
+      ...(hybrid
+        ? {
+            hybrid: {
+              attempted: hybrid.attempted,
+              ok: hybrid.ok,
+              fallback: hybrid.fallback,
+              durationMs: hybrid.durationMs,
+              ...(promptTokens !== undefined ? { promptTokens } : {}),
+              ...(completionTokens !== undefined ? { completionTokens } : {}),
+            },
+          }
+        : {}),
+    });
+    res.json({
+      name: match.name,
+      command: match.command,
+      ok,
+      output: output ?? '',
+      error,
+      durationMs,
+      ...(hybrid ? { hybrid } : {}),
+    });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }

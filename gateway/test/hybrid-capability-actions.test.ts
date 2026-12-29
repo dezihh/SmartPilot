@@ -564,7 +564,12 @@ test('T7 Vorschau: Modus und Trigger korrekt, Trigger-Kollision gemeldet', async
   };
   assert.equal(pj.ok, true);
   assert.deepEqual(pj.actions, [
-    { name: 'speicher', mode: 'hybrid', trigger_phrases: ['speicherplatz', 'festplatte'] },
+    {
+      name: 'speicher',
+      mode: 'hybrid',
+      trigger_phrases: ['speicherplatz', 'festplatte'],
+      system_prompt: 'Du bist {assistant_name}. Antworte kurz.',
+    },
   ]);
 
   const previewDet = await call('POST', '/admin/api/capabilities/preview', {
@@ -576,7 +581,12 @@ test('T7 Vorschau: Modus und Trigger korrekt, Trigger-Kollision gemeldet', async
   const pd = previewDet.json as { ok: boolean; actions: { name: string; mode: string; trigger_phrases: string[] }[] };
   assert.equal(pd.ok, true);
   assert.deepEqual(pd.actions, [
-    { name: 'speicher', mode: 'deterministic', trigger_phrases: ['speicherplatz', 'festplatte'] },
+    {
+      name: 'speicher',
+      mode: 'deterministic',
+      trigger_phrases: ['speicherplatz', 'festplatte'],
+      system_prompt: 'Du bist {assistant_name}. Antworte kurz.',
+    },
   ]);
 
   // Leere Trigger -> Vorschau meldet Fehler.
