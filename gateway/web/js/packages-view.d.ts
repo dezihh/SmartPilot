@@ -165,6 +165,7 @@ export function restartHint(required: unknown, npmServers?: unknown): string;
 export function diffPreview(diff: unknown): UpdatePreview;
 export function installPreview(input: unknown): UpdatePreview;
 export function updatePreview(payload: unknown): UpdatePreview;
+export function emptyDiffMessage(opts?: { mode?: string; installedVersion?: unknown; targetVersion?: unknown }): string;
 
 export type RuleMode = 'deterministic' | 'llm' | 'hybrid';
 export type RuleFollowUp = 'inherit' | 'yes' | 'no' | 'llm';

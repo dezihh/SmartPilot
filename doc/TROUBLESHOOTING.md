@@ -157,7 +157,7 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
 
 1. Prüfe das Setting `registry_language` (Default `de`); ein ungültiger Wert
    fällt auf `de` zurück.
-2. „Aktualisieren" nutzt bis 60 Sekunden den Registry-Cache; ein Neustart leert
+2. „Registry prüfen" umgeht den 60-Sekunden-Registry-Cache; ein Neustart leert
    ihn.
 3. Ist die Registry nicht erreichbar, bleibt der Bereich „Verfügbar" leer und
    installierte Pakete zeigen „Update-Status unbekannt" (nie „aktuell").

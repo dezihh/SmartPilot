@@ -856,6 +856,17 @@ export function updatePreview(payload) {
   return installPreview(payload);
 }
 
+// Leermeldung der Diff-Vorschau: ein Versionssprung ohne inhaltliche
+// Diff-Eintraege ist kein "bereits auf Registry-Stand".
+export function emptyDiffMessage({ mode, installedVersion, targetVersion } = {}) {
+  const from = String(installedVersion ?? '');
+  const to = String(targetVersion ?? '');
+  if (mode === 'update' && from && to && from !== to) {
+    return `Keine inhaltlichen Änderungen zwischen v${from} und v${to} – nur Version/Metadaten.`;
+  }
+  return 'Keine inhaltlichen Änderungen — bereits auf Registry-Stand.';
+}
+
 // ---- Regeln (Anwender-Sicht: Schalter innerhalb des Vorlagen-Rahmens) ----
 
 export const RULE_MODES = ['deterministic', 'llm', 'hybrid'];
