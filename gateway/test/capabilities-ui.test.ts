@@ -1041,7 +1041,8 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Beschreibung -> KI -> Beispiel, 
   });
   await openAssistCreate(TEMPLATE_CONFIG);
   assert.equal(dialogBody.querySelector('#cap-assist'), null, 'ohne assist kein Abschnitt');
-  assert.equal(dialogBody.innerHTML.includes('Mit KI ausfüllen'), false);
+  assert.equal(dialogBody.innerHTML.includes('Mit KI vorschlagen'), false);
+  assert.match(dialogBody.innerHTML, /Oder manuell ausfüllen/);
 
   calls = [];
   const withExamples = {
@@ -1056,11 +1057,14 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Beschreibung -> KI -> Beispiel, 
   });
   await openAssistCreate(withExamples);
   const html = dialogBody.innerHTML;
-  const descIdx = html.indexOf('pkg-template-desc');
-  const assistIdx = html.indexOf('id="cap-assist"');
+  const headIdx = html.indexOf('cap-template-head');
+  const prefillIdx = html.indexOf('id="cap-prefill"');
   const exampleIdx = html.indexOf('data-example-select');
-  assert.ok(descIdx >= 0 && assistIdx > descIdx && exampleIdx > assistIdx, 'Abschnitt liegt zwischen Beschreibung und Beispiel');
-  assert.match(html, /Mit KI ausfüllen/);
+  const assistIdx = html.indexOf('id="cap-assist"');
+  assert.ok(headIdx >= 0 && prefillIdx > headIdx && exampleIdx > prefillIdx && assistIdx > exampleIdx, 'Kopf -> Vorlage ausfüllen (Beispiel vor KI)');
+  assert.match(html, /<h4>Vorlage ausfüllen<\/h4>/);
+  assert.match(html, /<h5 class="cap-prefill-title">Beispiel der Vorlage<\/h5>/);
+  assert.match(html, /<h5 class="cap-prefill-title">Mit KI vorschlagen<\/h5>/);
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
   assert.match(html, /Wunsch, Titel, Beschreibung und Befehl gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
@@ -1085,6 +1089,41 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Beschreibung -> KI -> Beispiel, 
     wish.value = 'Zeige Speicherplatz';
     await blockedBtn.dispatch('click')[0];
     assert.equal(assistCalls().length, 0, `${status}: kein Request`);
+  }
+});
+
+test('Vorlage ausfüllen: Beispiel und KI gruppiert, manueller Hinweis, Guide als Liste', async () => {
+  const example = { id: 'uptime', label: 'Uptime', title: 'Uptime', params: {}, functions: [] };
+  const guide = 'Hinweise für das Anlegen:\n- Erster Punkt <b>roh</b>\n- Zweiter Punkt';
+  const cases = [
+    { name: 'beide', cfg: { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example], guide } },
+    { name: 'nur Beispiel', cfg: { ...ASSIST_PARAMS_CONFIG, examples: [example], guide } },
+    { name: 'nur KI', cfg: { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, guide } },
+    { name: 'keiner', cfg: { ...ASSIST_PARAMS_CONFIG, guide } },
+  ];
+  for (const { name, cfg } of cases) {
+    handler = baseHandler((call) => {
+      const path = pathOf(call.url);
+      if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+      return null;
+    });
+    await openAssistCreate(cfg);
+    const html = dialogBody.innerHTML;
+    if (name === 'keiner') {
+      assert.equal(dialogBody.querySelector('#cap-prefill'), null, `${name}: kein Abschnitt`);
+    } else {
+      assert.ok(dialogBody.querySelector('#cap-prefill'), `${name}: Abschnitt vorhanden`);
+      assert.match(
+        html,
+        /Wähle ein Beispiel der Vorlage oder lass die KI einen Vorschlag machen – oder fülle die Felder unten selbst aus\. Alles bleibt änderbar\./,
+        `${name}: Intro nennt alle drei Wege`,
+      );
+    }
+    assert.match(html, /<div class="cap-manual-divider">Oder manuell ausfüllen<\/div>/, `${name}: manueller Weg gekennzeichnet`);
+    assert.ok(html.indexOf('cap-manual-divider') < html.indexOf('id="cap-title"'), `${name}: Hinweis vor dem Titel-Feld`);
+    assert.match(html, /<details class="pkg-guide" open><summary>Leitlinien \/ Hinweise<\/summary><div class="pkg-guide-body">/, `${name}: Guide offen`);
+    assert.match(html, /<ul><li>Erster Punkt &lt;b&gt;roh&lt;\/b&gt;<\/li><li>Zweiter Punkt<\/li><\/ul>/, `${name}: Guide als Liste maskiert`);
+    assert.equal(html.includes('<pre class="pkg-docs">'), false, `${name}: kein Monospace-Pre`);
   }
 });
 

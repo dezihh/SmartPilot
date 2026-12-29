@@ -67,6 +67,7 @@ import {
   ruleSummary,
   singleLineValue,
   templateDescriptionHtml,
+  templateHeadHtml,
   rulesSelectionError,
   similarHints,
   TEMPLATE_DIALOG_HINT,
@@ -967,6 +968,22 @@ test('guideHtml mit open-Option bleibt maskiert und klappt sonst zu', () => {
   assert.equal(guideHtml('<b>x</b>', { open: true }).includes('<b>'), false);
 });
 
+test('guideHtml: Einleitung als Absatz, "- "-Zeilen als echte Liste, HTML maskiert', () => {
+  const guide = 'Hinweise für das Anlegen:\n- Erster <b>Punkt</b>\n- Zweiter Punkt & mehr\nAbschluss ${x}';
+  const html = guideHtml(guide, { open: true });
+  assert.match(html, /<summary>Leitlinien \/ Hinweise<\/summary><div class="pkg-guide-body">/);
+  assert.match(html, /<p class="pkg-guide-intro">Hinweise für das Anlegen:<\/p>/);
+  assert.match(html, /<ul><li>Erster &lt;b&gt;Punkt&lt;\/b&gt;<\/li><li>Zweiter Punkt &amp; mehr<\/li><\/ul>/);
+  assert.match(html, /<p>Abschluss \$\{x\}<\/p>/);
+  assert.equal(html.includes('<pre'), false, 'kein Monospace-Pre mehr');
+  assert.equal(html.includes('<b>'), false, 'kein rohes HTML aus dem Manifest');
+  assert.equal(html.includes('- Erster'), false, 'keine wörtlichen Bullet-Striche');
+  // Zwei getrennte Listenblöcke bleiben getrennt, leere Zeilen werden verworfen.
+  const split = guideHtml('Intro:\n- a\n\n- b\nZwischentext\n- c');
+  assert.match(split, /<ul><li>a<\/li><li>b<\/li><\/ul><p>Zwischentext<\/p><ul><li>c<\/li><\/ul>/);
+  assert.equal(guideHtml('   ', { open: true }), '');
+});
+
 test('Paketdialog-Leitlinien: Vorlagen zeigen keinen guide-Block, Treiber schon', () => {
   const guide = 'Entscheidungen und Rückfragen';
   assert.equal(packageGuideHtml('template', guide), '', 'Vorlage: kein guide-Block im Paketdialog');
@@ -1157,7 +1174,20 @@ test('templateDescriptionHtml zeigt manifest.description mit Fallback summary, m
   assert.equal(templateDescriptionHtml({ legacy: true, manifest: { id: 'alt', functions: [] } }), '');
   assert.equal(templateDescriptionHtml(null), '');
   const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
-  assert.equal(src.split('${templateDescriptionHtml(cfg)}').length - 1, 2, 'Create- und Bearbeiten-Dialog zeigen die Vorlagenbeschreibung');
+  assert.equal(src.split('${templateHeadHtml(').length - 1, 2, 'Create- und Bearbeiten-Dialog zeigen den Vorlagen-Kopf');
+});
+
+test('templateHeadHtml: Name/Version optional, Beschreibung im Kopfblock, Legacy-sicher', () => {
+  const cfg = { manifest: { description: 'Kurzbeschreibung <x>', summary: 'Kurz' } };
+  const withMeta = templateHeadHtml(cfg, { name: 'Shell <Vorlage>', version: '1.2.3' });
+  assert.match(withMeta, /^<div class="cap-template-head">/);
+  assert.match(withMeta, /Vorlage: <strong>Shell &lt;Vorlage&gt;<\/strong> · v1\.2\.3/);
+  assert.match(withMeta, /<p class="field-help pkg-template-desc">Kurzbeschreibung &lt;x&gt;<\/p>/);
+  assert.equal(withMeta.includes('<x>'), false);
+  assert.equal(templateHeadHtml(cfg, { name: 'Nur Name' }).includes('· v'), false, 'ohne Version kein v-Suffix');
+  assert.equal(templateHeadHtml(cfg, { name: 'Nur Name', version: '  ' }).includes('· v'), false);
+  assert.equal(templateHeadHtml({ legacy: true, manifest: { id: 'alt', functions: [] } }), '');
+  assert.equal(templateHeadHtml(null), '');
 });
 
 
@@ -1454,8 +1484,8 @@ test('assistSectionHtml: nur bei unterstuetzter Vorlage, Hinweise und Sperre', (
   assert.equal(assistSectionHtml({}), '');
   const cfg = { assist: { status: 'passed' } };
   const html = assistSectionHtml(cfg);
-  assert.match(html, /id="cap-assist"/);
-  assert.match(html, /Mit KI ausfüllen/);
+  assert.match(html, /id="cap-assist" class="cap-prefill-block cap-assist"/);
+  assert.match(html, /<h5 class="cap-prefill-title">Mit KI vorschlagen<\/h5>/);
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
   assert.match(html, new RegExp(ASSIST_PRIVACY_HINT));

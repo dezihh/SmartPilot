@@ -261,6 +261,19 @@ export function templateDescriptionHtml(cfg) {
   return `<p class="field-help pkg-template-desc">${esc(text)}</p>`;
 }
 
+// Kopfblock des Create-/Bearbeiten-Dialogs: optional Name/Version der Vorlage
+// plus Kurzbeschreibung in einer Karte. Ohne beides liefert er ''.
+export function templateHeadHtml(cfg, opts = {}) {
+  const name = String(opts?.name ?? '').trim();
+  const version = String(opts?.version ?? '').trim();
+  const meta = name
+    ? `<p class="field-help cap-template-meta">Vorlage: <strong>${esc(name)}</strong>${version ? ` · v${esc(version)}` : ''}</p>`
+    : '';
+  const desc = templateDescriptionHtml(cfg);
+  if (!meta && !desc) return '';
+  return `<div class="cap-template-head">${meta}${desc}</div>`;
+}
+
 // ---- KI-Ausfuellhilfe (nur Vorschlag, nichts wird gespeichert) ----
 
 export const ASSIST_WISH_MAX_LENGTH = 500;
@@ -283,12 +296,13 @@ export function assistBlocked(cfg) {
   return assistSupported(cfg) && cfg.assist.status !== 'passed';
 }
 
-// Markup des Abschnitts „Mit KI ausfuellen“ im Create-Dialog.
+// Markup des Unterblocks „Mit KI vorschlagen“ im Create-Dialog (Teil von
+// #cap-prefill, einer von zwei Vorbefuellwegen neben dem Beispiel).
 export function assistSectionHtml(cfg) {
   if (!assistSupported(cfg)) return '';
   const blocked = assistBlocked(cfg);
-  return `<div id="cap-assist" class="pkg-dialog-section cap-assist">
-    <h4>Mit KI ausfüllen</h4>
+  return `<div id="cap-assist" class="cap-prefill-block cap-assist">
+    <h5 class="cap-prefill-title">Mit KI vorschlagen</h5>
     <div class="field">
       <div class="field-head"><label for="cap-assist-wish">Was soll die Fähigkeit tun?</label></div>
       <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="z. B. Zeige den freien Speicherplatz auf /"></textarea>
@@ -496,13 +510,34 @@ export function testRunResultHtml(result) {
   return parts.join('');
 }
 
-// Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar und
+// Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar,
+// Zeilen als Absaetze und "- "-Eintraege als echte Liste. Alles wird
 // HTML-maskiert, damit Manifest-Texte kein Markup ausfuehren koennen.
 export function guideHtml(guide, opts = {}) {
   const text = typeof guide === 'string' ? guide.trim() : '';
   if (!text) return '';
   const open = opts?.open === true ? ' open' : '';
-  return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><pre class="pkg-docs">${esc(text)}</pre></details>`;
+  const blocks = [];
+  let listItems = [];
+  const flushList = () => {
+    if (!listItems.length) return;
+    blocks.push(`<ul>${listItems.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`);
+    listItems = [];
+  };
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('- ')) {
+      const item = line.slice(2).trim();
+      if (item) listItems.push(item);
+      continue;
+    }
+    flushList();
+    const cls = blocks.length === 0 ? ' class="pkg-guide-intro"' : '';
+    blocks.push(`<p${cls}>${esc(line)}</p>`);
+  }
+  flushList();
+  return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><div class="pkg-guide-body">${blocks.join('')}</div></details>`;
 }
 
 // Hinweis fuer Vorlagen in den Paketdialogen (verfuegbar und installiert).

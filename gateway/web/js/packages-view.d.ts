@@ -97,6 +97,7 @@ export function paramForm(
 export function singleLineValue(raw: unknown): string;
 export function isLongTextParam(param: unknown): boolean;
 export function templateDescriptionHtml(cfg?: unknown): string;
+export function templateHeadHtml(cfg?: unknown, opts?: { name?: unknown; version?: unknown }): string;
 export const ASSIST_WISH_MAX_LENGTH: number;
 export const ASSIST_PRIVACY_HINT: string;
 export const ASSIST_DISABLED_HINT: string;

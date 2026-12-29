@@ -38,7 +38,7 @@ import {
   rulesSelectionError,
   similarHints,
   singleLineValue,
-  templateDescriptionHtml,
+  templateHeadHtml,
   testRunButtonLabel,
   testRunResultHtml,
   testRunSectionHtml,
@@ -384,14 +384,27 @@ async function openCreateForTemplate(templateId) {
   const examples = Array.isArray(cfg.examples) ? cfg.examples : [];
   const hasFunctionChoice = functions.length > 1;
   const templateRules = manifestRulesOfConfig(cfg);
-  const exampleField = examples.length
-    ? `<div class="field">
-        <div class="field-head"><label for="cap-example">Beispiel</label></div>
-        <select id="cap-example" data-example-select>
-          <option value="">— leer —</option>
-          ${examples.map((ex) => `<option value="${esc(ex.id)}">${esc(ex.label ?? ex.id)}</option>`).join('')}
-        </select>
-        <div class="field-help" id="cap-example-desc"></div>
+  const templateVersion = String(cfg.version ?? tpl?.version ?? '').trim();
+  const exampleBlock = examples.length
+    ? `<div class="cap-prefill-block" id="cap-example-block">
+        <h5 class="cap-prefill-title">Beispiel der Vorlage</h5>
+        <div class="field">
+          <div class="field-head"><label for="cap-example">Beispiel wählen</label></div>
+          <select id="cap-example" data-example-select>
+            <option value="">— leer —</option>
+            ${examples.map((ex) => `<option value="${esc(ex.id)}">${esc(ex.label ?? ex.id)}</option>`).join('')}
+          </select>
+          <div class="field-help" id="cap-example-desc"></div>
+        </div>
+      </div>`
+    : '';
+  const assistBlock = assistSectionHtml(cfg);
+  const prefillSection = exampleBlock || assistBlock
+    ? `<div id="cap-prefill" class="pkg-dialog-section cap-prefill">
+        <h4>Vorlage ausfüllen</h4>
+        <p class="field-help">Wähle ein Beispiel der Vorlage oder lass die KI einen Vorschlag machen – oder fülle die Felder unten selbst aus. Alles bleibt änderbar.</p>
+        ${exampleBlock}
+        ${assistBlock}
       </div>`
     : '';
   const functionSection = hasFunctionChoice
@@ -404,10 +417,9 @@ async function openCreateForTemplate(templateId) {
       </div>`
     : '';
   const html = `
-    <p class="field-help">Vorlage: <strong>${esc(templateName)}</strong> · v${esc(cfg.version ?? tpl?.version ?? '')}</p>
-    ${templateDescriptionHtml(cfg)}
-    ${assistSectionHtml(cfg)}
-    ${exampleField}
+    ${templateHeadHtml(cfg, { name: templateName, version: templateVersion })}
+    ${prefillSection}
+    <div class="cap-manual-divider">Oder manuell ausfüllen</div>
     <div class="field">
       <div class="field-head"><label for="cap-title">Titel</label></div>
       <input id="cap-title" type="text" value="" placeholder="z. B. Wetter Berlin">
@@ -953,7 +965,7 @@ async function openCapabilityDialog(id) {
       <span class="pkg-state">${enabled ? 'Aktiv' : 'Deaktiviert'}</span>
       <span class="chip kind-template">Vorlage: ${esc(templateTitle)}</span>
     </div>
-    ${templateDescriptionHtml(cfg)}
+    ${templateHeadHtml(cfg)}
     ${attentionHtml}
     <div class="field">
       <div class="field-head"><label for="cap-edit-title">Titel</label></div>
