@@ -46,11 +46,46 @@ function camel(name: string): string {
 
 function attrMatches(el: FakeElement, selector: string): boolean {
   if (selector.startsWith('#')) return el.id === selector.slice(1);
+  if (selector.startsWith('.')) return el.classList.contains(selector.slice(1));
   const m = selector.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
   if (!m) return false;
   const key = m[1] ?? '';
   if (!(key in el.attrs)) return false;
   return m[2] === undefined || el.attrs[key] === m[2];
+}
+
+class FakeClassList {
+  constructor(private readonly el: FakeElement) {}
+
+  private names(): string[] {
+    return this.el.className.split(/\s+/).filter(Boolean);
+  }
+
+  private save(names: string[]): void {
+    this.el.className = names.join(' ');
+  }
+
+  add(...names: string[]): void {
+    const current = this.names();
+    for (const name of names) if (name && !current.includes(name)) current.push(name);
+    this.save(current);
+  }
+
+  remove(...names: string[]): void {
+    this.save(this.names().filter((name) => !names.includes(name)));
+  }
+
+  contains(name: string): boolean {
+    return this.names().includes(name);
+  }
+
+  toggle(name: string, force?: boolean): boolean {
+    const has = this.contains(name);
+    const next = force === undefined ? !has : Boolean(force);
+    if (next && !has) this.add(name);
+    else if (!next && has) this.remove(name);
+    return next;
+  }
 }
 
 class FakeElement {
@@ -65,13 +100,18 @@ class FakeElement {
   textContent = '';
   className = '';
   open = false;
+  scrollCalls: unknown[] = [];
+  focusCalls: unknown[] = [];
+  focus(opts?: unknown): void {
+    this.focusCalls.push(opts);
+  }
+  scrollIntoView(opts?: unknown): void {
+    this.scrollCalls.push(opts);
+  }
   onclick: (() => unknown) | null = null;
   parent: FakeElement | null = null;
   children: FakeElement[] = [];
-  classList = {
-    toggle: () => {},
-    contains: () => false,
-  };
+  classList: FakeClassList;
   private listeners = new Map<string, Listener[]>();
   private html = '';
 
@@ -80,6 +120,7 @@ class FakeElement {
     this.attrs = { ...attrs };
     this.id = attrs.id ?? '';
     if (attrs.class) this.className = attrs.class;
+    this.classList = new FakeClassList(this);
     for (const [key, val] of Object.entries(attrs)) {
       if (key.startsWith('data-')) this.dataset[camel(key.slice(5))] = val;
     }
@@ -96,9 +137,24 @@ class FakeElement {
   set innerHTML(html: string) {
     this.html = html;
     this.children = [];
-    for (const tagMatch of html.matchAll(/<([a-zA-Z][\w-]*)([^>]*)>/g)) {
-      const tag = tagMatch[1] ?? 'div';
-      const attrText = tagMatch[2] ?? '';
+    const voidTags = new Set([
+      'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+      'link', 'meta', 'param', 'source', 'track', 'wbr',
+    ]);
+    const stack: FakeElement[] = [this];
+    for (const tagMatch of html.matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g)) {
+      const closing = tagMatch[1] === '/';
+      const tag = (tagMatch[2] ?? 'div').toLowerCase();
+      const attrText = tagMatch[3] ?? '';
+      if (closing) {
+        for (let i = stack.length - 1; i > 0; i -= 1) {
+          if (stack[i]!.tagName === tag) {
+            stack.length = i;
+            break;
+          }
+        }
+        continue;
+      }
       const attrs: FakeAttrs = {};
       for (const attrMatch of attrText.matchAll(/([a-zA-Z_:][\w:.-]*)(?:="([^"]*)")?/g)) {
         const key = attrMatch[1] ?? '';
@@ -106,8 +162,10 @@ class FakeElement {
         attrs[key] = attrMatch[2] ?? '';
       }
       const child = new FakeElement(tag, attrs);
-      child.parent = this;
-      this.children.push(child);
+      const parent = stack[stack.length - 1]!;
+      child.parent = parent;
+      parent.children.push(child);
+      if (!voidTags.has(tag) && !attrText.trim().endsWith('/')) stack.push(child);
     }
   }
 
@@ -238,6 +296,7 @@ const TEMPLATE_CONFIG = {
   examples: [],
   values: {},
   guide: '',
+  manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
   rules: {
     write: false,
     confirm: true,
@@ -515,7 +574,17 @@ const PREVIEW_OK = {
 };
 
 function isHidden(el: FakeElement): boolean {
-  return el.className.split(/\s+/).includes('hidden');
+  return el.hidden || el.classList.contains('hidden');
+}
+
+// Browser-Events bubbeln vom Ziel zu den Vorfahren (die Handler der UI
+// haengen u. a. am Dialog-Body). Der Stub bildet das fuer neue Tests nach.
+function fireBubbling(el: FakeElement, type: string, event: { target?: FakeElement } = {}): unknown[] {
+  const results: unknown[] = [];
+  for (let current: FakeElement | null = el; current; current = current.parent) {
+    results.push(...current.dispatch(type, { target: event.target ?? el }));
+  }
+  return results;
 }
 
 test('Regeln: confirm frei sichtbar, ssml/index/internet ausgeblendet; Anlegen sendet Vorlagenwerte', async () => {
@@ -539,22 +608,28 @@ test('Regeln: confirm frei sichtbar, ssml/index/internet ausgeblendet; Anlegen s
   const inputs = Object.fromEntries(
     Array.from(dialogBody.querySelectorAll('[data-rule]')).map((i) => [i.dataset.rule, i]),
   );
-  for (const key of ['write', 'confirm', 'askWhenUnsure', 'shell']) {
+  for (const key of ['write', 'confirm', 'askWhenUnsure']) {
     const el = inputs[key];
     assert.ok(el, `${key} Checkbox vorhanden`);
     assert.equal(isHidden(el), false, `${key} sichtbar`);
   }
-  for (const key of ['ssml', 'index', 'internet']) {
+  for (const key of ['ssml', 'index', 'internet', 'shell']) {
     const el = inputs[key];
     assert.ok(el, `${key} versteckte Checkbox vorhanden`);
     assert.equal(isHidden(el), true, `${key} ausgeblendet`);
   }
+  assert.equal(inputs.shell!.checked, false, 'shell uebernimmt den Vorlagenwert (false)');
+  assert.doesNotMatch(dialogBody.innerHTML, />\s*Kommando\/Shell erlauben\s*</, 'kein sichtbarer Shell-Regelschalter');
   assert.equal(inputs.confirm!.disabled, false, 'confirm nicht gesperrt');
   assert.equal(inputs.confirm!.checked, true, 'confirm uebernimmt Vorlagen-Vorgabe');
   assert.equal(inputs.ssml!.checked, true, 'versteckte ssml uebernimmt Vorlagenwert');
   assert.equal(inputs.index!.checked, true, 'versteckte index uebernimmt Vorlagenwert');
   assert.equal(inputs.internet!.checked, true, 'versteckte internet uebernimmt Vorlagenwert');
-  assert.match(dialogBody.innerHTML, /Derzeit nur Vermerk/, 'confirm-Hinweis sichtbar');
+  assert.match(dialogBody.innerHTML, /mode_from_rules-Aktion/, 'confirm-Hinweis nennt die verdrahtete Wirkung');
+  assert.match(dialogBody.innerHTML, /Freie Fragen des Assistenten fragen nicht nach/, 'confirm-Hinweis grenzt Agent-Fragen ab');
+  assert.match(dialogBody.innerHTML, /Vorlagen-Beispiele setzen die Rückfrage aus/, 'confirm-Hinweis nennt Beispiele');
+  assert.doesNotMatch(dialogBody.innerHTML, /Vermerk|Derzeit nur/, 'kein Vermerk-Alttext mehr');
+  assert.match(dialogBody.innerHTML, /metadaten/i, 'übrige Regelschalter ehrlich als Metadaten');
   assert.doesNotMatch(dialogBody.innerHTML, /Sprachausgabe mit Betonung|Geräteliste benutzen|Internet benutzen/);
 
   const createBtn = dialogBody.querySelector('#cap-create-go');
@@ -660,7 +735,7 @@ test('Bearbeiten erhaelt gespeicherte ausgeblendete Werte (internet:false bei Vo
   const inputs = Object.fromEntries(
     Array.from(dialogBody.querySelectorAll('[data-rule]')).map((i) => [i.dataset.rule, i]),
   );
-  for (const key of ['ssml', 'index', 'internet']) {
+  for (const key of ['ssml', 'index', 'internet', 'shell']) {
     assert.ok(inputs[key], `${key} versteckte Checkbox vorhanden`);
     assert.equal(isHidden(inputs[key]!), true, `${key} ausgeblendet`);
     assert.equal(inputs[key]!.checked, false, `${key} behaelt gespeicherten Wert false`);
@@ -735,11 +810,14 @@ test('Arbeitsweise: Deterministisch ist gesperrter Standard, Hybrid-LLM-Unterst�
   assert.match(modesHelp.getAttribute('class') ?? '', /\bhelp\b/);
   const modesHelpText = modesHelp.getAttribute('data-help') ?? '';
   assert.match(modesHelpText, /Deterministisch/);
+  assert.match(modesHelpText, /deterministisch/);
   assert.match(modesHelpText, /hybrid/);
   assert.match(modesHelpText, /LLM/);
   assert.match(modesHelpText, /KI/);
-  assert.match(modesHelpText, /Vermerk/);
-  assert.match(modesHelpText, /Rahmen/);
+  assert.match(modesHelpText, /Hybrid-Prompt/);
+  assert.match(modesHelpText, /mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang/);
+  assert.match(modesHelpText, /ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen/);
+  assert.equal(modesHelpText.includes('Vermerk'), false, 'kein Vermerk-Alttext im Hilfe-Text');
 
   // Hybrid anhaken sendet Det + Hybrid.
   const createBtn = dialogBody.querySelector('#cap-create-go');
@@ -872,6 +950,7 @@ test('Arbeitsweise bearbeiten: Altmodus hybrid wird mit Deterministisch gespeich
     const editCfg = {
       id: cap.id, title: cap.title, version: '1.0.0', enabled: true, template_id: 'shell-command',
       params: [], values: {}, examples: [], guide: '', allowPrivate: [],
+      manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
       rules: templateRules, manifestRules: templateRules,
     };
     handler = baseHandler((call) => {
@@ -1189,6 +1268,117 @@ test('Testlauf bei mehreren Befehlen: Funktionsname im Knopf, gewaehlter Befehl 
   assert.match(previewEl.querySelector('#cap-testrun-result')!.innerHTML, /Ergebnis:/);
 });
 
+test('Testlauf Hybrid: Testfrage/Hybrid-Button, Request mit formulateHybrid+testQuestion, Antwort escaped, Fallback/Fehler, Tippen leert Vorschau/Ack nicht', async () => {
+  calls = [];
+  const hybridPreview = {
+    ...SHELL_COMMAND_PREVIEW,
+    actions: [{ name: 'wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'], system_prompt: 'Prompt {assistant_name}' }],
+  };
+  let runResult: Record<string, unknown> = {
+    name: 'wetter_berlin_run',
+    command: 'echo hallo',
+    ok: true,
+    output: '<i>roh</i>',
+    error: '',
+    durationMs: 4,
+    hybrid: {
+      attempted: true,
+      ok: true,
+      fallback: false,
+      testQuestion: 'Wie warm ist es?',
+      answer: '<b>antwort</b>\nZeile 2',
+      durationMs: 3,
+    },
+  };
+  handler = shellBaseHandler(hybridPreview, (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'POST' && path === '/capabilities/preview/run') return { json: runResult };
+    return null;
+  });
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(runCalls().length, 0, 'Vorschau allein ruft kein LLM');
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.match(previewEl.innerHTML, /Testfrage für die Hybrid-Formulierung/);
+  assert.match(previewEl.innerHTML, /maxlength="500"[^>]*placeholder="wetter berlin"/);
+  assert.match(previewEl.innerHTML, /Leer = erster Auslöser\. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter/);
+  assert.match(previewEl.innerHTML, /Befehl testweise ausführen \+ Hybrid-Antwort/);
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  const runBtn = previewEl.querySelectorAll('[data-test-run]')[0]!;
+  assert.equal(runBtn.disabled, true, 'ohne Haken deaktiviert');
+  await runBtn.dispatch('click')[0];
+  assert.equal(runCalls().length, 0, 'Klick ohne Haken sendet keinen Request');
+
+  ack.checked = true;
+  ack.dispatch('change');
+  assert.equal(runBtn.disabled, false, 'mit Haken aktiv');
+  const question = previewEl.querySelector('#cap-testrun-question')!;
+  question.value = '  Wie warm ist es?  ';
+  dialogBody.dispatch('input', { target: question });
+  dialogBody.dispatch('change', { target: question });
+  assert.equal(previewEl.querySelector('#cap-testrun-question'), question, 'Vorschau bleibt erhalten');
+  assert.equal(ack.checked, true, 'Danger-Ack bleibt erhalten');
+  assert.equal(runBtn.disabled, false, 'Knopf bleibt aktiv');
+
+  await runBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(runCalls().length, 1);
+  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview')!;
+  const firstRun = runCalls()[0]!;
+  const { dangerousAck, run, formulateHybrid, testQuestion, ...rest } = firstRun.body!;
+  assert.deepEqual(rest, previewCall.body, 'Vorschau-Payload bleibt Basis');
+  assert.equal(dangerousAck, true);
+  assert.deepEqual(run, { name: 'wetter_berlin_run', command: 'echo hallo' });
+  assert.equal(formulateHybrid, true);
+  assert.equal(testQuestion, 'Wie warm ist es?');
+  const resultEl = previewEl.querySelector('#cap-testrun-result')!;
+  assert.match(resultEl.innerHTML, /Das hier wurde ausgeführt:/);
+  assert.match(resultEl.innerHTML, /<pre class="preview-result">&lt;i&gt;roh&lt;\/i&gt;<\/pre>/);
+  assert.match(resultEl.innerHTML, /<h4>So antwortet der Assistent \(Hybrid\):<\/h4>/);
+  assert.match(resultEl.innerHTML, /Testfrage: Wie warm ist es\?/);
+  assert.match(resultEl.innerHTML, /<pre class="preview-result">&lt;b&gt;antwort&lt;\/b&gt;\nZeile 2<\/pre>/);
+  assert.equal(resultEl.innerHTML.includes('<b>antwort'), false, 'Hybrid-Antwort escaped');
+  assert.equal(runBtn.disabled, false, 'nach dem Lauf wieder aktiv');
+  assert.equal(runBtn.textContent, 'Befehl testweise ausführen + Hybrid-Antwort');
+
+  question.value = '';
+  dialogBody.dispatch('input', { target: question });
+  await runBtn.dispatch('click')[0];
+  await settle();
+  const secondRun = runCalls()[1]!;
+  assert.equal(secondRun.body?.formulateHybrid, true);
+  assert.equal('testQuestion' in secondRun.body!, false, 'leere Testfrage wird nicht gesendet');
+
+  runResult = {
+    name: 'wetter_berlin_run',
+    command: 'echo hallo',
+    ok: true,
+    output: 'roh',
+    error: '',
+    durationMs: 2,
+    hybrid: { attempted: true, ok: true, fallback: true, testQuestion: 'wetter berlin', answer: 'roh', durationMs: 1 },
+  };
+  await runBtn.dispatch('click')[0];
+  await settle();
+  assert.match(previewEl.querySelector('#cap-testrun-result')!.innerHTML, /LLM nicht erreichbar – unveränderte Ausgabe/);
+
+  runResult = {
+    name: 'wetter_berlin_run',
+    command: 'echo hallo',
+    ok: true,
+    output: 'roh',
+    error: '',
+    durationMs: 2,
+    hybrid: { attempted: true, ok: false, fallback: false, testQuestion: 'wetter berlin', answer: '', durationMs: 1, error: 'Providertext' },
+  };
+  await runBtn.dispatch('click')[0];
+  await settle();
+  const failedHtml = previewEl.querySelector('#cap-testrun-result')!.innerHTML;
+  assert.match(failedHtml, /Hybrid-Formulierung fehlgeschlagen\./);
+  assert.equal(failedHtml.includes('Providertext'), false, 'kein Providertext in der UI');
+});
+
 test('Anlegen verlangt weiterhin den Gefahren-Haken; Testlauf ersetzt ihn nicht', async () => {
   calls = [];
   handler = shellBaseHandler(SHELL_COMMAND_PREVIEW, (call) => {
@@ -1400,7 +1590,7 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Kopf -> Vorlage ausfüllen -> Ra
   assert.equal(html.includes('cap-prefill-title'), false, 'keine doppelten Untertitel in den Panels');
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
-  assert.match(html, /Wunsch, Titel, Beschreibung und Befehl gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
+  assert.match(html, /Wunsch, Titel, Beschreibung, Befehl und Auslöser gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
   assert.equal(dialogBody.querySelector('[data-fill-mode="example"]')!.checked, true, 'Default: Beispiel');
   assert.equal(dialogBody.querySelector('#cap-example-block')!.hidden, false, 'Beispiel-Panel sichtbar');
   assert.equal(dialogBody.querySelector('#cap-assist')!.hidden, true, 'KI-Panel verborgen');
@@ -1734,6 +1924,8 @@ test('KI-Anfrage: Ladezustand, Request-Body ohne current, Karte, Verfeinern mit 
   assert.equal(goBtn.textContent, 'Neu vorschlagen');
   assert.equal(statusEl.textContent, '');
   assert.match(resultEl.innerHTML, /KI-Vorschlag/);
+  assert.match(resultEl.innerHTML, /Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben\./);
+  assert.match(resultEl.innerHTML, /id="cap-assist-apply"[^>]*>In Felder übernehmen<\/button>/);
   assert.match(resultEl.innerHTML, /Speicherplatz/);
   assert.match(resultEl.innerHTML, /Freier Speicher auf \//);
   assert.match(resultEl.innerHTML, /<pre class="cap-assist-command mono" id="cap-assist-cmd">df -h \/<\/pre>/);
@@ -2115,4 +2307,610 @@ test('Faehigkeitskachel: kein Experten-Button, Detaildialog behaelt Experten-Sic
     expertCalls.some((c) => c.method === 'GET' && pathOf(c.url) === '/bootstrap'),
     'openExpert laedt Bootstrap-Kontext',
   );
+});
+
+// ---- Hybrid-Arbeitsweise: multiline/showWhenMode, Checkboxen nach E8, Vorschau ----
+
+const HYBRID_PARAMS_CONFIG = {
+  ...TEMPLATE_CONFIG,
+  rules: { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] },
+  params: [
+    { key: 'triggers', label: 'Auslöser', type: 'text', required: true, scope: 'capability' },
+    {
+      key: 'hybrid_prompt',
+      label: 'Hybrid-Prompt',
+      type: 'text',
+      required: true,
+      multiline: true,
+      showWhenMode: 'hybrid',
+      scope: 'capability',
+      default: 'Standardprompt\nZeile zwei',
+      help: 'Nur bei Hybrid wirksam.',
+    },
+  ],
+};
+
+test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, ausgeblendet nicht gesendet', async () => {
+  calls = [];
+  const templateRules = HYBRID_PARAMS_CONFIG.rules;
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: HYBRID_PARAMS_CONFIG };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return {
+        json: {
+          ...PREVIEW_OK,
+          actions: [{ name: 'wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter', 'berlin'] }],
+          rules: templateRules,
+        },
+      };
+    }
+    return null;
+  });
+  await openCreateForm();
+  const field = dialogBody.querySelector('[data-show-when-mode-field="hybrid"]')!;
+  const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
+  const triggers = dialogBody.querySelector('#param-triggers')!;
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  assert.ok(field && prompt && triggers && hybrid);
+  assert.equal(prompt.tagName, 'textarea');
+  assert.equal(prompt.attrs['data-single-line'], undefined, 'multiline ohne data-single-line');
+  assert.equal(prompt.attrs.rows, '5');
+  assert.equal(prompt.attrs.maxlength, '2000');
+  assert.match(dialogBody.innerHTML, /data-help="Nur bei Hybrid wirksam\."/);
+  assert.match(dialogBody.innerHTML, />Standardprompt\nZeile zwei<\/textarea>/);
+  assert.equal(prompt.hidden, true, 'Prompt anfangs ausgeblendet');
+  assert.ok(field, 'Feld-Wrapper ist mit showWhenMode ausgezeichnet');
+  assert.equal(prompt.getAttribute('required'), null, 'required nur sichtbar');
+  assert.equal(field.scrollCalls.length, 0, 'initiales Rendern scrollt nicht');
+  assert.equal(prompt.focusCalls.length, 0, 'initiales Rendern fokussiert nicht');
+
+  triggers.value = 'wetter, regen';
+  prompt.value = 'Eigener Prompt\nZeile zwei';
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  let previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, { triggers: 'wetter, regen' }, 'ausgeblendeter Prompt nicht gesendet');
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.match(previewEl.innerHTML, /Vorgang „wetter_berlin“ \(Modus: hybrid\) — Auslöser: „wetter“, „berlin“/);
+
+  hybrid.checked = true;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, false, 'Prompt bei Hybrid sichtbar');
+  assert.ok(field);
+  assert.notEqual(prompt.getAttribute('required'), null, 'required bei Hybrid gesetzt');
+  assert.equal(prompt.value, 'Eigener Prompt\nZeile zwei', 'Prompt-Wert bleibt erhalten');
+  assert.equal(previewEl.innerHTML, '', 'Regeländerung leert Vorschau wie bisher');
+  assert.deepEqual(field.scrollCalls, [{ block: 'center', behavior: 'smooth' }], 'Prompt-Feld wird ins Sichtfeld gescrollt');
+  assert.deepEqual(prompt.focusCalls, [{ preventScroll: true }], 'Prompt wird fokussiert');
+
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, {
+    triggers: 'wetter, regen',
+    hybrid_prompt: 'Eigener Prompt\nZeile zwei',
+  }, 'mehrzeiliger Prompt bleibt mit Umbrüchen erhalten');
+
+  hybrid.checked = false;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, true);
+  assert.equal(prompt.value, 'Eigener Prompt\nZeile zwei', 'Wert bleibt beim Ausblenden erhalten');
+  assert.equal(field.scrollCalls.length, 1, 'Ausblenden scrollt nicht');
+  assert.equal(prompt.focusCalls.length, 1, 'Ausblenden fokussiert nicht');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, { triggers: 'wetter, regen' });
+});
+
+test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt, ausgeblendet nicht im PATCH', async () => {
+  calls = [];
+  const templateRules = HYBRID_PARAMS_CONFIG.rules;
+  const cap = {
+    id: 'cap_hybrid_edit',
+    title: 'Hybrid Edit',
+    template_id: 'shell-command',
+    template_title: 'Shell-Befehl',
+    template_installed: true,
+    template_version: '1.0.0',
+    template_update_available: false,
+    enabled: true,
+    attention: 0,
+    version: '1.0.0',
+    rules: { ...templateRules, modes: ['deterministic', 'hybrid'], confirm: true },
+    items: [],
+  };
+  const editCfg = {
+    id: cap.id,
+    title: cap.title,
+    version: '1.0.0',
+    enabled: true,
+    template_id: 'shell-command',
+    params: HYBRID_PARAMS_CONFIG.params,
+    values: { triggers: 'uptime', hybrid_prompt: 'Gespeichert\nPrompt' },
+    examples: [],
+    guide: '',
+    allowPrivate: [],
+    manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
+    rules: templateRules,
+    manifestRules: templateRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [cap] } };
+    if (call.method === 'GET' && path === '/packages/cap_hybrid_edit/config') return { json: editCfg };
+    if (call.method === 'PATCH' && path === '/capabilities/cap_hybrid_edit') return { json: { title: cap.title } };
+    return null;
+  });
+  const openEdit = async () => {
+    await loadCapabilities();
+    const tile = grid.querySelector('[data-cap-open="cap_hybrid_edit"]');
+    assert.ok(tile, 'Fähigkeitskachel vorhanden');
+    await tile.dispatch('click')[0];
+    await settle();
+    const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
+    prompt.value = 'Gespeichert\nPrompt';
+    return prompt;
+  };
+
+  let prompt = await openEdit();
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  const field = dialogBody.querySelector('[data-show-when-mode-field="hybrid"]')!;
+  assert.equal(hybrid.checked, true, 'gespeicherte Hybrid-Wahl aktiv');
+  assert.equal(prompt.hidden, false);
+  assert.ok(field);
+  assert.notEqual(prompt.getAttribute('required'), null);
+  assert.equal(field.scrollCalls.length, 0, 'initiales Rendern scrollt nicht');
+  assert.equal(prompt.focusCalls.length, 0, 'initiales Rendern fokussiert nicht');
+  hybrid.checked = false;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, true, 'ausgeblendet');
+  assert.equal(prompt.getAttribute('required'), null, 'required nur sichtbar');
+  assert.equal(prompt.value, 'Gespeichert\nPrompt', 'Wert bleibt erhalten');
+  hybrid.checked = true;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(prompt.hidden, false);
+  assert.equal(prompt.value, 'Gespeichert\nPrompt');
+  assert.deepEqual(field.scrollCalls, [{ block: 'center', behavior: 'smooth' }], 'Prompt-Feld wird im Bearbeiten-Dialog gescrollt');
+  assert.deepEqual(prompt.focusCalls, [{ preventScroll: true }], 'Prompt wird im Bearbeiten-Dialog fokussiert');
+  hybrid.checked = false;
+  dialogBody.dispatch('change', { target: hybrid });
+  assert.equal(field.scrollCalls.length, 1, 'Ausblenden scrollt nicht');
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  let patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_hybrid_edit');
+  assert.ok(patch, 'PATCH gesendet');
+  assert.deepEqual(patch.body?.params, { triggers: 'uptime' }, 'ausgeblendeter Prompt nicht im PATCH');
+
+  calls = [];
+  prompt = await openEdit();
+  prompt.value = 'Neu\nZeile';
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_hybrid_edit');
+  assert.ok(patch, 'zweiter PATCH gesendet');
+  assert.deepEqual(patch.body?.params, { triggers: 'uptime', hybrid_prompt: 'Neu\nZeile' });
+});
+
+test('E8: ohne mode_from_rules keine Checkboxen, Hinweis statt Arbeitsweise, Regeln/Preview bleiben funktional', async () => {
+  calls = [];
+  const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    manifest: { actions: [{ name: '${cap}_a', mode: 'deterministic', function_ref: '${cap}_f' }] },
+    rules: templateRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...PREVIEW_OK, rules: templateRules } };
+    if (call.method === 'POST' && path === '/capabilities') return { json: { title: 'Wetter Berlin' } };
+    return null;
+  });
+  await openCreateForm();
+  assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0, 'keine Arbeitsweise-Checkboxen');
+  assert.match(dialogBody.innerHTML, /Die Arbeitsweise legt die Vorlage je Vorgang fest\./);
+  assert.match(dialogBody.innerHTML, /ohne mode_from_rules-Aktion bleibt die Arbeitsweise ein zulässiger Rahmen/);
+  assert.match(dialogBody.innerHTML, /übrigen Regelschalter .* bleiben Metadaten/);
+  assert.equal(dialogBody.innerHTML.includes('Vermerk'), false);
+  assert.ok(dialogBody.querySelector('[aria-label="Hilfe zu Arbeitsweise"]'), 'Hilfe bleibt');
+  const fixed = dialogBody.querySelector('[data-rule-modes-fixed]')!;
+  assert.ok(fixed);
+  assert.equal(fixed.dataset.ruleModesFixed, 'deterministic');
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
+  await settle();
+  let created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created, 'Anlegen funktioniert');
+  assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['deterministic']);
+
+  // LLM-only ohne Marker bleibt funktional (Modus wird fest mitgesendet).
+  calls = [];
+  const llmRules = { ...TEMPLATE_CONFIG.rules, modes: ['llm'] };
+  const llmCfg = {
+    ...TEMPLATE_CONFIG,
+    manifest: { actions: [{ name: '${cap}_a', mode: 'llm' }] },
+    rules: llmRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: llmCfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...PREVIEW_OK, rules: llmRules } };
+    if (call.method === 'POST' && path === '/capabilities') return { json: { title: 'Wetter Berlin' } };
+    return null;
+  });
+  await openCreateForm();
+  assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0);
+  assert.equal(dialogBody.querySelector('[data-rule-modes-fixed]')!.dataset.ruleModesFixed, 'llm');
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
+  await settle();
+  created = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.ok(created);
+  assert.deepEqual((created.body?.rules as Record<string, unknown>).modes, ['llm']);
+
+  // Bearbeiten einer Bestands-Fähigkeit: gespeicherte Modi bleiben erhalten.
+  calls = [];
+  const cap = {
+    id: 'cap_plain_bestand',
+    title: 'Bestand',
+    template_id: 'shell-command',
+    template_title: 'Shell-Befehl',
+    template_installed: true,
+    template_version: '1.0.0',
+    template_update_available: false,
+    enabled: true,
+    attention: 0,
+    version: '1.0.0',
+    rules: { ...templateRules, modes: ['deterministic', 'hybrid'] },
+    items: [],
+  };
+  const editCfg = {
+    id: cap.id,
+    title: cap.title,
+    version: '1.0.0',
+    enabled: true,
+    template_id: 'shell-command',
+    params: [],
+    values: {},
+    examples: [],
+    guide: '',
+    allowPrivate: [],
+    manifest: { actions: [{ name: 'bestand_a', mode: 'deterministic' }] },
+    rules: templateRules,
+    manifestRules: templateRules,
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [cap] } };
+    if (call.method === 'GET' && path === '/packages/cap_plain_bestand/config') return { json: editCfg };
+    if (call.method === 'PATCH' && path === '/capabilities/cap_plain_bestand') return { json: { title: cap.title } };
+    return null;
+  });
+  await loadCapabilities();
+  const tile = grid.querySelector('[data-cap-open="cap_plain_bestand"]')!;
+  assert.ok(tile);
+  await tile.dispatch('click')[0];
+  await settle();
+  assert.equal(dialogBody.querySelectorAll('[data-rule-mode]').length, 0);
+  assert.match(dialogBody.innerHTML, /Die Arbeitsweise legt die Vorlage je Vorgang fest\./);
+  assert.match(dialogBody.innerHTML, /Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang/);
+  assert.match(dialogBody.innerHTML, /übrigen Regelschalter .* bleiben Metadaten/);
+  assert.equal(dialogBody.innerHTML.includes('Vermerk'), false);
+  assert.equal(dialogBody.querySelector('[data-rule-modes-fixed]')!.dataset.ruleModesFixed, 'deterministic,hybrid');
+  await dialogBody.querySelector('#cap-edit-save')!.dispatch('click')[0];
+  await settle();
+  const patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_plain_bestand');
+  assert.ok(patch);
+  assert.deepEqual((patch.body?.rules as Record<string, unknown>).modes, ['deterministic', 'hybrid']);
+});
+
+test('KI-Vorschlag: triggers in current/Karte/Übernehmen, ohne triggers toleriert; Beispiel füllt triggers', async () => {
+  calls = [];
+  const cfg = {
+    ...ASSIST_PARAMS_CONFIG,
+    params: [
+      { key: 'triggers', label: 'Auslöser', type: 'text', scope: 'capability' },
+      ...ASSIST_PARAMS_CONFIG.params,
+    ],
+    assist: { status: 'passed' },
+  };
+  let reply: Record<string, unknown> = {
+    suggestion: {
+      title: 'Speicherplatz',
+      description: 'Freier Speicher auf /',
+      command: 'df -h /',
+      triggers: 'speicherplatz, <festplatte>',
+    },
+    explanation: 'Liest /.',
+    warnings: [],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') return { json: reply };
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const triggers = dialogBody.querySelector('[data-param="triggers"]')!;
+  const title = dialogBody.querySelector('#cap-title')!;
+  const desc = dialogBody.querySelector('[data-param="description"]')!;
+  const command = dialogBody.querySelector('[data-param="command"]')!;
+  triggers.value = 'alt, auslöser';
+  title.value = 'Alt';
+  desc.value = 'Alt';
+  command.value = 'echo alt';
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Zeige Speicherplatz';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.deepEqual(assistCalls()[0]!.body?.current, {
+    title: 'Alt',
+    description: 'Alt',
+    command: 'echo alt',
+    triggers: 'alt, auslöser',
+  }, 'triggers geht als current mit');
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  assert.match(resultEl.innerHTML, /<strong>Auslöser:<\/strong> <span id="cap-assist-triggers">speicherplatz, &lt;festplatte&gt;<\/span>/);
+  assert.match(resultEl.innerHTML, /Beim Übernehmen werden ersetzt: Titel, Beschreibung, Befehl, Auslöser\./);
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(triggers.value, 'speicherplatz, <festplatte>', 'Auslöser werden übernommen');
+  assert.equal(title.value, 'Speicherplatz');
+  assert.equal(desc.value, 'Freier Speicher auf /');
+  assert.equal(command.value, 'df -h /');
+
+  // Ohne triggers im Vorschlag bleibt der vorhandene Auslöser unveraendert.
+  triggers.value = 'bleibt';
+  reply = {
+    suggestion: { title: 'Neu', description: 'Neu', command: 'uptime' },
+    explanation: 'Ohne Auslöser.',
+    warnings: [],
+  };
+  wish.value = 'Nochmal';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(resultEl.innerHTML.includes('cap-assist-triggers'), false);
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(triggers.value, 'bleibt', 'fehlender triggers-Vorschlag leert das Feld nicht');
+
+  // Beispiel der Vorlage füllt triggers automatisch mit.
+  calls = [];
+  const exampleCfg = {
+    ...cfg,
+    examples: [
+      {
+        id: 'speicher',
+        label: 'Speicherplatz',
+        title: 'Speicherplatz',
+        params: { triggers: 'speicherplatz, festplatte', description: 'Speicher', command: 'df -h /' },
+        functions: [],
+      },
+    ],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: exampleCfg };
+    return null;
+  });
+  await openAssistCreate(exampleCfg);
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'speicher';
+  select.dispatch('change');
+  assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'speicherplatz, festplatte');
+  assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Speicher');
+  assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'df -h /');
+});
+
+// ---- Testfeedback: Shell-Schalter hidden, write-Default, Hybrid-Prompt ----
+
+test('Shell-Regelschalter ist ausgeblendet; Warnbox und #cap-shell-ack bleiben Pflicht-Gate', async () => {
+  calls = [];
+  const rules = { ...TEMPLATE_CONFIG.rules, shell: true, write: true, modes: ['deterministic', 'hybrid'] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') {
+      return { json: { ...TEMPLATE_CONFIG, rules } };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SHELL_COMMAND_PREVIEW };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.value = 'Wetter Berlin';
+
+  const shellInput = dialogBody.querySelector('[data-rule="shell"]');
+  assert.ok(shellInput, 'shell-Wert bleibt als hidden input erhalten');
+  assert.equal(isHidden(shellInput), true, 'shell-Regelschalter ist ausgeblendet');
+  assert.equal(shellInput.checked, true, 'hidden input uebernimmt den Vorlagenwert');
+  assert.equal(
+    dialogBody.innerHTML.includes('>Kommando/Shell erlauben<'),
+    false,
+    'kein sichtbarer Shell-Regelschalter',
+  );
+  const warn = dialogBody.querySelector('#cap-shell-warning');
+  assert.ok(warn, 'Shell-Warnbox vorhanden');
+  assert.equal(isHidden(warn), false, 'Shell-Warnbox sichtbar, weil die Vorlage Shell erlaubt');
+  const ack = dialogBody.querySelector('#cap-shell-ack');
+  assert.ok(ack, 'Risiko-Haken vorhanden');
+  assert.equal(ack.checked, false);
+
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(
+    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').length,
+    0,
+    'ohne Shell-Risiko-Haken keine Vorschau',
+  );
+  assert.equal(
+    dialogBody.querySelector('#cap-create-status')!.textContent,
+    'Bitte das Risiko für Kommando/Shell bestätigen.',
+  );
+
+  ack.checked = true;
+  ack.dispatch('change');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.ok(previewCall, 'mit Haken startet die Vorschau');
+  assert.equal((previewCall.body?.rules as Record<string, unknown>).shell, true, 'shell true bleibt erhalten');
+});
+
+test('Darf auch schalten: neue shell-command-Faehigkeit startet aus und ist einschaltbar', async () => {
+  calls = [];
+  const rules = { ...TEMPLATE_CONFIG.rules, shell: true, write: true, modes: ['deterministic', 'hybrid'] };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    rules,
+    ruleDefaults: { write: false },
+    params: [
+      { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability' },
+      { key: 'command', label: 'Shell-Befehl', type: 'command', scope: 'capability' },
+    ],
+    manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: { ...SHELL_COMMAND_PREVIEW, rules } };
+    }
+    return null;
+  });
+  await openCreateForm();
+  const writeBox = dialogBody.querySelector('[data-rule="write"]')!;
+  assert.ok(writeBox);
+  assert.equal(isHidden(writeBox), false, 'Darf auch schalten ist sichtbar');
+  assert.equal(writeBox.disabled, false, 'Vorlage erlaubt write -> einschaltbar');
+  assert.equal(writeBox.checked, false, 'Default ist aus (ruleDefaults.write:false)');
+  const shellAck = dialogBody.querySelector('#cap-shell-ack')!;
+  shellAck.checked = true;
+  shellAck.dispatch('change');
+
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  let preview = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').at(-1);
+  assert.ok(preview);
+  assert.equal((preview.body?.rules as Record<string, unknown>).write, false, 'Vorschau sendet write false');
+
+  writeBox.checked = true;
+  fireBubbling(writeBox, 'change');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  preview = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').at(-1);
+  assert.ok(preview);
+  assert.equal((preview.body?.rules as Record<string, unknown>).write, true, 'Anhaken sendet write true');
+});
+
+test('Sequenz Beispiel -> KI-Uebernehmen -> Hybrid anhaken zeigt den Hybrid-Prompt', async () => {
+  calls = [];
+  const rules = { ...TEMPLATE_CONFIG.rules, shell: true, write: true, modes: ['deterministic', 'hybrid'] };
+  const params = [
+    { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability' },
+    { key: 'command', label: 'Shell-Befehl', type: 'command', scope: 'capability' },
+    { key: 'triggers', label: 'Auslöser', type: 'text', required: true, scope: 'capability' },
+    {
+      key: 'hybrid_prompt',
+      label: 'Prompt für KI-Formulierung (Hybrid)',
+      type: 'text',
+      required: true,
+      multiline: true,
+      showWhenMode: 'hybrid',
+      scope: 'capability',
+      default: 'Standardprompt\nZeile zwei',
+      help: 'Nur bei Hybrid wirksam.',
+    },
+  ];
+  const example = {
+    id: 'uptime',
+    label: 'Uptime',
+    title: 'Beispiel-Titel',
+    params: { description: 'Beispiel-Beschreibung', command: 'cat /proc/uptime', triggers: 'uptime, laufzeit' },
+    rules: { write: false, confirm: false },
+    functions: [],
+  };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    rules,
+    ruleDefaults: { write: false },
+    params,
+    examples: [example],
+    assist: { status: 'passed' },
+    manifest: { actions: [{ name: '${cap}', mode: 'deterministic', mode_from_rules: true }] },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return {
+        json: {
+          suggestion: {
+            title: 'Speicherplatz',
+            description: 'Freier Speicher auf /',
+            command: 'df -h /',
+            triggers: 'speicherplatz, festplatte',
+          },
+          explanation: 'Liest /.',
+          warnings: [],
+        },
+      };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...PREVIEW_OK, rules } };
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'uptime';
+  fireBubbling(select, 'change');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Beispiel-Titel');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Beispiel setzt write:false');
+
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Zeige Speicherplatz';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Speicherplatz');
+  assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Freier Speicher auf /');
+  assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'df -h /');
+  assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'speicherplatz, festplatte');
+  assert.equal(dialogBody.querySelector('[data-example-select]')!.value, '', 'Beispiel-Dropdown geleert');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Regeln zurueck auf ruleDefaults');
+
+  const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
+  const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
+  assert.equal(hybrid.checked, false);
+  assert.equal(isHidden(prompt), true, 'Prompt vor Hybrid ausgeblendet');
+  hybrid.checked = true;
+  fireBubbling(hybrid, 'change');
+  assert.equal(isHidden(prompt), false, 'Prompt nach Hybrid sichtbar');
+  const field = prompt.closest('.field');
+  assert.ok(field, 'Feld-Wrapper im DOM');
+  assert.equal(field.classList.contains('hidden'), false, 'Feld-Wrapper nicht mehr hidden');
+  assert.equal(field.hidden, false);
+  assert.notEqual(prompt.getAttribute('required'), null, 'Pflichtfeld bei Hybrid');
+  assert.equal(prompt.value, 'Standardprompt\nZeile zwei', 'Default-Prompt bleibt erhalten');
+  prompt.value = 'Eigener Prompt\nZeile zwei';
+  fireBubbling(prompt, 'input');
+
+  const shellAck = dialogBody.querySelector('#cap-shell-ack')!;
+  shellAck.checked = true;
+  shellAck.dispatch('change');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewCall = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview').at(-1);
+  assert.ok(previewCall, 'Vorschau gesendet');
+  assert.deepEqual(previewCall.body?.params, {
+    description: 'Freier Speicher auf /',
+    command: 'df -h /',
+    triggers: 'speicherplatz, festplatte',
+    hybrid_prompt: 'Eigener Prompt\nZeile zwei',
+  });
+  const sentRules = previewCall.body?.rules as Record<string, unknown>;
+  assert.deepEqual(sentRules.modes, ['deterministic', 'hybrid']);
+  assert.equal(sentRules.write, false);
 });

@@ -17,6 +17,8 @@ import {
   substituteTemplateCap,
   templateKeepKeys,
   isCapabilityOnlyParam,
+  normalizeRules,
+  resolveRuleActions,
   type PackageKind,
   type PackageRules,
 } from '../core/packages.js';
@@ -707,7 +709,10 @@ export function existingParams(id: string, m: PackageManifest): Record<string, s
       .prepare('SELECT trigger_phrases, system_prompt, template, function_ref, function_args, tools, tool_params FROM actions WHERE name = ?')
       .get(a.name) as Record<string, string | null> | undefined;
     if (!row) continue;
-    reverse(a.trigger_phrases, parseJson(row.trigger_phrases));
+    // mode_from_rules-Aktionen: kein Rueckwaerts-Mapping der Trigger (sonst
+    // wuerde ${triggers} auf die erste Phrase gekuerzt); packages.params ist
+    // die Quelle.
+    if (a.mode_from_rules !== true) reverse(a.trigger_phrases, parseJson(row.trigger_phrases));
     reverse(a.system_prompt, row.system_prompt);
     reverse(a.template, row.template);
     reverse(a.function_ref, row.function_ref);
@@ -953,11 +958,19 @@ export function installPackage(
   // als Faehigkeit (Faehigkeiten haben keine Server wie Vorlagen, sind aber
   // eigenstaendige Pakete mit Items).
   const kind: PackageKind = capabilityMode ? 'capability' : kindHint;
-  const applied = substituteManifest(
+  let applied = substituteManifest(
     m,
     opts.values ?? {},
     kind === 'template' ? { keep: templateKeepKeys(m) } : {}
   );
+  // mode_from_rules-Aktionen folgen den Faehigkeits-Regeln (Anlegen und
+  // Bearbeiten). Vorlagen speichern nur ihr Roh-Manifest und bleiben roh.
+  let actionRules: PackageRules | undefined = opts.capability?.rules;
+  if (!actionRules && m.rules !== undefined) {
+    const parsed = normalizeRules(m.rules);
+    if (parsed.ok) actionRules = parsed.rules;
+  }
+  if (kind !== 'template') applied = resolveRuleActions(applied, actionRules);
   if (opts.strict) {
     const idTaken =
       getInstalledPackage(m.id) !== undefined ||
@@ -1018,6 +1031,17 @@ export function installPackage(
     }
     if (existingPkg && existingPkg.kind !== kind) {
       throw new Error(`"${m.id}" ist als ${existingPkg.kind} installiert, das Manifest ist ${kind}`);
+    }
+  }
+  // Gespeicherte Regeln vor diesem Install: Vergleichsbasis fuer den
+  // kept-Sonderfall von mode_from_rules-Aktionen (Hybrid-/Confirm-Wechsel).
+  let storedRules: PackageRules | null = null;
+  if (existingPkg?.rules) {
+    try {
+      const parsed = normalizeRules(JSON.parse(existingPkg.rules) as unknown);
+      if (parsed.ok) storedRules = parsed.rules;
+    } catch {
+      // unlesbare Regeln: kein Vergleich
     }
   }
   const savedParams = (): Record<string, string> => {
@@ -1184,6 +1208,20 @@ export function installPackage(
       const existing = db.prepare('SELECT id FROM actions WHERE name = ?').get(a.name) as { id: number } | undefined;
       if (existing && keep(key)) {
         report.kept.push(key);
+        // E5: Lokal geaenderte Zeile eines mode_from_rules-Items bleibt in
+        // allen Feldern erhalten; nur ein Wechsel der Hybrid-Wahl bzw. von
+        // confirm in den Regeln aktualisiert genau diese Spalten.
+        if (a.mode_from_rules === true && actionRules && storedRules) {
+          if (actionRules.modes.includes('hybrid') !== storedRules.modes.includes('hybrid')) {
+            db.prepare("UPDATE actions SET mode = ?, updated_at = datetime('now') WHERE id = ?").run(a.mode, existing.id);
+          }
+          if (actionRules.confirm !== storedRules.confirm) {
+            db.prepare("UPDATE actions SET confirm = ?, updated_at = datetime('now') WHERE id = ?").run(
+              actionRules.confirm ? 1 : 0,
+              existing.id
+            );
+          }
+        }
       } else if (existing) {
         db.prepare(
           `UPDATE actions SET name = @name, mode = @mode, trigger_phrases = @trigger_phrases, fuzzy_threshold = @fuzzy_threshold,

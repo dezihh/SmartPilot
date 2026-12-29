@@ -47,22 +47,56 @@ Bestätigungshaken. Bei Fähigkeiten mit Shell-Befehl erscheint direkt unter dem
 Warnblock im Vorschau-Bereich ein Abschnitt **Testlauf**: Erst mit gesetztem
 Bestätigungshaken führt „Befehl testweise ausführen“ genau den angezeigten
 Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/run`,
-ohne Template-Rendering, ohne Anlegen und ohne DB-Schreiben) und zeigt „Das
-hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau selbst führt
-nichts aus. Die **Regeln** (z. B. „Darf auch schalten“,
-„Kommando/Shell erlauben“ und die Arbeitsweise) gibt die Vorlage als Rahmen
+ohne Template-Rendering, ohne Anlegen und ohne Änderung an Fähigkeiten) und
+zeigt „Das hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau
+selbst führt nichts aus und ruft auch bei Hybrid nie das LLM. Bei einer
+Hybrid-Fähigkeit zeigt der Testlauf zusätzlich ein Feld **„Testfrage für die
+Hybrid-Formulierung“** (leer = erster Auslöser) und den Knopf „Befehl testweise
+ausführen + Hybrid-Antwort“: Der Klick führt den Befehl genau einmal aus und
+lässt die Ausgabe anschließend genau einmal vom LLM mit dem serverseitigen
+Hybrid-Prompt formulieren (kein zweiter Shell-Lauf); Befehlsausgabe und
+Testfrage gehen dabei an den LLM-Anbieter (keine Secrets). Das Ergebnis zeigt
+die Rohausgabe plus „So antwortet der Assistent (Hybrid): …“ inklusive
+Testfrage; bei LLM-Fehler gilt derselbe Fallback wie in der Engine (kurze,
+nicht-JSON-Ausgabe unverändert mit Hinweis „LLM nicht erreichbar – unveränderte
+Ausgabe“, sonst generischer Fehler). Erfolgreiche Hybrid-Testläufe werden in
+der Usage-Statistik gezählt; Logs enthalten keine Inhalte. Die **Regeln** (z. B. „Darf auch schalten“ und die
+Arbeitsweise; Kommando/Shell ist kein Listenschalter, sondern wird bei
+erlaubter Vorlage über die Risiko-Warnbox bestätigt) gibt die Vorlage als Rahmen
 vor: Erlaubt sie `deterministic`, ist „Deterministisch“ immer aktiv und nicht
 abwählbar; „Hybrid-LLM-Unterstützung“ (und „KI“, wenn die Vorlage `llm`
 erlaubt) sind optionale Zusatzhaken. Ein `?` neben „Arbeitsweise“ erklärt die
 Begriffe. Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
-nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Zur Laufzeit
-wirken derzeit nur die Nachfrage-Regeln (`followUp`/`followUpKeywords`); die
-übrigen Regeln sind Metadaten und Validierungsrahmen. Im Dialog ist „Vorher
-nachfragen“ sichtbar und frei schaltbar; `ssml`, `index` und `internet` werden
-ausgeblendet, ihre gespeicherten Werte bleiben erhalten. Deaktivieren ist
-weich (bleibt gespeichert), Entfernen ist endgültig; lokal geänderte Elemente
-bleiben erhalten. Vorlagen-Updates ändern bestehende Fähigkeiten nicht — sie
-zeigt höchstens einen Hinweis, dass die Vorlage neuer ist.
+nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Die Arbeitsweise
+ist bei Vorlagen mit `mode_from_rules`-Vorgang echt verdrahtet: Mit
+„Hybrid-LLM-Unterstützung“ entsteht beim Anlegen/Ändern ein Vorgang im Modus
+`hybrid`, sonst `deterministic`; `confirm` („Vorher nachfragen“) wird ebenso
+in den Vorgang übernommen (Details unter [Vorgang](#vorgang)). Hat die Vorlage
+bzw. der gespeicherte Snapshot keinen `mode_from_rules`-Vorgang, zeigt der
+Dialog keine Arbeitsweise-Checkboxen, sondern den Hinweis „Die Arbeitsweise
+legt die Vorlage je Vorgang fest.“ `followUp`/`followUpKeywords` wirken zur
+Laufzeit; die übrigen Schutzregeln bleiben Metadaten und Validierungsrahmen.
+Im Dialog ist „Vorher nachfragen“ sichtbar und frei schaltbar; `ssml`, `index`,
+`internet` und `shell` werden ausgeblendet, ihre gespeicherten Werte bleiben
+erhalten (für `shell` bleibt die Risiko-Warnbox mit Bestätigungshaken).
+Deaktivieren ist weich (bleibt gespeichert), Entfernen ist endgültig; lokal
+geänderte Elemente bleiben erhalten. Vorlagen-Updates ändern bestehende
+Fähigkeiten nicht — sie zeigt höchstens einen Hinweis, dass die Vorlage neuer
+ist.
+
+**Vorgang und Auslöser bei Fähigkeiten:** Eine Fähigkeit kann einen Vorgang
+anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
+`shell-command` 1.2.1 sind die Auslöser ein Pflicht-Parameter (`triggers`,
+kommagetrennt oder je Zeile; ein Stichwort wie „speicherplatz“ trifft „Wie
+viel Speicherplatz ist frei?“, Phrasen mit „und“ gehen an den Assistenten).
+**Deterministisch** liefert die Funktionsausgabe 1:1 (schnell, ohne LLM);
+**Hybrid** lässt sie vom LLM mit dem Hybrid-Prompt (`system_prompt` bzw.
+`${hybrid_prompt}`) formulieren. Freie oder kombinierte Fragen beantwortet der
+Assistent über `fn_<cap>_run` weiter selbst; der Assistent-Pfad fragt nicht
+nach (`confirm` gilt nur für Vorgänge). Beispiele der Vorlage setzen
+`confirm: false` (ohne Rückfrage), eigene Befehle erben `confirm: true`.
+Befehlsausgabe und Anfrage gehen bei Hybrid an den LLM-Anbieter — keine
+Secrets in Befehl, Ausgabe oder Prompt.
 
 **Alt-Fähigkeiten** aus früheren Versionen ohne gespeichertes oder mit
 unlesbarem Manifest bleiben erhalten und laufen weiter. Im
@@ -204,21 +238,29 @@ Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
 Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
 Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
 Systemabfragen (Uptime, CPU-Typ, Speicherplatz) sind jetzt **Beispiele**
-(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.1.3) und
+(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.2.1) und
 keine eigenen Funktionen mehr. Die Vorlage wird ohne Installationsbestätigung
 installiert; die daraus angelegten Funktionen entstehen erst beim Anlegen
 einer Fähigkeit und werden dort bestätigt.
 
 Die Vorlage **`shell-command`** („Shell-Aufrufe“) ist ein Rezept und legt pro
 Fähigkeit genau **einen** frei wählbaren Befehl an (`${cap}_run`,
-`sideEffect: write`, Regeln `shell`/`write`). Beschreibung und Befehl sind
-fähigkeitsbezogene Parameter (`scope: "capability"`/`type: "command"`): Die
-Vorlage wird ohne sie und ohne Installationsbestätigung installiert und
-vererbt sie nicht. Die Beispiele Uptime, CPU-Typ und Speicherplatz füllen
-Beschreibung und Befehl vor; alles bleibt änderbar. Der Befehl ist einzeilig,
-max. 2000 Zeichen, wird base64-kodiert (`spcmd64:`) ins Template geschrieben
-und erst bei der Ausführung dekodiert (keine Quotes-/Template-Ausbrüche);
-keine Secrets oder Tokens hineinschreiben.
+`sideEffect: write`, Regeln `shell`/`write`, `minGatewayVersion: 0.14.0`).
+Beschreibung, Befehl, Auslöser und Hybrid-Prompt sind fähigkeitsbezogene
+Parameter (`scope: "capability"`): Die Vorlage wird ohne sie und ohne
+Installationsbestätigung installiert und vererbt sie nicht. Die Beispiele
+Uptime, CPU-Typ und Speicherplatz füllen Beschreibung, Auslöser und Befehl vor
+und setzen `confirm: false`; eigene Befehle erben `confirm: true`. „Darf
+auch schalten“ ist über `ruleDefaults.write: false` standardmäßig aus und
+bleibt bei `rules.write: true` einschaltbar. Alles bleibt änderbar. Der Befehl ist einzeilig, max. 2000 Zeichen, wird
+base64-kodiert (`spcmd64:`) ins Template geschrieben und erst bei der
+Ausführung dekodiert (keine Quotes-/Template-Ausbrüche); keine Secrets oder
+Tokens hineinschreiben. Der Parameter `triggers` (Pflicht, kommagetrennt oder
+je Zeile) erzeugt den Vorgang `${cap}` mit `mode_from_rules: true`,
+`trigger_phrases: ["${triggers}"]` und `system_prompt: "${hybrid_prompt}"`;
+der mehrzeilige Hybrid-Prompt ist ein `text`-Parameter mit `multiline: true`,
+`showWhenMode: "hybrid"` und Standardprompt (leer ergibt den Default, max.
+2000 Zeichen).
 
 **Nur Admins, nie aus Modell- oder Sprachargumenten:** Beliebig gewählte
 Befehle entstehen ausschließlich über die Fähigkeits-Konfiguration
@@ -230,15 +272,16 @@ Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug.
 
 **KI-Ausfüllhilfe (Phase 4, für `shell-command` umgesetzt):** Im Dialog
 „Neue Fähigkeit“ beschreibt der Admin in einem Satz seinen Wunsch; das
-Sprachmodell schlägt **Titel, Beschreibung und Befehl** vor (Antwort mit
-Erklärung und Warnungen, oder begründete Ablehnung). Der Nutzer übernimmt den
-Vorschlag ausdrücklich oder verwirft ihn, kann ihn per neuem Wunsch verfeinern
-(mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
+Sprachmodell schlägt **Titel, Beschreibung, Auslöser und Befehl** vor (Antwort
+mit Erklärung und Warnungen, oder begründete Ablehnung). Der Nutzer übernimmt
+den Vorschlag ausdrücklich oder verwirft ihn, kann ihn per neuem Wunsch
+verfeinern (mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
 Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis er den
-Befehl ändert oder ein Beispiel wählt. „Übernehmen“ füllt nur diese drei
-Felder, leert Vorschau und Bestätigungen und setzt eine gewählte
-Beispielauswahl zurück auf leer samt Vorlagen-Regeln (Beispiele setzen
-`write: false`). Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
+Befehl ändert oder ein Beispiel wählt. „Übernehmen“ füllt nur diese Felder,
+leert Vorschau und Bestätigungen und setzt eine gewählte Beispielauswahl
+zurück auf leer samt Vorlagen-Regeln (Beispiele setzen `write: false`, neue
+Fähigkeiten starten dank `ruleDefaults.write: false` ebenfalls mit `write` aus).
+Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
 (`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, führt
 nichts aus, liefert kein Ack und ändert keine Regeln; sie ist ein reiner
 Formularfüller ohne eigenen Schreibweg. Voraussetzung ist der bestandene
@@ -305,7 +348,12 @@ Kein LLM formuliert die Antwort. Das ist schnell und vorhersehbar.
 Frage → Vorgang → Funktion → Daten → LLM formuliert → Antwort
 ```
 
-Die Datenbeschaffung ist fest, die Sprache flexibel.
+Die Datenbeschaffung ist fest, die Sprache flexibel. Der Vorgang nutzt sein
+eigenes System-Prompt (`system_prompt`, bei Vorlagen `${hybrid_prompt}`) und
+keine Werkzeuge. Wirft der LLM-Aufruf im Hybrid-Weg, liefert das Gateway die
+Funktionsausgabe direkt zurück, sofern sie höchstens 500 Zeichen lang und kein
+JSON ist (Trace `hybrid.fallback`) — so löst ein Fehler keinen erneuten Lauf
+eines bereits ausgeführten Befehls aus. Sonst bleibt es beim Fehler.
 
 ### LLM
 
@@ -317,7 +365,10 @@ Hier entscheidet ein LLM selbst über die nötigen Zugriffe, bleibt aber auf die
 dem Vorgang zugewiesenen Werkzeuge beschränkt. Passt zu keiner Trigger-Phrase
 ein Vorgang, übernimmt der allgemeine **Agent** nach demselben Muster – nur mit
 allen freigegebenen Werkzeugen. Dieser Weg eignet sich für offene, kombinierte
-oder mehrdeutige Fragen.
+oder mehrdeutige Fragen. Auch bei einem deterministischen oder hybriden Vorgang
+gilt: Nur ein erkannter Auslöser (Trigger) führt den Vorgang aus; freie oder
+kombinierte Fragen (z. B. „Speicherplatz und Uptime“) beantwortet der Assistent
+über die Funktion `fn_<name>`.
 
 ### KI-Akzeptanztest
 

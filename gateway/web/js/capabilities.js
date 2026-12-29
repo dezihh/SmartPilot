@@ -10,6 +10,7 @@ import {
   FOLLOWUP_KEYWORDS_HELP,
   FOLLOWUP_OPTIONS,
   MODES_HELP,
+  MODE_FIXED_HINT,
   assistApplyValues,
   assistBlocked,
   assistCardNotesHtml,
@@ -25,6 +26,7 @@ import {
   capabilityQuestionsHtml,
   clampRulesToTemplate,
   commandRiskHtml,
+  configHasRuleActions,
   confirmSimilarSatisfied,
   deriveCapabilityTiles,
   exampleFormState,
@@ -141,7 +143,10 @@ function toPackagesTab() {
 
 // Ausgeblendete Regeln bleiben als verstecktes input[data-rule] erhalten,
 // damit gespeicherte/template-Werte nicht verloren gehen.
-const HIDDEN_RULE_KEYS = new Set(['ssml', 'index', 'internet']);
+const HIDDEN_RULE_KEYS = new Set(['ssml', 'index', 'internet', 'shell']);
+
+const RULES_INTRO =
+  'Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; wo die Vorlage Arbeitsweisen zur Auswahl stellt, ist „Deterministisch“ immer aktiv und weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang (deterministisch oder hybrid) und „Vorher nachfragen“ die Rückfrage bei erkanntem Auslöser; freie Fragen des Assistenten fragen nicht nach. Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Arbeitsweise ein zulässiger Rahmen und die Vorlage legt den Modus je Vorgang fest; die übrigen Regelschalter (z. B. „Darf auch schalten“, Betonung) bleiben Metadaten. Kommando/Shell ist kein Schalter in dieser Liste; erlaubt die Vorlage Shell, bestätigst du das Risiko unten mit dem Haken.';
 
 function switchControlHtml(control) {
   const checkedAttr = control.checked ? ' checked' : '';
@@ -163,8 +168,9 @@ function modeControlHtml(control) {
   return `<label class="pkg-check"><input type="checkbox" data-rule-mode="${esc(control.mode)}"${checkedAttr}${lockedAttr}> ${esc(control.label)}${esc(lock)}</label>`;
 }
 
-function rulesFormHtml(templateRules, currentRules) {
-  const controls = ruleControls(templateRules, currentRules);
+function rulesFormHtml(templateRules, currentRules, opts = {}) {
+  const controls = ruleControls(templateRules, currentRules, opts.ruleDefaults);
+  const hasRuleActions = opts.hasRuleActions !== false;
   const shellAllowed = controls.switches.some((s) => s.key === 'shell' && !s.locked);
   const shellOn = controls.switches.some((s) => s.key === 'shell' && s.checked);
   const shellWarn = shellAllowed
@@ -175,6 +181,11 @@ function rulesFormHtml(templateRules, currentRules) {
     : '';
   const allowedModes = new Set(controls.template.modes);
   const modeControls = controls.modes.filter((m) => allowedModes.has(m.mode));
+  const checkedModes = modeControls.filter((m) => m.checked).map((m) => m.mode);
+  const modeFields = hasRuleActions
+    ? `<div class="cap-rules">${modeControls.map(modeControlHtml).join('')}</div>`
+    : `<p class="field-help cap-mode-fixed">${esc(MODE_FIXED_HINT)}</p>
+       <input type="hidden" data-rule-modes-fixed="${esc(checkedModes.join(','))}">`;
   const followUpOptions = FOLLOWUP_OPTIONS.map(
     (opt) =>
       `<option value="${esc(opt.value)}"${controls.followUp.value === opt.value ? ' selected' : ''}>${esc(opt.label)}</option>`
@@ -188,7 +199,7 @@ function rulesFormHtml(templateRules, currentRules) {
       <h4>Arbeitsweise</h4>
       <button type="button" class="help" data-help="${esc(MODES_HELP)}" aria-label="Hilfe zu Arbeitsweise">?</button>
     </div>
-    <div class="cap-rules">${modeControls.map(modeControlHtml).join('')}</div>
+    ${modeFields}
     <h4>Nachfrage offen halten</h4>
     <div class="field">
       <div class="field-head">
@@ -228,7 +239,7 @@ function collectParams(root) {
   const params = {};
   for (const input of root.querySelectorAll('[data-param]')) {
     const field = typeof input.closest === 'function' ? input.closest('.field') : null;
-    if (field?.classList?.contains('hidden')) continue;
+    if (input.hidden === true || field?.classList?.contains('hidden')) continue;
     const value = String(input.value ?? '');
     params[input.dataset.param] = isSingleLineField(input) ? singleLineValue(value) : value;
   }
@@ -252,22 +263,70 @@ function collectFunctions(root) {
     .map((cb) => cb.dataset.fnCheck);
 }
 
-function syncVisibleParams(root, params, functions, hasFunctionChoice) {
+function hybridModeOn(root) {
+  const box = root.querySelector('[data-rule-mode="hybrid"]');
+  if (box) return box.checked === true;
+  const fixed = root.querySelector('[data-rule-modes-fixed]');
+  const modes = String(fixed?.dataset?.ruleModesFixed ?? '').split(',').map((m) => m.trim());
+  return modes.includes('hybrid');
+}
+
+function setParamFieldHidden(input, hidden) {
+  const field = typeof input.closest === 'function' ? input.closest('.field') : null;
+  if (field) {
+    field.classList?.toggle('hidden', hidden);
+    if ('hidden' in field) field.hidden = hidden;
+  }
+  input.hidden = hidden;
+  if (input.dataset?.required === '1') {
+    if (hidden) input.removeAttribute?.('required');
+    else input.setAttribute?.('required', '');
+  }
+}
+
+function revealModeField(input) {
+  const field = typeof input.closest === 'function' ? input.closest('.field') : null;
+  const target = field && field.hidden !== true ? field : input;
+  if (typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  if (typeof input.focus === 'function') input.focus({ preventScroll: true });
+}
+
+function syncParamVisibility(root, params, functions, hasFunctionChoice, opts = {}) {
+  const hybridOn = hybridModeOn(root);
+  const revealHybrid = opts?.revealModeHybrid === true;
+  const hiddenModeInputs = revealHybrid
+    ? [...root.querySelectorAll('[data-param]')].filter(
+        (input) => input.dataset?.showWhenMode === 'hybrid' && input.hidden === true
+      )
+    : [];
   const visible = hasFunctionChoice
     ? new Set(visibleParamKeys(params, functions, collectFunctions(root)))
     : null;
   for (const input of root.querySelectorAll('[data-param]')) {
-    const field = typeof input.closest === 'function' ? input.closest('.field') : null;
-    if (!field) continue;
-    const hidden = visible ? !visible.has(input.dataset.param) : false;
-    field.classList.toggle('hidden', hidden);
+    let hidden = visible ? !visible.has(input.dataset.param) : false;
+    if (!hybridOn && input.dataset?.showWhenMode === 'hybrid') hidden = true;
+    setParamFieldHidden(input, hidden);
+  }
+  if (revealHybrid) {
+    const input = hiddenModeInputs.find((candidate) => candidate.hidden !== true);
+    if (input) revealModeField(input);
   }
 }
 
 function collectRulesSelection(root) {
   const raw = {};
   for (const input of root.querySelectorAll('[data-rule]')) raw[input.dataset.rule] = input.checked === true;
-  raw.modes = [...root.querySelectorAll('[data-rule-mode]')].filter((i) => i.checked === true).map((i) => i.dataset.ruleMode);
+  const modeInputs = [...root.querySelectorAll('[data-rule-mode]')];
+  if (modeInputs.length) {
+    raw.modes = modeInputs.filter((i) => i.checked === true).map((i) => i.dataset.ruleMode);
+  } else {
+    const fixed = root.querySelector('[data-rule-modes-fixed]');
+    raw.modes = fixed
+      ? String(fixed.dataset?.ruleModesFixed ?? '').split(',').map((m) => m.trim()).filter(Boolean)
+      : [];
+  }
   const followUp = root.querySelector('[data-rule-followup]');
   if (followUp) raw.followUp = followUp.value;
   const keywords = root.querySelector('[data-rule-followup-keywords]');
@@ -383,6 +442,8 @@ async function openCreateForTemplate(templateId) {
   const examples = Array.isArray(cfg.examples) ? cfg.examples : [];
   const hasFunctionChoice = functions.length > 1;
   const templateRules = manifestRulesOfConfig(cfg);
+  const ruleDefaults = cfg?.ruleDefaults && typeof cfg.ruleDefaults === 'object' ? cfg.ruleDefaults : undefined;
+  const hasRuleActions = configHasRuleActions(cfg);
   const templateVersion = String(cfg.version ?? tpl?.version ?? '').trim();
   const hasExamples = examples.length > 0;
   const hasAssist = assistSupported(cfg);
@@ -445,8 +506,8 @@ async function openCreateForTemplate(templateId) {
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
     ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; „Deterministisch“ ist immer aktiv, weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
-    <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined)}</div>
+    <p class="field-help">${esc(RULES_INTRO)}</p>
+    <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined, { hasRuleActions, ruleDefaults })}</div>
     <div id="cap-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
       <button id="cap-preview-go" class="btn" type="button">Vorschau</button>
@@ -455,14 +516,14 @@ async function openCreateForTemplate(templateId) {
     <div id="cap-create-status" class="field-help"></div>`;
   showCapDialog(`Neue Fähigkeit aus „${templateName}“`, html);
   bindShellToggle(body);
-  const assist = bindAssist(body, { templateId, cfg, params, functions, examples, templateRules, hasFunctionChoice });
-  bindCreateForm(body, { params, functions, examples, templateRules, hasFunctionChoice, assist });
-  const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice });
+  const assist = bindAssist(body, { templateId, cfg, params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions });
+  bindCreateForm(body, { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist });
+  const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice, ruleDefaults });
   body.querySelector('#cap-preview-go')?.addEventListener('click', handle(false));
   body.querySelector('#cap-create-go')?.addEventListener('click', handle(true));
 }
 
-function applyCreateFormState(body, state, { templateRules }) {
+function applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions }) {
   const titleInput = body.querySelector('#cap-title');
   if (titleInput) titleInput.value = state.title ?? '';
   for (const input of body.querySelectorAll('[data-param]')) {
@@ -477,9 +538,10 @@ function applyCreateFormState(body, state, { templateRules }) {
   }
   const rulesForm = body.querySelector('#cap-rules-form');
   if (rulesForm) {
-    rulesForm.innerHTML = rulesFormHtml(templateRules, state.rules);
+    rulesForm.innerHTML = rulesFormHtml(templateRules, state.rules, { hasRuleActions, ruleDefaults });
     bindShellToggle(body);
   }
+  syncParamVisibility(body, params ?? [], functions ?? [], hasFunctionChoice === true);
 }
 
 function clearCreatePreview(body) {
@@ -499,6 +561,7 @@ function collectAssistFields(body) {
     title: String(body.querySelector('#cap-title')?.value ?? ''),
     description: String(body.querySelector('[data-param="description"]')?.value ?? ''),
     command: String(body.querySelector('[data-param="command"]')?.value ?? ''),
+    triggers: String(body.querySelector('[data-param="triggers"]')?.value ?? ''),
   };
 }
 
@@ -511,7 +574,7 @@ function inAssistTarget(target) {
 // nach „Uebernehmen“ die drei Felder. Kein Auto-Uebernehmen, kein Ack, kein POST
 // /capabilities.
 function bindAssist(body, ctx) {
-  const { templateId, cfg, params, functions, examples, templateRules, hasFunctionChoice } = ctx;
+  const { templateId, cfg, params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions } = ctx;
   const dialog = capState.dialog;
   const noop = {
     refreshNotes() {},
@@ -547,7 +610,7 @@ function bindAssist(body, ctx) {
     const notesEl = resultEl?.querySelector('#cap-assist-notes');
     if (!notesEl) return;
     notesEl.innerHTML = assistCardNotesHtml({
-      overwritten: assistOverwrittenFields(collectAssistFields(body)),
+      overwritten: assistOverwrittenFields(collectAssistFields(body), capState.dialog?.assistSuggestion ?? undefined),
       resetExample: Boolean(capState.dialog?.exampleId),
     });
   };
@@ -564,13 +627,12 @@ function bindAssist(body, ctx) {
     const dialogNow = capState.dialog;
     if (!dialogNow || !suggestion || typeof suggestion !== 'object') return;
     if (dialogNow.exampleId) {
-      const state = exampleFormState({ params, functions, templateRules, example: null });
-      applyCreateFormState(body, state, { templateRules });
+      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null });
+      applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
       const select = body.querySelector('[data-example-select]');
       if (select) select.value = '';
       const desc = body.querySelector('#cap-example-desc');
       if (desc) desc.textContent = '';
-      syncVisibleParams(body, params, functions, hasFunctionChoice);
       dialogNow.exampleId = '';
     }
     const values = assistApplyValues(suggestion);
@@ -579,6 +641,10 @@ function bindAssist(body, ctx) {
     for (const [key, value] of [['description', values.description], ['command', values.command]]) {
       const input = body.querySelector(`[data-param="${key}"]`);
       if (input) input.value = value;
+    }
+    if (values.triggers.trim() !== '') {
+      const triggersInput = body.querySelector('[data-param="triggers"]');
+      if (triggersInput) triggersInput.value = values.triggers;
     }
     clearCreatePreview(body);
     dialogNow.dirty = true;
@@ -633,7 +699,7 @@ function bindAssist(body, ctx) {
       setStatus('');
       if (resultEl) {
         resultEl.innerHTML = assistSuggestionHtml(response, {
-          overwritten: assistOverwrittenFields(collectAssistFields(body)),
+          overwritten: assistOverwrittenFields(collectAssistFields(body), dialogRef.assistSuggestion ?? undefined),
           exampleSelected: Boolean(dialogRef.exampleId),
         });
         resultEl.querySelector('#cap-assist-apply')?.addEventListener('click', () => {
@@ -691,7 +757,7 @@ function inFillModeTarget(target) {
 }
 
 function bindCreateForm(body, ctx) {
-  const { params, functions, examples, templateRules, hasFunctionChoice, assist } = ctx;
+  const { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist } = ctx;
   const dialog = capState.dialog;
   if (dialog) {
     dialog.dirty = false;
@@ -702,7 +768,7 @@ function bindCreateForm(body, ctx) {
     dialog.similarAck = false;
     dialog.previewModel = null;
   }
-  const syncParams = () => syncVisibleParams(body, params, functions, hasFunctionChoice);
+  const syncParams = (opts) => syncParamVisibility(body, params, functions, hasFunctionChoice, opts);
   syncParams();
   bindFillModes(body, { assist });
   for (const cb of body.querySelectorAll('[data-fn-check]')) {
@@ -727,8 +793,8 @@ function bindCreateForm(body, ctx) {
         return;
       }
       const ex = examples.find((e) => e.id === nextId) ?? null;
-      const state = exampleFormState({ params, functions, templateRules, example: ex });
-      applyCreateFormState(body, state, { templateRules });
+      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: ex });
+      applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
       syncParams();
       clearCreatePreview(body);
       if (capState.dialog) {
@@ -747,7 +813,12 @@ function bindCreateForm(body, ctx) {
     if (!dialog || capState.dialog !== dialog) return;
     const target = e.target;
     if (inAssistTarget(target) || inFillModeTarget(target)) return;
+    if (target?.dataset?.testrunQuestion !== undefined) return;
     normalizeSingleLineField(target);
+    if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
+      const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
+      syncParams({ revealModeHybrid: revealHybrid });
+    }
     if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
     if (target?.matches?.('[data-example-select]') || target?.dataset?.exampleSelect !== undefined) return;
     clearCreatePreview(body);
@@ -800,7 +871,7 @@ function collectCreateForm(body, templateId, templateRules, ctx = {}) {
   const raw = collectRulesSelection(body);
   const rulesError = rulesSelectionError(templateRules, raw);
   if (rulesError) return { error: rulesError };
-  const rules = clampRulesToTemplate(templateRules, raw);
+  const rules = clampRulesToTemplate(templateRules, raw, ctx.ruleDefaults);
   if (!shellAckSatisfied(body, rules)) return { error: 'Bitte das Risiko für Kommando/Shell bestätigen.' };
   const title = String(body.querySelector('#cap-title')?.value ?? '');
   if (!title.trim()) return { error: 'Bitte einen Titel angeben.' };
@@ -853,11 +924,12 @@ function bindCreateDangerAck(root, sig) {
 function bindTestRun(root, model, payload) {
   if (!root) return;
   const commands = model.commands ?? [];
+  const isHybrid = Boolean(model?.hybrid);
   for (const btn of root.querySelectorAll('[data-test-run]')) {
     const index = Number(btn.dataset.testRun);
     const entry = commands[index];
     if (!entry) continue;
-    const label = testRunButtonLabel(commands.length, entry.name);
+    const label = testRunButtonLabel(commands.length, entry.name, isHybrid);
     btn.addEventListener('click', async () => {
       const ack = root.querySelector('#cap-danger-ack');
       if (!(ack && ack.checked === true)) return;
@@ -866,10 +938,14 @@ function bindTestRun(root, model, payload) {
       btn.dataset.running = '1';
       btn.textContent = 'Wird ausgeführt …';
       try {
-        const result = await api('/capabilities/preview/run', {
-          method: 'POST',
-          body: { ...payload, dangerousAck: true, run: { name: entry.name, command: entry.command } },
-        });
+        const questionInput = root.querySelector('#cap-testrun-question');
+        const testQuestion = questionInput ? String(questionInput.value ?? '').trim() : '';
+        const runBody = { ...payload, dangerousAck: true, run: { name: entry.name, command: entry.command } };
+        if (isHybrid) {
+          runBody.formulateHybrid = true;
+          if (testQuestion) runBody.testQuestion = testQuestion;
+        }
+        const result = await api('/capabilities/preview/run', { method: 'POST', body: runBody });
         if (resultEl) resultEl.innerHTML = testRunResultHtml(result);
       } catch (e) {
         const status = e?.status;
@@ -1022,6 +1098,7 @@ async function openCapabilityDialog(id) {
   const attention = cap.attention === true || cap.attention === 1 || String(cap.attention) === '1';
   const params = cfg.params ?? [];
   const templateRules = manifestRulesOfConfig(cfg);
+  const hasRuleActions = configHasRuleActions(cfg);
   const currentRules = cap.rules ?? DEFAULT_RULES;
   const templateTitle = cap.template_title ?? cfg.template_id ?? 'ohne Vorlage';
   const attentionHtml = attention
@@ -1045,9 +1122,9 @@ async function openCapabilityDialog(id) {
     <div id="cap-command-warning"></div>
     ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
-    <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; „Deterministisch“ ist immer aktiv, weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
+    <p class="field-help">${esc(RULES_INTRO)}</p>
     <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>
-    <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules)}</div>
+    <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules, { hasRuleActions })}</div>
     <div id="cap-edit-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
       <button id="cap-edit-save" class="btn primary" type="button">Speichern</button>
@@ -1058,6 +1135,8 @@ async function openCapabilityDialog(id) {
     <div id="cap-edit-status" class="field-help"></div>`;
   showCapDialog(cap.title ?? id, html);
   bindShellToggle(body);
+  const syncModeFields = (opts) => syncParamVisibility(body, params, [], false, opts);
+  syncModeFields();
 
   const commandParams = params.filter((p) => p?.type === 'command');
   const urlParams = params.filter((p) => p?.type === 'url');
@@ -1148,6 +1227,10 @@ async function openCapabilityDialog(id) {
     if (capState.dialog !== editDialog) return;
     const target = e.target;
     normalizeSingleLineField(target);
+    if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
+      const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
+      syncModeFields({ revealModeHybrid: revealHybrid });
+    }
     const inPreview = typeof target?.closest === 'function' && target.closest('#cap-edit-preview');
     const inWarning = typeof target?.closest === 'function' && target.closest('#cap-command-warning');
     if (inPreview || inWarning) return;

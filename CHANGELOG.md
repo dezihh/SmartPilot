@@ -12,6 +12,122 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Hybrid-Testlauf in der Fähigkeiten-Vorschau:** `POST
+  /admin/api/capabilities/preview/run` akzeptiert optional `formulateHybrid:
+  true` und `testQuestion` (getrimmt, max. 500 Zeichen; leer = erster Trigger).
+  Der Server sucht die zum Befehl gehörende Hybrid-Aktion im Manifest und
+  formuliert nach genau einem `runShell` einmalig mit dem serverseitigen
+  Prompt (`{assistant_name}` ersetzt, ohne Werkzeuge) wie die Engine; kein
+  zweiter Shell-Lauf. Antwort um `hybrid: { attempted, ok, answer, fallback,
+  testQuestion, durationMs, error? }` erweitert; E7-Fallback gespiegelt. Ohne
+  `formulateHybrid` bleibt der Testlauf wie bisher ohne LLM; die Vorschau ruft
+  nie das LLM und liefert `actions[].system_prompt` (nur Admin). Bestehende
+  `dangerousAck`-/`preview_stale`-Prüfungen bleiben vorgeschaltet; für
+  deterministische/fehlende Aktionen oder fehlenden Prompt gibt es HTTP 422
+  `hybrid_unavailable`. Erfolgreiche Hybrid-Testläufe zählen in der
+  Usage-Statistik (Logeintrag ohne Inhalte); Logs enthalten weder Ausgabe
+  noch Testfrage, Antwort oder Prompt. UI: Testfrage-Feld, Knopf „Befehl
+  testweise ausführen + Hybrid-Antwort“ und Ergebnisabschnitt „So antwortet
+  der Assistent (Hybrid)“ (mit Fallback-Hinweis); Tippen im Testfrage-Feld
+  leert Vorschau/Bestätigung nicht.
+- **Hybrid-Arbeitsweise für Fähigkeiten verdrahtet:** Neues optionales
+  Manifestfeld `actions[].mode_from_rules` lässt einen Vorgang den
+  Fähigkeitsregeln folgen (`modes` mit `hybrid` → Modus `hybrid`, sonst
+  `deterministic`, `llm` wird ignoriert; `confirm` aus `rules.confirm`);
+  `trigger_phrases` werden an Komma/Zeilenumbruch getrennt, getrimmt und Leeres
+  entfernt (nur Leeres ergibt einen Fehler). Zulässig nur mit `function_ref` und
+  `mode` `deterministic`/`hybrid`. `resolveRuleActions(manifest, rules)` löst
+  die Aktionen beim Anlegen/PATCH (`installPackage`) und in der Vorschau vor
+  Namens-/Kollisionsprüfung auf; die Vorschau liefert `actions` mit aufgelöstem
+  `mode` und getrennten `trigger_phrases` und zeigt Vorgang, Modus und
+  Auslöser.
+- **Neue Manifest-Parameterfelder:** `params[].multiline` (nur `type: "text"`/
+  ohne `type`, nicht `secret`/`password`; Zeilenumbrüche bleiben, max. 2000
+  Zeichen, leer/Leerzeichen ergibt den `default`) und `params[].showWhenMode`
+  (nur `"hybrid"` mit `scope: "capability"`, nicht `secret`; Feld nur bei
+  angehakter Hybrid-Unterstützung sichtbar, ausgeblendet wird nicht gesendet).
+- **Hybrid-Fallback:** Wirft `chatCompletion` in einem Hybrid-Vorgang, liefert
+  das Gateway die Funktionsausgabe direkt zurück, wenn sie nicht leer,
+  höchstens 500 Zeichen lang und kein JSON ist; Trace-Schritt
+  `hybrid.fallback`. Sonst bleibt es beim Fehler. Deterministische Vorgänge
+  rufen nie den LLM-Provider.
+- **Manifestfeld `ruleDefaults`:** Optionales Teilmenge-Objekt zu `rules`
+  liefert die Voreinstellung neuer Fähigkeiten (z. B. `{ "write": false }` bei
+  erlaubtem `write: true`); Anheben über `rules` hinaus, unbekannte Felder und
+  falsche Typen werden abgelehnt. Die UI startet damit, die API nutzt es beim
+  Anlegen ohne `rules`-Angabe; bestehende Fähigkeiten bleiben unverändert.
+- **Vorlage `shell-command` 1.2.1:** `ruleDefaults: { "write": false }` – neue
+  Fähigkeiten starten mit „Darf auch schalten“ aus und können es bei
+  `rules.write: true` einschalten; Beispiele bleiben `write: false`, Guide
+  nennt den Standard; `minGatewayVersion` bleibt 0.14.0. Registry-Index
+  erneuert.
+- **Vorlage `shell-command` 1.2.0:** Pflicht-Parameter `triggers` (Auslöser,
+  kommagetrennt/je Zeile), optionaler mehrzeiliger `hybrid_prompt`
+  (Standardprompt, max. 2000 Zeichen, nur bei Hybrid sichtbar), genau ein
+  Vorgang `${cap}` mit `mode_from_rules: true`, `function_ref: "${cap}_run"`,
+  `trigger_phrases: ["${triggers}"]`, `system_prompt: "${hybrid_prompt}"`,
+  `side_effect: write`; Beispiele mit Auslösern und `confirm: false` (keine
+  Rückfrage), eigene Befehle erben `confirm: true`; Vorschau zeigt Vorgang,
+  Modus und Auslöser; `guide`, `setupDocs`, `changelog` und README um
+  Auslöser, Antwortarten und den Sicherheits-/Anbieterhinweis ergänzt
+  (Befehlsausgabe und Anfrage gehen bei Hybrid an den LLM-Anbieter, keine
+  Secrets in Befehl, Ausgabe oder Prompt; `side_effect` bleibt `write`, keine
+  „nur lesen“-Zusage); `minGatewayVersion: 0.14.0`. Freie oder kombinierte
+  Fragen beantwortet der Assistent weiter über `${cap}_run` (Agent-Pfad ohne
+  Rückfrage). Registry-Index erneuert.
+
+### Geändert
+
+- **API-Default für `rules.modes`:** Fehlt `modes` in der Anfrage (oder `rules`
+  ganz) und erlaubt die Vorlage `deterministic`, gilt `['deterministic']`
+  (Opt-in für Hybrid, wie in der UI); erlaubt die Vorlage kein
+  `deterministic`, bleiben ihre Modi. Die API-Regel „nicht-leere Teilmenge“
+  bleibt unverändert. Die Fähigkeiten-UI zeigt Arbeitsweise-Checkboxen nur,
+  wenn das Manifest bzw. der Snapshot eine `mode_from_rules`-Aktion hat, sonst
+  den Hinweis „Die Arbeitsweise legt die Vorlage je Vorgang fest.“
+- **Lokale Änderungen bei `mode_from_rules`:** Beim Anlegen/PATCH bleiben
+  lokal geänderte Aktionen erhalten; haben sich Hybrid-Wahl oder `confirm` in
+  den Regeln geändert, werden genau `mode` bzw. `confirm` aktualisiert (Trigger
+  bleiben vollständig). Ein manueller Modus-Edit im Vorgangs-Editor ändert die
+  Fähigkeits-Checkbox nicht.
+- **KI-Ausfüllhilfe `shell-command`:** füllt zusätzlich den Auslöser
+  (`triggers`) vor; das Modell darf dafür auch ein String-Array liefern oder
+  leere Komma-Teile/trailing commas enthalten – normalisiert zu einem
+  kommagetrennten String (trimmen, leere verwerfen), Länge und Steuerzeichen
+  bleiben validiert; System-Prompt verlangt ausdrücklich einen String.
+- **Fähigkeiten-Regeln in der UI:** `shell` („Kommando/Shell erlauben“) ist
+  kein sichtbarer Regelschalter mehr; der Wert bleibt als hidden Input
+  erhalten, Warnbox und Pflicht-Haken (`#cap-shell-ack`) bleiben das
+  Bestätigungs-Gate. „Darf auch schalten“ ist bei neuen `shell-command`-
+  Fähigkeiten standardmäßig aus (`ruleDefaults`, einschaltbar).
+  `rulesFormHtml`/`ruleControls`/`clampRulesToTemplate`/`exampleFormState`
+  berücksichtigen `ruleDefaults`; Hybrid-Prompt-Sichtbarkeit wird mit
+  realistischeren DOM-/Event-Tests (verschachtelte Elemente, `classList`,
+  Event-Bubbling) nach Beispiel-/KI-Übernahme abgesichert.- **KI-Ausfüllhilfe `shell-command`:** füllt zusätzlich den Auslöser
+  (`triggers`) vor.
+
+### Behoben
+
+- **Admin-UI-Assets nicht mehr browser-gecacht:** `/admin`-HTML/JS/CSS und die
+  Login-Assets werden mit `Cache-Control: no-store` ausgeliefert, damit nach
+  einem Upgrade kein altes JS mit neuem Backend läuft (u. a. fehlender
+  Hybrid-Prompt/fehlende Vorlagenfelder im Browser).
+- **Usage-Erfassung für Hybrid-Vorgänge:** Der formulierende LLM-Aufruf im
+  Hybrid-Zweig schreibt jetzt `llm.usage` in den Trace und zählt so in
+  `/admin/api/usage` (LLM-Call, Prompt-/Completion-Tokens, Modell) sowie in die
+  Log-Spalten; deterministischer Pfad und Hybrid-Fallback bleiben ohne
+  Usage-Eintrag.
+
+### Hinweis zu bestehenden Installationen
+
+- **`shell-command` 1.2.0/1.2.1 verlangt Gateway 0.14.0:** Gateways mit 0.13.0 können
+  die Vorlage wegen `minGatewayVersion: 0.14.0` nicht neu aus der Registry
+  installieren. Bestehende Fähigkeiten sind Snapshots und behalten ihre
+  Arbeitsweise; `rules.modes` erfährt keine Migration (Vorlagen ohne
+  `mode_from_rules`-Aktion wirken wie bisher).
+
 ## [0.13.0] – 2026-12-29
 
 ### Hinzugefügt

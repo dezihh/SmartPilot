@@ -65,6 +65,21 @@ test('F-005: Login-Assets bleiben ohne Auth erreichbar', async () => {
   }
 });
 
+test('Admin-UI-Assets werden nicht im Browser gecacht (Cache-Control: no-store)', async () => {
+  const publicPaths = ['/admin/login.html', '/admin/css/login.css', '/admin/js/login.js'];
+  for (const path of publicPaths) {
+    const r = await get(path);
+    assert.equal(r.status, 200, path);
+    assert.equal(r.headers['cache-control'], 'no-store', `${path} no-store`);
+  }
+  const authedPaths = ['/admin/', '/admin/index.html', '/admin/js/app.js', '/admin/js/capabilities.js', '/admin/css/style.css'];
+  for (const path of authedPaths) {
+    const r = await get(path, { token: 'test-secret' });
+    assert.equal(r.status, 200, path);
+    assert.equal(r.headers['cache-control'], 'no-store', `${path} no-store`);
+  }
+});
+
 test('F-005: die Admin-UI selbst bleibt ohne Auth gesperrt', async () => {
   const r = await get('/admin/');
   assert.equal(r.status, 401);

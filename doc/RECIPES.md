@@ -28,7 +28,7 @@ Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
 | `victoriametrics-telegraf` | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln) | VictoriaMetrics/Prometheus mit Telegraf |
 | `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |
 | `portainer` | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` | Portainer + API-Key |
-| `shell-command` (Shell-Aufrufe) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) | keine |
+| `shell-command` (Shell-Aufrufe) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) und Vorgang `${cap}` mit Auslöser (deterministisch oder hybrid; Beispiele ohne Rückfrage, eigene Befehle mit Rückfrage) | keine |
 | `beispiel-home-assistant` | `${cap}` (deterministisch, `sun.sun` + `zone.home`; Name aus dem Fähigkeits-Titel abgeleitet) | `home-assistant` |
 | `beispiel-http` (HTTP-Abruf) | `${cap}_meine_ip` (deterministisch), `${cap}_luftqualitaet` (hybrid), `${cap}_posts` (GET), `${cap}_neuer_post` (POST, Demo-API speichert nicht), `${cap}_abruf` (eigene URL als Text) — alle über benannte Verbindungen mit freien URL-Feldern und Beispielen | keine (öffentliche API) |
 | `beispiel-llm` | `${cap}` (reiner LLM-Vorgang, ohne Tools; Name aus dem Fähigkeits-Titel abgeleitet) | keine |
@@ -103,22 +103,34 @@ Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
    **Arbeitsweise**: „Deterministisch“ ist immer aktiv und nicht abwählbar,
    sobald die Vorlage es erlaubt; „Hybrid-LLM-Unterstützung“ (und „KI“, falls
    die Vorlage `llm` erlaubt) sind optionale Zusatzhaken; das `?` daneben
-   erklärt die Begriffe. Die Leitlinien der Vorlage zeigt
-   ein standardmäßig eingeklappter Abschnitt **„Leitlinien / Hinweise“** als
-   reine UI-Hinweise. Die Vorlage legt fest, was erlaubt ist und was
-   voreingestellt ist; du kannst nur enger einschränken. Gesperrte Schalter
-   nennen den Grund. Kommando/Shell einschalten verlangt einen
-   Bestätigungshaken.
+   erklärt die Begriffe. Bei Vorlagen mit `mode_from_rules`-Vorgang (z. B.
+   `shell-command`) steuert „Hybrid-LLM-Unterstützung“ den Vorgang tatsächlich
+   (`hybrid` angehakt, sonst `deterministic`); ohne solchen Vorgang erscheinen
+   die Checkboxen nicht, sondern der Hinweis „Die Arbeitsweise legt die
+   Vorlage je Vorgang fest.“ Parameter wie **Auslöser** (`triggers`) und
+   **Hybrid-Prompt** (`hybrid_prompt`) gehören zur Fähigkeit; der Hybrid-Prompt
+   ist nur bei angehakter Hybrid-Unterstützung sichtbar, mehrzeilig und auf
+   2000 Zeichen begrenzt (leer = Standardprompt). Bei Hybrid gehen Ausgabe und
+   Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
+   Die Leitlinien der Vorlage zeigt ein standardmäßig eingeklappter Abschnitt
+   **„Leitlinien / Hinweise“** als reine UI-Hinweise. Die Vorlage legt fest,
+   was erlaubt ist und was voreingestellt ist; du kannst nur enger
+   einschränken. Gesperrte Schalter nennen den Grund. Kommando/Shell ist
+   kein sichtbarer Listenschalter; erlaubt die Vorlage Shell, verlangt die
+   Risiko-Warnbox einen Bestätigungshaken. „Darf auch schalten“ startet bei
+   neuen `shell-command`-Fähigkeiten aus (einschaltbar, wenn die Vorlage es
+   erlaubt).
 4. Bei **URL-Feldern** (`type: "url"`, z. B. in `beispiel-http`) eine
    öffentliche http(s)-Basis-URL ohne Query/Fragment/Zugangsdaten eintragen.
    Für Ziele im lokalen Netz die Checkbox „Ziel liegt im lokalen Netz“ setzen
    — das verlangt eine Bestätigung (Ack) mit Anzeige der URL. Loopback- und
    Metadaten-Adressen werden immer abgelehnt.
-5. **Vorschau** zeigt, was entsteht (Funktionen, Vorgänge mit Auslösern,
-   Verbindungen inkl. URL und „LAN“, Nachschlagelisten). Jede Änderung an
-   Beispiel, Funktionen, URL oder Haken leert die Vorschau. Ist ein Name
-   schon vergeben, erscheint eine Fehlermeldung; bei sehr ähnlichen Namen
-   hilft ein Bestätigungshaken.
+5. **Vorschau** zeigt, was entsteht (Funktionen, Vorgänge mit Modus und
+   Auslösern — z. B. `Vorgang „speicherplatz“ (Modus: deterministisch) —
+   Auslöser: „speicherplatz“, „festplatte“` —, Verbindungen inkl. URL und
+   „LAN“, Nachschlagelisten). Jede Änderung an Beispiel, Funktionen, URL oder
+   Haken leert die Vorschau. Ist ein Name schon vergeben, erscheint eine
+   Fehlermeldung; bei sehr ähnlichen Namen hilft ein Bestätigungshaken.
 6. **Fähigkeit anlegen** → die Kachel erscheint in der Übersicht.
 
 In der Kachel öffnet der Dialog **Bearbeiten**: Titel umbenennen (der feste
@@ -136,6 +148,41 @@ entfernst.
 betroffenen Fähigkeiten: **Achtung — betroffen**, **Bleibt nutzbar** oder
 **Hinweis**. Betroffene Fähigkeiten tragen danach „bitte prüfen“, bis du sie
 im Dialog mit **Erledigt** bestätigst.
+
+## Shell-Fähigkeit mit Auslöser und Hybrid
+
+Die Vorlage `shell-command` 1.2.1 („Shell-Aufrufe“) legt pro Fähigkeit genau
+einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
+
+1. **Neue Fähigkeit** → Vorlage „Shell-Aufrufe“ wählen (die Vorlage ist ohne
+   Bestätigung installiert).
+2. **Auslöser** (Pflicht) eintragen: spezifische Wörter oder kurze Sätze,
+   kommagetrennt (z. B. `speicherplatz, festplatte`); ein Stichwort trifft
+   jeden Satz, der es enthält. Phrasen mit „und“ greifen nicht, weil
+   kombinierte Fragen an den Assistenten gehen. Die Beispiele **Uptime**,
+   **CPU-Typ** und **Speicherplatz** füllen Beschreibung, Auslöser und Befehl
+   vor; „Mit der KI vorschlagen“ füllt zusätzlich den Auslöser.
+3. **Antwortart:** „Deterministisch“ liefert die Befehlsausgabe direkt
+   (schnell, kein LLM). Mit „Hybrid-LLM-Unterstützung“ formuliert die KI die
+   Ausgabe anhand des **Hybrid-Prompts**; das Feld ist nur bei Hybrid sichtbar,
+   mehrzeilig (max. 2000 Zeichen) und mit Standardprompt vorbelegt (leer =
+   Default). Befehlsausgabe und Anfrage gehen dann an den LLM-Anbieter —
+   keine Secrets in Befehl, Ausgabe oder Prompt.
+4. **Rückfrage und Schalten:** Eigene Befehle erben `confirm: true`
+   („Vorher nachfragen“) und fragen bei einem Vorgangs-Treffer nach; die
+   Beispiele setzen `confirm: false` (ohne Rückfrage). „Darf auch schalten“
+   ist voreingestellt aus und bei erlaubter Vorlage einschaltbar. Ein
+   LLM-Tool-Aufruf von `${cap}_run` läuft ohne Rückfrage.
+5. **Vorschau** prüfen: sie zeigt den Vorgang mit Modus und Auslösern sowie
+   den vollständigen Befehl; mit gesetztem Bestätigungshaken ist der Testlauf
+   erlaubt. Bei Hybrid fragt der Testlauf optional nach einer **Testfrage**
+   (leer = erster Auslöser), führt den Befehl genau einmal aus und zeigt
+   zusätzlich die vom LLM formulierte Antwort („So antwortet der Assistent
+   (Hybrid)“); Befehlsausgabe und Testfrage gehen an den LLM-Anbieter —
+   keine Secrets. Die reine Vorschau ruft nie das LLM.
+6. **Freie oder kombinierte Fragen** (z. B. „Speicherplatz und Uptime“)
+   beantwortet der Assistent über `${cap}_run`, auch bei deterministischer
+   Antwortart.
 
 ## Eigene Funktionen erweitern
 
@@ -196,7 +243,11 @@ Aussentemperatur: {{ mcp.call('ha_eval_template', {'template': "states.weather.h
 ```
 
 Vorgang Modus `hybrid`, Trigger `wie warm draußen,außentemperatur`,
-Funktion `aussen_temperatur`; System-Prompt leer lassen.
+Funktion `aussen_temperatur`; System-Prompt leer lassen (dann gilt das
+allgemeine System-Prompt) oder eigenen Hybrid-Prompt setzen. Daten und Anfrage
+gehen an den LLM-Anbieter (keine Secrets). Wirft der LLM-Aufruf, liefert das
+Gateway die Funktionsausgabe direkt zurück, wenn sie höchstens 500 Zeichen lang
+und kein JSON ist (Trace `hybrid.fallback`) — kein erneuter Datenabruf.
 
 > **Hinweis:** `mcp.call`-Argumente müssen ein flaches JSON-Literal in einer
 > Zeile sein (keine verschachtelten `{}`). Also nie ein Jinja-Template mit

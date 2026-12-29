@@ -95,6 +95,9 @@ export function paramForm(
   opts?: { allowPrivate?: unknown; assistCommandNote?: boolean },
 ): string;
 export function singleLineValue(raw: unknown): string;
+export const MULTILINE_PARAM_MAX_LENGTH: number;
+export function isMultilineParam(param: unknown): boolean;
+export const HYBRID_SENDER_HINT: string;
 export function isLongTextParam(param: unknown): boolean;
 export function templateDescriptionHtml(cfg?: unknown): string;
 export function templateHeadHtml(cfg?: unknown, opts?: { name?: unknown; version?: unknown }): string;
@@ -112,8 +115,8 @@ export function buildAssistRequest(opts?: {
   wish?: unknown;
   current?: Record<string, unknown> | null;
 }): { templateId: string; wish: string; current?: Record<string, string> };
-export function assistApplyValues(suggestion?: unknown): { title: string; description: string; command: string };
-export function assistOverwrittenFields(fields?: Record<string, unknown>): ('title' | 'description' | 'command')[];
+export function assistApplyValues(suggestion?: unknown): { title: string; description: string; command: string; triggers: string };
+export function assistOverwrittenFields(fields?: Record<string, unknown>, suggestion?: unknown): ('title' | 'description' | 'command' | 'triggers')[];
 export function assistCardNotesHtml(opts?: { overwritten?: unknown; resetExample?: unknown }): string;
 export function assistSuggestionHtml(
   response?: unknown,
@@ -223,11 +226,14 @@ export const FOLLOWUP_OPTIONS: { value: string; label: string }[];
 export const FOLLOWUP_HELP: string;
 export const FOLLOWUP_KEYWORDS_HELP: string;
 export const MODES_HELP: string;
+export const MODE_FIXED_HINT: string;
+export function manifestHasRuleActions(manifest?: unknown): boolean;
+export function configHasRuleActions(cfg?: unknown): boolean;
 export const DEFAULT_RULES: PackageRules;
 export const RULE_DEFS: { key: string; label: string; help: string; risky?: boolean }[];
 export function normalizeRuleInput(raw: unknown, base?: unknown): PackageRules;
-export function ruleControls(templateRaw?: unknown, currentRaw?: unknown): RuleControlsView;
-export function clampRulesToTemplate(templateRaw: unknown, selectionRaw: unknown): PackageRules;
+export function ruleControls(templateRaw?: unknown, currentRaw?: unknown, defaultsRaw?: unknown): RuleControlsView;
+export function clampRulesToTemplate(templateRaw: unknown, selectionRaw: unknown, defaultsRaw?: unknown): PackageRules;
 export function rulesSelectionError(templateRaw: unknown, selectionRaw: unknown): string | null;
 export function ruleSummary(rulesRaw?: unknown): string[];
 export function parseFollowUpKeywords(raw: unknown): string[];
@@ -273,7 +279,8 @@ export interface CapabilityPreviewModel {
   title: string | null;
   slug: string | null;
   functions: string[];
-  actions: { name: string; mode: string; modeLabel: string; triggers: string[] }[];
+  actions: { name: string; mode: string; modeLabel: string; triggers: string[]; systemPrompt: string }[];
+  hybrid: { name: string; triggers: string[]; trigger: string; systemPrompt: string } | null;
   httpConnections: string[];
   indexes: string[];
   rules: PackageRules | null;
@@ -288,7 +295,7 @@ export interface CapabilityPreviewModel {
 }
 
 export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
-export function testRunButtonLabel(count: unknown, name: unknown): string;
+export function testRunButtonLabel(count: unknown, name: unknown, hybrid?: boolean): string;
 export function testRunSectionHtml(
   model: Partial<CapabilityPreviewModel> | null | undefined,
   opts?: { ackChecked?: boolean }
@@ -300,6 +307,7 @@ export function exampleFormState(opts?: {
   params?: unknown;
   functions?: unknown;
   templateRules?: unknown;
+  ruleDefaults?: unknown;
   example?: unknown;
 }): {
   title: string;

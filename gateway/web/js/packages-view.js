@@ -199,6 +199,19 @@ export function singleLineValue(raw) {
   return String(raw ?? '').replace(/[\r\n]+/g, ' ');
 }
 
+// Mehrzeilige Text-Parameter (multiline: true) behalten Umbrueche und sind auf
+// dieselbe Laenge begrenzt wie die serverseitige Validierung.
+export const MULTILINE_PARAM_MAX_LENGTH = 2000;
+
+export function isMultilineParam(param) {
+  if (!param || typeof param !== 'object' || param.secret === true) return false;
+  if (param.type === 'password') return false;
+  return param.multiline === true && (param.type ?? 'text') === 'text';
+}
+
+export const HYBRID_SENDER_HINT =
+  'Befehlsausgabe und Anfrage gehen an den LLM-Anbieter. Keine Secrets in Befehl, Ausgabe oder Prompt.';
+
 // Lange freie Textfelder (z. B. Beschreibung) als mehrzeiliges Feld, damit der
 // Wert auch im Grid vollstaendig lesbar ist. Kein eigener Param-Typ.
 export function isLongTextParam(param) {
@@ -222,7 +235,8 @@ export function paramForm(manifest, current = {}, opts = {}) {
     const isSet = current[p.key] != null && current[p.key] !== '';
     const isUrl = p.type === 'url';
     const isCommand = p.type === 'command';
-    const isLongText = isLongTextParam(p);
+    const isMultiline = isMultilineParam(p);
+    const isLongText = !isMultiline && isLongTextParam(p);
     const type = p.type === 'password' || p.secret ? 'password' : p.type === 'number' ? 'number' : isUrl ? 'url' : 'text';
     const placeholder = p.placeholder ?? p.default ?? (isUrl ? 'https://…' : '');
     const required = p.required && !(type === 'password' && isSet) ? ' *' : '';
@@ -230,24 +244,34 @@ export function paramForm(manifest, current = {}, opts = {}) {
       ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="Hilfe zu ${esc(p.label)}">?</button>`
       : '';
     const head = `<div class="field-head"><label for="param-${esc(p.key)}">${esc(p.label)}${required}</label>${help}</div>`;
+    const modeAttrs = p.showWhenMode === 'hybrid'
+      ? ` data-show-when-mode="hybrid"${p.required ? ' data-required="1"' : ''}`
+      : '';
+    const fieldAttrs = p.showWhenMode === 'hybrid' ? ' data-show-when-mode-field="hybrid"' : '';
+    const modeHint = p.showWhenMode === 'hybrid'
+      ? `<div class="field-help cap-hybrid-hint">${esc(HYBRID_SENDER_HINT)}</div>`
+      : '';
     if (type === 'password') {
       const ph = isSet ? '(gesetzt – leer lassen zum Behalten)' : placeholder;
-      return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
+      return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
     }
     const val = isSet ? current[p.key] : (p.default ?? '');
     if (isCommand) {
       const note = assistCommandNote
         ? `<div id="cap-assist-command-note" class="field-help cap-assist-command-note" hidden>${esc(ASSIST_UNVERIFIED_LABEL)}</div>`
         : '';
-      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea>${note}</div>`;
+      return `<div class="field span-full"${fieldAttrs}>${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line${modeAttrs}>${esc(val)}</textarea>${note}${modeHint}</div>`;
+    }
+    if (isMultiline) {
+      return `<div class="field span-full"${fieldAttrs}>${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="5" class="plain" maxlength="${MULTILINE_PARAM_MAX_LENGTH}" placeholder="${esc(placeholder)}"${modeAttrs}>${esc(val)}</textarea>${modeHint}</div>`;
     }
     if (isLongText) {
-      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="2" class="plain" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
+      return `<div class="field span-full"${fieldAttrs}>${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="2" class="plain" placeholder="${esc(placeholder)}" data-single-line${modeAttrs}>${esc(val)}</textarea>${modeHint}</div>`;
     }
     const lan = isUrl
       ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> Ziel liegt im lokalen Netz</label>`
       : '';
-    return `<div class="field">${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}">${lan}</div>`;
+    return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}"${modeAttrs}>${lan}${modeHint}</div>`;
   }).join('');
 }
 
@@ -278,13 +302,14 @@ export function templateHeadHtml(cfg, opts = {}) {
 
 export const ASSIST_WISH_MAX_LENGTH = 500;
 export const ASSIST_PRIVACY_HINT =
-  'Wunsch, Titel, Beschreibung und Befehl gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.';
+  'Wunsch, Titel, Beschreibung, Befehl und Auslöser gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.';
 export const ASSIST_DISABLED_HINT =
   'KI-Ausfüllhilfe nicht verfügbar: Der KI-Akzeptanztest ist nicht bestanden. Bitte zuerst in den Einstellungen den KI-Akzeptanztest ausführen.';
 export const ASSIST_UNVERIFIED_LABEL = 'KI-Vorschlag, ungeprüft – bitte lesen';
 export const ASSIST_WISH_EMPTY_ERROR = 'Bitte einen Wunsch eingeben.';
 export const ASSIST_WISH_TOO_LONG_ERROR = `Der Wunsch darf höchstens ${ASSIST_WISH_MAX_LENGTH} Zeichen lang sein.`;
-const ASSIST_FIELD_LABELS = { title: 'Titel', description: 'Beschreibung', command: 'Befehl' };
+const ASSIST_FIELD_LABELS = { title: 'Titel', description: 'Beschreibung', command: 'Befehl', triggers: 'Auslöser' };
+const ASSIST_CURRENT_KEYS = ['title', 'description', 'command', 'triggers'];
 
 // Abschnitt nur bei unterstuetzter Vorlage (cfg.assist vom Server).
 export function assistSupported(cfg) {
@@ -327,7 +352,7 @@ export function buildAssistRequest(opts = {}) {
   const current = opts?.current && typeof opts.current === 'object' ? opts.current : null;
   if (current) {
     const picked = {};
-    for (const key of ['title', 'description', 'command']) {
+    for (const key of ASSIST_CURRENT_KEYS) {
       const value = current[key];
       if (typeof value === 'string' && value.trim()) picked[key] = value;
     }
@@ -336,19 +361,27 @@ export function buildAssistRequest(opts = {}) {
   return body;
 }
 
-// Die drei Felder, die „Uebernehmen“ ersetzt.
+// Die Felder, die „Uebernehmen“ ersetzt. triggers ist optional (aeltere
+// Vorlagen ohne Auslöser-Parameter liefern keinen Vorschlag dafuer).
 export function assistApplyValues(suggestion) {
   const s = suggestion && typeof suggestion === 'object' ? suggestion : {};
   return {
     title: String(s.title ?? ''),
     description: String(s.description ?? ''),
     command: String(s.command ?? ''),
+    triggers: String(s.triggers ?? ''),
   };
 }
 
 // Gefuellte Felder, die beim Uebernehmen ueberschrieben werden (Schluessel).
-export function assistOverwrittenFields(fields = {}) {
-  return ['title', 'description', 'command'].filter((key) => String(fields?.[key] ?? '').trim() !== '');
+// Mit suggestion werden nur Felder genannt, die der Vorschlag auch fuellt.
+export function assistOverwrittenFields(fields = {}, suggestion) {
+  const useSuggestion = suggestion && typeof suggestion === 'object';
+  return ASSIST_CURRENT_KEYS.filter((key) => {
+    if (String(fields?.[key] ?? '').trim() === '') return false;
+    if (useSuggestion && String(suggestion?.[key] ?? '').trim() === '') return false;
+    return true;
+  });
 }
 
 // Hinweise in der Vorschlagskarte: ueberschriebene Felder und Beispiel-Reset.
@@ -387,16 +420,21 @@ export function assistSuggestionHtml(response, opts = {}) {
   const warningHtml = warnings.length
     ? `<div class="cap-assist-warnings" id="cap-assist-warnings"><strong>Warnungen:</strong><ul class="pkg-danger-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
     : '';
+  const triggersHtml = values.triggers.trim()
+    ? `<p class="cap-assist-field"><strong>Auslöser:</strong> <span id="cap-assist-triggers">${esc(values.triggers)}</span></p>`
+    : '';
   return `<div class="cap-assist-card" id="cap-assist-card">
     <h4>KI-Vorschlag</h4>
+    <p class="field-help cap-assist-pending" id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben.</p>
     <p class="cap-assist-field"><strong>Titel:</strong> <span id="cap-assist-title">${esc(values.title)}</span></p>
     <p class="cap-assist-field"><strong>Beschreibung:</strong> <span id="cap-assist-desc">${esc(values.description)}</span></p>
     <div class="cap-assist-field"><strong>Befehl:</strong><pre class="cap-assist-command mono" id="cap-assist-cmd">${esc(values.command)}</pre></div>
+    ${triggersHtml}
     <p class="cap-assist-field" id="cap-assist-explanation"><strong>Erklärung:</strong> <span>${esc(explanation)}</span></p>
     ${warningHtml}
     <div id="cap-assist-notes">${notes}</div>
     <div class="pkg-dialog-actions">
-      <button id="cap-assist-apply" class="btn primary" type="button">Übernehmen</button>
+      <button id="cap-assist-apply" class="btn primary" type="button">In Felder übernehmen</button>
       <button id="cap-assist-discard" class="btn" type="button">Verwerfen</button>
     </div>
   </div>`;
@@ -462,37 +500,56 @@ export function commandRiskHtml({ commands = [], reasons = [], changes = [], url
 }
 
 // Beschriftung eines Testlauf-Knopfs; bei mehreren Befehlen mit Funktionsname.
-export function testRunButtonLabel(count, name) {
+export function testRunButtonLabel(count, name, hybrid = false) {
   const n = Number(count);
-  return n > 1 ? `Befehl testweise ausführen (${String(name ?? '')})` : 'Befehl testweise ausführen';
+  const base = hybrid ? 'Befehl testweise ausführen + Hybrid-Antwort' : 'Befehl testweise ausführen';
+  return n > 1 ? `${base} (${String(name ?? '')})` : base;
 }
 
 // Abschnitt „Testlauf“ im Vorschau-Bereich: nur bei gueltiger Vorschau mit
 // Shell-Befehlen. Knoepfe starten deaktiviert, bis die Gefahren-Bestaetigung
-// gesetzt ist; alles HTML-maskiert.
+// gesetzt ist; alles HTML-maskiert. Bei Hybrid zusaetzlich Testfrage-Feld
+// (leer = erster Ausloeser) und Hinweis auf den LLM-Anbieter.
 export function testRunSectionHtml(model, opts = {}) {
   if (!model?.ok) return '';
   const commands = Array.isArray(model.commands) ? model.commands : [];
   if (!commands.length) return '';
   const enabled = opts?.ackChecked === true;
+  const isHybrid = Boolean(model?.hybrid);
+  const trigger = isHybrid && typeof model.hybrid === 'object'
+    ? String(model.hybrid.trigger ?? model.hybrid.triggers?.[0] ?? '')
+    : '';
   const buttons = commands
     .map((c, index) => {
-      const label = testRunButtonLabel(commands.length, c?.name);
+      const label = testRunButtonLabel(commands.length, c?.name, isHybrid);
       return `<button type="button" class="btn small" data-test-run="${index}"${enabled ? '' : ' disabled'}>${esc(label)}</button>`;
     })
     .join(' ');
+  const hybridNote = isHybrid
+    ? '<p class="field-help" id="cap-testrun-hybrid-hint">Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren.</p>'
+    : '';
+  const questionBox = isHybrid
+    ? `<div class="cap-testrun-question-box">
+      <label for="cap-testrun-question">Testfrage für die Hybrid-Formulierung</label>
+      <input type="text" id="cap-testrun-question" data-testrun-question="1" maxlength="500" value="" placeholder="${esc(trigger)}">
+      <p class="field-help">Leer = erster Auslöser. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets in Ausgabe oder Testfrage.</p>
+    </div>`
+    : '';
   const hint = enabled
     ? '<p id="cap-testrun-hint" class="field-help" hidden>Erst die Bestätigung oben setzen.</p>'
     : '<p id="cap-testrun-hint" class="field-help">Erst die Bestätigung oben setzen.</p>';
   return `<h4>Testlauf</h4>
     <p class="field-help">Führt den Befehl jetzt wirklich im Gateway-Container aus. Änderungen, die er vornimmt, bleiben bestehen. Angelegt wird nichts.</p>
+    ${hybridNote}
+    ${questionBox}
     <div class="pkg-dialog-actions">${buttons}</div>
     ${hint}
     <div id="cap-testrun-result"></div>`;
 }
 
 // Anzeige des Testlauf-Ergebnisses bzw. einer HTTP-Fehlermeldung (alles
-// maskiert; Ausgabe in <pre> mit pre-wrap aus dem vorhandenen CSS).
+// maskiert; Ausgabe in <pre> mit pre-wrap aus dem vorhandenen CSS). Bei
+// Hybrid zusaetzlich die formulierte Antwort (mit Fallback-/Fehlerhinweis).
 export function testRunResultHtml(result) {
   if (!result || typeof result !== 'object') return '';
   const error = String(result.error ?? '');
@@ -506,6 +563,22 @@ export function testRunResultHtml(result) {
     parts.push(`<p>Ergebnis:</p><pre class="preview-result">${esc(output || '(keine Ausgabe)')}</pre>`);
   } else {
     parts.push(`<pre class="preview-result error-text">Fehlgeschlagen: ${esc(error || 'Befehl fehlgeschlagen')}</pre>`);
+  }
+  const hybrid = result.hybrid && typeof result.hybrid === 'object' ? result.hybrid : null;
+  if (hybrid && (hybrid.attempted === true || hybrid.ok === true)) {
+    const hparts = ['<h4>So antwortet der Assistent (Hybrid):</h4>'];
+    const testQuestion = String(hybrid.testQuestion ?? '').trim();
+    if (testQuestion) hparts.push(`<p class="field-help">Testfrage: ${esc(testQuestion)}</p>`);
+    if (hybrid.ok === true) {
+      if (hybrid.fallback === true) {
+        hparts.push('<p class="field-help cap-hybrid-fallback">LLM nicht erreichbar – unveränderte Ausgabe</p>');
+      }
+      const answer = String(hybrid.answer ?? '');
+      hparts.push(`<pre class="preview-result">${esc(answer || '(keine Antwort)')}</pre>`);
+    } else {
+      hparts.push('<pre class="preview-result error-text">Hybrid-Formulierung fehlgeschlagen.</pre>');
+    }
+    parts.push(hparts.join(''));
   }
   return parts.join('');
 }
@@ -884,7 +957,16 @@ export const FOLLOWUP_HELP =
 export const FOLLOWUP_KEYWORDS_HELP =
   'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.';
 export const MODES_HELP =
-  'Deterministisch (Standard): Die Fähigkeit gibt eine feste Ausgabe aus – die KI formuliert nichts um. Ist dieser Modus von der Vorlage erlaubt, ist er immer aktiv und nicht abwählbar. Hybrid-LLM-Unterstützung (hybrid, optional): Die Daten kommen fest aus der Fähigkeit, die KI darf daraus die Antwort in eigenen Worten formulieren. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Welche Arbeitsweisen zulässig sind, legt die Vorlage fest; die Auswahl hier ist derzeit ein zulässiger Rahmen (Vermerk).';
+  'Deterministisch: Antwort ist die Ausgabe der Funktion bzw. des Befehls, schnell, ohne LLM (bei erkanntem Auslöser). Hybrid (hybrid): LLM formuliert aus der Ausgabe – mit dem Hybrid-Prompt (bei erkanntem Auslöser). Freie Fragen beantwortet der Assistent. Die Funktion bleibt für den Assistenten als Werkzeug verfügbar. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und die Antwortart (deterministisch oder hybrid). Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen; die Vorlage legt den Modus je Vorgang fest.';
+export const MODE_FIXED_HINT = 'Die Arbeitsweise legt die Vorlage je Vorgang fest.';
+export function manifestHasRuleActions(manifest) {
+  const actions = Array.isArray(manifest?.actions) ? manifest.actions : [];
+  return actions.some((a) => a?.mode_from_rules === true);
+}
+export function configHasRuleActions(cfg) {
+  if (cfg?.hasRuleActions === true) return true;
+  return manifestHasRuleActions(cfg?.manifest);
+}
 export const DEFAULT_RULES = {
   write: false,
   confirm: true,
@@ -900,7 +982,7 @@ export const DEFAULT_RULES = {
 
 export const RULE_DEFS = [
   { key: 'write', label: 'Darf auch schalten', help: 'Aus = nur lesen. Ein = darf Geräte schalten und etwas ändern.' },
-  { key: 'confirm', label: 'Vorher nachfragen', help: 'Vor dem Schalten oder Ändern fragt SmartPilot erst nach. Hinweis: Derzeit nur Vermerk – Rückfragen werden je Vorgang festgelegt.' },
+  { key: 'confirm', label: 'Vorher nachfragen', help: 'Bei Vorlagen mit mode_from_rules-Aktion steuert diese Einstellung, ob der erzeugte Vorgang vor der Ausführung nachfragt (bei erkanntem Auslöser). Freie Fragen des Assistenten fragen nicht nach. Vorlagen-Beispiele setzen die Rückfrage aus (confirm:false), eigene Befehle erben die Vorgabe der Vorlage (standardmäßig an).' },
   { key: 'ssml', label: 'Sprachausgabe mit Betonung', help: 'Antworten dürfen mit Sprechpausen und Betonung gestaltet werden.' },
   { key: 'askWhenUnsure', label: 'Bei Unsicherheit nachfragen', help: 'Wenn etwas unklar ist, fragt SmartPilot lieber nach, statt zu raten.' },
   { key: 'index', label: 'Geräteliste benutzen', help: 'Darf die lokale Geräteliste zum Suchen von Geräten nutzen.' },
@@ -981,9 +1063,10 @@ export function followUpLabel(rulesRaw) {
 // waehlen darf. Was die Vorlage nicht erlaubt, ist gesperrt und nennt den
 // Grund. Nachfragen (`confirm`) ist frei waehlbar: die Vorlage liefert nur die
 // Voreinstellung.
-export function ruleControls(templateRaw, currentRaw) {
+export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
   const template = normalizeRuleInput(templateRaw);
-  const current = normalizeRuleInput(currentRaw, template);
+  const defaults = normalizeRuleInput(defaultsRaw, template);
+  const current = normalizeRuleInput(currentRaw, defaults);
   const switches = RULE_DEFS.map((def) => {
     if (def.key === 'confirm') {
       return {
@@ -1050,16 +1133,17 @@ export function ruleControls(templateRaw, currentRaw) {
 // bleibt aus; Arbeitsweisen nur aus der erlaubten Menge. Nachfragen,
 // Nachfrage-Modus und Weiter-Woerter sind frei waehlbar (Vorgabe aus der
 // Vorlage, sofern nichts gewaehlt wurde).
-export function clampRulesToTemplate(templateRaw, selectionRaw) {
+export function clampRulesToTemplate(templateRaw, selectionRaw, defaultsRaw) {
   const template = normalizeRuleInput(templateRaw);
+  const defaults = normalizeRuleInput(defaultsRaw, template);
   const sel = rulesObject(selectionRaw);
-  const out = { ...template, modes: [...template.modes], followUpKeywords: [...template.followUpKeywords] };
+  const out = { ...defaults, modes: [...defaults.modes], followUpKeywords: [...defaults.followUpKeywords] };
   for (const def of RULE_DEFS) {
     if (def.key === 'confirm') {
-      out.confirm = typeof sel.confirm === 'boolean' ? sel.confirm : template.confirm;
+      out.confirm = typeof sel.confirm === 'boolean' ? sel.confirm : defaults.confirm;
       continue;
     }
-    const chosen = sel[def.key] === undefined ? template[def.key] === true : sel[def.key] === true;
+    const chosen = sel[def.key] === undefined ? defaults[def.key] === true : sel[def.key] === true;
     out[def.key] = template[def.key] === true && chosen;
   }
   const detAllowed = template.modes.includes('deterministic');
@@ -1075,7 +1159,7 @@ export function clampRulesToTemplate(templateRaw, selectionRaw) {
   }
   out.followUp = typeof sel.followUp === 'string' && FOLLOWUP_MODES.includes(sel.followUp)
     ? sel.followUp
-    : template.followUp;
+    : defaults.followUp;
   if (sel.followUpKeywords !== undefined) {
     out.followUpKeywords = normalizeFollowUpKeywords(sel.followUpKeywords);
   }
@@ -1188,7 +1272,9 @@ export function capabilityPreviewModel(preview) {
     mode: a?.mode ?? '',
     modeLabel: MODE_LABELS[a?.mode] ?? a?.mode ?? '',
     triggers: Array.isArray(a?.trigger_phrases) ? a.trigger_phrases.map(String) : [],
+    systemPrompt: typeof a?.system_prompt === 'string' ? a.system_prompt : '',
   }));
+  const hybridAction = actions.find((a) => a.mode === 'hybrid') ?? null;
   const similar = similarHints(p.similar);
   return {
     ok: errors.length === 0 && p.ok !== false,
@@ -1197,6 +1283,14 @@ export function capabilityPreviewModel(preview) {
     slug: p.slug ?? null,
     functions: (Array.isArray(p.functions) ? p.functions : []).map(String),
     actions,
+    hybrid: hybridAction
+      ? {
+          name: hybridAction.name,
+          triggers: hybridAction.triggers,
+          trigger: hybridAction.triggers[0] ?? '',
+          systemPrompt: hybridAction.systemPrompt,
+        }
+      : null,
     httpConnections: (Array.isArray(p.httpConnections) ? p.httpConnections : []).map(String),
     indexes: (Array.isArray(p.indexes) ? p.indexes : []).map(String),
     rules: p.rules ?? null,
@@ -1222,15 +1316,18 @@ export function capabilityPreviewModel(preview) {
   };
 }
 
+const PREVIEW_MODE_LABELS = { deterministic: 'deterministisch', hybrid: 'hybrid', llm: 'KI' };
+
 // Klartext-Zeilen „Das entsteht“ aus dem Vorschau-Modell.
 export function previewCreateLines(model) {
   const lines = [];
   for (const name of model?.functions ?? []) lines.push(`Funktion „${name}“`);
   for (const a of model?.actions ?? []) {
+    const mode = PREVIEW_MODE_LABELS[a.mode] ?? a.mode ?? a.modeLabel ?? '';
     const triggers = (a.triggers ?? []).length
       ? ` — Auslöser: ${a.triggers.map((t) => `„${t}“`).join(', ')}`
       : '';
-    lines.push(`Vorgang „${a.name}“ (Arbeitsweise: ${a.modeLabel})${triggers}`);
+    lines.push(`Vorgang „${a.name}“ (Modus: ${mode})${triggers}`);
   }
   const connections = Array.isArray(model?.connections) ? model.connections : [];
   if (connections.length) {
@@ -1268,7 +1365,7 @@ export function visibleParamKeys(params, functions, selectedNames) {
 // Formularzustand fuer „Beispiel“ (Anwenden) bzw. Ausgangszustand (Reset).
 // Geheimnis-Parameter werden nie aus dem Beispiel uebernommen, die
 // LAN-Freigabe bleibt aus.
-export function exampleFormState({ params = [], functions = [], templateRules = undefined, example = null } = {}) {
+export function exampleFormState({ params = [], functions = [], templateRules = undefined, ruleDefaults = undefined, example = null } = {}) {
   const ex = example && typeof example === 'object' ? example : null;
   const values = {};
   for (const p of Array.isArray(params) ? params : []) {
@@ -1287,7 +1384,7 @@ export function exampleFormState({ params = [], functions = [], templateRules = 
     const picked = allFunctions.filter((name) => wanted.has(name));
     if (picked.length) selectedFunctions = picked;
   }
-  const rules = clampRulesToTemplate(templateRules, ex?.rules);
+  const rules = clampRulesToTemplate(templateRules, ex?.rules, ruleDefaults);
   return {
     title: ex && typeof ex.title === 'string' ? ex.title : '',
     params: values,

@@ -173,7 +173,7 @@ docker compose restart gateway     # Neustart ohne Neu-Erzeugen
 | „muss in Produktion mindestens 24 Zeichen haben" | `ADMIN_TOKEN`/`API_TOKEN` zu kurz |
 | `401` auf `/api/query` | `API_TOKEN` der Lambda ≠ Gateway |
 | Container `unhealthy` | siehe `docker compose logs gateway` |
-| Seite lädt, aber alte UI | Browser-Cache, `Strg+Shift+R` |
+| Seite lädt, aber alte UI | Admin-Assets sind `no-store`; alten Tab neu laden / `Strg+Shift+R` |
 | Alexa antwortet „Es tut mir leid" | Gateway nicht öffentlich erreichbar oder Token falsch |
 
 Weitere Fälle: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

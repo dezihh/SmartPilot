@@ -155,6 +155,8 @@ Provider-Caches.
 - finale Antworten des Agenten
 - Ergebnisse von `shell()`
 - HTTP-Aufrufe ohne positive TTL
+- Admin-UI-Assets (HTML/JS/CSS): sie werden mit `Cache-Control: no-store`
+  ausgeliefert, damit nach einem Upgrade kein altes JS mit neuem Backend läuft
 
 Innerhalb eines einzelnen Funktionsrenders werden identische vorbereitete
 Aufrufe allerdings dedupliziert. Das verhindert Doppelaufrufe in demselben

@@ -60,7 +60,7 @@ function manifestView(m: PackageManifest) {
     params: derivePackageKind(m) === 'template' ? (m.params ?? []).filter((p) => !isCapabilityOnlyParam(p)) : (m.params ?? []),
     author: m.author, license: m.license, language: m.language ?? 'de', homepage: m.homepage,
     minGatewayVersion: m.minGatewayVersion, changelog: m.changelog, logo: m.logo, guide: m.guide,
-    rules: m.rules, uses: m.uses,
+    rules: m.rules, ruleDefaults: m.ruleDefaults, uses: m.uses,
   };
 }
 
@@ -539,6 +539,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
         title: pkg.title ?? id,
         rules: pkg.rules,
         manifestRules: manifestRulesRes.ok ? manifestRulesRes.rules : null,
+        ruleDefaults: null,
         attention: pkg.attention,
         enabled: pkg.enabled !== 0,
         legacy: true,
@@ -591,6 +592,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       title: pkg.title ?? manifest.name ?? id,
       rules: pkg.rules,
       manifestRules: manifestRulesRes.ok ? manifestRulesRes.rules : null,
+      ruleDefaults: manifest.ruleDefaults ?? null,
       attention: pkg.attention,
       enabled: pkg.enabled !== 0,
       manifestSource,

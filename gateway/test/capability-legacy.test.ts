@@ -318,7 +318,8 @@ test('PATCH Legacy: followUp yes wird gespeichert, Regelrahmen fail-closed', asy
   assert.equal(stored.shell, false);
   assert.equal(stored.internet, false);
   assert.equal(stored.confirm, true);
-  assert.deepEqual(stored.modes, ['deterministic', 'llm', 'hybrid']);
+  // API-Default: fehlendes rules.modes ergibt deterministic (Opt-in hybrid).
+  assert.deepEqual(stored.modes, ['deterministic']);
   assert.deepEqual(stored.followUpKeywords, []);
 });
 

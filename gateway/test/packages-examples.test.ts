@@ -146,3 +146,20 @@ test('examples: nur fuer Vorlagen (Treiber lehnen ab)', () => {
   };
   assert.match(errorsOf(driver), /nur fuer Vorlagen/);
 });
+
+test('ruleDefaults: Teilmenge von rules, Senken erlaubt, Anheben/Unbekanntes abgelehnt', () => {
+  const base = () => structuredClone(BASE);
+  const valid = { ...base(), ruleDefaults: { write: false, confirm: false } };
+  const ok = validateManifest(valid);
+  assert.equal(ok.ok, true, ok.ok ? '' : ok.errors.join('; '));
+  assert.deepEqual((ok.ok ? ok.manifest.ruleDefaults : null), { write: false, confirm: false });
+
+  assert.match(errorsOf({ ...base(), ruleDefaults: { write: false } as never, rules: undefined }), /ruleDefaults braucht rules/);
+  const templateNoWrite = { ...base(), rules: { ...BASE.rules!, write: false }, ruleDefaults: { write: true } };
+  assert.match(errorsOf(templateNoWrite), /ruleDefaults: rules\.write darf nicht aktiviert werden/);
+  assert.match(errorsOf({ ...base(), ruleDefaults: { unbekannt: true } }), /ruleDefaults: rules: unbekanntes Feld/);
+  assert.match(errorsOf({ ...base(), ruleDefaults: { write: 'nein' } }), /ruleDefaults: rules\.write muss boolean sein/);
+  assert.match(errorsOf({ ...base(), ruleDefaults: 'ja' }), /ruleDefaults: rules muss ein Objekt sein/);
+  const noDet = { ...base(), rules: { ...BASE.rules!, modes: ['hybrid'] }, ruleDefaults: { modes: ['deterministic'] } };
+  assert.match(errorsOf(noDet), /ruleDefaults: rules\.modes enthaelt von der Vorlage nicht erlaubte Modi/);
+});

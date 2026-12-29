@@ -11,6 +11,11 @@ import {
   ASSIST_PRIVACY_HINT,
   ASSIST_UNVERIFIED_LABEL,
   CONFIG_DANGER_ACK_LABEL,
+  HYBRID_SENDER_HINT,
+  MODE_FIXED_HINT,
+  MODES_HELP,
+  MULTILINE_PARAM_MAX_LENGTH,
+  RULE_DEFS,
   assistApplyValues,
   assistBlocked,
   assistCardNotesHtml,
@@ -29,6 +34,7 @@ import {
   clampRulesToTemplate,
   commandRiskHtml,
   configDangerHtml,
+  configHasRuleActions,
   configSaveControl,
   confirmSimilarSatisfied,
   dangerAckRequired,
@@ -51,8 +57,10 @@ import {
   isDangerAckRejection,
   isLogoDataUri,
   isLongTextParam,
+  isMultilineParam,
   LEGACY_CAPABILITY_HINT,
   localDeviationCount,
+  manifestHasRuleActions,
   newDangerItems,
   normalizeFollowUpKeywords,
   normalizeRuleInput,
@@ -827,6 +835,39 @@ test('clampRulesToTemplate: nur einschraenken, nie erweitern; Nachfragen frei wa
   assert.equal(invalidFollow.followUp, 'yes', 'ungueltiger Wert faellt auf die Vorlage zurueck');
 });
 
+test('ruleDefaults: Voreinstellung aus, innerhalb der Vorlage einschaltbar', () => {
+  const template = { ...ALL_FALSE_RULES, write: true, modes: ['deterministic', 'hybrid'] as RuleMode[] };
+  const controls = ruleControls(template, undefined, { write: false });
+  const byKey = Object.fromEntries(controls.switches.map((s) => [s.key, s]));
+  assert.equal(byKey.write!.locked, false, 'Vorlage erlaubt write');
+  assert.equal(byKey.write!.checked, false, 'neue Faehigkeit startet mit write aus');
+  assert.equal(controls.current.write, false);
+
+  const explicit = ruleControls(template, { write: true }, { write: false });
+  assert.equal(explicit.current.write, true, 'gespeicherte/gewaehlte true bleibt');
+  assert.equal(Object.fromEntries(explicit.switches.map((s) => [s.key, s]))['write']!.checked, true);
+
+  const clampedDefault = clampRulesToTemplate(template, undefined, { write: false });
+  assert.equal(clampedDefault.write, false);
+  const clampedOn = clampRulesToTemplate(template, { write: true }, { write: false });
+  assert.equal(clampedOn.write, true, 'einschalten bleibt erlaubt');
+  const clampedOff = clampRulesToTemplate(template, { write: false }, { write: false });
+  assert.equal(clampedOff.write, false);
+
+  const exampleApplied = exampleFormState({
+    templateRules: template,
+    ruleDefaults: { write: false },
+    example: { id: 'x', label: 'X', title: 'X', params: {}, rules: undefined, functions: [] },
+  });
+  assert.equal(exampleApplied.rules.write, false, 'Beispiel ohne write erbt ruleDefaults');
+  const exampleWrite = exampleFormState({
+    templateRules: template,
+    ruleDefaults: { write: false },
+    example: { id: 'x', label: 'X', title: 'X', params: {}, rules: { write: true }, functions: [] },
+  });
+  assert.equal(exampleWrite.rules.write, true, 'Beispiel darf write true setzen, wenn Vorlage es erlaubt');
+});
+
 test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise, Det-Vorlagen nie leer', () => {
   const noDet = { ...ALL_FALSE_RULES, modes: ['hybrid'] as RuleMode[] };
   assert.equal(rulesSelectionError(noDet, { modes: [] }), 'Bitte mindestens eine Arbeitsweise wählen.');
@@ -960,13 +1001,13 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
   assert.deepEqual(model.dangerousItems, ['shell()']);
   assert.deepEqual(previewCreateLines(model), [
     'Funktion „wetter_berlin“',
-    'Vorgang „wetter_berlin“ (Arbeitsweise: Hybrid-LLM-Unterstützung) — Auslöser: „wetter berlin“',
+    'Vorgang „wetter_berlin“ (Modus: hybrid) — Auslöser: „wetter berlin“',
     'Verbindung „conn_wetter_berlin“',
     'Nachschlageliste „idx_wetter_berlin“',
   ]);
   const plain = capabilityPreviewModel({ ok: true, actions: [{ name: 'a', mode: 'deterministic' }] });
   assert.equal(plain.needsConfirm, false);
-  assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Arbeitsweise: Deterministisch)']);
+  assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Modus: deterministisch)']);
   assert.deepEqual(previewCreateLines(null), []);
   const broken = capabilityPreviewModel({ ok: false, errors: ['title fehlt', 'Kollision'] });
   assert.equal(broken.ok, false);
@@ -1194,6 +1235,50 @@ test('paramForm: beschreibungsartige Textfelder als Textarea, andere Textfelder 
   );
   assert.match(html, /<div class="field span-full"><div class="field-head"><label for="param-description">Beschreibung<\/label><\/div><textarea id="param-description" data-param="description" rows="2" class="plain" placeholder="z\. B\. System-Uptime in Tagen abfragen" data-single-line>System-\/Host-Uptime/);
   assert.match(html, /<div class="field"><div class="field-head"><label for="param-host">Host<\/label><\/div><input id="param-host" data-param="host" type="text" placeholder="a\.example" value="a\.example" title="a\.example">/);
+});
+
+test('paramForm: multiline-Textarea ohne data-single-line, maxlength 2000, Umbrueche und Hilfe bleiben', () => {
+  assert.equal(MULTILINE_PARAM_MAX_LENGTH, 2000);
+  assert.equal(isMultilineParam({ key: 'hybrid_prompt', type: 'text', multiline: true }), true);
+  assert.equal(isMultilineParam({ key: 'hybrid_prompt', type: 'text', multiline: false }), false);
+  assert.equal(isMultilineParam({ key: 'p', type: 'text', multiline: true, secret: true }), false);
+  assert.equal(isMultilineParam({ key: 'p', type: 'password', multiline: true }), false);
+  assert.equal(isMultilineParam({ key: 'p', type: 'command', multiline: true }), false);
+  assert.equal(isMultilineParam(null), false);
+
+  const value = 'Zeile eins\nZeile zwei\n\nEnde <x>';
+  const html = paramForm(
+    {
+      params: [
+        {
+          key: 'hybrid_prompt',
+          label: 'Hybrid-Prompt',
+          type: 'text',
+          required: true,
+          multiline: true,
+          showWhenMode: 'hybrid',
+          placeholder: 'Prompt-Text',
+          help: 'Nur bei Hybrid.',
+        },
+      ],
+    },
+    { hybrid_prompt: value },
+  );
+  assert.match(html, /<div class="field span-full" data-show-when-mode-field="hybrid">/);
+  assert.match(html, /<textarea id="param-hybrid_prompt" data-param="hybrid_prompt" rows="5" class="plain" maxlength="2000" placeholder="Prompt-Text" data-show-when-mode="hybrid" data-required="1">/);
+  assert.equal(html.includes('data-single-line'), false, 'multiline ist nicht einzeilig markiert');
+  assert.match(html, />Zeile eins\nZeile zwei\n\nEnde &lt;x&gt;<\/textarea>/);
+  assert.match(html, /class="help" data-help="Nur bei Hybrid\."/);
+  assert.match(html, new RegExp(HYBRID_SENDER_HINT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(html.includes('data-required="1"'), true);
+
+  // multiline hat Vorrang vor der description-Heuristik.
+  const description = paramForm(
+    { params: [{ key: 'description', label: 'Beschreibung', type: 'text', multiline: true }] },
+    { description: 'a\nb' },
+  );
+  assert.match(description, /rows="5" class="plain" maxlength="2000"/);
+  assert.equal(description.includes('data-single-line'), false);
 });
 
 test('singleLineValue normalisiert Zeilenumbrueche fuer einzeilige Felder', () => {
@@ -1495,6 +1580,102 @@ test('testRunSectionHtml: nur bei ok und Befehlen, deaktiviert ohne Haken, Name 
   assert.match(many, /data-test-run="1"[^>]*>Befehl testweise ausführen \(zwei\)<\/button>/);
 });
 
+test('capabilityPreviewModel erkennt Hybrid-Aktion (Modus/Trigger/Prompt), deterministisch ohne hybrid', () => {
+  const hybrid = capabilityPreviewModel({
+    ok: true,
+    actions: [
+      { name: 'hybrid_a', mode: 'hybrid', trigger_phrases: ['erster auslöser', 'zweiter'], system_prompt: 'Prompt {assistant_name}' },
+    ],
+  });
+  assert.deepEqual(hybrid.hybrid, {
+    name: 'hybrid_a',
+    triggers: ['erster auslöser', 'zweiter'],
+    trigger: 'erster auslöser',
+    systemPrompt: 'Prompt {assistant_name}',
+  });
+  assert.equal(capabilityPreviewModel({ ok: true, actions: [{ name: 'det', mode: 'deterministic' }] }).hybrid, null);
+  assert.equal(capabilityPreviewModel(null).hybrid, null);
+});
+
+test('testRunButtonLabel/testRunSectionHtml Hybrid: Testfrage-Feld, Hinweis, Label; deterministisch unveraendert', () => {
+  assert.equal(testRunButtonLabel(1, 'run', true), 'Befehl testweise ausführen + Hybrid-Antwort');
+  assert.equal(testRunButtonLabel(2, 'run', true), 'Befehl testweise ausführen + Hybrid-Antwort (run)');
+  assert.equal(testRunButtonLabel(1, 'run', false), 'Befehl testweise ausführen');
+
+  const model = capabilityPreviewModel({
+    ok: true,
+    commands: [{ name: 'hybrid_run', command: 'echo <x>' }],
+    actions: [{ name: 'hybrid', mode: 'hybrid', trigger_phrases: ['erster <auslöser>'] }],
+  });
+  const html = testRunSectionHtml(model);
+  assert.match(html, /<button[^>]*data-test-run="0"[^>]* disabled>Befehl testweise ausführen \+ Hybrid-Antwort<\/button>/);
+  assert.match(html, /Testfrage für die Hybrid-Formulierung/);
+  assert.match(html, /id="cap-testrun-question"[^>]*maxlength="500"[^>]*placeholder="erster &lt;auslöser&gt;"/);
+  assert.match(html, /Leer = erster Auslöser\. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets/);
+  assert.match(html, /Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren\./);
+
+  const det = testRunSectionHtml({ ok: true, commands: [{ name: 'det_run', command: 'echo hi' }], hybrid: null }, { ackChecked: true });
+  assert.match(det, /data-test-run="0"[^>]*>Befehl testweise ausführen<\/button>/);
+  assert.doesNotMatch(det, /cap-testrun-question/);
+  assert.doesNotMatch(det, /Hybrid-Antwort/);
+});
+
+test('testRunResultHtml Hybrid: Rohausgabe plus formulierte Antwort (escaped), Fallback-Hinweis, generischer Fehler', () => {
+  const ok = testRunResultHtml({
+    name: 'hybrid_run',
+    command: 'echo <b>',
+    ok: true,
+    output: '<b>roh</b>',
+    error: '',
+    durationMs: 4,
+    hybrid: {
+      attempted: true,
+      ok: true,
+      fallback: false,
+      testQuestion: '<frage>',
+      answer: '<script>alert(1)</script>\nZeile 2',
+      durationMs: 3,
+    },
+  });
+  assert.match(ok, /Das hier wurde ausgeführt:/);
+  assert.match(ok, /<pre class="preview-result">&lt;b&gt;roh&lt;\/b&gt;<\/pre>/);
+  assert.match(ok, /<h4>So antwortet der Assistent \(Hybrid\):<\/h4>/);
+  assert.match(ok, /Testfrage: &lt;frage&gt;/);
+  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nZeile 2<\/pre>/);
+  assert.equal(ok.includes('<script>'), false, 'Antwort escaped');
+
+  const fallback = testRunResultHtml({
+    command: 'echo roh',
+    ok: true,
+    output: 'roh',
+    error: '',
+    hybrid: { attempted: true, ok: true, fallback: true, testQuestion: 'q', answer: 'roh', durationMs: 1 },
+  });
+  assert.match(fallback, /LLM nicht erreichbar – unveränderte Ausgabe/);
+  assert.match(fallback, /<pre class="preview-result">roh<\/pre>/);
+
+  const failed = testRunResultHtml({
+    command: 'echo roh',
+    ok: true,
+    output: 'roh',
+    error: '',
+    hybrid: { attempted: true, ok: false, fallback: false, testQuestion: 'q', answer: '', durationMs: 1, error: 'Providertext' },
+  });
+  assert.match(failed, /Hybrid-Formulierung fehlgeschlagen\./);
+  assert.equal(failed.includes('Providertext'), false, 'kein Providertext');
+  assert.match(failed, /<pre class="preview-result error-text">Hybrid-Formulierung fehlgeschlagen\.<\/pre>/);
+
+  const notAttempted = testRunResultHtml({
+    command: 'false',
+    ok: false,
+    output: '',
+    error: 'Exit-Code 1',
+    hybrid: { attempted: false, ok: false, fallback: false, testQuestion: 'q', answer: '', durationMs: 0 },
+  });
+  assert.doesNotMatch(notAttempted, /So antwortet der Assistent/);
+  assert.match(notAttempted, /Fehlgeschlagen: Exit-Code 1/);
+});
+
 test('testRunResultHtml: Erfolg, keine Ausgabe, Fehler, HTTP-Fehler, alles escaped', () => {
   const ok = testRunResultHtml({
     name: 'run',
@@ -1575,6 +1756,18 @@ test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', 
     },
   );
   assert.deepEqual(
+    buildAssistRequest({
+      templateId: 'shell-command',
+      wish: 'kuerzer',
+      current: { triggers: 'speicherplatz, festplatte' },
+    }),
+    {
+      templateId: 'shell-command',
+      wish: 'kuerzer',
+      current: { triggers: 'speicherplatz, festplatte' },
+    },
+  );
+  assert.deepEqual(
     buildAssistRequest({ templateId: 'shell-command', wish: 'x', current: { title: '', description: ' ' } }),
     { templateId: 'shell-command', wish: 'x' },
   );
@@ -1585,8 +1778,20 @@ test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
     title: 'T',
     description: 'D',
     command: 'C',
+    triggers: '',
+  });
+  assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', triggers: 'a, b' }), {
+    title: 'T',
+    description: 'D',
+    command: 'C',
+    triggers: 'a, b',
   });
   assert.deepEqual(assistOverwrittenFields({ title: ' ', description: 'D', command: 'C' }), ['description', 'command']);
+  assert.deepEqual(
+    assistOverwrittenFields({ title: 'T', triggers: 'alt' }, { title: 'Neu', triggers: '' }),
+    ['title'],
+    'ohne Vorschlag fuer triggers wird es nicht als ersetzt gemeldet',
+  );
   assert.equal(assistCardNotesHtml({ overwritten: [], resetExample: false }), '');
   const notes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true });
   assert.match(notes, /Beim Übernehmen werden ersetzt: Titel, Befehl\./);
@@ -1607,6 +1812,7 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
         title: '<script>alert(1)</script>',
         description: 'Beschreibung <b>fett</b>',
         command: "echo '<img src=x>' && df -h /",
+        triggers: 'speicherplatz, <b>festplatte</b>',
       },
       explanation: 'Erklaerung <i>kursiv</i>',
       warnings: ['Aendert <u>Dateien</u>', 'Zweite Warnung'],
@@ -1614,18 +1820,57 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
     { overwritten: ['title'], exampleSelected: true },
   );
   assert.match(card, /KI-Vorschlag/);
+  assert.match(card, /id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben\.<\/p>/);
   assert.equal(card.includes('<script>alert(1)</script>'), false);
   assert.match(card, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(card, /Beschreibung &lt;b&gt;fett&lt;\/b&gt;/);
   assert.match(card, /<pre class="cap-assist-command mono" id="cap-assist-cmd">echo &#39;&lt;img src=x&gt;&#39; &amp;&amp; df -h \/<\/pre>/);
+  assert.match(card, /<strong>Auslöser:<\/strong> <span id="cap-assist-triggers">speicherplatz, &lt;b&gt;festplatte&lt;\/b&gt;<\/span>/);
+  assert.equal(card.includes('<b>festplatte</b>'), false, 'Auslöser maskiert');
   assert.match(card, /Erklaerung &lt;i&gt;kursiv&lt;\/i&gt;/);
   assert.equal(card.includes('<img src=x>'), false);
   assert.equal(card.includes('<u>Dateien</u>'), false);
   assert.match(card, /Aendert &lt;u&gt;Dateien&lt;\/u&gt;/);
   assert.match(card, /Beim Übernehmen werden ersetzt: Titel\./);
   assert.match(card, /Vorlagen-Standard/);
-  assert.match(card, /id="cap-assist-apply"[^>]*>Übernehmen<\/button>/);
+  assert.match(card, /id="cap-assist-apply"[^>]*>In Felder übernehmen<\/button>/);
   assert.match(card, /id="cap-assist-discard"[^>]*>Verwerfen<\/button>/);
+
+  const noTriggers = assistSuggestionHtml({
+    suggestion: { title: 'T', description: 'D', command: 'C' },
+    explanation: 'E',
+    warnings: [],
+  });
+  assert.equal(noTriggers.includes('cap-assist-triggers'), false, 'ohne Vorschlag keine Auslöser-Zeile');
+});
+
+test('Regel-Marker: mode_from_rules wird erkannt, fixed-Hinweis ist Text', () => {
+  assert.equal(manifestHasRuleActions({ actions: [{ mode_from_rules: true }] }), true);
+  assert.equal(manifestHasRuleActions({ actions: [{ mode: 'llm' }] }), false);
+  assert.equal(manifestHasRuleActions({ actions: [{ mode_from_rules: false }] }), false);
+  assert.equal(manifestHasRuleActions(null), false);
+  assert.equal(configHasRuleActions({ manifest: { actions: [{ mode_from_rules: true }] } }), true);
+  assert.equal(configHasRuleActions({ manifest: { actions: [] } }), false);
+  assert.equal(configHasRuleActions({}), false);
+  assert.equal(MODE_FIXED_HINT, 'Die Arbeitsweise legt die Vorlage je Vorgang fest.');
+});
+
+test('Help-Texte: Arbeitsweise und Vorher nachfragen ohne Vermerk-Altlast', () => {
+  assert.match(MODES_HELP, /Deterministisch: Antwort ist die Ausgabe der Funktion bzw\. des Befehls, schnell, ohne LLM/);
+  assert.match(MODES_HELP, /Hybrid \(hybrid\): LLM formuliert aus der Ausgabe – mit dem Hybrid-Prompt/);
+  assert.match(MODES_HELP, /KI \(LLM\)/);
+  assert.match(MODES_HELP, /mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und die Antwortart/);
+  assert.match(MODES_HELP, /ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen/);
+  assert.equal(MODES_HELP.includes('Vermerk'), false);
+
+  const confirmHelp = RULE_DEFS.find((d) => d.key === 'confirm')!.help;
+  assert.match(confirmHelp, /mode_from_rules-Aktion/);
+  assert.match(confirmHelp, /bei erkanntem Auslöser/);
+  assert.match(confirmHelp, /Freie Fragen des Assistenten fragen nicht nach/);
+  assert.match(confirmHelp, /Vorlagen-Beispiele setzen die Rückfrage aus \(confirm:false\)/);
+  assert.match(confirmHelp, /eigene Befehle erben die Vorgabe der Vorlage/);
+  assert.equal(confirmHelp.includes('Vermerk'), false);
+  assert.equal(RULE_DEFS.some((d) => d.help.includes('Vermerk') || d.label.includes('Vermerk')), false);
 });
 
 test('paramForm: KI-Kennzeichnung am Befehlsfeld nur mit Option', () => {

@@ -141,13 +141,49 @@ brauchen ein JSON-Schema mit Pflichtfeldern.
 ### Trigger
 
 Trage mehrere natürliche Nutzerfragen ein, je eine pro Zeile. Teste eine
-wörtliche Phrase und mindestens eine leichte Abwandlung.
+wörtliche Phrase und mindestens eine leichte Abwandlung. Bei Fähigkeiten mit
+`mode_from_rules` (z. B. `shell-command`) stammen die Trigger aus dem
+Pflicht-Parameter „Auslöser“ (`triggers`): kommagetrennt oder je Zeile,
+getrimmt, leere Einträge entfallen; ein Stichwort trifft jeden Satz, der es
+enthält. Phrasen mit „und“ greifen nicht, weil kombinierte Fragen an den
+Assistenten gehen.
 
 ### Modus
 
 - feste Ausgabe: `deterministic`
 - feste Daten, flexible Sprache: `hybrid`
 - offene Werkzeugwahl: `llm`
+
+**Vorgang vs. Agent:** Ein Vorgang gilt nur bei erkanntem Auslöser. Freie oder
+kombinierte Fragen übernimmt immer der Agent; die Funktion bleibt als
+`fn_<name>` verfügbar. Bei `mode_from_rules`-Vorgängen (derzeit
+`shell-command` 1.2.1) steuert die Arbeitsweise der Fähigkeit den Vorgang:
+„Hybrid-LLM-Unterstützung“ angehakt ergibt `hybrid`, sonst `deterministic`;
+`rules.confirm` wird zu `confirm` des Vorgangs (`llm` in `modes` wird für
+diesen Vorgang ignoriert). Fehlt `rules.modes` in der API-Anfrage und erlaubt
+die Vorlage `deterministic`, gilt `['deterministic']`. Ohne
+`mode_from_rules`-Aktion bleibt die Arbeitsweise-Auswahl eine Regel-Angabe
+ohne Laufzeitwirkung; den Vorgang pflegst du im Expertenmenü.
+
+**Hybrid-Prompt:** Im Vorgang ist `system_prompt` das eigene System-Prompt für
+`hybrid`/`llm`; bei Vorlagen kommt es als `${hybrid_prompt}` aus dem
+gleichnamigen Parameter (`type: "text"`, `multiline: true`,
+`showWhenMode: "hybrid"`, `scope: "capability"`, max. 2000 Zeichen; leer oder
+nur Leerzeichen ergibt serverseitig den Default). Hybrid-Vorgänge haben keine
+Werkzeuge; die Daten kommen fest aus der Funktion. Wirft der LLM-Aufruf und
+ist die Funktionsausgabe höchstens 500 Zeichen lang und kein JSON, liefert das
+Gateway sie direkt zurück (Trace `hybrid.fallback`), statt einen bereits
+gelaufenen Befehl erneut auszulösen.
+
+**Anbieter- und Sicherheitshinweis:** Bei Hybrid gehen Befehlsausgabe und
+Anfrage an den konfigurierten LLM-Anbieter. Keine Secrets, Tokens oder
+Passwörter in Befehl, Ausgabe oder Hybrid-Prompt schreiben. `side_effect`
+bleibt `write` (kein „nur lesen“-Versprechen); Prompt-Injection aus der
+Ausgabe kann ohne Werkzeuge nur den Antworttext verfälschen. Die Bestätigung
+(`confirm`) gilt nur für den Vorgangspfad; der Agent-Pfad ruft Funktionen ohne
+Rückfrage auf. Beispiele der Vorlage `shell-command` setzen `confirm: false`,
+eigene Befehle erben `confirm: true`; `ruleDefaults.write: false` lässt neue
+Fähigkeiten mit „Darf auch schalten“ aus starten, einschaltbar bei `write: true`.
 
 ### Erlaubte Tools
 
@@ -166,9 +202,9 @@ Schleifen.
   Ausführen" verlangen. Das Gateway führt dann nicht sofort aus, sondern
   fragt „Soll ich … ausführen? Sag ja oder nein."; erst ein „ja" in derselben
   Session (max. 60 s, an die Anfrage-`userId` gebunden) startet den Vorgang.
-  „nein" oder eine andere Äußerung verwirft die Anfrage. Die Bestätigung gilt
+  „nein“ oder eine andere Äußerung verwirft die Anfrage. Die Bestätigung gilt
   nur für den Vorgang: Die freie Agent-Route ruft dieselben schreibenden
-  MCP-Werkzeuge ohne Rückfrage auf.
+  Funktionen und MCP-Werkzeuge ohne Rückfrage auf.
 - **Tool-Parameter**: Optional lässt sich pro Tool festlegen, welche Parameter
   erlaubt sind (Feld „Tool-Parameter", JSON `tool_params`, z. B.
   `{"ha_set_todo_item": ["entity_id", "item", "status"]}`). Das Modell sieht

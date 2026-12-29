@@ -65,6 +65,8 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
 | `type` | `text`, `password`, `number`, `command` oder `url`; `password`/`secret: true` gelten als Secret |
 | `scope` | optional; `capability` = gehört zur Fähigkeit, nicht zur Vorlage (gilt immer auch für `type: "command"` und `type: "url"`) |
 | `required`, `default`, `placeholder`, `secret`, `help` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung, Hilfetext |
+| `multiline` | optional; mehrzeiliges Textfeld (`true` nur bei `type: "text"`/ohne `type`, nicht `secret`/`password`); Werte behalten Zeilenumbrüche, max. 2000 Zeichen |
+| `showWhenMode` | optional; nur `"hybrid"`: Feld im Dialog nur bei angehakter Hybrid-Unterstützung sichtbar (nur `scope: "capability"`, nicht `secret`) |
 
 - **`type: "command"`** ist ein einzeiliger Shell-Befehl: nicht leer, ohne
   Zeilenumbrüche (`\r`/`\n`), maximal **2000 Zeichen**; kein `default` und
@@ -103,6 +105,34 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
   Base-URL als vollen Endpunkt ab. Grenzen: keine Query in der URL,
   abschließender `/` wird entfernt, Redirects auf fremde Hosts werden
   geblockt, keine Header/Auth und keine globalen `http_headers`.
+- **`multiline: true`** (nur `type: "text"` bzw. ohne `type`, nicht `secret`/
+  `password`): mehrzeiliges Textfeld; der Wert behält Zeilenumbrüche und ist
+  auf maximal **2000 Zeichen** begrenzt (`MULTILINE_PARAM_MAX_LENGTH`, geprüft
+  bei `paramValues` und für `default`). Ein leerer oder nur aus Leerzeichen
+  bestehender Wert fällt bei `paramValues` auf den `default` zurück, sofern
+  einer gesetzt ist; die UI rendert ein `<textarea>` ohne
+  Einzeilen-Normalisierung. Ungültige Typen/Secrets ergeben einen
+  Validierungsfehler.
+- **`showWhenMode: "hybrid"`** (nur `scope: "capability"`, nicht
+  `secret`): Das Feld wird im Anlegen-/Bearbeiten-Dialog nur bei angehakter
+  „Hybrid-LLM-Unterstützung“ angezeigt (live umschaltend); ausgeblendete
+  Felder werden nicht gesendet, ihr gespeicherter Wert bleibt erhalten. Nur
+  der Wert `"hybrid"` ist zulässig, andere Werte ergeben einen
+  Validierungsfehler.
+
+**Vorlage `shell-command` 1.2.1:** Regeln wie 1.2.0, zusätzlich
+`ruleDefaults: { "write": false }` (neue Fähigkeiten starten mit „Darf auch
+schalten“ aus, `write: true` bleibt einschaltbar). Fähigkeitsbezogene
+Parameter `triggers`
+(Pflicht, `type: "text"`, `scope: "capability"`, kommagetrennt oder je Zeile)
+und `hybrid_prompt` (`type: "text"`, `scope: "capability"`, `multiline: true`,
+`showWhenMode: "hybrid"`, Standardprompt; leer/Leerzeichen ergibt den Default,
+max. 2000 Zeichen), dazu der Vorgang `${cap}` mit `mode_from_rules: true`,
+`function_ref: "${cap}_run"`, `trigger_phrases: ["${triggers}"]`,
+`system_prompt: "${hybrid_prompt}"` und `side_effect: "write"`. Sie verlangt
+`minGatewayVersion: 0.14.0`; Gateways mit 0.13.0 können die Vorlage nicht neu
+aus der Registry installieren (`minGatewayVersion` wird erzwungen). Die
+Beispiele setzen `confirm: false`, eigene Befehle erben `confirm: true`.
 
 `web_url_read` ist kein Template-Baustein, sondern ein MCP-Werkzeug des
 SearXNG-stdio-Servers (`mcp-searxng`); es existiert nur, wenn dieser Server
@@ -308,8 +338,8 @@ Klartext.
   unverändert.
 - `GET /admin/api/packages/:id/config` — Parameter eines installierten Pakets
   (`values` mit maskierten Secrets, `params` aus dem Manifest,
-  `manifestSource`: `stored`, `registry` oder bei Fähigkeiten ohne lesbares
-  Manifest `none`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
+  `ruleDefaults` für neue Fähigkeiten, `manifestSource`: `stored`, `registry`
+  oder bei Fähigkeiten ohne lesbares Manifest `none`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
   und `legacy: true`, `params: []`, `values: {}`, `examples: []`,
   `allowPrivate: []`, ohne `guide`/`dangerous`/`dangerousItems`,
   `functions` aus den Items (`{ name, description: '', params: [] }`),
@@ -346,35 +376,70 @@ Klartext.
 
 - `POST /admin/api/capabilities/preview` — Body `{ templateId, title, params?,
   rules? }`. Prüft installierte Vorlage (`kind=template`), Titel, Slug und
-  `cap_<slug>`-ID, substituiert `${cap}` und Parameter, validiert das Manifest,
-  Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`, `rules`,
-  `functions`, `actions`, `httpConnections`, `indexes`, `allowTools`, `items`,
-  `exact`, `similar`, `confirmRequired`, `dangerous`/`dangerousItems`,
-  `infoItems`, `commands` (`[{ name, command }]`, dekodierte Shell-Befehle),
-  `connections`. Schreibt nichts und führt nichts aus.
+  `cap_<slug>`-ID, substituiert `${cap}` und Parameter, löst
+  `mode_from_rules`-Aktionen vor Namens-/Kollisionsprüfung auf, validiert das
+  Manifest, Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`,
+  `rules` (wirksame Regeln; fehlende Felder erben `ruleDefaults` bzw. `rules`,
+  fehlendes `rules.modes` → `['deterministic']`, wenn die Vorlage
+  `deterministic` erlaubt), `functions`, `actions`
+  (`[{ name, mode, trigger_phrases, system_prompt? }]` mit aufgelöstem Modus,
+  getrennten Triggern und – falls gesetzt – dem aufgelösten System-Prompt;
+  nur Admin), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
+  `similar`, `confirmRequired`, `dangerous`/`dangerousItems`, `infoItems`,
+  `commands` (`[{ name, command }]`, dekodierte Shell-Befehle), `connections`.
+  Die Vorschau zeigt Vorgänge mit Modus und Auslösern. Schreibt nichts, führt
+  nichts aus und ruft nie das LLM (auch nicht bei Hybrid).
 - `POST /admin/api/capabilities/preview/run` — Testlauf für Admins: Create-Body
-  wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`.
+  wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`
+  sowie optional `formulateHybrid?: boolean` und `testQuestion?: string`.
   Sucht den Eintrag mit gleichem `name` und `command` in
   `shellCommandsOf(ev.applied)` und führt genau diesen Server-Befehl direkt per
   `runShell` aus (kein `renderActionTemplate`, kein MCP-Kontext); der
   Client-Befehl dient nur dem Abgleich. HTTP 400 bei ungültigem Body oder
   fehlendem/nicht strikt booleschem Ack (`code: "dangerous_ack"`), HTTP 409
   ohne passenden Eintrag (z. B. geänderte Vorschau oder Vorlage ohne Shell).
-  Antwort `{ name, command, ok, output, error, durationMs }` (HTTP 200 auch bei
-  fehlgeschlagenem Befehl); Fehlertext nennt „Zeitüberschreitung (5 s)“,
-  „Ausgabe zu groß“ oder „Exit-Code N“ mit `stderr` (max. 300 Zeichen).
-  Schreibt nichts in die Datenbank; Logzeile ohne Befehl und Ausgabe.
+  `testQuestion` wird getrimmt und ist auf 500 Zeichen begrenzt (kein String
+  oder zu lang → HTTP 400); leer/weggelassen nutzt den ersten Trigger der
+  aufgelösten Hybrid-Aktion. Mit `formulateHybrid: true` sucht der Server die
+  zum Befehl gehörende Aktion in `ev.applied`, verlangt Modus `hybrid` und
+  einen nicht-leeren `system_prompt` (sonst HTTP 422
+  `code: "hybrid_unavailable"`, kein Shell-/LLM-Lauf); Prompt und
+  `{assistant_name}`-Ersetzung kommen ausschließlich aus dem serverseitigen
+  Manifest. Nach erfolgreichem `runShell` (nicht leer, kein Fehler) formuliert
+  das LLM genau einmal ohne Werkzeuge mit derselben System-/User-Nachricht wie
+  die Engine (`Daten:\n…\n\nAnfrage: <testQuestion>\nFormuliere daraus eine
+  kurze, sprechbare Antwort.`); kein zweiter Shell-Lauf. Bei LLM-Fehler gilt
+  derselbe E7-Fallback wie in der Engine (rohe Ausgabe als Antwort mit
+  `fallback: true`, wenn nicht leer, ≤ 500 Zeichen und kein JSON; sonst
+  generischer Fehler ohne Providertext). Antwort `{ name, command, ok, output,
+  error, durationMs, hybrid? }` (HTTP 200 auch bei fehlgeschlagenem Befehl);
+  `hybrid` nur bei `formulateHybrid: true`: `{ attempted, ok, answer, fallback,
+  testQuestion, durationMs, error? }`, `answer` ist leer bei Fehler,
+  `attempted: false` bei Shell-Fehler/leerer Ausgabe (dann kein LLM). Der
+  Top-Level-`ok`/`output` bleibt die rohe Befehlsausgabe. Fehlertext nennt
+  „Zeitüberschreitung (5 s)“, „Ausgabe zu groß“ oder „Exit-Code N“ mit `stderr`
+  (max. 300 Zeichen). Legt nichts an und ändert keine Fähigkeiten; bei
+  erfolgreicher Hybrid-Formulierung wird ein Usage-Logeintrag (`llm.usage`,
+  ohne Ausgabe/Testfrage/Antwort/Prompt-Inhalte) für die Nutzungsstatistik
+  geschrieben. Die Logzeile enthält nur Modus/Erfolg/Fallback/Dauer/Tokens,
+  weder Befehl noch Ausgabe, Testfrage, Antwort oder Prompt. Für den
+  Runtime-Hybrid-Testlauf gibt es kein KI-Akzeptanztest-Gate (der explizite
+  Klick ist die Einwilligung); Befehlsausgabe und Testfrage gehen an den
+  LLM-Anbieter (keine Secrets).
 - `POST /admin/api/capabilities/assist` — KI-Ausfüllhilfe für das Anlegen
   einer Fähigkeit (Admin-Auth, Admin-Rate-Limit; nur Allowlist-Vorlage
   `shell-command`, sonst HTTP 422 `assist_unsupported_template`; Vorlage muss
   installiert sein). Gate: `llmCheckStatus().status === 'passed'`, sonst HTTP
   422 `llm_check_required` mit `status` (`missing`/`unchecked`/`failed`/
   `stale`). Request `{ templateId, wish, current?: { title?, description?,
-  command? } }`; `wish` 1–500 Zeichen, `current`-Felder begrenzt wie die
-  Felder selbst (title 60, description 300, command 2000), unbekannte Felder
-  werden ignoriert. Response 200: `{ suggestion: { title, description,
-  command }, explanation, warnings[] }` oder bei begründeter Ablehnung durch
-  das Modell `{ suggestion: null, message }`. Fehlercodes: HTTP 400
+  command?, triggers? } }`; `wish` 1–500 Zeichen, `current`-Felder begrenzt
+  wie die Felder selbst (title 60, description 300, command 2000, triggers
+  300), unbekannte Felder werden ignoriert. Response 200: `{ suggestion:
+  { title, description, command, triggers? }, explanation, warnings[] }` oder
+  bei begründeter Ablehnung durch das Modell `{ suggestion: null, message }`.
+  `triggers` darf vom Modell als String oder String-Array kommen und wird zu
+  einem kommagetrennten String normalisiert (trimmen, leere Teile verwerfen);
+  Länge (≤ 300) und Steuer-/unsichtbare Zeichen bleiben validiert. Fehlercodes: HTTP 400
   `assist_bad_request` (leerer/zu langer Wunsch, `current` zu lang/falscher
   Typ), HTTP 422 `assist_unsupported_template` bzw. `llm_check_required`,
   HTTP 502 `assist_llm_error` (Timeout/HTTP-Fehler, 1 Aufruf, kein
@@ -430,20 +495,29 @@ Klartext.
 - `DELETE /admin/api/capabilities/:id` — nur `kind=capability` (sonst 409);
   nutzt die Uninstall-Mechanik, lokal geänderte Items bleiben als `kept`.
   Bei Alt-Fähigkeiten ohne Manifest entfällt die Manifest-Prüfung.
-- Regeln: Vorlage liefert Vorgaben/Erlaubtes. Zur Laufzeit wirken derzeit nur
-  `followUp` und `followUpKeywords`; die übrigen Regeln sind Metadaten und
-  Validierungsrahmen. `write`, `ssml`, `askWhenUnsure`, `index`, `internet`,
-  `shell` nur von `true` auf `false`; `modes` nur nicht-leere Teilmenge der
-  Vorlagen-Modi; `confirm`, `followUp` und `followUpKeywords` sind frei wählbar
-  (Vorlage nur Voreinstellung); fehlende Felder = Vorlagen-Default; ungültige
-  Eingaben → 400. Im Fähigkeit-Dialog ist `confirm` sichtbar und frei
-  schaltbar; `ssml`, `index` und `internet` werden nicht angezeigt (gespeicherte
-  Werte bleiben erhalten). Erlaubt die Vorlage `deterministic`, ist
-  „Deterministisch“ im Dialog gesperrt angehakt, „Hybrid-LLM-Unterstützung“
-  und „KI“ sind optionale Zusatzhaken; der UI-Default ohne Auswahl ist
-  `deterministic` (ein Altwert wie `hybrid` wird beim Speichern um
-  `deterministic` ergänzt). Die API-Regel (nicht-leere Teilmenge) bleibt
-  unverändert.
+- Regeln: Vorlage liefert Vorgaben/Erlaubtes. Zur Laufzeit wirken
+  `followUp`/`followUpKeywords`; bei Vorgängen mit `mode_from_rules` setzen
+  `modes` (Hybrid-Wahl) und `confirm` den Vorgang (siehe Vorgangsfelder). Die
+  übrigen Regeln sind Metadaten und Validierungsrahmen. `write`, `ssml`,
+  `askWhenUnsure`, `index`, `internet`, `shell` nur von `true` auf `false`;
+  `modes` nur nicht-leere Teilmenge der Vorlagen-Modi; `confirm`, `followUp`
+  und `followUpKeywords` sind frei wählbar (Vorlage nur Voreinstellung);
+  fehlende Felder = Vorlagen-Default, mit einer Ausnahme: fehlt `rules.modes`
+  (oder `rules` ganz) und erlaubt die Vorlage `deterministic`, gilt der
+  API-Default `['deterministic']` (sonst bleiben die Vorlagen-Modi); ungültige
+  Eingaben → 400. Die API-Regel „nicht-leere Teilmenge“ bleibt unverändert.
+  Im Fähigkeit-Dialog ist `confirm` sichtbar und frei schaltbar; `ssml`,
+  `index`, `internet` und `shell` werden nicht angezeigt (gespeicherte Werte
+  bleiben erhalten; bei erlaubtem `shell` bleibt die Risiko-Warnbox mit
+  Bestätigungshaken Pflicht). Optionales Manifestfeld `ruleDefaults` liefert
+  die Voreinstellung neuer Fähigkeiten innerhalb von `rules` (Teilmenge;
+  fehlende Angaben in `rules` erben `rules`). Erlaubt die Vorlage `deterministic`, ist „Deterministisch“ im
+  Dialog gesperrt angehakt, „Hybrid-LLM-Unterstützung“ und „KI“ sind optionale
+  Zusatzhaken; der UI-Default ohne Auswahl ist `deterministic` (ein Altwert
+  wie `hybrid` wird beim Speichern um `deterministic` ergänzt).
+  Arbeitsweise-Checkboxen zeigt der Dialog nur, wenn das Manifest (bzw. der
+  gespeicherte Snapshot) eine Aktion mit `mode_from_rules: true` hat; sonst
+  steht dort „Die Arbeitsweise legt die Vorlage je Vorgang fest.“
 
 ## Vorgangsfelder
 
@@ -451,12 +525,34 @@ Klartext.
 |---|---|
 | Name | interne Bezeichnung |
 | Modus | `deterministic`, `hybrid` oder `llm` |
-| Trigger-Phrasen | typische Nutzerfragen, eine pro Zeile |
+| Trigger-Phrasen | typische Nutzerfragen, eine pro Zeile; bei `mode_from_rules` aus `triggers` an Komma/Zeilenumbruch getrennt |
 | Fuzzy-Schwellwert | höhere Zahl bedeutet strengere Übereinstimmung |
-| eigenes System-Prompt | ersetzt für diesen LLM-Weg das globale System-Prompt |
+| eigenes System-Prompt | ersetzt für diesen LLM-Weg das globale System-Prompt (bei Vorlagen `${hybrid_prompt}`) |
 | Daten aus Funktion | Pflicht bei deterministisch und hybrid |
 | erlaubte Tools | Tool-Schemas für LLM- und Hybrid-Weg |
+| `mode_from_rules` | optional (boolean); Vorgang folgt den Fähigkeitsregeln (`modes` → `hybrid`/`deterministic`, `confirm`), nur mit `function_ref` und `mode` `deterministic`/`hybrid` |
 | Aktiv | am Routing teilnehmen |
+
+**Auflösung von `mode_from_rules`:** `resolveRuleActions(manifest, rules)` ist
+eine reine Funktion (`core/packages.ts`, Rückgabe einer Kopie mit neuen
+Aktionen): Für markierte Aktionen gilt
+`mode = rules.modes.includes('hybrid') ? 'hybrid' : 'deterministic'` (`llm`
+wird ignoriert), `confirm = rules.confirm`. `trigger_phrases` werden an Komma,
+`\r`/`\n` getrennt, getrimmt und leere Einträge entfernt (nur Leere ergibt
+einen Fehler); Aktionen ohne Marker bleiben unverändert. Die Funktion läuft in
+`installPackage` (Anlegen und PATCH) und in `evaluateCreate` vor der
+Namens-/Kollisionsprüfung der Vorschau. Beim PATCH einer lokal geänderten
+markierten Aktion bleiben alle Felder erhalten; nur wenn sich die Hybrid-Wahl
+oder `confirm` in den Regeln gegenüber den gespeicherten `rules` geändert hat,
+werden genau `mode` bzw. `confirm` aktualisiert. Ein manueller Modus-Edit im
+Vorgangs-Editor ändert die Fähigkeits-Checkbox nicht.
+
+**Hybrid-Fallback:** Wirft `chatCompletion` bei einem Vorgang im Modus
+`hybrid`, liefert das Gateway die Funktionsausgabe `rendered` direkt zurück,
+wenn sie nicht leer, höchstens **500 Zeichen** lang und kein JSON
+(`looksLikeJsonData`) ist; Trace-Schritt `hybrid.fallback`. Sonst bleibt es
+beim Fehler. Der deterministische Modus ruft nie den LLM-Provider. Gilt für
+alle Hybrid-Vorgänge.
 
 ## Laufzeitkonfiguration
 

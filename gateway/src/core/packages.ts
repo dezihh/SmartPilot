@@ -56,12 +56,22 @@ export interface PackageParam {
    * nicht abgefragt/gespeichert und nicht an Faehigkeiten vererbt.
    */
   scope?: 'capability';
+  /**
+   * Mehrzeiliges Textfeld (nur fuer type text, kein Secret): Werte behalten
+   * Zeilenumbrueche, maximal MULTILINE_PARAM_MAX_LENGTH Zeichen, leerer Wert
+   * faellt in paramValues auf den Default zurueck.
+   */
+  multiline?: boolean;
+  /** Feld nur in der Hybrid-Arbeitsweise zeigen (nur scope capability). */
+  showWhenMode?: 'hybrid';
 }
 
 // Laengengrenze fuer type:"command"-Parameter (einzeiliger Shell-Befehl).
 export const COMMAND_PARAM_MAX_LENGTH = 2000;
 // Laengengrenze fuer type:"url"-Parameter.
 export const URL_PARAM_MAX_LENGTH = 2000;
+// Laengengrenze fuer mehrzeilige Text-Parameter (multiline: true).
+export const MULTILINE_PARAM_MAX_LENGTH = 2000;
 
 // Prueft einen command-Parameterwert; liefert null oder die Fehlerursache.
 export function validateCommandValue(value: unknown): string | null {
@@ -189,6 +199,12 @@ export interface PackageAction {
   confirm?: boolean;
   /** Issue #4 Stufe 3: Parameter-Allowlist je Tool (Tool -> erlaubte Keys). */
   tool_params?: Record<string, string[]>;
+  /**
+   * Arbeitsweise folgt den Regeln der Faehigkeit (deterministic/hybrid),
+   * Trigger werden aus dem Param ${triggers} getrennt. Nur mit function_ref
+   * und mode deterministic|hybrid erlaubt.
+   */
+  mode_from_rules?: boolean;
 }
 
 export interface PackageHttpConnection {
@@ -379,14 +395,31 @@ function cloneRules(rules: PackageRules): PackageRules {
   return { ...rules, modes: [...rules.modes], followUpKeywords: [...rules.followUpKeywords] };
 }
 
+// API-Default fuer rules.modes: Fehlt modes in Anfrage/Install und erlaubt die
+// Vorlage deterministic, gilt nur ['deterministic'] (Opt-in fuer hybrid, wie
+// in der UI). Erlaubt die Vorlage deterministic nicht, bleiben ihre Modi.
+function defaultCapabilityModes(template: PackageRules): PackageRuleMode[] {
+  return template.modes.includes('deterministic') ? ['deterministic'] : [...template.modes];
+}
+
 export function validateCapabilityRules(
   templateRaw: unknown,
-  requestedRaw: unknown
+  requestedRaw: unknown,
+  defaultsRaw?: unknown
 ): { ok: true; rules: PackageRules } | { ok: false; errors: string[] } {
   const tplRes = normalizeRules(templateRaw);
   if (!tplRes.ok) return { ok: false, errors: tplRes.errors.map((e) => `Vorlage: ${e}`) };
   const template = tplRes.rules;
-  if (requestedRaw === undefined) return { ok: true, rules: cloneRules(template) };
+  let base = cloneRules(template);
+  base.modes = defaultCapabilityModes(template);
+  if (defaultsRaw !== undefined) {
+    const defaultsRes = validateCapabilityRules(templateRaw, defaultsRaw);
+    if (!defaultsRes.ok) return defaultsRes;
+    base = defaultsRes.rules;
+  }
+  if (requestedRaw === undefined) {
+    return { ok: true, rules: cloneRules(base) };
+  }
   if (requestedRaw === null || typeof requestedRaw !== 'object' || Array.isArray(requestedRaw)) {
     return { ok: false, errors: ['rules muss ein Objekt sein'] };
   }
@@ -397,7 +430,7 @@ export function validateCapabilityRules(
       errors.push(`rules: unbekanntes Feld "${key}"`);
     }
   }
-  const out = cloneRules(template);
+  const out = cloneRules(base);
   for (const key of RULE_BOOLEAN_KEYS) {
     const value = requested[key];
     if (value === undefined) continue;
@@ -457,6 +490,41 @@ export function validateCapabilityRules(
   return errors.length === 0 ? { ok: true, rules: out } : { ok: false, errors };
 }
 
+// Loest Aktionen mit mode_from_rules anhand der Faehigkeits-Regeln auf:
+// mode = hybrid nur wenn gewaehlt, sonst deterministic; confirm aus den Regeln;
+// trigger_phrases an Komma/Zeilenumbruch trennen, trimmen, Leeres entfernen.
+// Aktionen ohne Marker bleiben unveraendert. Reine Funktion (Manifest bleibt
+// unveraendert, Kopie mit neuen Aktionen).
+export function resolveRuleActions(
+  m: PackageManifest,
+  rules: Pick<PackageRules, 'modes' | 'confirm'> | undefined
+): PackageManifest {
+  if (!m.actions?.length) return m;
+  const mode: PackageAction['mode'] = rules?.modes?.includes('hybrid') ? 'hybrid' : 'deterministic';
+  const confirm = rules?.confirm === true;
+  const actions = m.actions.map((a) => {
+    if (a.mode_from_rules !== true) return a;
+    let triggerPhrases = a.trigger_phrases;
+    if (triggerPhrases !== undefined) {
+      const split = triggerPhrases
+        .flatMap((t) => t.split(/[,\r\n]+/))
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0);
+      if (split.length === 0) {
+        throw new Error(`action "${a.name}": trigger_phrases darf nach dem Trennen nicht leer sein`);
+      }
+      triggerPhrases = split;
+    }
+    return {
+      ...a,
+      mode,
+      confirm,
+      ...(triggerPhrases !== undefined ? { trigger_phrases: triggerPhrases } : {}),
+    };
+  });
+  return { ...m, actions };
+}
+
 const CAP_PLACEHOLDER_RE = /\$\{cap\}/g;
 const HAS_CAP_PLACEHOLDER = /\$\{cap\}/;
 
@@ -512,6 +580,13 @@ export interface PackageManifest {
   guide?: string;
   /** Regel-Vorgaben der Vorlage (fehlende Felder -> sichere Defaults). */
   rules?: Partial<PackageRules>;
+  /**
+   * Optionale Voreinstellungen fuer neue Faehigkeiten innerhalb von `rules`
+   * (Teilmenge der Erlaubnisse, z. B. `write: false` bei erlaubtem `write`).
+   * Fehlende Felder erben `rules`; die UI startet damit, die API nutzt sie
+   * beim Anlegen ohne `rules`-Angabe. Bestehende Faehigkeiten bleiben gleich.
+   */
+  ruleDefaults?: Partial<PackageRules>;
   /** Optionale Treiber-Abhaengigkeiten einer Vorlage (Live-Scan bleibt massgeblich). */
   uses?: PackageUse[];
   /** Vorgabe-Beispiele einer Vorlage (nur UI-Vorbefuellung, nie serverseitig angewandt). */
@@ -1023,6 +1098,15 @@ export function validateManifest(
         if (a?.function_ref !== undefined && (typeof a.function_ref !== 'string' || !/^[a-z0-9_]{1,60}$/.test(a.function_ref))) errors.push(`action "${a?.name}": function_ref ungueltig`);
         if (a?.side_effect !== undefined && a.side_effect !== 'read' && a.side_effect !== 'write') errors.push(`action "${a?.name}": side_effect muss read oder write sein`);
         if (a?.confirm !== undefined && typeof a.confirm !== 'boolean') errors.push(`action "${a?.name}": confirm muss boolean sein`);
+        if (a?.mode_from_rules !== undefined && typeof a.mode_from_rules !== 'boolean') {
+          errors.push(`action "${a?.name}": mode_from_rules muss boolean sein`);
+        }
+        if (a?.mode_from_rules === true) {
+          if (!a.function_ref) errors.push(`action "${a?.name}": mode_from_rules braucht function_ref`);
+          if (a.mode !== 'deterministic' && a.mode !== 'hybrid') {
+            errors.push(`action "${a?.name}": mode_from_rules ist nur mit mode deterministic oder hybrid erlaubt`);
+          }
+        }
         if (a?.tool_params !== undefined) {
           const tp = a.tool_params as unknown;
           const bad =
@@ -1079,6 +1163,23 @@ export function validateManifest(
           errors.push(`param "${p.key}": scope muss capability sein`);
         }
         if (p?.help !== undefined && typeof p.help !== 'string') errors.push(`param "${p.key}": help muss ein String sein`);
+        if (p?.multiline !== undefined && typeof p.multiline !== 'boolean') {
+          errors.push(`param "${p.key}": multiline muss boolean sein`);
+        }
+        if (p?.multiline === true) {
+          if (p.type !== undefined && p.type !== 'text') {
+            errors.push(`param "${p.key}": multiline ist nur fuer type text erlaubt`);
+          }
+          if (isSecretParam(p)) errors.push(`param "${p.key}": multiline darf nicht secret sein`);
+          if (typeof p.default === 'string' && p.default.length > MULTILINE_PARAM_MAX_LENGTH) {
+            errors.push(`param "${p.key}": default darf hoechstens ${MULTILINE_PARAM_MAX_LENGTH} Zeichen lang sein`);
+          }
+        }
+        if (p?.showWhenMode !== undefined) {
+          if (p.showWhenMode !== 'hybrid') errors.push(`param "${p.key}": showWhenMode muss hybrid sein`);
+          if (p.scope !== 'capability') errors.push(`param "${p.key}": showWhenMode braucht scope capability`);
+          if (isSecretParam(p)) errors.push(`param "${p.key}": showWhenMode darf nicht secret sein`);
+        }
       }
     }
   }
@@ -1088,6 +1189,14 @@ export function validateManifest(
   if (m.rules !== undefined) {
     const rules = normalizeRules(m.rules);
     if (!rules.ok) errors.push(...rules.errors);
+  }
+  if (m.ruleDefaults !== undefined) {
+    if (m.rules === undefined) {
+      errors.push('ruleDefaults braucht rules');
+    } else {
+      const defaults = validateCapabilityRules(m.rules, m.ruleDefaults);
+      if (!defaults.ok) errors.push(...defaults.errors.map((e) => `ruleDefaults: ${e}`));
+    }
   }
   if (m.uses !== undefined) {
     if ((m.servers?.length ?? 0) > 0) {
@@ -1316,7 +1425,10 @@ export function requiredParams(m: PackageManifest): string[] {
 export function paramValues(m: PackageManifest, provided: Record<string, string> = {}): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of m.params ?? []) {
-    const v = provided[p.key] ?? p.default ?? '';
+    let v = provided[p.key] ?? p.default ?? '';
+    // Mehrzeilige Textfelder: leerer Wert faellt auf den Default zurueck,
+    // Werte behalten Zeilenumbrueche (keine Einzeilen-Normalisierung).
+    if (p.multiline === true && String(v).trim() === '' && p.default !== undefined) v = p.default;
     if (p.required && !String(v).trim()) throw new Error(`Parameter "${p.label}" ist erforderlich`);
     if (p.type === 'command') {
       const err = validateCommandValue(String(v));
@@ -1327,6 +1439,9 @@ export function paramValues(m: PackageManifest, provided: Record<string, string>
       if (!urlRes.ok) throw new Error(`Parameter "${p.label}": ${urlRes.error}`);
       out[p.key] = urlRes.value;
       continue;
+    }
+    if (p.multiline === true && String(v).length > MULTILINE_PARAM_MAX_LENGTH) {
+      throw new Error(`Parameter "${p.label}": darf hoechstens ${MULTILINE_PARAM_MAX_LENGTH} Zeichen lang sein`);
     }
     out[p.key] = String(v);
   }

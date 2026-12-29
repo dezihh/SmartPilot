@@ -24,7 +24,14 @@ import { renderFunction } from './template.js';
 import { extractLiterals } from './extract.js';
 import { buildInventoryPrompt, agentFnAllowlist } from './inventory.js';
 import { renderHelpCatalog, renderHelpFallback } from './help.js';
-import { stripSsmlTags, withSsmlBreaks, withDisplay, parseAgentAnswer, containsToolCallSyntax } from './response.js';
+import {
+  stripSsmlTags,
+  withSsmlBreaks,
+  withDisplay,
+  parseAgentAnswer,
+  containsToolCallSyntax,
+} from './response.js';
+import { assistantName, resolveHybridPrompt, hybridUserMessage, canFallbackToRawHybrid } from './hybrid.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { buildTools, toolSpecStats } from './tools.js';
 import { findIndexEntries, getIndexEntry } from './indexTools.js';
@@ -121,10 +128,6 @@ function rememberTurn(sessionId: string, query: string, speech: string): void {
 }
 
 const toolDeadline = (): number => getSettingNum('tool_deadline_ms', DEFAULT_TOOL_DEADLINE_MS);
-
-function assistantName(): string {
-  return getSetting('assistant_name') ?? 'Dein SmartPilot';
-}
 
 function promptWithName(key: string): string | undefined {
   const raw = getPrompt(key);
@@ -424,7 +427,7 @@ async function executeAction(
       trace.push({ ts: Date.now(), step: 'help.empty', detail: { action: action.name } });
       return { speech: renderHelpFallback(filter), followUp: true, followupPrompt: 'Was interessiert dich?' };
     }
-    const base = (action.system_prompt?.replaceAll('{assistant_name}', assistantName()) ?? '').replace(
+    const base = (action.system_prompt ? resolveHybridPrompt(action.system_prompt) : '').replace(
       '{agent_inventory}',
       catalog
     );
@@ -457,7 +460,7 @@ async function executeAction(
     const showsCatalog = action.system_prompt?.includes('{agent_inventory}') ?? false;
     const noTools = !action.toolList || action.toolList.length === 0;
     const inventoryScope = showsCatalog && noTools ? null : activeServerNames(mcp, action.toolList);
-    const system = (action.system_prompt?.replaceAll('{assistant_name}', assistantName()) ?? agentSystemPrompt(mcp, action.toolList))
+    const system = (action.system_prompt ? resolveHybridPrompt(action.system_prompt) : agentSystemPrompt(mcp, action.toolList))
       .replace('{agent_inventory}', buildInventoryPrompt(inventoryScope));
     return runToolLoop(system, query.text, mcp, trace, query.sessionId, action.toolList, false, action.toolParams);
   }
@@ -471,15 +474,24 @@ async function executeAction(
   // den Index-Zustand veraendern - schreibende Funktionen verwerfen den Cache.
   if (getFunctionByName(action.function_ref)?.side_effect === 'write') invalidateIndex();
   if (action.mode === 'deterministic') return rendered;
-  const system = action.system_prompt?.replaceAll('{assistant_name}', assistantName()) ?? agentSystemPrompt(mcp, action.toolList);
+  const system = action.system_prompt ? resolveHybridPrompt(action.system_prompt) : agentSystemPrompt(mcp, action.toolList);
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
-    {
-      role: 'user',
-      content: `Daten:\n${rendered.speech}\n\nAnfrage: ${query.text}\nFormuliere daraus eine kurze, sprechbare Antwort.`,
-    },
+    { role: 'user', content: hybridUserMessage(rendered.speech, query.text) },
   ];
-  const result = await chatCompletion(messages);
+  let result: Awaited<ReturnType<typeof chatCompletion>>;
+  try {
+    result = await chatCompletion(messages);
+    traceUsage(trace, config.llm.model, result);
+  } catch (e) {
+    // E7: Der Befehl lief bereits - bei LLM-Fehler die Funktionsausgabe
+    // zurueckgeben, sofern sie kurz und kein JSON ist (kein erneuter Lauf).
+    if (canFallbackToRawHybrid(rendered.speech)) {
+      trace.push({ ts: Date.now(), step: 'hybrid.fallback', detail: String(e) });
+      return rendered;
+    }
+    throw e;
+  }
   return parseAgentAnswer(result.message.content ?? '', trace);
 }
 
