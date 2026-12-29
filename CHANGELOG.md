@@ -12,6 +12,8 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+## [0.12.0] – 2026-12-29
+
 ### Hinzugefügt
 
 - **Testlauf in der Fähigkeit-Vorschau:** Neuer Admin-Endpunkt
@@ -92,8 +94,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **Paket-Registry:** Vorlage `system-info` und Vorlage
   `beispiel-http-verbindung` sind entfernt (aus Registry und Index);
   `beispiel-http-verbindung` geht in `beispiel-http` auf.
-- **Gateway-Version:** auf 0.12.0 gehoben (Release-Abschnitt folgt nach
-  Freigabe; dieser Eintrag bleibt unter `[Unreleased]`).
+- **Gateway-Version:** auf 0.12.0 gehoben.
 - **Doku:** `packages/README.md`, `doc/CONCEPTS.md`, `doc/RECIPES.md`,
   `doc/ARCHITECTURE.md`, `doc/REFERENCE.md` und `doc/DEPLOYMENT.md` auf
   Vorlagen-Rahmen/Beispiele, Funktionsauswahl, `url`-Parameter,
@@ -1764,7 +1765,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/dezihh/SmartPilot/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dezihh/SmartPilot/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dezihh/SmartPilot/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/dezihh/SmartPilot/compare/v0.10.1...v0.10.2
