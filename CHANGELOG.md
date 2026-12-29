@@ -12,6 +12,8 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+## [0.13.0] – 2026-12-29
+
 ### Hinzugefügt
 
 - **Hilfe zur Arbeitsweise bei Fähigkeiten:** Neben „Arbeitsweise“ im
@@ -70,6 +72,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **Fähigkeiten-Übersicht:** Der doppelte Knopf **„Experten“** unter
   Fähigkeitskacheln ist entfernt; die Experten-Sicht bleibt über
   **„Experten-Sicht“** im Fähigkeits-Detaildialog erreichbar.
+- **Gateway-Version:** auf 0.13.0 gehoben.
 
 ## [0.12.0] – 2026-12-29
 
@@ -1833,7 +1836,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/dezihh/SmartPilot/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/dezihh/SmartPilot/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/dezihh/SmartPilot/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/dezihh/SmartPilot/compare/v0.10.2...v0.11.0
