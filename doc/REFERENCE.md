@@ -315,7 +315,11 @@ Klartext.
   `functions` aus den Items (`{ name, description: '', params: [] }`),
   `manifestRules` = Standardvorgaben und `manifest` als Namens-Ansicht aus
   den `package_items`; kein Registry-Aufruf und kein Vorlagen-Fallback
-  (gilt nur für `kind=capability`, Treiber nicht).
+  (gilt nur für `kind=capability`, Treiber nicht). Bei installierten
+  unterstützten Vorlagen (`kind=template`, derzeit `shell-command`) enthält
+  die Antwort zusätzlich `assist: { status }` mit dem Status des
+  KI-Akzeptanztests (`missing`/`unchecked`/`passed`/`failed`/`stale`) — die
+  einzige Quelle dafür, ob die KI-Ausfüllhilfe in der UI verfügbar ist.
 - `PATCH /admin/api/packages/:id/config` — `{ "params": { … },
   "dangerousAck": true }`. Ändert nur Parameter (`configOnly`); leere Werte
   behalten den bisherigen Stand. Bei Treibern ist ein Ack nötig, sobald sich
@@ -360,6 +364,28 @@ Klartext.
   fehlgeschlagenem Befehl); Fehlertext nennt „Zeitüberschreitung (5 s)“,
   „Ausgabe zu groß“ oder „Exit-Code N“ mit `stderr` (max. 300 Zeichen).
   Schreibt nichts in die Datenbank; Logzeile ohne Befehl und Ausgabe.
+- `POST /admin/api/capabilities/assist` — KI-Ausfüllhilfe für das Anlegen
+  einer Fähigkeit (Admin-Auth, Admin-Rate-Limit; nur Allowlist-Vorlage
+  `shell-command`, sonst HTTP 422 `assist_unsupported_template`; Vorlage muss
+  installiert sein). Gate: `llmCheckStatus().status === 'passed'`, sonst HTTP
+  422 `llm_check_required` mit `status` (`missing`/`unchecked`/`failed`/
+  `stale`). Request `{ templateId, wish, current?: { title?, description?,
+  command? } }`; `wish` 1–500 Zeichen, `current`-Felder begrenzt wie die
+  Felder selbst (title 60, description 300, command 2000), unbekannte Felder
+  werden ignoriert. Response 200: `{ suggestion: { title, description,
+  command }, explanation, warnings[] }` oder bei begründeter Ablehnung durch
+  das Modell `{ suggestion: null, message }`. Fehlercodes: HTTP 400
+  `assist_bad_request` (leerer/zu langer Wunsch, `current` zu lang/falscher
+  Typ), HTTP 422 `assist_unsupported_template` bzw. `llm_check_required`,
+  HTTP 502 `assist_llm_error` (Timeout/HTTP-Fehler, 1 Aufruf, kein
+  Providertext an die UI) bzw. `assist_invalid_response` (auch nach einem
+  Reparaturversuch ungültig). Der modellierte Aufruf nutzt `LLM_MODEL` mit
+  30 s Timeout, `max_tokens` 2000, ohne Tools, höchstens 2 Aufrufe je Klick;
+  die Antwort wird streng validiert (JSON-Objekt, richtige Typen,
+  `title` ≤ 60, `description` ≤ 300, `explanation` ≤ 500, max. 5 Warnungen
+  ≤ 200, einzeiliger gültiger Befehl, keine Steuer-/unsichtbaren Zeichen).
+  Der Endpunkt schreibt nichts in die Datenbank, führt nichts aus und liefert
+  kein Ack; geloggt werden nur Vorlagen-ID, Dauer, Code und Aufrufanzahl.
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
   `title`, `rules`, Items über den Install-Mechanismus). Body zusätzlich

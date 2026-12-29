@@ -275,6 +275,23 @@ Fähigkeiten aus `system-info` sind Snapshots und bleiben nutzbar.
   `/proc/<pid>/environ` des Gateways lesen; nach einem Timeout können
   Kindprozesse der Shell weiterlaufen.
 
+- **KI-Ausfüllhilfe:** Im Anlege-Dialog unterstützter Vorlagen (derzeit nur
+  `shell-command`) erzeugt das Sprachmodell aus einem Wunsch einen
+  **ungeprüften Vorschlag** für Titel, Beschreibung und Befehl samt Erklärung
+  und Warnungen; der Admin übernimmt oder verwirft ihn (Verfeinern per neuem
+  Wunsch, kein Verlauf). Voraussetzung ist der bestandene KI-Akzeptanztest.
+  Die KI füllt nur das Formular: sie speichert nichts, führt nichts aus,
+  liefert kein Ack und ändert keine Regeln. Keine Secrets oder Passwörter in
+  den Wunsch schreiben (die Eingabe geht an den Provider). Der Vorschlag ist
+  weder geprüft noch „nur lesend“; **Vorschau, Bestätigung (`dangerousAck`
+  bzw. `dangerous_ack`), manueller Testlauf und Anlegen bleiben Pflicht** und
+  laufen unverändert wie von Hand. „Übernehmen“ leert Vorschau und Acks. Der
+  manuelle Testlauf (`POST /admin/api/capabilities/preview/run`) bleibt davon
+  getrennt: er führt auf ausdrücklichen Klick mit `dangerousAck: true` genau
+  den angezeigten Server-Befehl im Gateway-Container aus, ohne die KI
+  einzubeziehen. Kein „nur lesen“-Versprechen (ohne Sandbox nicht erzwingbar),
+  keine anderen Vorlagen, kein Bearbeiten bestehender Fähigkeiten.
+
 ### Vorlage `beispiel-http` („HTTP-Abruf“)
 
 Die Vorlage (1.1.0, `minGatewayVersion: 0.12.0`) ist ein Beispiel-Rezept mit

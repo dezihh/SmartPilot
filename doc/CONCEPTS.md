@@ -219,9 +219,29 @@ Befehle entstehen ausschließlich über die Fähigkeits-Konfiguration
 sonst HTTP 400 `dangerous_ack`, bei Änderungen mit alt → neu). Die Funktion
 hat ein leeres Argument-Schema; das LLM und gesprochene Eingaben können
 keinen Befehl einschleusen, sondern nur die festgelegte Fähigkeit aufrufen.
-Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug. Die
-spätere KI-Unterstützung (Phase 4) füllt höchstens dieses Befehl-Feld mit
-derselben Vorschau, demselben Ack und Testlauf — kein eigener Schreibweg.
+Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug.
+
+**KI-Ausfüllhilfe (Phase 4, für `shell-command` umgesetzt):** Im Dialog
+„Neue Fähigkeit“ beschreibt der Admin in einem Satz seinen Wunsch; das
+Sprachmodell schlägt **Titel, Beschreibung und Befehl** vor (Antwort mit
+Erklärung und Warnungen, oder begründete Ablehnung). Der Nutzer übernimmt den
+Vorschlag ausdrücklich oder verwirft ihn, kann ihn per neuem Wunsch verfeinern
+(mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
+Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis er den
+Befehl ändert oder ein Beispiel wählt. „Übernehmen“ füllt nur diese drei
+Felder, leert Vorschau und Bestätigungen und setzt ein gewähltes
+Beispiel-Dropdown zurück auf leer samt Vorlagen-Regeln (Beispiele setzen
+`write: false`). Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
+(`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, führt
+nichts aus, liefert kein Ack und ändert keine Regeln; sie ist ein reiner
+Formularfüller ohne eigenen Schreibweg. Voraussetzung ist der bestandene
+KI-Akzeptanztest (`passed`); sonst ist der Abschnitt gesperrt. Es gelten die
+Grenzen: keine Secrets/Passwörter in den Freitext (Hinweis in der UI, Werte
+gehen an den Provider), keine Zusage „nur lesen“ (ohne Sandbox nicht
+erzwingbar), keine Secrets in den Befehl, keine anderen Vorlagen. Weitere
+Vorlagen (`beispiel-http` als Kandidat) und das harte „nur lesen“ bleiben
+offen. Details: `doc/REFERENCE.md`, `packages/README.md`.
+
 Manuelle Shell-Funktionen im Tab **Funktionen** bleiben der Expertenweg: Sie
 unterliegen denselben Laufzeitgrenzen, aber **nicht** den Fähigkeitsregeln
 oder dem Anlege-/Änderungs-Ack.
@@ -302,6 +322,22 @@ Hintergrund (unset = automatisch nur bei `NODE_ENV=production`; `0` aus, `1`
 erzwingt den Lauf auch in dev/test), manuell ist sie jederzeit möglich; im
 Dev-/Testbetrieb bleibt sie manuell. Nach einem Wechsel von Modell, Endpoint
 oder Prüfversion ist das Ergebnis „veraltet“ und muss neu getestet werden.
+
+Der Test ist das Gate der **KI-Ausfüllhilfe** für `shell-command`: nur bei
+Status `passed` ist „Mit KI ausfüllen“ bedienbar und der Endpunkt
+`POST /admin/api/capabilities/assist` erreichbar (sonst HTTP 422
+`llm_check_required`). Geprüft wird nur das konfigurierte `LLM_MODEL`, nicht
+`TOOL_MODEL`. Der Endpunkt lädt den Vorlagenkontext serverseitig, schickt
+ausschließlich Wunsch und optionale aktuelle Formularwerte als Daten an das
+Modell (keine Keys, keine Konfigurationswerte, keine Tools), prüft die Antwort
+streng (reines JSON-Objekt, Längen, einzeiliger gültiger Befehl, keine
+Steuer-/unsichtbaren Zeichen), erlaubt höchstens zwei Aufrufe (ein
+Reparaturversuch) mit 30 s Timeout und schreibt weder in die Datenbank noch
+führt er Befehle aus. Protokolliert werden nur Vorlagen-ID, Dauer,
+Ergebniscode und Aufrufanzahl. Ein Vorschlag ist **ungeprüft**; die Grenzen
+(keine Secrets, kein Auto-Ack/Ausführen/Speichern, keine Regeländerung, keine
+„nur lesen“-Zusage, andere Vorlagen später) stehen in `doc/CONCEPTS.md` und
+`packages/README.md`.
 
 ## Wo Regeln hingehören
 

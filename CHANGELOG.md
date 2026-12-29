@@ -12,6 +12,26 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **KI-Ausfüllhilfe für Shell-Fähigkeiten:** Im Anlegen-Dialog der Vorlage
+  `shell-command` schlägt das Sprachmodell auf Basis eines Wunsches (max. 500
+  Zeichen) Titel, Beschreibung, Befehl, Erklärung und Warnungen vor; der
+  Admin kann den Vorschlag übernehmen, verwerfen oder mit einem neuen Wunsch
+  verfeinern (offener Vorschlag als `current`, kein Verlauf). Übernehmen
+  füllt nur die drei Felder, leert Vorschau und Acks und setzt ein gewähltes
+  Beispiel samt Regeln auf den Vorlagen-Standard zurück; am Befehlsfeld steht
+  „KI-Vorschlag, ungeprüft – bitte lesen“. Die KI speichert nichts, führt
+  nichts aus, liefert kein Ack und ändert keine Regeln; Vorschau, Ack,
+  Testlauf und Anlegen bleiben unverändert Pflicht. Neuer Admin-Endpunkt
+  `POST /admin/api/capabilities/assist` mit KI-Akzeptanztest-Gate (`passed`,
+  sonst 422 `llm_check_required`), Allowlist, 30 s Timeout, höchstens 2
+  Aufrufen, strikter Antwortvalidierung und ohne DB-Schreibvorgänge/Logs mit
+  Wunsch, Befehl oder Antwort. `GET /admin/api/packages/:id/config` liefert
+  bei unterstützten Vorlagen zusätzlich `assist: { status }`. Keine Änderung
+  an bestehenden Fähigkeiten, Vorlagen oder Regeln; keine „nur lesen“-Zusage,
+  keine Secrets im Freitext (UI-Hinweis).
+
 ## [0.12.0] – 2026-12-29
 
 ### Hinzugefügt
