@@ -1422,8 +1422,10 @@ export function visibleParamKeys(params, functions, selectedNames) {
 // Formularzustand fuer „Beispiel“ (Anwenden) bzw. Ausgangszustand (Reset).
 // Geheimnis-Parameter werden nie aus dem Beispiel uebernommen, die
 // LAN-Freigabe bleibt aus. Nicht im Beispiel enthaltene Parameter nutzen
-// den Paketwert (fallbackValues) vor dem Manifest-Default.
-export function exampleFormState({ params = [], functions = [], templateRules = undefined, ruleDefaults = undefined, example = null, fallbackValues = {} } = {}) {
+// den Paketwert (fallbackValues) vor dem Manifest-Default; mit
+// preserveEmptyFallback gilt auch ein explizit leerer Fallbackwert (z. B.
+// geleerte attribution) als gesetzt.
+export function exampleFormState({ params = [], functions = [], templateRules = undefined, ruleDefaults = undefined, example = null, fallbackValues = {}, preserveEmptyFallback = false } = {}) {
   const ex = example && typeof example === 'object' ? example : null;
   const fallback = fallbackValues && typeof fallbackValues === 'object' ? fallbackValues : {};
   const values = {};
@@ -1433,7 +1435,11 @@ export function exampleFormState({ params = [], functions = [], templateRules = 
     const secret = p?.type === 'password' || p?.secret === true;
     const provided = ex?.params && typeof ex.params === 'object' && Object.hasOwn(ex.params, key);
     const fbRaw = Object.hasOwn(fallback, key) ? fallback[key] : undefined;
-    const hasFallback = typeof fbRaw === 'string' ? fbRaw !== '' : fbRaw !== undefined && fbRaw !== null;
+    const hasFallback = preserveEmptyFallback
+      ? typeof fbRaw === 'string' || (fbRaw !== undefined && fbRaw !== null)
+      : typeof fbRaw === 'string'
+        ? fbRaw !== ''
+        : fbRaw !== undefined && fbRaw !== null;
     values[key] = secret ? '' : provided ? String(ex.params[key] ?? '') : hasFallback ? String(fbRaw) : String(p?.default ?? '');
   }
   const allFunctions = (Array.isArray(functions) ? functions : [])

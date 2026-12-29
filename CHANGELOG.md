@@ -60,6 +60,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   „nicht verfügbar“, `0` bleibt `0`), WMO-Code 77 (Schneegriesel) ergänzt,
   tägliche Werte gegen fehlende Arrays/Einträge abgesichert, Fehlersatz bei
   Abruffehler, Cache 10 min (`http(..., 600000)`).
+- **Explizit leere Fähigkeits-Parameter:** Beim Anlegen und Bearbeiten wird
+  ein explizit leer gelieferter optionaler `scope: "capability"`-Parameter
+  (z. B. `attribution: ""`) als leer gespeichert und bleibt leer (keine
+  Quellenzeile); fehlt das Feld beim Bearbeiten, bleibt der bestehende Wert.
+  Pflichtfelder, Secrets sowie Template-Parameter ohne `scope` erben weiter
+  wie bisher (Fehler bzw. Paketwert/Default).
+- **Beispielauswahl behält manuelle Werte:** Beim Wählen eines konkreten
+  Beispiels bleiben aktuelle nicht-geheime Formularwerte für Parameter
+  erhalten, die das Beispiel nicht setzt (z. B. manuell geänderte Koordinaten
+  oder eine geleerte Quellenangabe); Secrets werden nie übernommen.
+  „— leer —“/Reset nutzt weiterhin `cfg.values`/Manifest-Default.
 
 > **Hinweis:** Für die neue Vorlage `open-meteo-wetter` 1.1.0 und die
 > generische KI-Ausfüllhilfe ist Gateway **0.15.0** nötig

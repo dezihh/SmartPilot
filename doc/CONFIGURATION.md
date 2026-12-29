@@ -271,10 +271,15 @@ in der Fähigkeit sind sie überschreibbar, und ein leeres Pflichtfeld erbt beim
 Anlegen den Paketwert. Parameter mit `scope: "capability"` (z. B.
 `description`, `triggers`, `command`, `hybrid_prompt`) sowie `type: "command"`
 und `type: "url"` gehören nur zur Fähigkeit, werden beim Vorlagen-Install nicht
-abgefragt/gespeichert und nicht an Fähigkeiten vererbt. Beispiele und
-KI-Assist-Reset übernehmen `cfg.values` (Paketwerte) bzw. die aktuellen
-Formularwerte statt der Manifest-Defaults; abweichende Paket-Koordinaten
-bleiben so bei Beispiel und KI-Vorschlag erhalten, Secrets bleiben leer.
+abgefragt/gespeichert und nicht an Fähigkeiten vererbt. Ein explizit leeres
+optionales Feld eines `scope: "capability"`-Parameters bleibt leer gespeichert
+(z. B. `attribution: ""` schaltet die Quellenangabe dauerhaft aus); fehlt das
+Feld beim Bearbeiten, bleibt der bestehende Wert, und leere Template-Parameter
+ohne `scope` erben weiterhin den Paketwert. Beim Wählen eines konkreten
+Beispiels bleiben aktuelle nicht-geheime Formularwerte für Parameter erhalten,
+die das Beispiel nicht setzt (z. B. manuelle Koordinaten oder eine geleerte
+Quellenangabe); „— leer —“/Reset übernimmt `cfg.values` bzw. den
+Manifest-Default. Secrets bleiben leer.
 
 **KI-Ausfüllhilfe pro Vorlage:** „Mit der KI vorschlagen“ kennt die
 Feldliste der jeweiligen Vorlage (`GET /admin/api/packages/:id/config` →

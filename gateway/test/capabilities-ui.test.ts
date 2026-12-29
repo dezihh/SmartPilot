@@ -3008,6 +3008,52 @@ test('Wetter: Beispiel/leer/Abbruch erben Paket-Koordinaten aus cfg.values, ohne
   assert.equal(lat2.value, '53.6653');
 });
 
+test('Wetter: konkretes Beispiel behaelt manuelle Werte und leere attribution; Reset nutzt Paketwerte; Secrets nie', async () => {
+  const cfg = {
+    ...WEATHER_ASSIST_CONFIG,
+    values: { latitude: '52.52', longitude: '13.405', timezone: 'Europe/Berlin' },
+    params: [
+      ...WEATHER_ASSIST_CONFIG.params,
+      { key: 'api_token', label: 'Token', type: 'password', secret: true },
+    ],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: cfg };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  const lat = dialogBody.querySelector('[data-param="latitude"]')!;
+  const lon = dialogBody.querySelector('[data-param="longitude"]')!;
+  const attr = dialogBody.querySelector('[data-param="attribution"]')!;
+  const token = dialogBody.querySelector('[data-param="api_token"]')!;
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  assert.equal(lat.value, '52.52', 'initial Paketwert');
+  assert.equal(lon.value, '13.405');
+  assert.equal(attr.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'initial Manifest-Default');
+
+  lat.value = '48.137';
+  lon.value = '11.575';
+  attr.value = '';
+  token.value = 'geheim';
+  lat.dispatch('input');
+  select.value = 'muenchen';
+  select.dispatch('change');
+  assert.equal(lat.value, '48.137', 'manuelle Koordinaten bleiben beim Beispiel');
+  assert.equal(lon.value, '11.575');
+  assert.equal(attr.value, '', 'leere attribution bleibt leer');
+  assert.equal(token.value, '', 'Secret nie aus dem Formular uebernommen');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter München', 'Beispiel setzt Titel');
+
+  select.value = '';
+  select.dispatch('change');
+  assert.equal(lat.value, '52.52', 'Reset nutzt Paketwert');
+  assert.equal(lon.value, '13.405');
+  assert.equal(attr.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'Reset nutzt Manifest-Default');
+});
+
 test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder bleiben, Dropdown/Regeln/Vorschau/Acks zurueckgesetzt', async () => {
   calls = [];
   const suggestion = {

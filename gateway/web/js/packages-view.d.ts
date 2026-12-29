@@ -321,6 +321,7 @@ export function exampleFormState(opts?: {
   ruleDefaults?: unknown;
   example?: unknown;
   fallbackValues?: unknown;
+  preserveEmptyFallback?: boolean;
 }): {
   title: string;
   params: Record<string, string>;

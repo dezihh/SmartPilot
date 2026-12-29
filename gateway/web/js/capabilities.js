@@ -566,14 +566,32 @@ function collectAssistFields(body, fieldKeys = ['title', 'description', 'command
   return fields;
 }
 
-function collectFormParamValues(body) {
-  const values = {};
+// Aktuelle Formularwerte (ohne Secrets) als Fallback fuer die
+// Beispielauswahl; fehlende Felder fallen auf die Paketwerte zurueck,
+// explizit leere einzeilige Felder bleiben erhalten.
+function collectFormFallbackValues(body, params, baseValues = {}) {
+  const merged = {};
+  for (const [key, value] of Object.entries(baseValues ?? {})) {
+    if (typeof value === 'string' ? value !== '' : value !== undefined && value !== null) merged[key] = value;
+  }
+  const form = {};
   for (const input of body.querySelectorAll('[data-param]')) {
     const key = input.dataset?.param;
     if (!key) continue;
-    values[key] = String(input.value ?? '');
+    const value = String(input.value ?? '');
+    if (String(input.tagName ?? '').toLowerCase() === 'textarea' && value === '') continue;
+    form[key] = value;
   }
-  return values;
+  for (const p of params ?? []) {
+    const key = String(p?.key ?? '');
+    if (!key) continue;
+    if (p?.type === 'password' || p?.secret === true) {
+      delete merged[key];
+      continue;
+    }
+    if (Object.hasOwn(form, key)) merged[key] = form[key];
+  }
+  return merged;
 }
 
 function inAssistTarget(target) {
@@ -642,8 +660,8 @@ function bindAssist(body, ctx) {
     const dialogNow = capState.dialog;
     if (!dialogNow || !suggestion || typeof suggestion !== 'object') return;
     if (dialogNow.exampleId) {
-      const fallbackValues = collectFormParamValues(body);
-      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null, fallbackValues });
+      const fallbackValues = collectFormFallbackValues(body, params, {});
+      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null, fallbackValues, preserveEmptyFallback: true });
       applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
       const select = body.querySelector('[data-example-select]');
       if (select) select.value = '';
@@ -809,7 +827,16 @@ function bindCreateForm(body, ctx) {
         return;
       }
       const ex = examples.find((e) => e.id === nextId) ?? null;
-      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: ex, fallbackValues });
+      const exampleFallback = ex ? collectFormFallbackValues(body, params, fallbackValues) : fallbackValues;
+      const state = exampleFormState({
+        params,
+        functions,
+        templateRules,
+        ruleDefaults,
+        example: ex,
+        fallbackValues: exampleFallback,
+        preserveEmptyFallback: Boolean(ex),
+      });
       applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
       syncParams();
       clearCreatePreview(body);

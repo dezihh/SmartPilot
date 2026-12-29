@@ -2064,6 +2064,14 @@ test('exampleFormState: fallbackValues (Paketwerte) vor Manifest-Default, Secret
   assert.equal(withoutFallback.params.longitude, '10.2826');
   const emptyFallback = exampleFormState({ params, fallbackValues: { latitude: '' }, example: null });
   assert.equal(emptyFallback.params.latitude, '53.6653', 'leerer Paketwert gilt als nicht gesetzt');
+  const preservedEmpty = exampleFormState({
+    params,
+    fallbackValues: { latitude: '' },
+    example: { id: 'x', label: 'X', title: 'X', params: {}, functions: [] },
+    preserveEmptyFallback: true,
+  });
+  assert.equal(preservedEmpty.params.latitude, '', 'explizit leerer Formularwert bleibt beim Beispiel erhalten');
+  assert.equal(preservedEmpty.params.secret, '', 'Geheimnis bleibt leer');
 });
 
 test('Regel-Marker: mode_from_rules wird erkannt, fixed-Hinweis ist Text', () => {

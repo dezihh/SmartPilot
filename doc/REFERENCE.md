@@ -87,13 +87,19 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
   Vorlagen-Konfiguration wird er weder abgefragt noch gespeichert noch an
   Fähigkeiten vererbt; der Platzhalter bleibt im Vorlagen-Snapshot stehen (wie
   `${cap}`) und wird erst beim Anlegen/Bearbeiten einer Fähigkeit erhoben.
+  Ein explizit leerer optionaler Wert (z. B. `attribution: ""`) wird beim
+  Anlegen/Bearbeiten als leer gespeichert und bleibt leer; ein fehlendes Feld
+  beim Bearbeiten behält den bestehenden Wert. Pflichtfelder, Secrets sowie
+  `command`/`url` behalten ihre bisherige Semantik.
 - **Parameter ohne `scope`** (bei Vorlagen, z. B. `latitude`, `longitude`,
   `timezone` von `open-meteo-wetter`) erscheinen in der Paket-Konfiguration
   (`GET /admin/api/packages/:id/config` → `params`/`values`), werden als
   Vorgabe an neue Fähigkeiten vererbt und sind dort überschreibbar; ein leeres
   Pflichtfeld erbt beim Anlegen den Paketwert. Beispiele und KI-Assist-Reset
   nutzen Paketwerte (`cfg.values`) bzw. aktuelle Formularwerte vor dem
-  Manifest-Default; Secrets bleiben leer.
+  Manifest-Default; beim Wählen eines konkreten Beispiels bleiben aktuelle
+  nicht-geheime Formularwerte für nicht vom Beispiel gesetzte Parameter
+  erhalten („— leer —“/Reset nutzt `cfg.values`), Secrets bleiben leer.
 - **`type: "url"`** ist eine freie http(s)-Basis-URL: immer `scope:
   "capability"`, nie `secret`; `${key}` kommt genau einmal vor und zwar als
   vollständige `httpConnections[].baseUrl`. Alles andere (Template, Header,
@@ -530,8 +536,10 @@ Klartext.
   Template-Parameter ohne `scope` erben den Paketwert (`cfg.values`), sofern
   das Formular keinen nichtleeren Wert liefert; ein leeres Pflichtfeld erbt
   beim Anlegen den Paketwert. `scope: "capability"`-Parameter (inkl.
-  `command` und `url`) kommen nur aus dem Formular; fehlt ein Pflichtwert
-  ohne Paketwert/Default, antwortet die Route mit 400. HTTP 400 bei
+  `command` und `url`) kommen nur aus dem Formular; explizit leere optionale
+  Text-/Zahlenwerte (z. B. `attribution: ""`) werden leer gespeichert und
+  bleiben leer, fehlende Felder beim Bearbeiten behalten den bestehenden Wert.
+  Fehlt ein Pflichtwert ohne Paketwert/Default, antwortet die Route mit 400. HTTP 400 bei
   ungültigen Eingaben/Regeln, HTTP 409 bei ID-/Namens-/Trigger-Kollision oder
   unbestätigter Ähnlichkeit; Kollisionen überschreiben oder teilen keine
   fremden Zeilen.

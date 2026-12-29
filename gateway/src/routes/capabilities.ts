@@ -35,10 +35,12 @@ import {
   manifestDangerous,
   manifestItems,
   isCapabilityOnlyParam,
+  isSecretParam,
   shellCommandsOf,
   shellCommandChanges,
   connectionUrlChanges,
   type PackageManifest,
+  type PackageParam,
   type PackageRules,
   type ShellCommandChange,
   type ConnectionUrlChange,
@@ -106,6 +108,21 @@ function describeMatch(m: NameMatch): string {
   const where = m.existingId ? ` (${m.existingId})` : '';
   const score = m.score !== undefined ? ` - Aehnlichkeit ${m.score}` : '';
   return `${KIND_LABEL[m.kind]} "${m.value}" ${m.score !== undefined ? 'aehnelt' : 'kollidiert mit'} ${existing}${where}${score}`;
+}
+
+// Explizit geleerte optionale Faehigkeits-Parameter (z. B. attribution)
+// bleiben leer; Secrets, Pflichtfelder sowie command/url behalten ihre
+// bestehende Semantik.
+function isClearableCapabilityParam(
+  p: Pick<PackageParam, 'scope' | 'type' | 'required' | 'secret'>
+): boolean {
+  return (
+    p.scope === 'capability' &&
+    p.type !== 'command' &&
+    p.type !== 'url' &&
+    p.required !== true &&
+    !isSecretParam(p)
+  );
 }
 
 function parseParamInput(
@@ -248,7 +265,9 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
     for (const p of effectiveTemplate.params ?? []) {
       const provided = paramsRes.value[p.key];
       if (isCapabilityOnlyParam(p)) {
-        if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
+        if (provided !== undefined && (provided.trim() !== '' || isClearableCapabilityParam(p))) {
+          merged[p.key] = provided;
+        }
         continue;
       }
       const inherited = templateParams[p.key];
@@ -922,6 +941,18 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     for (const p of snapshot.params ?? []) {
       const provided = paramsRes.value[p.key];
       const inherited = currentParams[p.key];
+      if (isCapabilityOnlyParam(p)) {
+        if (provided !== undefined && (provided.trim() !== '' || isClearableCapabilityParam(p))) {
+          merged[p.key] = provided;
+        } else if (
+          Object.prototype.hasOwnProperty.call(currentParams, p.key) &&
+          inherited !== undefined &&
+          (inherited !== '' || isClearableCapabilityParam(p))
+        ) {
+          merged[p.key] = inherited;
+        }
+        continue;
+      }
       if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
       else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
     }

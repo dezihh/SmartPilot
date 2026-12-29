@@ -611,6 +611,157 @@ test('Parameter/Entscheidungen: Randfaelle validieren ohne zu schreiben', async 
   assert.ok((brokenTpl.json as { errors: string[] }).errors.some((e) => /Manifest der Vorlage/.test(e)));
 });
 
+test('Explizit leere optionale Faehigkeits-Parameter bleiben leer (Create/PATCH); Pflicht, Secret und Template erben weiter', async () => {
+  const clearTemplate = {
+    id: 'clear-vorlage',
+    version: '1.0.0',
+    name: 'Clear',
+    summary: 'S',
+    description: 'D',
+    params: [
+      { key: 'host', label: 'Host', default: 'api.example.org', required: true },
+      { key: 'description', label: 'Beschreibung', required: true, scope: 'capability' },
+      { key: 'attribution', label: 'Quellenangabe', default: 'Quelle: Standard', scope: 'capability' },
+      { key: 'api_secret', label: 'Secret', type: 'password', secret: true, scope: 'capability' },
+    ],
+    rules: {
+      write: false,
+      confirm: true,
+      ssml: false,
+      askWhenUnsure: true,
+      index: false,
+      internet: true,
+      shell: false,
+      modes: ['deterministic'],
+    },
+    httpConnections: [
+      { name: '${cap}_conn', baseUrl: 'https://${host}', headers: { 'X-Secret': '${api_secret}' } },
+    ],
+    functions: [
+      {
+        name: '${cap}_run',
+        description: '${description}',
+        template: "{%- set attribution = '${attribution}' -%}{% if attribution and attribution | trim %}Quelle: {{ attribution }}{% endif %}|${host}",
+      },
+    ],
+    actions: [
+      {
+        name: '${cap}',
+        mode: 'deterministic',
+        function_ref: '${cap}_run',
+        trigger_phrases: ['${description}'],
+        system_prompt: '${attribution}',
+        tools: ['fn_${cap}_run'],
+      },
+    ],
+    allowTools: ['fn_${cap}_run'],
+  };
+  installTemplate(clearTemplate, { host: 'api.example.org' });
+
+  // Vorschau: Default-Quelle wird eingesetzt, explizit leere attribution nicht.
+  const previewDefault = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: clearTemplate.id,
+    title: 'Wetter Default',
+    params: { description: 'Wetter' },
+  });
+  assert.equal(previewDefault.status, 200, previewDefault.text);
+  const pd = previewDefault.json as { ok: boolean; actions: { system_prompt?: string }[] };
+  assert.equal(pd.ok, true);
+  assert.equal(pd.actions[0]!.system_prompt, 'Quelle: Standard');
+
+  const previewEmpty = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: clearTemplate.id,
+    title: 'Wetter Leer',
+    params: { description: 'Wetter', attribution: '', host: '' },
+  });
+  assert.equal(previewEmpty.status, 200, previewEmpty.text);
+  const pe = previewEmpty.json as { ok: boolean; actions: { system_prompt?: string }[] };
+  assert.equal(pe.ok, true);
+  assert.equal('system_prompt' in pe.actions[0]!, false, 'leere attribution ergibt keine Quellenzeile in der Vorschau');
+
+  // Pflichtfeld leer bleibt Fehler.
+  const requiredPreview = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: clearTemplate.id,
+    title: 'Wetter Pflicht',
+    params: { description: '', attribution: '' },
+  });
+  assert.equal(requiredPreview.status, 200);
+  assert.equal((requiredPreview.json as { ok: boolean }).ok, false);
+  assert.ok((requiredPreview.json as { errors: string[] }).errors.some((e) => /erforderlich/.test(e)));
+  const requiredCreate = await call('POST', '/admin/api/capabilities', {
+    templateId: clearTemplate.id,
+    title: 'Wetter Pflicht',
+    params: { description: '', attribution: '' },
+  });
+  assert.equal(requiredCreate.status, 400);
+  assert.equal(getInstalledPackage('cap_wetter_pflicht'), undefined);
+
+  // Anlegen mit attribution:"" speichert leer; Template-Parameter host erbt Paketwert.
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: clearTemplate.id,
+    title: 'Wetter Leer',
+    params: { description: 'Wetter', attribution: '', host: '' },
+  });
+  assert.equal(created.status, 200, created.text);
+  const base = '/admin/api/capabilities/cap_wetter_leer';
+  const stored = JSON.parse(getInstalledPackage('cap_wetter_leer')!.params) as Record<string, string>;
+  assert.equal(stored.attribution, '');
+  assert.equal(stored.host, 'api.example.org');
+  const fnRow = getDb()
+    .prepare("SELECT template FROM tpl_functions WHERE name = 'wetter_leer_run'")
+    .get() as { template: string };
+  assert.match(fnRow.template, /set attribution = ''/);
+  assert.match(fnRow.template, /\|api\.example\.org$/);
+  assert.equal(
+    (getDb().prepare("SELECT system_prompt FROM actions WHERE name = 'wetter_leer'").get() as { system_prompt: string | null }).system_prompt ?? '',
+    ''
+  );
+
+  // PATCH ohne attribution behaelt den leeren Wert.
+  const keepEmpty = await call('PATCH', base, { params: { description: 'Wetter neu' } });
+  assert.equal(keepEmpty.status, 200, keepEmpty.text);
+  assert.equal((JSON.parse(getInstalledPackage('cap_wetter_leer')!.params) as Record<string, string>).attribution, '');
+
+  // PATCH attribution setzt und leert dauerhaft.
+  const setAttr = await call('PATCH', base, { params: { attribution: 'Eigene Quelle' } });
+  assert.equal(setAttr.status, 200, setAttr.text);
+  assert.equal((JSON.parse(getInstalledPackage('cap_wetter_leer')!.params) as Record<string, string>).attribution, 'Eigene Quelle');
+  assert.equal(
+    (getDb().prepare("SELECT system_prompt FROM actions WHERE name = 'wetter_leer'").get() as { system_prompt: string | null }).system_prompt,
+    'Eigene Quelle'
+  );
+  const clearAttr = await call('PATCH', base, { params: { attribution: '' } });
+  assert.equal(clearAttr.status, 200, clearAttr.text);
+  assert.equal((JSON.parse(getInstalledPackage('cap_wetter_leer')!.params) as Record<string, string>).attribution, '');
+  assert.equal(
+    (getDb().prepare("SELECT system_prompt FROM actions WHERE name = 'wetter_leer'").get() as { system_prompt: string | null }).system_prompt ?? '',
+    ''
+  );
+
+  // Leerer Secret-Wert behaelt das gespeicherte Secret (Capability-Parameter).
+  const secretCreated = await call('POST', '/admin/api/capabilities', {
+    templateId: clearTemplate.id,
+    title: 'Secret Clear',
+    params: { description: 'Secret', attribution: '', api_secret: 'geheim-1' },
+  });
+  assert.equal(secretCreated.status, 200, secretCreated.text);
+  const header = () =>
+    (getDb()
+      .prepare("SELECT headers FROM http_connections WHERE name = 'secret_clear_conn'")
+      .get() as { headers: string }).headers;
+  assert.match(header(), /geheim-1/);
+  const emptySecret = await call('PATCH', '/admin/api/capabilities/cap_secret_clear', {
+    params: { api_secret: '' },
+  });
+  assert.equal(emptySecret.status, 200, emptySecret.text);
+  assert.match(header(), /geheim-1/);
+  const noSecret = await call('PATCH', '/admin/api/capabilities/cap_secret_clear', {
+    params: { attribution: '' },
+  });
+  assert.equal(noSecret.status, 200, noSecret.text);
+  assert.match(header(), /geheim-1/);
+});
+
 test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = Vorlage', async () => {
   installTemplate();
   for (const rules of [
