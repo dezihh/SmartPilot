@@ -7,7 +7,18 @@ import type { RuleMode } from '../web/js/packages-view.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ASSIST_DISABLED_HINT,
+  ASSIST_PRIVACY_HINT,
+  ASSIST_UNVERIFIED_LABEL,
   CONFIG_DANGER_ACK_LABEL,
+  assistApplyValues,
+  assistBlocked,
+  assistCardNotesHtml,
+  assistOverwrittenFields,
+  assistSectionHtml,
+  assistSuggestionHtml,
+  assistSupported,
+  buildAssistRequest,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   buildInstallBody,
@@ -1424,4 +1435,122 @@ test('testRunResultHtml: Erfolg, keine Ausgabe, Fehler, HTTP-Fehler, alles escap
   const http = testRunResultHtml({ httpError: true, command: 'x', error: '<b>kaputt</b>' });
   assert.match(http, /<pre class="preview-result error-text">&lt;b&gt;kaputt&lt;\/b&gt;<\/pre>/);
   assert.equal(testRunResultHtml(null), '');
+});
+
+// ---- KI-Ausfuellhilfe (reine Helfer) ----
+
+test('assistSupported/assistBlocked: nur mit assist-Objekt, gesperrt ausser passed', () => {
+  assert.equal(assistSupported({}), false);
+  assert.equal(assistSupported(null), false);
+  assert.equal(assistSupported({ assist: { status: 'passed' } }), true);
+  assert.equal(assistBlocked({ assist: { status: 'passed' } }), false);
+  for (const status of ['missing', 'unchecked', 'failed', 'stale']) {
+    assert.equal(assistBlocked({ assist: { status } }), true, `${status} ist gesperrt`);
+  }
+  assert.equal(assistBlocked({}), false);
+});
+
+test('assistSectionHtml: nur bei unterstuetzter Vorlage, Hinweise und Sperre', () => {
+  assert.equal(assistSectionHtml({}), '');
+  const cfg = { assist: { status: 'passed' } };
+  const html = assistSectionHtml(cfg);
+  assert.match(html, /id="cap-assist"/);
+  assert.match(html, /Mit KI ausfüllen/);
+  assert.match(html, /Was soll die Fähigkeit tun\?/);
+  assert.match(html, /maxlength="500"/);
+  assert.match(html, new RegExp(ASSIST_PRIVACY_HINT));
+  assert.match(html, /id="cap-assist-go"[^>]*>Vorschlag erzeugen<\/button>/);
+  assert.equal(/id="cap-assist-go"[^>]* disabled/.test(html), false);
+
+  const blocked = assistSectionHtml({ assist: { status: 'failed' } });
+  assert.match(blocked, /id="cap-assist-go"[^>]* disabled/);
+  assert.match(blocked, new RegExp(ASSIST_DISABLED_HINT.slice(0, 40)));
+  assert.match(blocked, /KI-Akzeptanztest/);
+  assert.match(blocked, /Einstellungen/);
+  assert.match(blocked, /id="cap-assist-blocked"/);
+});
+
+test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', () => {
+  assert.deepEqual(
+    buildAssistRequest({ templateId: 'shell-command', wish: '  Speicherplatz  ' }),
+    { templateId: 'shell-command', wish: 'Speicherplatz' },
+  );
+  assert.deepEqual(
+    buildAssistRequest({
+      templateId: 'shell-command',
+      wish: 'kuerzer',
+      current: { title: 'Alt', description: '   ', command: 'df -h /' },
+    }),
+    {
+      templateId: 'shell-command',
+      wish: 'kuerzer',
+      current: { title: 'Alt', command: 'df -h /' },
+    },
+  );
+  assert.deepEqual(
+    buildAssistRequest({ templateId: 'shell-command', wish: 'x', current: { title: '', description: ' ' } }),
+    { templateId: 'shell-command', wish: 'x' },
+  );
+});
+
+test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
+  assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', extra: 'x' }), {
+    title: 'T',
+    description: 'D',
+    command: 'C',
+  });
+  assert.deepEqual(assistOverwrittenFields({ title: ' ', description: 'D', command: 'C' }), ['description', 'command']);
+  assert.equal(assistCardNotesHtml({ overwritten: [], resetExample: false }), '');
+  const notes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true });
+  assert.match(notes, /Beim Übernehmen werden ersetzt: Titel, Befehl\./);
+  assert.match(notes, /Beispiel auf „leer“ gesetzt/);
+  assert.match(notes, /Vorlagen-Standard/);
+});
+
+test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
+  assert.equal(assistSuggestionHtml(null), '');
+  const msg = assistSuggestionHtml({ suggestion: null, message: '<nicht machbar> & so' });
+  assert.match(msg, /&lt;nicht machbar&gt; &amp; so/);
+  assert.equal(msg.includes('<nicht machbar>'), false);
+  assert.equal(msg.includes('id="cap-assist-apply"'), false);
+
+  const card = assistSuggestionHtml(
+    {
+      suggestion: {
+        title: '<script>alert(1)</script>',
+        description: 'Beschreibung <b>fett</b>',
+        command: "echo '<img src=x>' && df -h /",
+      },
+      explanation: 'Erklaerung <i>kursiv</i>',
+      warnings: ['Aendert <u>Dateien</u>', 'Zweite Warnung'],
+    },
+    { overwritten: ['title'], exampleSelected: true },
+  );
+  assert.match(card, /KI-Vorschlag/);
+  assert.equal(card.includes('<script>alert(1)</script>'), false);
+  assert.match(card, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(card, /Beschreibung &lt;b&gt;fett&lt;\/b&gt;/);
+  assert.match(card, /<pre class="cap-assist-command mono" id="cap-assist-cmd">echo &#39;&lt;img src=x&gt;&#39; &amp;&amp; df -h \/<\/pre>/);
+  assert.match(card, /Erklaerung &lt;i&gt;kursiv&lt;\/i&gt;/);
+  assert.equal(card.includes('<img src=x>'), false);
+  assert.equal(card.includes('<u>Dateien</u>'), false);
+  assert.match(card, /Aendert &lt;u&gt;Dateien&lt;\/u&gt;/);
+  assert.match(card, /Beim Übernehmen werden ersetzt: Titel\./);
+  assert.match(card, /Vorlagen-Standard/);
+  assert.match(card, /id="cap-assist-apply"[^>]*>Übernehmen<\/button>/);
+  assert.match(card, /id="cap-assist-discard"[^>]*>Verwerfen<\/button>/);
+});
+
+test('paramForm: KI-Kennzeichnung am Befehlsfeld nur mit Option', () => {
+  const manifest = {
+    params: [
+      { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability' },
+      { key: 'command', label: 'Shell-Befehl', type: 'command', scope: 'capability' },
+    ],
+  };
+  const without = paramForm(manifest, {}, { allowPrivate: [] });
+  assert.equal(without.includes('cap-assist-command-note'), false);
+  const withNote = paramForm(manifest, {}, { allowPrivate: [], assistCommandNote: true });
+  assert.match(withNote, /id="cap-assist-command-note"[^>]*hidden/);
+  assert.match(withNote, new RegExp(ASSIST_UNVERIFIED_LABEL));
 });

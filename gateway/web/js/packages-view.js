@@ -217,6 +217,7 @@ export function isLongTextParam(param) {
 export function paramForm(manifest, current = {}, opts = {}) {
   const lanKeys = Array.isArray(opts?.allowPrivate) ? opts.allowPrivate : [];
   const allowPrivate = new Set(lanKeys.map((k) => String(k)));
+  const assistCommandNote = opts?.assistCommandNote === true;
   return (manifest?.params ?? []).map((p) => {
     const isSet = current[p.key] != null && current[p.key] !== '';
     const isUrl = p.type === 'url';
@@ -235,7 +236,10 @@ export function paramForm(manifest, current = {}, opts = {}) {
     }
     const val = isSet ? current[p.key] : (p.default ?? '');
     if (isCommand) {
-      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
+      const note = assistCommandNote
+        ? `<div id="cap-assist-command-note" class="field-help cap-assist-command-note" hidden>${esc(ASSIST_UNVERIFIED_LABEL)}</div>`
+        : '';
+      return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea>${note}</div>`;
     }
     if (isLongText) {
       return `<div class="field span-full">${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="2" class="plain" placeholder="${esc(placeholder)}" data-single-line>${esc(val)}</textarea></div>`;
@@ -255,6 +259,133 @@ export function templateDescriptionHtml(cfg) {
   const text = typeof raw === 'string' ? raw.trim() : '';
   if (!text) return '';
   return `<p class="field-help pkg-template-desc">${esc(text)}</p>`;
+}
+
+// ---- KI-Ausfuellhilfe (nur Vorschlag, nichts wird gespeichert) ----
+
+export const ASSIST_WISH_MAX_LENGTH = 500;
+export const ASSIST_PRIVACY_HINT =
+  'Wunsch, Titel, Beschreibung und Befehl gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.';
+export const ASSIST_DISABLED_HINT =
+  'KI-Ausfüllhilfe nicht verfügbar: Der KI-Akzeptanztest ist nicht bestanden. Bitte zuerst in den Einstellungen den KI-Akzeptanztest ausführen.';
+export const ASSIST_UNVERIFIED_LABEL = 'KI-Vorschlag, ungeprüft – bitte lesen';
+export const ASSIST_WISH_EMPTY_ERROR = 'Bitte einen Wunsch eingeben.';
+export const ASSIST_WISH_TOO_LONG_ERROR = `Der Wunsch darf höchstens ${ASSIST_WISH_MAX_LENGTH} Zeichen lang sein.`;
+const ASSIST_FIELD_LABELS = { title: 'Titel', description: 'Beschreibung', command: 'Befehl' };
+
+// Abschnitt nur bei unterstuetzter Vorlage (cfg.assist vom Server).
+export function assistSupported(cfg) {
+  return Boolean(cfg && typeof cfg === 'object' && cfg.assist && typeof cfg.assist === 'object');
+}
+
+// Sperre, solange der KI-Akzeptanztest nicht bestanden ist.
+export function assistBlocked(cfg) {
+  return assistSupported(cfg) && cfg.assist.status !== 'passed';
+}
+
+// Markup des Abschnitts „Mit KI ausfuellen“ im Create-Dialog.
+export function assistSectionHtml(cfg) {
+  if (!assistSupported(cfg)) return '';
+  const blocked = assistBlocked(cfg);
+  return `<div id="cap-assist" class="pkg-dialog-section cap-assist">
+    <h4>Mit KI ausfüllen</h4>
+    <div class="field">
+      <div class="field-head"><label for="cap-assist-wish">Was soll die Fähigkeit tun?</label></div>
+      <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="z. B. Zeige den freien Speicherplatz auf /"></textarea>
+      <div class="field-help">${esc(ASSIST_PRIVACY_HINT)}</div>
+    </div>
+    ${blocked ? `<p id="cap-assist-blocked" class="field-help">${esc(ASSIST_DISABLED_HINT)}</p>` : ''}
+    <div class="pkg-dialog-actions">
+      <button id="cap-assist-go" class="btn" type="button"${blocked ? ' disabled' : ''}>Vorschlag erzeugen</button>
+    </div>
+    <div id="cap-assist-status" class="field-help"></div>
+    <div id="cap-assist-result"></div>
+  </div>`;
+}
+
+// Request-Body fuer POST /admin/api/capabilities/assist. `current` nur
+// mitschicken, wenn mindestens ein Feld gefuellt ist.
+export function buildAssistRequest(opts = {}) {
+  const body = {
+    templateId: String(opts?.templateId ?? ''),
+    wish: String(opts?.wish ?? '').trim(),
+  };
+  const current = opts?.current && typeof opts.current === 'object' ? opts.current : null;
+  if (current) {
+    const picked = {};
+    for (const key of ['title', 'description', 'command']) {
+      const value = current[key];
+      if (typeof value === 'string' && value.trim()) picked[key] = value;
+    }
+    if (Object.keys(picked).length) body.current = picked;
+  }
+  return body;
+}
+
+// Die drei Felder, die „Uebernehmen“ ersetzt.
+export function assistApplyValues(suggestion) {
+  const s = suggestion && typeof suggestion === 'object' ? suggestion : {};
+  return {
+    title: String(s.title ?? ''),
+    description: String(s.description ?? ''),
+    command: String(s.command ?? ''),
+  };
+}
+
+// Gefuellte Felder, die beim Uebernehmen ueberschrieben werden (Schluessel).
+export function assistOverwrittenFields(fields = {}) {
+  return ['title', 'description', 'command'].filter((key) => String(fields?.[key] ?? '').trim() !== '');
+}
+
+// Hinweise in der Vorschlagskarte: ueberschriebene Felder und Beispiel-Reset.
+export function assistCardNotesHtml(opts = {}) {
+  const labels = (Array.isArray(opts?.overwritten) ? opts.overwritten : [])
+    .map((key) => ASSIST_FIELD_LABELS[key])
+    .filter(Boolean);
+  const parts = [];
+  if (labels.length) {
+    parts.push(`<p class="field-help cap-assist-replace">Beim Übernehmen werden ersetzt: ${esc(labels.join(', '))}.</p>`);
+  }
+  if (opts?.resetExample === true) {
+    parts.push('<p class="field-help cap-assist-example-reset">Beim Übernehmen wird das Beispiel auf „leer“ gesetzt und die Regeln werden auf den Vorlagen-Standard zurückgesetzt.</p>');
+  }
+  return parts.join('');
+}
+
+// Karte „KI-Vorschlag“ bzw. Ablehnungsmeldung. Alle LLM-Felder werden maskiert.
+export function assistSuggestionHtml(response, opts = {}) {
+  if (!response || typeof response !== 'object') return '';
+  const suggestion = response.suggestion;
+  if (suggestion === null || suggestion === undefined) {
+    const message = String(response.message ?? '').trim() || 'Die KI hat keinen Vorschlag geliefert.';
+    return `<div class="cap-assist-message" id="cap-assist-message"><p class="field-help">${esc(message)}</p></div>`;
+  }
+  if (typeof suggestion !== 'object') return '';
+  const values = assistApplyValues(suggestion);
+  const explanation = String(response.explanation ?? '');
+  const warnings = (Array.isArray(response.warnings) ? response.warnings : [])
+    .map((w) => String(w ?? '').trim())
+    .filter(Boolean);
+  const notes = assistCardNotesHtml({
+    overwritten: opts?.overwritten,
+    resetExample: opts?.exampleSelected === true,
+  });
+  const warningHtml = warnings.length
+    ? `<div class="cap-assist-warnings" id="cap-assist-warnings"><strong>Warnungen:</strong><ul class="pkg-danger-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
+    : '';
+  return `<div class="cap-assist-card" id="cap-assist-card">
+    <h4>KI-Vorschlag</h4>
+    <p class="cap-assist-field"><strong>Titel:</strong> <span id="cap-assist-title">${esc(values.title)}</span></p>
+    <p class="cap-assist-field"><strong>Beschreibung:</strong> <span id="cap-assist-desc">${esc(values.description)}</span></p>
+    <div class="cap-assist-field"><strong>Befehl:</strong><pre class="cap-assist-command mono" id="cap-assist-cmd">${esc(values.command)}</pre></div>
+    <p class="cap-assist-field" id="cap-assist-explanation"><strong>Erklärung:</strong> <span>${esc(explanation)}</span></p>
+    ${warningHtml}
+    <div id="cap-assist-notes">${notes}</div>
+    <div class="pkg-dialog-actions">
+      <button id="cap-assist-apply" class="btn primary" type="button">Übernehmen</button>
+      <button id="cap-assist-discard" class="btn" type="button">Verwerfen</button>
+    </div>
+  </div>`;
 }
 
 // Parameter, die nur zur Faehigkeit gehoeren (scope "capability" oder
