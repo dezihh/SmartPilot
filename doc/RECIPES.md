@@ -175,7 +175,11 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
    LLM-Tool-Aufruf von `${cap}_run` läuft ohne Rückfrage.
 5. **Vorschau** prüfen: sie zeigt den Vorgang mit Modus und Auslösern sowie
    den vollständigen Befehl; mit gesetztem Bestätigungshaken ist der Testlauf
-   erlaubt.
+   erlaubt. Bei Hybrid fragt der Testlauf optional nach einer **Testfrage**
+   (leer = erster Auslöser), führt den Befehl genau einmal aus und zeigt
+   zusätzlich die vom LLM formulierte Antwort („So antwortet der Assistent
+   (Hybrid)“); Befehlsausgabe und Testfrage gehen an den LLM-Anbieter —
+   keine Secrets. Die reine Vorschau ruft nie das LLM.
 6. **Freie oder kombinierte Fragen** (z. B. „Speicherplatz und Uptime“)
    beantwortet der Assistent über `${cap}_run`, auch bei deterministischer
    Antwortart.

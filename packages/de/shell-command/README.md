@@ -103,9 +103,14 @@ einschaltbar.
    optional die Checkbox „Hybrid-LLM-Unterstützung“ anhaken und den Prompt
    anpassen.
 3. Die Vorschau zeigt Vorgang, Modus und Trigger sowie den vollständigen
-   Befehl. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ — die
-   Antwort kommt aus dem hinterlegten Befehl; bei Hybrid formuliert die KI die
-   Ausgabe.
+   Befehl und führt nichts aus (kein LLM). Nach gesetztem Bestätigungshaken
+   führt der Testlauf den Befehl genau einmal im Gateway-Container aus; bei
+   Hybrid zeigt er zusätzlich ein Feld „Testfrage für die Hybrid-Formulierung“
+   (leer = erster Auslöser) und die formulierte Antwort („So antwortet der
+   Assistent (Hybrid)“). Befehlsausgabe und Testfrage gehen dabei an den
+   LLM-Anbieter — keine Secrets. Prüfen: „Wie viel Speicher ist im
+   Gateway-Container frei?“ — die Antwort kommt aus dem hinterlegten Befehl;
+   bei Hybrid formuliert die KI die Ausgabe.
 
 `systemctl` oder andere Host-Werkzeuge sind im Container meist nicht verfügbar;
 Befehle vorher im Container testen.

@@ -97,22 +97,30 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
    technische Namen (`${cap}`-Ersetzung), Parameter-/Regelauswahl, wirksame
    Regeln (`rules`; fehlendes `modes` → `['deterministic']`, wenn die Vorlage
    `deterministic` erlaubt), aufgelöste Vorgänge (`actions` mit `name`, `mode`,
-   `trigger_phrases`; `mode_from_rules` wird vor Namens-/Kollisionsprüfung
-   aufgelöst), Artefakte und Namensprüfung — ohne zu schreiben. Optional sind
-   `functions` (nicht leere Teilmenge der Funktionsnamen) und `allowPrivate`
-   (Parameter-Keys von `url`-Feldern) im Body. Die Antwort enthält
-   `dangerous`, `dangerousItems`, `infoItems`, `commands`
-   (`[{ name, command }]`, der vollständige dekodierte Befehl) und
+   `trigger_phrases`, optional `system_prompt`; `mode_from_rules` wird vor
+   Namens-/Kollisionsprüfung aufgelöst), Artefakte und Namensprüfung — ohne zu
+   schreiben. Optional sind `functions` (nicht leere Teilmenge der
+   Funktionsnamen) und `allowPrivate` (Parameter-Keys von `url`-Feldern) im
+   Body. Die Antwort enthält `dangerous`, `dangerousItems`, `infoItems`,
+   `commands` (`[{ name, command }]`, der vollständige dekodierte Befehl) und
    `connections` (`[{ name, baseUrl, allowPrivate }]`). Vorschau und Testlauf
-   schreiben nichts; die Vorschau führt nichts aus.
+   legen nichts an und ändern keine Fähigkeiten; die Vorschau führt nichts aus
+   und ruft nie das LLM.
    Ein **Testlauf** (`POST /admin/api/capabilities/preview/run`) führt für
    Admins auf ausdrücklichen Klick mit `dangerousAck: true` und
    `run: { name, command }` genau den Server-Eintrag aus `commands` per
    `runShell` im Gateway-Container aus (kein Template-Rendering, kein
-   MCP-Kontext); der Client-Befehl ist nur Abgleich. Antwort
-   `{ name, command, ok, output, error, durationMs }`, HTTP 400 bei
-   ungültigem Body oder fehlendem Ack, HTTP 409 ohne passenden Eintrag; eine
-   Logzeile ohne Befehl und Ausgabe.
+   MCP-Kontext); der Client-Befehl ist nur Abgleich. Optional `formulateHybrid:
+   true` und `testQuestion` (max. 500 Zeichen, leer = erster Trigger) erzeugen
+   bei einer Hybrid-Aktion nach dem einen Shell-Lauf die Hybrid-Antwort mit
+   dem serverseitigen Prompt; Ausgabe und Testfrage gehen an den LLM-Anbieter
+   (keine Secrets). Antwort `{ name, command, ok, output, error, durationMs,
+   hybrid? }` (bei Hybrid `{ attempted, ok, answer, fallback, testQuestion,
+   durationMs, error? }`), HTTP 400 bei ungültigem Body/Ack/Testfrage, HTTP
+   422 `hybrid_unavailable` bei deterministischer/fehlender Aktion oder ohne
+   Prompt, HTTP 409 ohne passenden Eintrag; Logzeile ohne Inhalte (nur
+   Modus/Erfolg/Fallback/Dauer/Tokens), erfolgreiche Hybrid-Formulierungen
+   zählen in der Usage-Statistik.
 2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
    params, rules?, functions?, allowPrivate?, confirmSimilar?, dangerousAck? }`
    legt die Paket-Zeile (`kind=capability`, `id=cap_<slug>`, `template_id`,

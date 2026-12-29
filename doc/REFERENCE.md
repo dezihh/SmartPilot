@@ -382,24 +382,50 @@ Klartext.
   `rules` (wirksame Regeln; fehlende Felder erben `ruleDefaults` bzw. `rules`,
   fehlendes `rules.modes` → `['deterministic']`, wenn die Vorlage
   `deterministic` erlaubt), `functions`, `actions`
-  (`[{ name, mode, trigger_phrases }]` mit aufgelöstem Modus und getrennten
-  Triggern), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
+  (`[{ name, mode, trigger_phrases, system_prompt? }]` mit aufgelöstem Modus,
+  getrennten Triggern und – falls gesetzt – dem aufgelösten System-Prompt;
+  nur Admin), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
   `similar`, `confirmRequired`, `dangerous`/`dangerousItems`, `infoItems`,
   `commands` (`[{ name, command }]`, dekodierte Shell-Befehle), `connections`.
-  Die Vorschau zeigt Vorgänge mit Modus und Auslösern. Schreibt nichts und
-  führt nichts aus.
+  Die Vorschau zeigt Vorgänge mit Modus und Auslösern. Schreibt nichts, führt
+  nichts aus und ruft nie das LLM (auch nicht bei Hybrid).
 - `POST /admin/api/capabilities/preview/run` — Testlauf für Admins: Create-Body
-  wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`.
+  wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`
+  sowie optional `formulateHybrid?: boolean` und `testQuestion?: string`.
   Sucht den Eintrag mit gleichem `name` und `command` in
   `shellCommandsOf(ev.applied)` und führt genau diesen Server-Befehl direkt per
   `runShell` aus (kein `renderActionTemplate`, kein MCP-Kontext); der
   Client-Befehl dient nur dem Abgleich. HTTP 400 bei ungültigem Body oder
   fehlendem/nicht strikt booleschem Ack (`code: "dangerous_ack"`), HTTP 409
   ohne passenden Eintrag (z. B. geänderte Vorschau oder Vorlage ohne Shell).
-  Antwort `{ name, command, ok, output, error, durationMs }` (HTTP 200 auch bei
-  fehlgeschlagenem Befehl); Fehlertext nennt „Zeitüberschreitung (5 s)“,
-  „Ausgabe zu groß“ oder „Exit-Code N“ mit `stderr` (max. 300 Zeichen).
-  Schreibt nichts in die Datenbank; Logzeile ohne Befehl und Ausgabe.
+  `testQuestion` wird getrimmt und ist auf 500 Zeichen begrenzt (kein String
+  oder zu lang → HTTP 400); leer/weggelassen nutzt den ersten Trigger der
+  aufgelösten Hybrid-Aktion. Mit `formulateHybrid: true` sucht der Server die
+  zum Befehl gehörende Aktion in `ev.applied`, verlangt Modus `hybrid` und
+  einen nicht-leeren `system_prompt` (sonst HTTP 422
+  `code: "hybrid_unavailable"`, kein Shell-/LLM-Lauf); Prompt und
+  `{assistant_name}`-Ersetzung kommen ausschließlich aus dem serverseitigen
+  Manifest. Nach erfolgreichem `runShell` (nicht leer, kein Fehler) formuliert
+  das LLM genau einmal ohne Werkzeuge mit derselben System-/User-Nachricht wie
+  die Engine (`Daten:\n…\n\nAnfrage: <testQuestion>\nFormuliere daraus eine
+  kurze, sprechbare Antwort.`); kein zweiter Shell-Lauf. Bei LLM-Fehler gilt
+  derselbe E7-Fallback wie in der Engine (rohe Ausgabe als Antwort mit
+  `fallback: true`, wenn nicht leer, ≤ 500 Zeichen und kein JSON; sonst
+  generischer Fehler ohne Providertext). Antwort `{ name, command, ok, output,
+  error, durationMs, hybrid? }` (HTTP 200 auch bei fehlgeschlagenem Befehl);
+  `hybrid` nur bei `formulateHybrid: true`: `{ attempted, ok, answer, fallback,
+  testQuestion, durationMs, error? }`, `answer` ist leer bei Fehler,
+  `attempted: false` bei Shell-Fehler/leerer Ausgabe (dann kein LLM). Der
+  Top-Level-`ok`/`output` bleibt die rohe Befehlsausgabe. Fehlertext nennt
+  „Zeitüberschreitung (5 s)“, „Ausgabe zu groß“ oder „Exit-Code N“ mit `stderr`
+  (max. 300 Zeichen). Legt nichts an und ändert keine Fähigkeiten; bei
+  erfolgreicher Hybrid-Formulierung wird ein Usage-Logeintrag (`llm.usage`,
+  ohne Ausgabe/Testfrage/Antwort/Prompt-Inhalte) für die Nutzungsstatistik
+  geschrieben. Die Logzeile enthält nur Modus/Erfolg/Fallback/Dauer/Tokens,
+  weder Befehl noch Ausgabe, Testfrage, Antwort oder Prompt. Für den
+  Runtime-Hybrid-Testlauf gibt es kein KI-Akzeptanztest-Gate (der explizite
+  Klick ist die Einwilligung); Befehlsausgabe und Testfrage gehen an den
+  LLM-Anbieter (keine Secrets).
 - `POST /admin/api/capabilities/assist` — KI-Ausfüllhilfe für das Anlegen
   einer Fähigkeit (Admin-Auth, Admin-Rate-Limit; nur Allowlist-Vorlage
   `shell-command`, sonst HTTP 422 `assist_unsupported_template`; Vorlage muss

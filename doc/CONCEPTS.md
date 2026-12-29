@@ -47,9 +47,20 @@ Bestätigungshaken. Bei Fähigkeiten mit Shell-Befehl erscheint direkt unter dem
 Warnblock im Vorschau-Bereich ein Abschnitt **Testlauf**: Erst mit gesetztem
 Bestätigungshaken führt „Befehl testweise ausführen“ genau den angezeigten
 Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/run`,
-ohne Template-Rendering, ohne Anlegen und ohne DB-Schreiben) und zeigt „Das
-hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau selbst führt
-nichts aus. Die **Regeln** (z. B. „Darf auch schalten“ und die
+ohne Template-Rendering, ohne Anlegen und ohne Änderung an Fähigkeiten) und
+zeigt „Das hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau
+selbst führt nichts aus und ruft auch bei Hybrid nie das LLM. Bei einer
+Hybrid-Fähigkeit zeigt der Testlauf zusätzlich ein Feld **„Testfrage für die
+Hybrid-Formulierung“** (leer = erster Auslöser) und den Knopf „Befehl testweise
+ausführen + Hybrid-Antwort“: Der Klick führt den Befehl genau einmal aus und
+lässt die Ausgabe anschließend genau einmal vom LLM mit dem serverseitigen
+Hybrid-Prompt formulieren (kein zweiter Shell-Lauf); Befehlsausgabe und
+Testfrage gehen dabei an den LLM-Anbieter (keine Secrets). Das Ergebnis zeigt
+die Rohausgabe plus „So antwortet der Assistent (Hybrid): …“ inklusive
+Testfrage; bei LLM-Fehler gilt derselbe Fallback wie in der Engine (kurze,
+nicht-JSON-Ausgabe unverändert mit Hinweis „LLM nicht erreichbar – unveränderte
+Ausgabe“, sonst generischer Fehler). Erfolgreiche Hybrid-Testläufe werden in
+der Usage-Statistik gezählt; Logs enthalten keine Inhalte. Die **Regeln** (z. B. „Darf auch schalten“ und die
 Arbeitsweise; Kommando/Shell ist kein Listenschalter, sondern wird bei
 erlaubter Vorlage über die Risiko-Warnbox bestätigt) gibt die Vorlage als Rahmen
 vor: Erlaubt sie `deterministic`, ist „Deterministisch“ immer aktiv und nicht

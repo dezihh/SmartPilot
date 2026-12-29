@@ -14,6 +14,24 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Hybrid-Testlauf in der Fähigkeiten-Vorschau:** `POST
+  /admin/api/capabilities/preview/run` akzeptiert optional `formulateHybrid:
+  true` und `testQuestion` (getrimmt, max. 500 Zeichen; leer = erster Trigger).
+  Der Server sucht die zum Befehl gehörende Hybrid-Aktion im Manifest und
+  formuliert nach genau einem `runShell` einmalig mit dem serverseitigen
+  Prompt (`{assistant_name}` ersetzt, ohne Werkzeuge) wie die Engine; kein
+  zweiter Shell-Lauf. Antwort um `hybrid: { attempted, ok, answer, fallback,
+  testQuestion, durationMs, error? }` erweitert; E7-Fallback gespiegelt. Ohne
+  `formulateHybrid` bleibt der Testlauf wie bisher ohne LLM; die Vorschau ruft
+  nie das LLM und liefert `actions[].system_prompt` (nur Admin). Bestehende
+  `dangerousAck`-/`preview_stale`-Prüfungen bleiben vorgeschaltet; für
+  deterministische/fehlende Aktionen oder fehlenden Prompt gibt es HTTP 422
+  `hybrid_unavailable`. Erfolgreiche Hybrid-Testläufe zählen in der
+  Usage-Statistik (Logeintrag ohne Inhalte); Logs enthalten weder Ausgabe
+  noch Testfrage, Antwort oder Prompt. UI: Testfrage-Feld, Knopf „Befehl
+  testweise ausführen + Hybrid-Antwort“ und Ergebnisabschnitt „So antwortet
+  der Assistent (Hybrid)“ (mit Fallback-Hinweis); Tippen im Testfrage-Feld
+  leert Vorschau/Bestätigung nicht.
 - **Hybrid-Arbeitsweise für Fähigkeiten verdrahtet:** Neues optionales
   Manifestfeld `actions[].mode_from_rules` lässt einen Vorgang den
   Fähigkeitsregeln folgen (`modes` mit `hybrid` → Modus `hybrid`, sonst
