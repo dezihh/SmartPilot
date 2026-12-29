@@ -1268,6 +1268,117 @@ test('Testlauf bei mehreren Befehlen: Funktionsname im Knopf, gewaehlter Befehl 
   assert.match(previewEl.querySelector('#cap-testrun-result')!.innerHTML, /Ergebnis:/);
 });
 
+test('Testlauf Hybrid: Testfrage/Hybrid-Button, Request mit formulateHybrid+testQuestion, Antwort escaped, Fallback/Fehler, Tippen leert Vorschau/Ack nicht', async () => {
+  calls = [];
+  const hybridPreview = {
+    ...SHELL_COMMAND_PREVIEW,
+    actions: [{ name: 'wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'], system_prompt: 'Prompt {assistant_name}' }],
+  };
+  let runResult: Record<string, unknown> = {
+    name: 'wetter_berlin_run',
+    command: 'echo hallo',
+    ok: true,
+    output: '<i>roh</i>',
+    error: '',
+    durationMs: 4,
+    hybrid: {
+      attempted: true,
+      ok: true,
+      fallback: false,
+      testQuestion: 'Wie warm ist es?',
+      answer: '<b>antwort</b>\nZeile 2',
+      durationMs: 3,
+    },
+  };
+  handler = shellBaseHandler(hybridPreview, (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'POST' && path === '/capabilities/preview/run') return { json: runResult };
+    return null;
+  });
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(runCalls().length, 0, 'Vorschau allein ruft kein LLM');
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.match(previewEl.innerHTML, /Testfrage für die Hybrid-Formulierung/);
+  assert.match(previewEl.innerHTML, /maxlength="500"[^>]*placeholder="wetter berlin"/);
+  assert.match(previewEl.innerHTML, /Leer = erster Auslöser\. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter/);
+  assert.match(previewEl.innerHTML, /Befehl testweise ausführen \+ Hybrid-Antwort/);
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  const runBtn = previewEl.querySelectorAll('[data-test-run]')[0]!;
+  assert.equal(runBtn.disabled, true, 'ohne Haken deaktiviert');
+  await runBtn.dispatch('click')[0];
+  assert.equal(runCalls().length, 0, 'Klick ohne Haken sendet keinen Request');
+
+  ack.checked = true;
+  ack.dispatch('change');
+  assert.equal(runBtn.disabled, false, 'mit Haken aktiv');
+  const question = previewEl.querySelector('#cap-testrun-question')!;
+  question.value = '  Wie warm ist es?  ';
+  dialogBody.dispatch('input', { target: question });
+  dialogBody.dispatch('change', { target: question });
+  assert.equal(previewEl.querySelector('#cap-testrun-question'), question, 'Vorschau bleibt erhalten');
+  assert.equal(ack.checked, true, 'Danger-Ack bleibt erhalten');
+  assert.equal(runBtn.disabled, false, 'Knopf bleibt aktiv');
+
+  await runBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(runCalls().length, 1);
+  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview')!;
+  const firstRun = runCalls()[0]!;
+  const { dangerousAck, run, formulateHybrid, testQuestion, ...rest } = firstRun.body!;
+  assert.deepEqual(rest, previewCall.body, 'Vorschau-Payload bleibt Basis');
+  assert.equal(dangerousAck, true);
+  assert.deepEqual(run, { name: 'wetter_berlin_run', command: 'echo hallo' });
+  assert.equal(formulateHybrid, true);
+  assert.equal(testQuestion, 'Wie warm ist es?');
+  const resultEl = previewEl.querySelector('#cap-testrun-result')!;
+  assert.match(resultEl.innerHTML, /Das hier wurde ausgeführt:/);
+  assert.match(resultEl.innerHTML, /<pre class="preview-result">&lt;i&gt;roh&lt;\/i&gt;<\/pre>/);
+  assert.match(resultEl.innerHTML, /<h4>So antwortet der Assistent \(Hybrid\):<\/h4>/);
+  assert.match(resultEl.innerHTML, /Testfrage: Wie warm ist es\?/);
+  assert.match(resultEl.innerHTML, /<pre class="preview-result">&lt;b&gt;antwort&lt;\/b&gt;\nZeile 2<\/pre>/);
+  assert.equal(resultEl.innerHTML.includes('<b>antwort'), false, 'Hybrid-Antwort escaped');
+  assert.equal(runBtn.disabled, false, 'nach dem Lauf wieder aktiv');
+  assert.equal(runBtn.textContent, 'Befehl testweise ausführen + Hybrid-Antwort');
+
+  question.value = '';
+  dialogBody.dispatch('input', { target: question });
+  await runBtn.dispatch('click')[0];
+  await settle();
+  const secondRun = runCalls()[1]!;
+  assert.equal(secondRun.body?.formulateHybrid, true);
+  assert.equal('testQuestion' in secondRun.body!, false, 'leere Testfrage wird nicht gesendet');
+
+  runResult = {
+    name: 'wetter_berlin_run',
+    command: 'echo hallo',
+    ok: true,
+    output: 'roh',
+    error: '',
+    durationMs: 2,
+    hybrid: { attempted: true, ok: true, fallback: true, testQuestion: 'wetter berlin', answer: 'roh', durationMs: 1 },
+  };
+  await runBtn.dispatch('click')[0];
+  await settle();
+  assert.match(previewEl.querySelector('#cap-testrun-result')!.innerHTML, /LLM nicht erreichbar – unveränderte Ausgabe/);
+
+  runResult = {
+    name: 'wetter_berlin_run',
+    command: 'echo hallo',
+    ok: true,
+    output: 'roh',
+    error: '',
+    durationMs: 2,
+    hybrid: { attempted: true, ok: false, fallback: false, testQuestion: 'wetter berlin', answer: '', durationMs: 1, error: 'Providertext' },
+  };
+  await runBtn.dispatch('click')[0];
+  await settle();
+  const failedHtml = previewEl.querySelector('#cap-testrun-result')!.innerHTML;
+  assert.match(failedHtml, /Hybrid-Formulierung fehlgeschlagen\./);
+  assert.equal(failedHtml.includes('Providertext'), false, 'kein Providertext in der UI');
+});
+
 test('Anlegen verlangt weiterhin den Gefahren-Haken; Testlauf ersetzt ihn nicht', async () => {
   calls = [];
   handler = shellBaseHandler(SHELL_COMMAND_PREVIEW, (call) => {

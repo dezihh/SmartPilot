@@ -500,37 +500,56 @@ export function commandRiskHtml({ commands = [], reasons = [], changes = [], url
 }
 
 // Beschriftung eines Testlauf-Knopfs; bei mehreren Befehlen mit Funktionsname.
-export function testRunButtonLabel(count, name) {
+export function testRunButtonLabel(count, name, hybrid = false) {
   const n = Number(count);
-  return n > 1 ? `Befehl testweise ausführen (${String(name ?? '')})` : 'Befehl testweise ausführen';
+  const base = hybrid ? 'Befehl testweise ausführen + Hybrid-Antwort' : 'Befehl testweise ausführen';
+  return n > 1 ? `${base} (${String(name ?? '')})` : base;
 }
 
 // Abschnitt „Testlauf“ im Vorschau-Bereich: nur bei gueltiger Vorschau mit
 // Shell-Befehlen. Knoepfe starten deaktiviert, bis die Gefahren-Bestaetigung
-// gesetzt ist; alles HTML-maskiert.
+// gesetzt ist; alles HTML-maskiert. Bei Hybrid zusaetzlich Testfrage-Feld
+// (leer = erster Ausloeser) und Hinweis auf den LLM-Anbieter.
 export function testRunSectionHtml(model, opts = {}) {
   if (!model?.ok) return '';
   const commands = Array.isArray(model.commands) ? model.commands : [];
   if (!commands.length) return '';
   const enabled = opts?.ackChecked === true;
+  const isHybrid = Boolean(model?.hybrid);
+  const trigger = isHybrid && typeof model.hybrid === 'object'
+    ? String(model.hybrid.trigger ?? model.hybrid.triggers?.[0] ?? '')
+    : '';
   const buttons = commands
     .map((c, index) => {
-      const label = testRunButtonLabel(commands.length, c?.name);
+      const label = testRunButtonLabel(commands.length, c?.name, isHybrid);
       return `<button type="button" class="btn small" data-test-run="${index}"${enabled ? '' : ' disabled'}>${esc(label)}</button>`;
     })
     .join(' ');
+  const hybridNote = isHybrid
+    ? '<p class="field-help" id="cap-testrun-hybrid-hint">Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren.</p>'
+    : '';
+  const questionBox = isHybrid
+    ? `<div class="cap-testrun-question-box">
+      <label for="cap-testrun-question">Testfrage für die Hybrid-Formulierung</label>
+      <input type="text" id="cap-testrun-question" data-testrun-question="1" maxlength="500" value="" placeholder="${esc(trigger)}">
+      <p class="field-help">Leer = erster Auslöser. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets in Ausgabe oder Testfrage.</p>
+    </div>`
+    : '';
   const hint = enabled
     ? '<p id="cap-testrun-hint" class="field-help" hidden>Erst die Bestätigung oben setzen.</p>'
     : '<p id="cap-testrun-hint" class="field-help">Erst die Bestätigung oben setzen.</p>';
   return `<h4>Testlauf</h4>
     <p class="field-help">Führt den Befehl jetzt wirklich im Gateway-Container aus. Änderungen, die er vornimmt, bleiben bestehen. Angelegt wird nichts.</p>
+    ${hybridNote}
+    ${questionBox}
     <div class="pkg-dialog-actions">${buttons}</div>
     ${hint}
     <div id="cap-testrun-result"></div>`;
 }
 
 // Anzeige des Testlauf-Ergebnisses bzw. einer HTTP-Fehlermeldung (alles
-// maskiert; Ausgabe in <pre> mit pre-wrap aus dem vorhandenen CSS).
+// maskiert; Ausgabe in <pre> mit pre-wrap aus dem vorhandenen CSS). Bei
+// Hybrid zusaetzlich die formulierte Antwort (mit Fallback-/Fehlerhinweis).
 export function testRunResultHtml(result) {
   if (!result || typeof result !== 'object') return '';
   const error = String(result.error ?? '');
@@ -544,6 +563,22 @@ export function testRunResultHtml(result) {
     parts.push(`<p>Ergebnis:</p><pre class="preview-result">${esc(output || '(keine Ausgabe)')}</pre>`);
   } else {
     parts.push(`<pre class="preview-result error-text">Fehlgeschlagen: ${esc(error || 'Befehl fehlgeschlagen')}</pre>`);
+  }
+  const hybrid = result.hybrid && typeof result.hybrid === 'object' ? result.hybrid : null;
+  if (hybrid && (hybrid.attempted === true || hybrid.ok === true)) {
+    const hparts = ['<h4>So antwortet der Assistent (Hybrid):</h4>'];
+    const testQuestion = String(hybrid.testQuestion ?? '').trim();
+    if (testQuestion) hparts.push(`<p class="field-help">Testfrage: ${esc(testQuestion)}</p>`);
+    if (hybrid.ok === true) {
+      if (hybrid.fallback === true) {
+        hparts.push('<p class="field-help cap-hybrid-fallback">LLM nicht erreichbar – unveränderte Ausgabe</p>');
+      }
+      const answer = String(hybrid.answer ?? '');
+      hparts.push(`<pre class="preview-result">${esc(answer || '(keine Antwort)')}</pre>`);
+    } else {
+      hparts.push('<pre class="preview-result error-text">Hybrid-Formulierung fehlgeschlagen.</pre>');
+    }
+    parts.push(hparts.join(''));
   }
   return parts.join('');
 }
@@ -1237,7 +1272,9 @@ export function capabilityPreviewModel(preview) {
     mode: a?.mode ?? '',
     modeLabel: MODE_LABELS[a?.mode] ?? a?.mode ?? '',
     triggers: Array.isArray(a?.trigger_phrases) ? a.trigger_phrases.map(String) : [],
+    systemPrompt: typeof a?.system_prompt === 'string' ? a.system_prompt : '',
   }));
+  const hybridAction = actions.find((a) => a.mode === 'hybrid') ?? null;
   const similar = similarHints(p.similar);
   return {
     ok: errors.length === 0 && p.ok !== false,
@@ -1246,6 +1283,14 @@ export function capabilityPreviewModel(preview) {
     slug: p.slug ?? null,
     functions: (Array.isArray(p.functions) ? p.functions : []).map(String),
     actions,
+    hybrid: hybridAction
+      ? {
+          name: hybridAction.name,
+          triggers: hybridAction.triggers,
+          trigger: hybridAction.triggers[0] ?? '',
+          systemPrompt: hybridAction.systemPrompt,
+        }
+      : null,
     httpConnections: (Array.isArray(p.httpConnections) ? p.httpConnections : []).map(String),
     indexes: (Array.isArray(p.indexes) ? p.indexes : []).map(String),
     rules: p.rules ?? null,

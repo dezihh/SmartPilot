@@ -813,6 +813,7 @@ function bindCreateForm(body, ctx) {
     if (!dialog || capState.dialog !== dialog) return;
     const target = e.target;
     if (inAssistTarget(target) || inFillModeTarget(target)) return;
+    if (target?.dataset?.testrunQuestion !== undefined) return;
     normalizeSingleLineField(target);
     if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
       const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
@@ -923,11 +924,12 @@ function bindCreateDangerAck(root, sig) {
 function bindTestRun(root, model, payload) {
   if (!root) return;
   const commands = model.commands ?? [];
+  const isHybrid = Boolean(model?.hybrid);
   for (const btn of root.querySelectorAll('[data-test-run]')) {
     const index = Number(btn.dataset.testRun);
     const entry = commands[index];
     if (!entry) continue;
-    const label = testRunButtonLabel(commands.length, entry.name);
+    const label = testRunButtonLabel(commands.length, entry.name, isHybrid);
     btn.addEventListener('click', async () => {
       const ack = root.querySelector('#cap-danger-ack');
       if (!(ack && ack.checked === true)) return;
@@ -936,10 +938,14 @@ function bindTestRun(root, model, payload) {
       btn.dataset.running = '1';
       btn.textContent = 'Wird ausgeführt …';
       try {
-        const result = await api('/capabilities/preview/run', {
-          method: 'POST',
-          body: { ...payload, dangerousAck: true, run: { name: entry.name, command: entry.command } },
-        });
+        const questionInput = root.querySelector('#cap-testrun-question');
+        const testQuestion = questionInput ? String(questionInput.value ?? '').trim() : '';
+        const runBody = { ...payload, dangerousAck: true, run: { name: entry.name, command: entry.command } };
+        if (isHybrid) {
+          runBody.formulateHybrid = true;
+          if (testQuestion) runBody.testQuestion = testQuestion;
+        }
+        const result = await api('/capabilities/preview/run', { method: 'POST', body: runBody });
         if (resultEl) resultEl.innerHTML = testRunResultHtml(result);
       } catch (e) {
         const status = e?.status;

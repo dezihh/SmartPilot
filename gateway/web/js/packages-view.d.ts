@@ -279,7 +279,8 @@ export interface CapabilityPreviewModel {
   title: string | null;
   slug: string | null;
   functions: string[];
-  actions: { name: string; mode: string; modeLabel: string; triggers: string[] }[];
+  actions: { name: string; mode: string; modeLabel: string; triggers: string[]; systemPrompt: string }[];
+  hybrid: { name: string; triggers: string[]; trigger: string; systemPrompt: string } | null;
   httpConnections: string[];
   indexes: string[];
   rules: PackageRules | null;
@@ -294,7 +295,7 @@ export interface CapabilityPreviewModel {
 }
 
 export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
-export function testRunButtonLabel(count: unknown, name: unknown): string;
+export function testRunButtonLabel(count: unknown, name: unknown, hybrid?: boolean): string;
 export function testRunSectionHtml(
   model: Partial<CapabilityPreviewModel> | null | undefined,
   opts?: { ackChecked?: boolean }

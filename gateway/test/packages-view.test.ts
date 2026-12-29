@@ -1580,6 +1580,102 @@ test('testRunSectionHtml: nur bei ok und Befehlen, deaktiviert ohne Haken, Name 
   assert.match(many, /data-test-run="1"[^>]*>Befehl testweise ausführen \(zwei\)<\/button>/);
 });
 
+test('capabilityPreviewModel erkennt Hybrid-Aktion (Modus/Trigger/Prompt), deterministisch ohne hybrid', () => {
+  const hybrid = capabilityPreviewModel({
+    ok: true,
+    actions: [
+      { name: 'hybrid_a', mode: 'hybrid', trigger_phrases: ['erster auslöser', 'zweiter'], system_prompt: 'Prompt {assistant_name}' },
+    ],
+  });
+  assert.deepEqual(hybrid.hybrid, {
+    name: 'hybrid_a',
+    triggers: ['erster auslöser', 'zweiter'],
+    trigger: 'erster auslöser',
+    systemPrompt: 'Prompt {assistant_name}',
+  });
+  assert.equal(capabilityPreviewModel({ ok: true, actions: [{ name: 'det', mode: 'deterministic' }] }).hybrid, null);
+  assert.equal(capabilityPreviewModel(null).hybrid, null);
+});
+
+test('testRunButtonLabel/testRunSectionHtml Hybrid: Testfrage-Feld, Hinweis, Label; deterministisch unveraendert', () => {
+  assert.equal(testRunButtonLabel(1, 'run', true), 'Befehl testweise ausführen + Hybrid-Antwort');
+  assert.equal(testRunButtonLabel(2, 'run', true), 'Befehl testweise ausführen + Hybrid-Antwort (run)');
+  assert.equal(testRunButtonLabel(1, 'run', false), 'Befehl testweise ausführen');
+
+  const model = capabilityPreviewModel({
+    ok: true,
+    commands: [{ name: 'hybrid_run', command: 'echo <x>' }],
+    actions: [{ name: 'hybrid', mode: 'hybrid', trigger_phrases: ['erster <auslöser>'] }],
+  });
+  const html = testRunSectionHtml(model);
+  assert.match(html, /<button[^>]*data-test-run="0"[^>]* disabled>Befehl testweise ausführen \+ Hybrid-Antwort<\/button>/);
+  assert.match(html, /Testfrage für die Hybrid-Formulierung/);
+  assert.match(html, /id="cap-testrun-question"[^>]*maxlength="500"[^>]*placeholder="erster &lt;auslöser&gt;"/);
+  assert.match(html, /Leer = erster Auslöser\. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets/);
+  assert.match(html, /Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren\./);
+
+  const det = testRunSectionHtml({ ok: true, commands: [{ name: 'det_run', command: 'echo hi' }], hybrid: null }, { ackChecked: true });
+  assert.match(det, /data-test-run="0"[^>]*>Befehl testweise ausführen<\/button>/);
+  assert.doesNotMatch(det, /cap-testrun-question/);
+  assert.doesNotMatch(det, /Hybrid-Antwort/);
+});
+
+test('testRunResultHtml Hybrid: Rohausgabe plus formulierte Antwort (escaped), Fallback-Hinweis, generischer Fehler', () => {
+  const ok = testRunResultHtml({
+    name: 'hybrid_run',
+    command: 'echo <b>',
+    ok: true,
+    output: '<b>roh</b>',
+    error: '',
+    durationMs: 4,
+    hybrid: {
+      attempted: true,
+      ok: true,
+      fallback: false,
+      testQuestion: '<frage>',
+      answer: '<script>alert(1)</script>\nZeile 2',
+      durationMs: 3,
+    },
+  });
+  assert.match(ok, /Das hier wurde ausgeführt:/);
+  assert.match(ok, /<pre class="preview-result">&lt;b&gt;roh&lt;\/b&gt;<\/pre>/);
+  assert.match(ok, /<h4>So antwortet der Assistent \(Hybrid\):<\/h4>/);
+  assert.match(ok, /Testfrage: &lt;frage&gt;/);
+  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nZeile 2<\/pre>/);
+  assert.equal(ok.includes('<script>'), false, 'Antwort escaped');
+
+  const fallback = testRunResultHtml({
+    command: 'echo roh',
+    ok: true,
+    output: 'roh',
+    error: '',
+    hybrid: { attempted: true, ok: true, fallback: true, testQuestion: 'q', answer: 'roh', durationMs: 1 },
+  });
+  assert.match(fallback, /LLM nicht erreichbar – unveränderte Ausgabe/);
+  assert.match(fallback, /<pre class="preview-result">roh<\/pre>/);
+
+  const failed = testRunResultHtml({
+    command: 'echo roh',
+    ok: true,
+    output: 'roh',
+    error: '',
+    hybrid: { attempted: true, ok: false, fallback: false, testQuestion: 'q', answer: '', durationMs: 1, error: 'Providertext' },
+  });
+  assert.match(failed, /Hybrid-Formulierung fehlgeschlagen\./);
+  assert.equal(failed.includes('Providertext'), false, 'kein Providertext');
+  assert.match(failed, /<pre class="preview-result error-text">Hybrid-Formulierung fehlgeschlagen\.<\/pre>/);
+
+  const notAttempted = testRunResultHtml({
+    command: 'false',
+    ok: false,
+    output: '',
+    error: 'Exit-Code 1',
+    hybrid: { attempted: false, ok: false, fallback: false, testQuestion: 'q', answer: '', durationMs: 0 },
+  });
+  assert.doesNotMatch(notAttempted, /So antwortet der Assistent/);
+  assert.match(notAttempted, /Fehlgeschlagen: Exit-Code 1/);
+});
+
 test('testRunResultHtml: Erfolg, keine Ausgabe, Fehler, HTTP-Fehler, alles escaped', () => {
   const ok = testRunResultHtml({
     name: 'run',
