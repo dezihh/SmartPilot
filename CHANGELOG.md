@@ -12,6 +12,60 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Generische KI-Ausfüllhilfe:** `POST /admin/api/capabilities/assist`
+  arbeitet vorlagenabhängig über eine serverseitige Feld-Spec statt fest nur
+  für `shell-command`; unterstützt werden `shell-command` (Titel,
+  Beschreibung, Befehl, Auslöser) und `open-meteo-wetter` (Titel,
+  Beschreibung, Auslöser, Breitengrad, Längengrad, Zeitzone, Quellenangabe;
+  Quellenangabe darf leer sein = aus; `hybrid_prompt`/`forecast_days` nicht im
+  Assist). Koordinaten werden bereichsvalidiert (−90..90 bzw. −180..180),
+  `timezone` als `auto` oder IANA-Muster geprüft; bei Koordinaten im Vorschlag
+  ergänzt der Server die Warnung „Koordinaten … geschätzt“. `current` ist
+  strikt auf die Spec-Felder begrenzt, die Modellantwort auf die erlaubten
+  Schlüssel. `GET /admin/api/packages/:id/config` liefert für unterstützte
+  Vorlagen `assist: { status, fields: [{ key, label }] }`.
+- **Wetter-Koordinaten und KI-Vorschlag:** Die Vorlage `open-meteo-wetter`
+  füllt im KI-Assist auch Koordinaten, Zeitzone und Quellenangabe vor; die
+  Koordinaten sind in 0.15.0 vom LLM geschätzt (Warnung im Formular, manuelle
+  Übernahme; Geocoding ist Folge-TODO). Die Quellenangabe (CC BY 4.0) ist
+  standardmäßig aktiv und abschaltbar (Feld leeren).
+
+### Geändert
+
+- **`open-meteo-wetter` 1.1.0** (`minGatewayVersion: 0.15.0`): Template-Params
+  `latitude` (Default `52.52`), `longitude` (`13.405`), `timezone` (`auto`) als
+  Paketwerte mit Fähigkeits-Override (Berlin-Default); Funktion `${cap}_run`
+  und Aktion `${cap}` mit `mode_from_rules: true` (`side_effect: read`, Regeln
+  `write: false`, `confirm: false`, `internet: true`, `shell: false`, Modi
+  `deterministic`+`hybrid`); neue capability-only Params `attribution`
+  (Default `Quelle: Open-Meteo.com (CC BY 4.0)`, leer = aus), `forecast_days`
+  (Default 3, 1–3 im Template geklemmt, feste URL `forecast_days=3`, Cache
+  10 min) und `hybrid_prompt` (mehrzeilig, `showWhenMode: hybrid`); Beispiele
+  „Wetter heute“ (1 Tag) und „Wettervorhersage“ (3 Tage) ohne Koordinaten,
+  disjunkte Auslöser; `confirm: false` als Regelvorgabe.
+- **Seed** `open-meteo-wetter` auf Berlin `52.52`/`13.405`/`auto`.
+- **Beispiel-/Assist-Reset** übernimmt Paketwerte (`cfg.values`) bzw. aktuelle
+  Formularwerte statt Manifest-Defaults; abweichende Paket-Koordinaten bleiben
+  erhalten, leere Pflichtfelder erben beim Anlegen den Paketwert, Secrets
+  bleiben leer. Assist-Übernahme ist generisch über die Vorlagen-Feldliste.
+- Doku (Konzepte, Referenz, Konfiguration, Rezepte, Paket-READMEs) auf die
+  generische Assist-Hilfe und `open-meteo-wetter` 1.1.0 aktualisiert;
+  Open-Meteo-Lizenz/Free-API/Paid-Plan/Attribution korrigiert.
+
+### Behoben
+
+- **Wetterzahlen und Sonderfälle:** `none`-sichere Ausgabe (`null`/leer →
+  „nicht verfügbar“, `0` bleibt `0`), WMO-Code 77 (Schneegriesel) ergänzt,
+  tägliche Werte gegen fehlende Arrays/Einträge abgesichert, Fehlersatz bei
+  Abruffehler, Cache 10 min (`http(..., 600000)`).
+
+> **Hinweis:** Für die neue Vorlage `open-meteo-wetter` 1.1.0 und die
+> generische KI-Ausfüllhilfe ist Gateway **0.15.0** nötig
+> (`minGatewayVersion: 0.15.0`); ältere Gateways können die Version nicht neu
+> installieren.
+
 ## [0.14.0] – 2026-12-29
 
 ### Hinzugefügt

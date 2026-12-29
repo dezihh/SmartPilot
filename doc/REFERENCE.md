@@ -63,7 +63,7 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
 |---|---|
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `type` | `text`, `password`, `number`, `command` oder `url`; `password`/`secret: true` gelten als Secret |
-| `scope` | optional; `capability` = gehört zur Fähigkeit, nicht zur Vorlage (gilt immer auch für `type: "command"` und `type: "url"`) |
+| `scope` | optional; `capability` = gehört zur Fähigkeit, nicht zur Vorlage (gilt immer auch für `type: "command"` und `type: "url"`). Ohne `scope` ist der Parameter einer Vorlage ein Paket-Parameter (in der Paket-Konfiguration gespeichert, an neue Fähigkeiten vererbt und dort überschreibbar) |
 | `required`, `default`, `placeholder`, `secret`, `help` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung, Hilfetext |
 | `multiline` | optional; mehrzeiliges Textfeld (`true` nur bei `type: "text"`/ohne `type`, nicht `secret`/`password`); Werte behalten Zeilenumbrüche, max. 2000 Zeichen |
 | `showWhenMode` | optional; nur `"hybrid"`: Feld im Dialog nur bei angehakter Hybrid-Unterstützung sichtbar (nur `scope: "capability"`, nicht `secret`) |
@@ -87,6 +87,13 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
   Vorlagen-Konfiguration wird er weder abgefragt noch gespeichert noch an
   Fähigkeiten vererbt; der Platzhalter bleibt im Vorlagen-Snapshot stehen (wie
   `${cap}`) und wird erst beim Anlegen/Bearbeiten einer Fähigkeit erhoben.
+- **Parameter ohne `scope`** (bei Vorlagen, z. B. `latitude`, `longitude`,
+  `timezone` von `open-meteo-wetter`) erscheinen in der Paket-Konfiguration
+  (`GET /admin/api/packages/:id/config` → `params`/`values`), werden als
+  Vorgabe an neue Fähigkeiten vererbt und sind dort überschreibbar; ein leeres
+  Pflichtfeld erbt beim Anlegen den Paketwert. Beispiele und KI-Assist-Reset
+  nutzen Paketwerte (`cfg.values`) bzw. aktuelle Formularwerte vor dem
+  Manifest-Default; Secrets bleiben leer.
 - **`type: "url"`** ist eine freie http(s)-Basis-URL: immer `scope:
   "capability"`, nie `secret`; `${key}` kommt genau einmal vor und zwar als
   vollständige `httpConnections[].baseUrl`. Alles andere (Template, Header,
@@ -345,11 +352,20 @@ Klartext.
   `functions` aus den Items (`{ name, description: '', params: [] }`),
   `manifestRules` = Standardvorgaben und `manifest` als Namens-Ansicht aus
   den `package_items`; kein Registry-Aufruf und kein Vorlagen-Fallback
-  (gilt nur für `kind=capability`, Treiber nicht). Bei installierten
-  unterstützten Vorlagen (`kind=template`, derzeit `shell-command`) enthält
-  die Antwort zusätzlich `assist: { status }` mit dem Status des
-  KI-Akzeptanztests (`missing`/`unchecked`/`passed`/`failed`/`stale`) — die
-  einzige Quelle dafür, ob die KI-Ausfüllhilfe in der UI verfügbar ist.
+  (gilt nur für `kind=capability`, Treiber nicht). Bei Vorlagen enthält
+  `values` nur Parameter ohne `scope: "capability"` (z. B. `latitude`,
+  `longitude`, `timezone` von `open-meteo-wetter`); diese Paketwerte sind die
+  Vorgabe für neue Fähigkeiten und in der Fähigkeit überschreibbar.
+  `params` liefert die Manifest-Parameter, bei Vorlagen ohne
+  `scope: "capability"`/`type: "command"`/`type: "url"` in der Konfiguration.
+  Bei installierten unterstützten Vorlagen (`kind=template`:
+  `shell-command`, `open-meteo-wetter`) enthält die Antwort zusätzlich
+  `assist: { status, fields: [{ key, label }] }`: `status` ist der Status des
+  KI-Akzeptanztests (`missing`/`unchecked`/`passed`/`failed`/`stale`), `fields`
+  (`assist.fields`) die Feldliste der KI-Ausfüllhilfe (Reihenfolge und
+  Beschriftung der Formularfelder) — die einzige Quelle dafür, ob und mit
+  welchen Feldern die KI-Ausfüllhilfe in der UI verfügbar ist. Bei anderen
+  Vorlagen fehlt `assist`.
 - `PATCH /admin/api/packages/:id/config` — `{ "params": { … },
   "dangerousAck": true }`. Ändert nur Parameter (`configOnly`); leere Werte
   behalten den bisherigen Stand. Bei Treibern ist ein Ack nötig, sobald sich
@@ -426,31 +442,83 @@ Klartext.
   Runtime-Hybrid-Testlauf gibt es kein KI-Akzeptanztest-Gate (der explizite
   Klick ist die Einwilligung); Befehlsausgabe und Testfrage gehen an den
   LLM-Anbieter (keine Secrets).
-- `POST /admin/api/capabilities/assist` — KI-Ausfüllhilfe für das Anlegen
-  einer Fähigkeit (Admin-Auth, Admin-Rate-Limit; nur Allowlist-Vorlage
-  `shell-command`, sonst HTTP 422 `assist_unsupported_template`; Vorlage muss
-  installiert sein). Gate: `llmCheckStatus().status === 'passed'`, sonst HTTP
+- `POST /admin/api/capabilities/assist` — vorlagenabhängige KI-Ausfüllhilfe
+  für das Anlegen einer Fähigkeit (Admin-Auth, Admin-Rate-Limit). Unterstützt
+  die Allowlist-Vorlagen `shell-command` und `open-meteo-wetter`, sonst HTTP
+  422 `assist_unsupported_template`; die Vorlage muss installiert sein
+  (`kind=template`). Gate: `llmCheckStatus().status === 'passed'`, sonst HTTP
   422 `llm_check_required` mit `status` (`missing`/`unchecked`/`failed`/
-  `stale`). Request `{ templateId, wish, current?: { title?, description?,
-  command?, triggers? } }`; `wish` 1–500 Zeichen, `current`-Felder begrenzt
-  wie die Felder selbst (title 60, description 300, command 2000, triggers
-  300), unbekannte Felder werden ignoriert. Response 200: `{ suggestion:
-  { title, description, command, triggers? }, explanation, warnings[] }` oder
-  bei begründeter Ablehnung durch das Modell `{ suggestion: null, message }`.
-  `triggers` darf vom Modell als String oder String-Array kommen und wird zu
-  einem kommagetrennten String normalisiert (trimmen, leere Teile verwerfen);
-  Länge (≤ 300) und Steuer-/unsichtbare Zeichen bleiben validiert. Fehlercodes: HTTP 400
-  `assist_bad_request` (leerer/zu langer Wunsch, `current` zu lang/falscher
-  Typ), HTTP 422 `assist_unsupported_template` bzw. `llm_check_required`,
-  HTTP 502 `assist_llm_error` (Timeout/HTTP-Fehler, 1 Aufruf, kein
-  Providertext an die UI) bzw. `assist_invalid_response` (auch nach einem
-  Reparaturversuch ungültig). Der modellierte Aufruf nutzt `LLM_MODEL` mit
-  30 s Timeout, `max_tokens` 2000, ohne Tools, höchstens 2 Aufrufe je Klick;
-  die Antwort wird streng validiert (JSON-Objekt, richtige Typen,
-  `title` ≤ 60, `description` ≤ 300, `explanation` ≤ 500, max. 5 Warnungen
-  ≤ 200, einzeiliger gültiger Befehl, keine Steuer-/unsichtbaren Zeichen).
-  Der Endpunkt schreibt nichts in die Datenbank, führt nichts aus und liefert
-  kein Ack; geloggt werden nur Vorlagen-ID, Dauer, Code und Aufrufanzahl.
+  `stale`). Request `{ templateId, wish, current? }`; `wish` 1–500 Zeichen.
+  `current` ist ein Objekt mit ausschließlich Feldern der Vorlagen-Spec
+  (strikte Keys: unbekannte Felder ergeben HTTP 400; Werte müssen Strings
+  sein und die Feldlänge einhalten) und wird als Daten an das Modell
+  gegeben. Feldlisten und Validierung:
+  - **`shell-command`:** `title` (≤ 60, Pflicht), `description` (≤ 300,
+    Pflicht), `command` (≤ 2000, einzeilig, gültiger Shell-Befehl, keine
+    Steuer-/unsichtbaren Zeichen, Pflicht), `triggers` (≤ 300, Pflicht;
+    String oder String-Array, kommagetrennt normalisiert).
+  - **`open-meteo-wetter`:** `title` (≤ 60, Pflicht), `description` (≤ 300,
+    Pflicht), `triggers` (≤ 300, Pflicht, wie oben), `latitude` (≤ 20
+    Zeichen, Dezimalzahl mit Punkt, −90 bis 90, Pflicht), `longitude`
+    (≤ 20 Zeichen, Dezimalzahl mit Punkt, −180 bis 180, Pflicht), `timezone`
+    (≤ 50 Zeichen, `auto` oder IANA-Muster `Region/Ort` wie
+    `Europe/Berlin`, Pflicht), `attribution` (≤ 120 Zeichen, einzeilig,
+    darf leer sein = Quellenangabe aus; fehlt das Feld im Vorschlag, gilt
+    der aktuelle Wert bzw. `Quelle: Open-Meteo.com (CC BY 4.0)`).
+    `hybrid_prompt` und `forecast_days` sind nicht Teil der Assist-Felder.
+  Response 200: `{ suggestion: { …Felder der Spec… }, explanation,
+  warnings[] }` oder bei begründeter Ablehnung durch das Modell
+  `{ suggestion: null, message }`. `triggers` darf vom Modell als String oder
+  String-Array kommen und wird zu einem kommagetrennten String normalisiert
+  (trimmen, leere Teile verwerfen); Länge (≤ 300) und Steuer-/unsichtbare
+  Zeichen bleiben validiert. Koordinaten akzeptieren Dezimalpunkt (ein Komma
+  wird zu Punkt normalisiert); Zahlen außerhalb der Bereiche lehnt die
+  Validierung ab. Enthält der Vorschlag `latitude`/`longitude`, hängt der
+  Server die Warnung „Koordinaten für den gewünschten Ort von der KI
+  geschätzt – bitte im Formular prüfen.“ an (falls noch Platz in `warnings`,
+  max. 5). Fehlercodes: HTTP 400 `assist_bad_request` (leerer/zu langer
+  Wunsch, `current` zu lang/falscher Typ, unbekannter `current`-Schlüssel),
+  HTTP 422 `assist_unsupported_template` bzw. `llm_check_required`, HTTP 502
+  `assist_llm_error` (Timeout/HTTP-Fehler, 1 Aufruf, kein Providertext an die
+  UI) bzw. `assist_invalid_response` (auch nach einem Reparaturversuch
+  ungültig). Der modellierte Aufruf nutzt `LLM_MODEL` mit 30 s Timeout,
+  `max_tokens` 2000, ohne Tools, höchstens 2 Aufrufe je Klick; die Antwort
+  wird streng validiert (JSON-Objekt mit ausschließlich erlaubten Schlüsseln
+  `ok`, den Spec-Feldern, `explanation` und `warnings`, richtige Typen,
+  `explanation` ≤ 500, max. 5 Warnungen ≤ 200, keine Steuer-/unsichtbaren
+  Zeichen). Der Endpunkt schreibt nichts in die Datenbank, führt nichts aus
+  und liefert kein Ack; geloggt werden nur Vorlagen-ID, Dauer, Code und
+  Aufrufanzahl.
+- Vorlage **`open-meteo-wetter` 1.1.0** (`minGatewayVersion: 0.15.0`,
+  Wettervorlage): Parameter `latitude` (Default `52.52`, Pflicht),
+  `longitude` (Default `13.405`, Pflicht), `timezone` (Default `auto`),
+  `attribution` (Default `Quelle: Open-Meteo.com (CC BY 4.0)`, `scope:
+  "capability"`, leer = keine Quellenzeile), `description`, `triggers`,
+  `hybrid_prompt` (mehrzeilig, `showWhenMode: "hybrid"`), `forecast_days`
+  (Default `3`, jeweils `scope: "capability"`). `latitude`/`longitude`/
+  `timezone` haben kein `scope`: sie stehen in der Paket-Konfiguration und
+  werden an neue Fähigkeiten vererbt (überschreibbar; leeres Pflichtfeld
+  erbt beim Anlegen den Paketwert). Funktion `${cap}_run` (`sideEffect:
+  read`, `budget: 1`) ruft `https://api.open-meteo.com/v1/forecast` mit
+  `forecast_days=3` fest in der URL und `http(…, 600000)` (Cache 10 min) ab;
+  `forecast_days` klemmt die Ausgabe im Template auf 1–3 Tage (1 = heute,
+  2 = heute + morgen, 3 = heute bis übermorgen). WMO-Wettercodes sind
+  vollständig inklusive 77 (Schneegriesel) als sprechbare Texte abgebildet;
+  fehlende Werte (`null`/leer) ergeben „nicht verfügbar“, `0` bleibt `0`;
+  tägliche Werte werden einzeln gegen fehlende Arrays/Einträge abgesichert.
+  Die Attributionszeile erscheint nur, wenn `attribution` nicht leer ist.
+  Bei Abruffehler (kein `current`) lautet die Antwort „Ich konnte das Wetter
+  gerade nicht abrufen.“ Aktion `${cap}` mit `mode_from_rules: true`,
+  `function_ref: "${cap}_run"`, `trigger_phrases: ["${triggers}"]`,
+  `system_prompt: "${hybrid_prompt}"`, `side_effect: "read"`; Regeln
+  `write: false`, `confirm: false`, `ssml: false`, `askWhenUnsure: true`,
+  `index: false`, `internet: true`, `shell: false`, `modes:
+  ["deterministic", "hybrid"]`. Beispiele `heute` (`forecast_days: 1`,
+  Auslöser u. a. „wetter heute“, „aktuelles wetter“) und `vorhersage`
+  (`forecast_days: 3`, „wettervorhersage“, „wetter morgen“,
+  „wetter übermorgen“) ohne Koordinaten, beide `confirm: false` und
+  `write: false`. Seed: `open-meteo-wetter` 1.1.0 mit `latitude` `52.52`,
+  `longitude` `13.405`, `timezone` `auto` (Berlin).
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
   `title`, `rules`, Items über den Install-Mechanismus). Body zusätzlich
@@ -458,7 +526,12 @@ Klartext.
   Enthält das aufgelöste Manifest Gefahren (z. B. `shell()`), lehnt der Server
   ohne `dangerousAck: true` mit HTTP 400 und `code: "dangerous_ack"` ab, ohne
   etwas anzulegen; die Antwort enthält `dangerousItems`, `infoItems` und
-  `commands` (`[{ name, command }]` mit vollständigem Befehl). HTTP 400 bei
+  `commands` (`[{ name, command }]` mit vollständigem Befehl). Parameter:
+  Template-Parameter ohne `scope` erben den Paketwert (`cfg.values`), sofern
+  das Formular keinen nichtleeren Wert liefert; ein leeres Pflichtfeld erbt
+  beim Anlegen den Paketwert. `scope: "capability"`-Parameter (inkl.
+  `command` und `url`) kommen nur aus dem Formular; fehlt ein Pflichtwert
+  ohne Paketwert/Default, antwortet die Route mit 400. HTTP 400 bei
   ungültigen Eingaben/Regeln, HTTP 409 bei ID-/Namens-/Trigger-Kollision oder
   unbestätigter Ähnlichkeit; Kollisionen überschreiben oder teilen keine
   fremden Zeilen.
@@ -579,7 +652,7 @@ alle Hybrid-Vorgänge.
 | `MCP_MODULES_DIR` | `<DB-Verzeichnis>/mcp_modules` | Ablage für provisionierte stdio-MCP-Artefakte (Default neben der DB, z. B. `./data/mcp_modules`) |
 | `PACKAGES_REGISTRY_URL` | `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages` | Basis-URL der Paket-Registry (Sprache wird angehängt; z. B. für Test-Branches) |
 | `SEED_DIR` | `/app/seed` | Verzeichnis der mitgelieferten Beispiel-Manifeste im Image |
-| `SEED_PROFILE` | `example` | Beispieldaten beim Erststart: `example` installiert die Vorlage `open-meteo-wetter` (Berlin; Fähigkeit entsteht im Tab „Fähigkeiten“), `none` startet leer; wirkt nur, solange keine Datenbank existiert |
+| `SEED_PROFILE` | `example` | Beispieldaten beim Erststart: `example` installiert die Vorlage `open-meteo-wetter` (Berlin `52.52`/`13.405`/`auto`; Fähigkeit entsteht im Tab „Fähigkeiten“), `none` startet leer; wirkt nur, solange keine Datenbank existiert |
 | `TZ` | `Europe/Berlin` | Zeitzone fuer `now.hour`/`now.date`/`now.time` im Template-Kontext |
 | `MCP_FAILURE_TTL_MS` | `30000` | Sperre nach fehlgeschlagenem MCP-Init (kein erneuter Versuch im Fenster) |
 | `ALEXA_SKILL_ID` | leer | erwartete Skill-ID; prüft den Header `X-Alexa-Skill-Id` der Lambda nur warnend (reine Log-Info, **keine** Sicherheitsgrenze) |

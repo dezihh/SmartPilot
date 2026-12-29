@@ -22,7 +22,7 @@ Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
 | `searxng` | SearXNG-Brücke (stdio) + Such-Allowlist | SearXNG-Instanz |
 | `mqtt` | MQTT-Broker (stdio, interner Server) + `mqtt_get`/`mqtt_snapshot`/`mqtt_set` | MQTT-Broker (z. B. Mosquitto) |
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
-| `open-meteo-wetter` | `${cap}` (Wetter, Name aus dem Fähigkeits-Titel abgeleitet) | keine (öffentliche API) |
+| `open-meteo-wetter` (Wetter (Open-Meteo), 1.1.0) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
 | `autobahn` | `${cap}` (Verkehr; Region anpassen!) | keine (öffentliche API) |
 | `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
 | `victoriametrics-telegraf` | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln) | VictoriaMetrics/Prometheus mit Telegraf |
@@ -93,10 +93,14 @@ Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
    die UI zeigt „Beispiel – vor dem Anlegen prüfen“), **„Mit der KI
    vorschlagen“** (nur bei bestandenem KI-Akzeptanztest; Vorschlag ungeprüft,
    ausdrücklich übernehmen oder verwerfen, Hinweis „KI-Vorschlag, ungeprüft –
-   bitte lesen“) oder **„Selbst entwerfen“** (Handeingabe). Nur der gewählte
+   bitte lesen“) oder **„Selbst entwerfen“** (Handeingabe). Die KI füllt die
+   Felder der jeweiligen Vorlage vor (Shell: Titel, Beschreibung, Befehl,
+   Auslöser; Wetter: zusätzlich Koordinaten, Zeitzone und Quellenangabe;
+   Koordinaten sind geschätzt, Warnung beachten). Nur der gewählte
    Weg zeigt sein Panel, der erste verfügbare Weg ist voreingestellt; alles
    bleibt änderbar, und wirksam wird nur, was beim Anlegen im Formular steht.
-   Ein Beispielwechsel setzt das Formular zurück und leert die Vorschau.
+   Ein Beispielwechsel setzt das Formular zurück und leert die Vorschau;
+   Paketwerte (z. B. abweichende Koordinaten) bleiben dabei erhalten.
 3. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), bei mehreren
    Funktionen die **Funktionen** (Checkboxen, Vorgabe alle), Fragen/Parameter
    der Vorlage (nur Felder angewählter Funktionen), **Regeln** als Schalter,
@@ -183,6 +187,53 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
 6. **Freie oder kombinierte Fragen** (z. B. „Speicherplatz und Uptime“)
    beantwortet der Assistent über `${cap}_run`, auch bei deterministischer
    Antwortart.
+
+## Wetter-Fähigkeit (Open-Meteo)
+
+Die Vorlage `open-meteo-wetter` 1.1.0 („Wetter (Open-Meteo)“) legt pro Fähigkeit
+die Funktion **`${cap}_run`** und den Vorgang **`${cap}`** an (deterministisch
+oder hybrid, `side_effect: read`, `internet: true`, `shell: false`,
+`write: false`; `confirm` standardmäßig aus). Der Standardort ist **Berlin**
+(`52.52`/`13.405`, Zeitzone `auto`), änderbar in den Grundeinstellungen des
+Pakets (nicht rückwirkend) oder je Fähigkeit über Breitengrad, Längengrad und
+Zeitzone (Dezimal mit Punkt; München z. B. `48.137`/`11.575`). Der Ablauf:
+
+1. **Neue Fähigkeit** → Vorlage „Wetter (Open-Meteo)“ wählen.
+2. **Beispiel** wählen: **„Wetter heute“** (`forecast_days: 1`) oder
+   **„Wettervorhersage“** (`forecast_days: 3`; 2 = heute + morgen, andere
+   Werte werden auf 1–3 begrenzt). Die Beispiele füllen Titel, Beschreibung,
+   Auslöser und Vorhersagetage vor; sie setzen `confirm: false` und
+   `write: false`, eigene Auslöser/Koordinaten bleiben änderbar.
+   „Mit der KI vorschlagen“ füllt zusätzlich Koordinaten, Zeitzone und
+   Quellenangabe; **die Koordinaten sind in 0.15.0 vom LLM geschätzt** (keine
+   Geocoding-Abfrage), die Warnung „Koordinaten … geschätzt“ erscheint im
+   Formular — bitte prüfen und bei Bedarf korrigieren. Gib den Ort im Wunsch
+   ausdrücklich an (z. B. „Wetter für München“).
+3. **Antwortart:** „Deterministisch“ liefert die fertige Wetterantwort (schnell,
+   ohne LLM); „Hybrid-LLM-Unterstützung“ lässt die Wetterdaten vom LLM mit dem
+   Hybrid-Prompt formulieren (Anfrage und Wetterdaten gehen an den
+   LLM-Anbieter, keine Secrets).
+4. **Mehrere Orte:** Für jeden weiteren Ort eine weitere Fähigkeit aus
+   derselben Vorlage anlegen (eigener Titel wie „Wetter München“, eigene
+   Koordinaten, **disjunkte Auslöser**, z. B. `wetter münchen`). Ein Stichwort
+   trifft jeden Satz, der es enthält; Phrasen mit „und“ gehen an den
+   Assistenten.
+5. **Quellenangabe (CC BY 4.0):** `attribution` steht standardmäßig auf
+   `Quelle: Open-Meteo.com (CC BY 4.0)` und erscheint als eigene Zeile am Ende.
+   Feld leeren blendet die Zeile aus — dann die Quelle anderweitig nennen
+   (z. B. im Hybrid-Prompt/System). Lizenz:
+   <https://creativecommons.org/licenses/by/4.0/>.
+6. **Prüfen:** Tab **Funktionen** → `${cap}_run` → **Ausführen**; optional im
+   Fähigkeiten-Dialog Vorschau/Testlauf und den Vorgang `${cap}` mit
+   `wetter heute` bzw. `wettervorhersage` testen.
+
+**Open-Meteo-Nutzung:** Die Free API (`api.open-meteo.com`, DWD-ICON-Modell)
+ist **ohne Key nur für nicht-kommerzielle Nutzung** (inklusive Home Automation)
+innerhalb der Limits (< 10.000 Anfragen/Tag, 5.000/Stunde, 600/Minute pro
+IP/Anwendung) gedacht. **Kommerzielle Nutzung** erfordert einen **Paid-Plan mit
+Key** (`customer-api.open-meteo.com`) — nicht Teil des Pakets. Self-Hosting ist
+möglich. Der Gateway-Container braucht Internetzugang; die Vorlage ist eine
+Vorlage mit `minGatewayVersion: 0.15.0`.
 
 ## Eigene Funktionen erweitern
 

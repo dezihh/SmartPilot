@@ -50,6 +50,13 @@ Die Beispiele **„Wetter heute“** (`forecast_days: 1`) und
 **„Wettervorhersage“** (`forecast_days: 3`) füllen das Formular vor. Die
 Rückfrage vor dem Ausführen ist standardmäßig aus und im Dialog einschaltbar.
 
+Der KI-Vorschlag („Mit der KI vorschlagen“) füllt Titel, Beschreibung,
+Auslöser, Breitengrad, Längengrad, Zeitzone und Quellenangabe vor
+(`hybrid_prompt` und `forecast_days` nicht). Die Koordinaten werden in 0.15.0
+vom LLM aus der Ortsangabe **geschätzt**; die Warnung „Koordinaten … geschätzt“
+erscheint im Formular — bitte vor dem Anlegen prüfen. Ein Geocoding-Dienst ist
+nicht eingebunden (Folge-TODO).
+
 Wird die Quellenangabe geleert, erscheint keine Quellenzeile; bei CC BY 4.0
 nenne die Quelle dann anderweitig (z. B. im Hybrid-Prompt/System).
 

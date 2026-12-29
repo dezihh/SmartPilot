@@ -79,7 +79,8 @@ smartpilot/
 
 Beim **ersten** Start — genauer: solange `data/` noch keine Datenbank enthält —
 installiert das Gateway die Beispiel-Vorlage **`open-meteo-wetter`**
-(Beispielstandort **Berlin**, Open-Meteo, ohne Zugangsdaten):
+(Beispielstandort **Berlin**, Open-Meteo Free API, ohne Key nur
+nicht-kommerziell; kommerzielle Nutzung Paid-Plan mit Key):
 
 Die Vorlage braucht **keine** Zugangsdaten und keine weiteren Dienste. Das
 Manifest stammt aus dem Image (`/app/seed`), nicht aus dem Netz; die

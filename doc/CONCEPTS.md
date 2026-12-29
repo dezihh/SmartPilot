@@ -23,7 +23,22 @@ zwischen **„Beispiel der Vorlage“**, **„Mit der KI vorschlagen“** und
 verfügbare Vorbefüllweg ist voreingestellt, und das Umschalten leert keine
 Felder. Alles bleibt änderbar; wirksam wird nur, was beim Anlegen im Formular
 steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
-`examples` weder beim Anlegen noch beim Bearbeiten. Eine Vorlage legt nichts
+`examples` weder beim Anlegen noch beim Bearbeiten. Die Vorbefüllung ist
+vorlagenabhängig und generisch: Die KI-Ausfüllhilfe kennt je Vorlage eine
+serverseitige Feldliste (`GET /admin/api/packages/:id/config` liefert
+`assist.fields`), für `shell-command` Titel, Beschreibung, Befehl und Auslöser,
+für `open-meteo-wetter` Titel, Beschreibung, Auslöser, Breitengrad, Längengrad,
+Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus). Bei
+Wetter-Koordinaten ist der Vorschlag geschätzt; der Server ergänzt die Warnung
+„Koordinaten … geschätzt“ und der Admin prüft die Werte im Formular. Paket-
+und Fähigkeits-Parameter werden vererbt: Parameter ohne `scope` (z. B.
+`latitude`/`longitude`/`timezone` des Wetters) gehören zur Paket-Konfiguration
+und sind in der Fähigkeit überschreibbar; `scope: "capability"` (z. B.
+`description`, `triggers`, `command`, `url`) gilt nur je Fähigkeit. Beispiel
+und Assist-Reset übernehmen Paketwerte (`cfg.values`) bzw. die aktuellen
+Formularwerte statt der Manifest-Defaults; ein leeres Pflichtfeld übernimmt
+beim Anlegen den Paketwert, abweichende Koordinaten bleiben bei Beispiel und
+KI-Assist erhalten, Secrets bleiben leer. Eine Vorlage legt nichts
 Funktionierendes an und wird **ohne** Installationsbestätigung installiert.
 Gefährliche Bausteine wie `shell()` oder eine LAN-Freigabe bestätigt erst das
 Anlegen (und bei Befehls-/Zieländerungen das Ändern) einer Fähigkeit mit
@@ -86,17 +101,23 @@ ist.
 
 **Vorgang und Auslöser bei Fähigkeiten:** Eine Fähigkeit kann einen Vorgang
 anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
-`shell-command` 1.2.1 sind die Auslöser ein Pflicht-Parameter (`triggers`,
-kommagetrennt oder je Zeile; ein Stichwort wie „speicherplatz“ trifft „Wie
-viel Speicherplatz ist frei?“, Phrasen mit „und“ gehen an den Assistenten).
-**Deterministisch** liefert die Funktionsausgabe 1:1 (schnell, ohne LLM);
-**Hybrid** lässt sie vom LLM mit dem Hybrid-Prompt (`system_prompt` bzw.
-`${hybrid_prompt}`) formulieren. Freie oder kombinierte Fragen beantwortet der
-Assistent über `fn_<cap>_run` weiter selbst; der Assistent-Pfad fragt nicht
-nach (`confirm` gilt nur für Vorgänge). Beispiele der Vorlage setzen
-`confirm: false` (ohne Rückfrage), eigene Befehle erben `confirm: true`.
-Befehlsausgabe und Anfrage gehen bei Hybrid an den LLM-Anbieter — keine
-Secrets in Befehl, Ausgabe oder Prompt.
+`shell-command` 1.2.1 und `open-meteo-wetter` 1.1.0 sind die Auslöser ein
+Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile; ein Stichwort wie
+„speicherplatz“ trifft „Wie viel Speicherplatz ist frei?“, Phrasen mit „und“
+gehen an den Assistenten). **Deterministisch** liefert die Funktionsausgabe
+1:1 (schnell, ohne LLM); **Hybrid** lässt sie vom LLM mit dem Hybrid-Prompt
+(`system_prompt` bzw. `${hybrid_prompt}`) formulieren. Freie oder kombinierte
+Fragen beantwortet der Assistent über die Funktion `${cap}_run` (bei
+`shell-command` `fn_<cap>_run`) weiter selbst; der Assistent-Pfad fragt nicht
+nach (`confirm` gilt nur für Vorgänge). Beispiele der Vorlagen setzen
+`confirm: false` (ohne Rückfrage), eigene Shell-Befehle erben `confirm: true`;
+die Wetter-Vorlage hat `confirm: false` als Regelvorgabe (im Dialog
+einschaltbar). Befehlsausgabe und Anfrage gehen bei Hybrid an den
+LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt. Die
+Wetter-Vorlage liefert das Wetter-Beispiel mit den Beispieldaten **„Wetter
+heute“** (1 Tag) und **„Wettervorhersage“** (3 Tage); mehrere Orte entstehen
+über mehrere Fähigkeiten aus derselben Vorlage mit eigenen Koordinaten und
+disjunkten Auslösern (z. B. „Wetter Berlin“/„Wetter München“).
 
 **Alt-Fähigkeiten** aus früheren Versionen ohne gespeichertes oder mit
 unlesbarem Manifest bleiben erhalten und laufen weiter. Im
@@ -270,27 +291,38 @@ hat ein leeres Argument-Schema; das LLM und gesprochene Eingaben können
 keinen Befehl einschleusen, sondern nur die festgelegte Fähigkeit aufrufen.
 Ein zweiter Befehl ist eine weitere Fähigkeit mit eigenem Titel/Slug.
 
-**KI-Ausfüllhilfe (Phase 4, für `shell-command` umgesetzt):** Im Dialog
-„Neue Fähigkeit“ beschreibt der Admin in einem Satz seinen Wunsch; das
-Sprachmodell schlägt **Titel, Beschreibung, Auslöser und Befehl** vor (Antwort
-mit Erklärung und Warnungen, oder begründete Ablehnung). Der Nutzer übernimmt
-den Vorschlag ausdrücklich oder verwirft ihn, kann ihn per neuem Wunsch
-verfeinern (mit dem offenen Vorschlag als Kontext, ohne Verlauf) und sieht am
-Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis er den
-Befehl ändert oder ein Beispiel wählt. „In Felder übernehmen“ füllt nur diese Felder,
-leert Vorschau und Bestätigungen und setzt eine gewählte Beispielauswahl
-zurück auf leer samt Vorlagen-Regeln (Beispiele setzen `write: false`, neue
-Fähigkeiten starten dank `ruleDefaults.write: false` ebenfalls mit `write` aus).
-Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
-(`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, führt
-nichts aus, liefert kein Ack und ändert keine Regeln; sie ist ein reiner
-Formularfüller ohne eigenen Schreibweg. Voraussetzung ist der bestandene
-KI-Akzeptanztest (`passed`); sonst ist der Abschnitt gesperrt. Es gelten die
-Grenzen: keine Secrets/Passwörter in den Freitext (Hinweis in der UI, Werte
-gehen an den Provider), keine Zusage „nur lesen“ (ohne Sandbox nicht
-erzwingbar), keine Secrets in den Befehl, keine anderen Vorlagen. Weitere
-Vorlagen (`beispiel-http` als Kandidat) und das harte „nur lesen“ bleiben
-offen. Details: `doc/REFERENCE.md`, `packages/README.md`.
+**KI-Ausfüllhilfe (vorlagenabhängig, generisch):** Im Dialog „Neue Fähigkeit“
+beschreibt der Admin in einem Satz seinen Wunsch; das Sprachmodell schlägt die
+Felder der jeweiligen Vorlage vor (Antwort mit Erklärung und Warnungen, oder
+begründete Ablehnung). Die Feldliste kommt aus der serverseitigen Vorlagen-Spec
+(`assist.fields`): bei `shell-command` **Titel, Beschreibung, Befehl und
+Auslöser**, bei `open-meteo-wetter` **Titel, Beschreibung, Auslöser,
+Breitengrad, Längengrad, Zeitzone und Quellenangabe** (Quellenangabe darf leer
+sein = aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Assists).
+Koordinaten werden vom LLM aus dem genannten Ort geschätzt (dezimal mit Punkt,
+Breitengrad −90 bis 90, Längengrad −180 bis 180); der Server ergänzt die
+Warnung „Koordinaten … geschätzt“ und die UI bittet um Prüfung im Formular.
+Die Zeitzone ist `auto` oder eine IANA-Zeitzone wie `Europe/Berlin`. Der
+Nutzer übernimmt den Vorschlag ausdrücklich oder verwirft ihn, kann ihn per
+neuem Wunsch verfeinern (mit dem offenen Vorschlag als Kontext, ohne Verlauf)
+und sieht bei Shell-Befehlen am Befehlsfeld den Hinweis „KI-Vorschlag,
+ungeprüft – bitte lesen“, bis er den Befehl ändert oder ein Beispiel wählt.
+„In Felder übernehmen“ füllt nur die Felder der Vorlagen-Feldliste, leert
+Vorschau und Bestätigungen und setzt eine gewählte Beispielauswahl zurück auf
+leer samt Vorlagen-Regeln (Beispiele setzen `write: false`, neue Fähigkeiten
+starten dank `ruleDefaults.write: false` ebenfalls mit `write` aus). Paket-
+und aktuelle Formularwerte (z. B. abweichende Koordinaten) bleiben dabei
+erhalten; Secrets werden nie vorbefüllt. Danach bleibt der Weg unverändert:
+**Vorschau, Bestätigung (`dangerousAck`), Testlauf und Anlegen** — die KI
+speichert nichts, führt nichts aus, liefert kein Ack und ändert keine Regeln;
+sie ist ein reiner Formularfüller ohne eigenen Schreibweg. Voraussetzung ist
+der bestandene KI-Akzeptanztest (`passed`); sonst ist der Abschnitt gesperrt.
+Es gelten die Grenzen: keine Secrets/Passwörter in den Freitext (Hinweis in
+der UI, Werte gehen an den Provider), keine Zusage „nur lesen“ (ohne Sandbox
+nicht erzwingbar), keine Secrets in den Befehl, keine anderen Vorlagen als die
+unterstützten (`shell-command`, `open-meteo-wetter`). Weitere Vorlagen und das
+harte „nur lesen“ bleiben offen. Details: `doc/REFERENCE.md`,
+`packages/README.md`.
 
 Manuelle Shell-Funktionen im Tab **Funktionen** bleiben der Expertenweg: Sie
 unterliegen denselben Laufzeitgrenzen, aber **nicht** den Fähigkeitsregeln
@@ -381,21 +413,24 @@ erzwingt den Lauf auch in dev/test), manuell ist sie jederzeit möglich; im
 Dev-/Testbetrieb bleibt sie manuell. Nach einem Wechsel von Modell, Endpoint
 oder Prüfversion ist das Ergebnis „veraltet“ und muss neu getestet werden.
 
-Der Test ist das Gate der **KI-Ausfüllhilfe** für `shell-command`: nur bei
-Status `passed` ist „Mit der KI vorschlagen“ bedienbar und der Endpunkt
-`POST /admin/api/capabilities/assist` erreichbar (sonst HTTP 422
-`llm_check_required`). Geprüft wird nur das konfigurierte `LLM_MODEL`, nicht
-`TOOL_MODEL`. Der Endpunkt lädt den Vorlagenkontext serverseitig, schickt
-ausschließlich Wunsch und optionale aktuelle Formularwerte als Daten an das
-Modell (keine Keys, keine Konfigurationswerte, keine Tools), prüft die Antwort
-streng (reines JSON-Objekt, Längen, einzeiliger gültiger Befehl, keine
-Steuer-/unsichtbaren Zeichen), erlaubt höchstens zwei Aufrufe (ein
-Reparaturversuch) mit 30 s Timeout und schreibt weder in die Datenbank noch
-führt er Befehle aus. Protokolliert werden nur Vorlagen-ID, Dauer,
-Ergebniscode und Aufrufanzahl. Ein Vorschlag ist **ungeprüft**; die Grenzen
-(keine Secrets, kein Auto-Ack/Ausführen/Speichern, keine Regeländerung, keine
-„nur lesen“-Zusage, andere Vorlagen später) stehen in `doc/CONCEPTS.md` und
-`packages/README.md`.
+Der Test ist das Gate der **KI-Ausfüllhilfe** für die unterstützten Vorlagen
+(`shell-command`, `open-meteo-wetter`): nur bei Status `passed` ist „Mit der
+KI vorschlagen“ bedienbar und der Endpunkt `POST /admin/api/capabilities/assist`
+erreichbar (sonst HTTP 422 `llm_check_required`). Geprüft wird nur das
+konfigurierte `LLM_MODEL`, nicht `TOOL_MODEL`. Der Endpunkt lädt die
+vorlagenabhängige Feldliste und den Vorlagenkontext serverseitig, schickt
+ausschließlich Wunsch und optionale aktuelle Formularwerte der Spec-Felder als
+Daten an das Modell (keine Keys, keine Konfigurationswerte, keine Tools),
+prüft die Antwort streng gegen die Spec (reines JSON-Objekt mit erlaubten
+Schlüsseln, Längen und Feldformate, z. B. einzeiliger gültiger Befehl bzw.
+Koordinatenbereiche/Zeitzonenmuster; Quellenangabe darf leer sein), erlaubt
+höchstens zwei Aufrufe (ein Reparaturversuch) mit 30 s Timeout und schreibt
+weder in die Datenbank noch führt er Befehle aus. Für Wetter-Vorschläge mit
+Koordinaten ergänzt der Server die Warnung „Koordinaten … geschätzt“.
+Protokolliert werden nur Vorlagen-ID, Dauer, Ergebniscode und Aufrufanzahl.
+Ein Vorschlag ist **ungeprüft**; die Grenzen (keine Secrets, kein
+Auto-Ack/Ausführen/Speichern, keine Regeländerung, keine „nur lesen“-Zusage,
+keine weiteren Vorlagen) stehen in `doc/CONCEPTS.md` und `packages/README.md`.
 
 ## Wo Regeln hingehören
 
