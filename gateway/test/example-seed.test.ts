@@ -57,14 +57,19 @@ test('Seed installiert die Wetter-Vorlage (ohne Funktionen/Vorgaenge)', () => {
   const weatherVersion = (JSON.parse(readFileSync(join(SEED_DIR, 'open-meteo-wetter.manifest.json'), 'utf8')) as { version: string }).version;
   assert.equal(getSetting('seed_profile'), `example@${weatherVersion}`);
   // Herkunft fuer die Deinstallation
-  const items = getDb().prepare('SELECT id, source, kind, title, rules FROM packages ORDER BY id').all() as {
-    id: string; source: string; kind: string; title: string | null; rules: string | null;
+  const items = getDb().prepare('SELECT id, source, kind, title, rules, params FROM packages ORDER BY id').all() as {
+    id: string; source: string; kind: string; title: string | null; rules: string | null; params: string | null;
   }[];
   assert.deepEqual(items.map((i) => i.id), ['open-meteo-wetter']);
   assert.deepEqual(new Set(items.map((i) => i.source)), new Set(['seed']));
   assert.equal(items[0]!.kind, 'template');
   assert.ok(items[0]!.title, 'Titel gesetzt');
   assert.ok(typeof items[0]!.rules === 'string' && items[0]!.rules!.length > 0, 'Regeln gespeichert');
+  assert.deepEqual(JSON.parse(items[0]!.params ?? '{}'), {
+    latitude: '52.52',
+    longitude: '13.405',
+    timezone: 'auto',
+  });
   closeDb();
 });
 
@@ -102,7 +107,11 @@ test('Ohne Manifest im Seed-Verzeichnis startet der Seed still', () => {
 test('Beispieldaten enthalten keine Zugangsdaten', () => {
   freshDb();
   seedExample();
-  const dump = JSON.stringify(getDb().prepare('SELECT id, params, manifest, rules FROM packages').all());
+  // Der Manifest-Hinweis „keine Secrets“ in Hilfe/Leitlinien ist kein Geheimnis.
+  const dump = JSON.stringify(getDb().prepare('SELECT id, params, manifest, rules FROM packages').all()).replace(
+    /keine\s+Secrets/gi,
+    ''
+  );
   for (const pattern of SECRET_PATTERNS) {
     assert.equal(pattern.test(dump), false, `Muster ${pattern} im Seed gefunden`);
   }

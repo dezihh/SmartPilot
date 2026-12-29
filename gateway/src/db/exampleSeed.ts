@@ -25,9 +25,9 @@ const DISABLED = new Set(['none', 'off', '0', 'false']);
 
 // Beispielstandort: Berlin. Aenderbar in den Grundeinstellungen des Pakets.
 const EXAMPLE_VALUES = {
-  latitude: '52.5200',
-  longitude: '13.4050',
-  timezone: 'Europe/Berlin',
+  latitude: '52.52',
+  longitude: '13.405',
+  timezone: 'auto',
 };
 
 /** Verzeichnis der mitgelieferten Beispielpakete (im Image /app/seed). */

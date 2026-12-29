@@ -1,33 +1,62 @@
 # Wetter (Open-Meteo)
 
-Vorlage (Rezept) für die Funktion **`${cap}`** (technischer Name aus dem Fähigkeits-Titel): aktuelles Wetter und 3-Tage-Vorhersage aus
-der [Open-Meteo](https://open-meteo.com)-Forecast-API (DWD-ICON-Modell,
-Wettercodes als sprechbare Texte, Temperaturen mit Komma). Die Funktion
-entsteht erst beim Anlegen einer Fähigkeit.
+Vorlage für eine Wetter-Fähigkeit (Funktion **`${cap}_run`**, Vorgang
+**`${cap}`**; technischer Name aus dem Fähigkeits-Titel): aktuelles Wetter und
+Vorhersage für heute bis übermorgen aus der
+[Open-Meteo](https://open-meteo.com)-Forecast-API (DWD-ICON-Modell,
+Wettercodes als sprechbare Texte, Temperaturen mit Komma). Der Ort ist frei
+wählbar, Standard ist Berlin.
 
-> **Antwortweg:** deterministisch — Vorgang → Funktion spricht direkt
-> (hybrid möglich).
+> **Antwortweg:** deterministisch (feste, schnelle Antwort ohne LLM) oder
+> hybrid (die KI formuliert die Wetterdaten; Anfrage und Wetterdaten gehen an
+> den LLM-Anbieter). Die Quellenangabe steht standardmäßig am Ende.
 
 ## Was es braucht (Gegenseite)
 
-Nichts — öffentliche API, kein Key. Der Gateway-Container braucht
-Internetzugang zu `api.open-meteo.com`.
+Die Open-Meteo-API. Die **Free API** ist ohne Key nur für **nicht-kommerzielle
+Nutzung** (inklusive Home Automation) innerhalb der Limits gedacht
+(< 10.000 Anfragen/Tag, 5.000/Stunde, 600/Minute pro IP/Anwendung);
+**kommerzielle Nutzung** braucht einen **Paid-Plan mit Key**
+(`customer-api.open-meteo.com`). Self-Hosting ist möglich. Der
+Gateway-Container braucht Internetzugang zu `api.open-meteo.com`.
+
+Die Wetterdaten stehen unter **CC BY 4.0**
+(<https://creativecommons.org/licenses/by/4.0/>); die Quellenangabe ist
+standardmäßig aktiv und kann in den Fähigkeits-Einstellungen angepasst oder
+geleert werden.
 
 ## Fragen beim Anlegen einer Fähigkeit
 
 | Parameter | Bedeutung | Default |
 |---|---|---|
-| `latitude` | Breitengrad des Standorts | `53.6653` (Referenz-Haus — **bitte anpassen!**) |
-| `longitude` | Längengrad des Standorts | `10.2826` (Referenz-Haus — **bitte anpassen!**) |
-| `timezone` | Zeitzone, URL-encodiert | `Europe%2FBerlin` |
+| `latitude` | Breitengrad (Dezimal mit Punkt, −90 bis 90) | `52.52` (Berlin) |
+| `longitude` | Längengrad (Dezimal mit Punkt, −180 bis 180) | `13.405` (Berlin) |
+| `timezone` | Zeitzone: `auto` (Standort) oder IANA-Name wie `Europe/Berlin` (nicht URL-encodiert) | `auto` |
+| `description` | Funktionsbeschreibung/Inventory für den Assistenten | – |
+| `triggers` | Auslöser, kommagetrennt, spezifisch/disjunkt | – |
+| `hybrid_prompt` | Prompt für die KI-Formulierung (nur Hybrid; Anfrage und Wetterdaten gehen an den LLM-Anbieter, keine Secrets) | Standardprompt Wetter |
+| `attribution` | Quellenangabe als eigene Zeile; Feld leeren blendet sie aus | `Quelle: Open-Meteo.com (CC BY 4.0)` |
+| `forecast_days` | `1` = nur heute, `2` = heute + morgen, `3` = heute bis übermorgen; andere Werte werden auf 1–3 begrenzt | `3` |
 
-> Die Default-Koordinaten gehören zur Referenz-Installation. Trage beim
-> Anlegen einer Fähigkeit deine eigenen Koordinaten ein (z. B. aus
-> [open-meteo.com](https://open-meteo.com) — dort zeigt der Kartenklick die
-> Koordinaten der eigenen Suche).
+Der Standardort Berlin gilt für neue Fähigkeiten. Die Paketwerte lassen sich
+in den **Grundeinstellungen des Pakets** ändern; das wirkt **nicht rückwirkend**
+für bereits angelegte Fähigkeiten. Ein leeres Koordinatenfeld übernimmt beim
+Anlegen den Paketwert; je Fähigkeit sind eigene Koordinaten und Zeitzone
+möglich (z. B. München `48.137`/`11.575`). Für weitere Orte legst du eine
+weitere Fähigkeit aus derselben Vorlage an (eigener Titel, eigene Koordinaten,
+disjunkte Auslöser, z. B. „Wetter München“ mit `wetter münchen`).
 
-## Nach dem Anlegen der Fähigkeit
+Die Beispiele **„Wetter heute“** (`forecast_days: 1`) und
+**„Wettervorhersage“** (`forecast_days: 3`) füllen das Formular vor. Die
+Rückfrage vor dem Ausführen ist standardmäßig aus und im Dialog einschaltbar.
 
-1. Tab **Funktionen** → `${cap}` → **Ausführen** (Test).
-2. Optional: eigenen Vorgang anlegen — „Wetter heute" als Trigger → Modus
-   `deterministic`, Funktion `${cap}` (siehe [Praxisrezepte](../../../doc/RECIPES.md)).
+Wird die Quellenangabe geleert, erscheint keine Quellenzeile; bei CC BY 4.0
+nenne die Quelle dann anderweitig (z. B. im Hybrid-Prompt/System).
+
+## Prüfen und testen
+
+1. Tab **Funktionen** → `${cap}_run` → **Ausführen** (Test der Wetterausgabe
+   inklusive Quellenangabe).
+2. Optional: Vorschau/Testlauf im Fähigkeiten-Dialog prüfen und den Vorgang
+   `${cap}` mit `wetter heute` oder `wettervorhersage` testen (siehe
+   [Praxisrezepte](../../../doc/RECIPES.md)).
