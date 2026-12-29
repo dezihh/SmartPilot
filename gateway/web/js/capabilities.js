@@ -385,9 +385,15 @@ async function openCreateForTemplate(templateId) {
   const hasFunctionChoice = functions.length > 1;
   const templateRules = manifestRulesOfConfig(cfg);
   const templateVersion = String(cfg.version ?? tpl?.version ?? '').trim();
-  const exampleBlock = examples.length
-    ? `<div class="cap-prefill-block" id="cap-example-block">
-        <h5 class="cap-prefill-title">Beispiel der Vorlage</h5>
+  const hasExamples = examples.length > 0;
+  const hasAssist = assistSupported(cfg);
+  const fillModeDefault = hasExamples ? 'example' : hasAssist ? 'assist' : 'self';
+  const panelHidden = (mode) => (fillModeDefault === mode ? '' : ' hidden');
+  const radioOption = (mode, label, available) => available
+    ? `<label class="cap-fill-option"><input type="radio" name="cap-fill-mode" value="${mode}" data-fill-mode="${mode}"${fillModeDefault === mode ? ' checked' : ''}> ${esc(label)}</label>`
+    : '';
+  const exampleBlock = hasExamples
+    ? `<div class="cap-prefill-block" id="cap-example-block" data-fill-panel="example"${panelHidden('example')}>
         <div class="field">
           <div class="field-head"><label for="cap-example">Beispiel wählen</label></div>
           <select id="cap-example" data-example-select>
@@ -398,13 +404,22 @@ async function openCreateForTemplate(templateId) {
         </div>
       </div>`
     : '';
-  const assistBlock = assistSectionHtml(cfg);
-  const prefillSection = exampleBlock || assistBlock
+  const assistBlock = assistSectionHtml(cfg, { hidden: fillModeDefault !== 'assist' });
+  const selfBlock = `<div class="cap-prefill-block" id="cap-fill-self" data-fill-panel="self"${panelHidden('self')}>
+      <p class="field-help">Fülle Titel, Beschreibung und Befehl unten selbst aus.</p>
+    </div>`;
+  const prefillSection = hasExamples || hasAssist
     ? `<div id="cap-prefill" class="pkg-dialog-section cap-prefill">
         <h4>Vorlage ausfüllen</h4>
-        <p class="field-help">Wähle ein Beispiel der Vorlage oder lass die KI einen Vorschlag machen – oder fülle die Felder unten selbst aus. Alles bleibt änderbar.</p>
+        <p class="field-help">Wähle, wie du das Formular vorbefüllen möchtest – alles bleibt danach änderbar.</p>
+        <div class="cap-fill-modes" role="radiogroup" aria-label="Vorlage ausfüllen">
+          ${radioOption('example', 'Beispiel der Vorlage', hasExamples)}
+          ${radioOption('assist', 'Mit der KI vorschlagen', hasAssist)}
+          ${radioOption('self', 'Selbst entwerfen', true)}
+        </div>
         ${exampleBlock}
         ${assistBlock}
+        ${selfBlock}
       </div>`
     : '';
   const functionSection = hasFunctionChoice
@@ -419,7 +434,6 @@ async function openCreateForTemplate(templateId) {
   const html = `
     ${templateHeadHtml(cfg, { name: templateName, version: templateVersion })}
     ${prefillSection}
-    <div class="cap-manual-divider">Oder manuell ausfüllen</div>
     <div class="field">
       <div class="field-head"><label for="cap-title">Titel</label></div>
       <input id="cap-title" type="text" value="" placeholder="z. B. Wetter Berlin">
@@ -430,7 +444,7 @@ async function openCreateForTemplate(templateId) {
     ${params.length
       ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {}, { allowPrivate: [], assistCommandNote: assistSupported(cfg) })}</div>`
       : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
-    ${guideHtml(cfg.guide, { open: true })}
+    ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
     <p class="field-help">Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined)}</div>
@@ -499,12 +513,18 @@ function inAssistTarget(target) {
 function bindAssist(body, ctx) {
   const { templateId, cfg, params, functions, examples, templateRules, hasFunctionChoice } = ctx;
   const dialog = capState.dialog;
-  const noop = { refreshNotes() {}, onCommandChanged() {}, onExampleChanged() {} };
+  const noop = {
+    refreshNotes() {},
+    onCommandChanged() {},
+    onExampleChanged() {},
+    discardSuggestion() {},
+  };
   if (dialog) {
     dialog.assistSuggestion = null;
     dialog.assistCommandUnverified = false;
     dialog.assistBusy = false;
     dialog.assistUsed = false;
+    dialog.assistModeEpoch = 0;
   }
   const section = body.querySelector('#cap-assist');
   if (!section || !dialog) return noop;
@@ -570,7 +590,10 @@ function bindAssist(body, ctx) {
   };
 
   const discardSuggestion = () => {
-    if (capState.dialog) capState.dialog.assistSuggestion = null;
+    if (capState.dialog) {
+      capState.dialog.assistSuggestion = null;
+      capState.dialog.assistModeEpoch = (capState.dialog.assistModeEpoch ?? 0) + 1;
+    }
     if (resultEl) resultEl.innerHTML = '';
     setStatus('');
   };
@@ -591,6 +614,7 @@ function bindAssist(body, ctx) {
       : collectAssistFields(body);
     const requestBody = buildAssistRequest({ templateId, wish, current });
     const dialogRef = dialog;
+    const epoch = dialogRef.assistModeEpoch ?? 0;
     dialogRef.assistBusy = true;
     if (goBtn) {
       goBtn.disabled = true;
@@ -600,6 +624,7 @@ function bindAssist(body, ctx) {
     try {
       const response = await api('/capabilities/assist', { method: 'POST', body: requestBody });
       if (capState.dialog !== dialogRef || dialogRef.templateId !== templateId) return;
+      if ((dialogRef.assistModeEpoch ?? 0) !== epoch) return;
       dialogRef.assistUsed = true;
       dialogRef.assistSuggestion =
         response?.suggestion && typeof response.suggestion === 'object'
@@ -618,6 +643,7 @@ function bindAssist(body, ctx) {
       }
     } catch (e) {
       if (capState.dialog !== dialogRef || dialogRef.templateId !== templateId) return;
+      if ((dialogRef.assistModeEpoch ?? 0) !== epoch) return;
       dialogRef.assistUsed = true;
       const message = String(e?.data?.error ?? e?.message ?? '').trim() || 'Vorschlag konnte nicht erzeugt werden.';
       setStatus(message, true);
@@ -631,7 +657,37 @@ function bindAssist(body, ctx) {
   };
 
   goBtn?.addEventListener('click', runAssist);
-  return { refreshNotes, onCommandChanged, onExampleChanged };
+  return { refreshNotes, onCommandChanged, onExampleChanged, discardSuggestion };
+}
+
+// Radio-Gruppe im Abschnitt „Vorlage ausfüllen“: blendet nur die Panels ein/aus
+// und leert keine Felder, Vorschau oder Bestätigungen.
+function bindFillModes(body, ctx = {}) {
+  const { assist } = ctx;
+  const radios = body.querySelectorAll('[data-fill-mode]');
+  const dialog = capState.dialog;
+  if (!radios.length || !dialog) return;
+  const initial = radios.find((r) => r.checked === true)?.dataset?.fillMode ?? null;
+  dialog.fillMode = initial;
+  const sync = (mode) => {
+    for (const panel of body.querySelectorAll('[data-fill-panel]')) {
+      panel.hidden = panel.dataset.fillPanel !== mode;
+    }
+  };
+  sync(initial);
+  for (const radio of radios) {
+    radio.addEventListener('change', () => {
+      const mode = radio.dataset.fillMode ?? null;
+      if (capState.dialog) capState.dialog.fillMode = mode;
+      sync(mode);
+      if (mode !== 'assist') assist?.discardSuggestion?.();
+    });
+  }
+}
+
+function inFillModeTarget(target) {
+  if (target?.dataset?.fillMode !== undefined) return true;
+  return typeof target?.closest === 'function' && Boolean(target.closest('.cap-fill-modes'));
 }
 
 function bindCreateForm(body, ctx) {
@@ -647,6 +703,7 @@ function bindCreateForm(body, ctx) {
   }
   const syncParams = () => syncVisibleParams(body, params, functions, hasFunctionChoice);
   syncParams();
+  bindFillModes(body, { assist });
   for (const cb of body.querySelectorAll('[data-fn-check]')) {
     cb.addEventListener('change', syncParams);
   }
@@ -680,13 +737,14 @@ function bindCreateForm(body, ctx) {
         capState.dialog.dangerAck = false;
       }
       describe(nextId);
+      assist?.discardSuggestion?.();
       assist?.onExampleChanged?.();
     });
     describe('');
   }
   const onFormChange = (e) => {
     const target = e.target;
-    if (inAssistTarget(target)) return;
+    if (inAssistTarget(target) || inFillModeTarget(target)) return;
     normalizeSingleLineField(target);
     if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
     if (target?.matches?.('[data-example-select]') || target?.dataset?.exampleSelect !== undefined) return;
@@ -974,7 +1032,7 @@ async function openCapabilityDialog(id) {
     </div>
     ${capabilityQuestionsHtml(cfg)}
     <div id="cap-command-warning"></div>
-    ${guideHtml(cfg.guide, { open: true })}
+    ${guideHtml(cfg.guide)}
     <h4>Regeln</h4>
     <p class="field-help">Die Vorlage legt den Rahmen fest. Schutzregeln kannst du nur enger einschränken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Eine Rückfrage vor der Ausführung gibt es derzeit nur bei Vorgängen mit Bestätigung; die Regel-Schalter ändern daran nichts.</p>
     <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>

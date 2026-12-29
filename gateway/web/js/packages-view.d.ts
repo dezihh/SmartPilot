@@ -106,7 +106,7 @@ export const ASSIST_WISH_EMPTY_ERROR: string;
 export const ASSIST_WISH_TOO_LONG_ERROR: string;
 export function assistSupported(cfg?: unknown): boolean;
 export function assistBlocked(cfg?: unknown): boolean;
-export function assistSectionHtml(cfg?: unknown): string;
+export function assistSectionHtml(cfg?: unknown, opts?: { hidden?: boolean }): string;
 export function buildAssistRequest(opts?: {
   templateId?: unknown;
   wish?: unknown;

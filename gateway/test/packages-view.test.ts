@@ -1045,7 +1045,8 @@ test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog beha
   assert.match(packagesSrc, /dangerAckRequired\(manifestPreview, kindRaw\)/, 'Diff-Dialog: Art beruecksichtigt');
   assert.match(packagesSrc, /esc\(TEMPLATE_SHELL_HINT\)/, 'Vorlagen-Hinweis statt Zwangs-Ack');
   const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
-  assert.equal(capabilitiesSrc.split('guideHtml(cfg.guide, { open: true })').length - 1, 2, 'Faehigkeiten-Dialog zeigt guide weiterhin');
+  assert.equal(capabilitiesSrc.split('guideHtml(cfg.guide)').length - 1, 2, 'Faehigkeiten-Dialog zeigt guide weiterhin (default zugeklappt)');
+  assert.equal(capabilitiesSrc.includes('guideHtml(cfg.guide, { open: true })'), false, 'Guide nicht mehr aufgeklappt');
 });
 
 test('Vorlagen-Paketdialog: kein dangerItems-Block/unaufgeloestes ${cap}, Treiber und Faehigkeiten behalten ihn', () => {
@@ -1484,8 +1485,8 @@ test('assistSectionHtml: nur bei unterstuetzter Vorlage, Hinweise und Sperre', (
   assert.equal(assistSectionHtml({}), '');
   const cfg = { assist: { status: 'passed' } };
   const html = assistSectionHtml(cfg);
-  assert.match(html, /id="cap-assist" class="cap-prefill-block cap-assist"/);
-  assert.match(html, /<h5 class="cap-prefill-title">Mit KI vorschlagen<\/h5>/);
+  assert.match(html, /id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist">/);
+  assert.equal(html.includes('cap-prefill-title'), false, 'kein doppelter Panel-Titel');
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
   assert.match(html, new RegExp(ASSIST_PRIVACY_HINT));
@@ -1498,6 +1499,8 @@ test('assistSectionHtml: nur bei unterstuetzter Vorlage, Hinweise und Sperre', (
   assert.match(blocked, /KI-Akzeptanztest/);
   assert.match(blocked, /Einstellungen/);
   assert.match(blocked, /id="cap-assist-blocked"/);
+  const hidden = assistSectionHtml(cfg, { hidden: true });
+  assert.match(hidden, /id="cap-assist"[^>]* data-fill-panel="assist" hidden>/);
 });
 
 test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', () => {

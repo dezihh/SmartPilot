@@ -1032,7 +1032,7 @@ async function openAssistCreate(cfg: unknown): Promise<void> {
   void cfg;
 }
 
-test('KI-Abschnitt: nur bei assist, Reihenfolge Beschreibung -> KI -> Beispiel, Sperre bei nicht passed (0 Requests)', async () => {
+test('KI-Abschnitt: nur bei assist, Reihenfolge Kopf -> Vorlage ausfüllen -> Radiowahl, Sperre bei nicht passed (0 Requests)', async () => {
   calls = [];
   handler = baseHandler((call) => {
     const path = pathOf(call.url);
@@ -1041,8 +1041,9 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Beschreibung -> KI -> Beispiel, 
   });
   await openAssistCreate(TEMPLATE_CONFIG);
   assert.equal(dialogBody.querySelector('#cap-assist'), null, 'ohne assist kein Abschnitt');
-  assert.equal(dialogBody.innerHTML.includes('Mit KI vorschlagen'), false);
-  assert.match(dialogBody.innerHTML, /Oder manuell ausfüllen/);
+  assert.equal(dialogBody.querySelector('#cap-prefill'), null, 'ohne Beispiel und KI kein Abschnitt');
+  assert.equal(dialogBody.innerHTML.includes('Mit der KI vorschlagen'), false);
+  assert.equal(dialogBody.innerHTML.includes('Oder manuell ausfüllen'), false);
 
   calls = [];
   const withExamples = {
@@ -1059,15 +1060,23 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Beschreibung -> KI -> Beispiel, 
   const html = dialogBody.innerHTML;
   const headIdx = html.indexOf('cap-template-head');
   const prefillIdx = html.indexOf('id="cap-prefill"');
+  const radioIdx = html.indexOf('data-fill-mode="example"');
   const exampleIdx = html.indexOf('data-example-select');
   const assistIdx = html.indexOf('id="cap-assist"');
-  assert.ok(headIdx >= 0 && prefillIdx > headIdx && exampleIdx > prefillIdx && assistIdx > exampleIdx, 'Kopf -> Vorlage ausfüllen (Beispiel vor KI)');
+  assert.ok(headIdx >= 0 && prefillIdx > headIdx && radioIdx > prefillIdx && exampleIdx > radioIdx && assistIdx > exampleIdx, 'Kopf -> Vorlage ausfüllen (Radio, dann Beispiel-Panel vor KI-Panel)');
   assert.match(html, /<h4>Vorlage ausfüllen<\/h4>/);
-  assert.match(html, /<h5 class="cap-prefill-title">Beispiel der Vorlage<\/h5>/);
-  assert.match(html, /<h5 class="cap-prefill-title">Mit KI vorschlagen<\/h5>/);
+  assert.match(html, /Wähle, wie du das Formular vorbefüllen möchtest – alles bleibt danach änderbar\./);
+  assert.match(html, /data-fill-mode="example"[^>]*> Beispiel der Vorlage<\/label>/);
+  assert.match(html, /data-fill-mode="assist"[^>]*> Mit der KI vorschlagen<\/label>/);
+  assert.match(html, /data-fill-mode="self"[^>]*> Selbst entwerfen<\/label>/);
+  assert.equal(html.includes('cap-prefill-title'), false, 'keine doppelten Untertitel in den Panels');
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
   assert.match(html, /Wunsch, Titel, Beschreibung und Befehl gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
+  assert.equal(dialogBody.querySelector('[data-fill-mode="example"]')!.checked, true, 'Default: Beispiel');
+  assert.equal(dialogBody.querySelector('#cap-example-block')!.hidden, false, 'Beispiel-Panel sichtbar');
+  assert.equal(dialogBody.querySelector('#cap-assist')!.hidden, true, 'KI-Panel verborgen');
+  assert.equal(dialogBody.querySelector('#cap-fill-self')!.hidden, true, 'Selbst-Panel verborgen');
   const goBtn = dialogBody.querySelector('#cap-assist-go')!;
   assert.equal(goBtn.disabled, false);
   assert.match(html, /id="cap-assist-go"[^>]*>Vorschlag erzeugen<\/button>/);
@@ -1092,16 +1101,16 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Beschreibung -> KI -> Beispiel, 
   }
 });
 
-test('Vorlage ausfüllen: Beispiel und KI gruppiert, manueller Hinweis, Guide als Liste', async () => {
+test('Vorlage ausfüllen: Radio wählt Vorbefüllweg, nur passendes Panel sichtbar, Guide als Liste zugeklappt', async () => {
   const example = { id: 'uptime', label: 'Uptime', title: 'Uptime', params: {}, functions: [] };
   const guide = 'Hinweise für das Anlegen:\n- Erster Punkt <b>roh</b>\n- Zweiter Punkt';
   const cases = [
-    { name: 'beide', cfg: { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example], guide } },
-    { name: 'nur Beispiel', cfg: { ...ASSIST_PARAMS_CONFIG, examples: [example], guide } },
-    { name: 'nur KI', cfg: { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, guide } },
-    { name: 'keiner', cfg: { ...ASSIST_PARAMS_CONFIG, guide } },
+    { name: 'beide', cfg: { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example], guide }, modes: ['example', 'assist', 'self'], selected: 'example' },
+    { name: 'nur Beispiel', cfg: { ...ASSIST_PARAMS_CONFIG, examples: [example], guide }, modes: ['example', 'self'], selected: 'example' },
+    { name: 'nur KI', cfg: { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, guide }, modes: ['assist', 'self'], selected: 'assist' },
+    { name: 'keiner', cfg: { ...ASSIST_PARAMS_CONFIG, guide }, modes: [], selected: null },
   ];
-  for (const { name, cfg } of cases) {
+  for (const { name, cfg, modes, selected } of cases) {
     handler = baseHandler((call) => {
       const path = pathOf(call.url);
       if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
@@ -1109,22 +1118,176 @@ test('Vorlage ausfüllen: Beispiel und KI gruppiert, manueller Hinweis, Guide al
     });
     await openAssistCreate(cfg);
     const html = dialogBody.innerHTML;
-    if (name === 'keiner') {
+    if (!modes.length) {
       assert.equal(dialogBody.querySelector('#cap-prefill'), null, `${name}: kein Abschnitt`);
+      assert.equal(html.includes('data-fill-mode'), false, `${name}: keine Radiowahl`);
     } else {
       assert.ok(dialogBody.querySelector('#cap-prefill'), `${name}: Abschnitt vorhanden`);
       assert.match(
         html,
-        /Wähle ein Beispiel der Vorlage oder lass die KI einen Vorschlag machen – oder fülle die Felder unten selbst aus\. Alles bleibt änderbar\./,
-        `${name}: Intro nennt alle drei Wege`,
+        /Wähle, wie du das Formular vorbefüllen möchtest – alles bleibt danach änderbar\./,
+        `${name}: Intro nennt die Wege`,
       );
+      const radios = dialogBody.querySelectorAll('[data-fill-mode]');
+      assert.deepEqual(radios.map((r) => r.dataset.fillMode), modes, `${name}: Radio-Reihenfolge`);
+      assert.equal(dialogBody.querySelector('[data-fill-mode="self"]')!.checked, selected === 'self', `${name}: Selbst nie stiller Default`);
+      assert.equal(
+        dialogBody.querySelector(`[data-fill-mode="${selected}"]`)!.checked,
+        true,
+        `${name}: erste verfügbare Hilfe ist Default`,
+      );
+      for (const mode of ['example', 'assist', 'self']) {
+        const panel = dialogBody.querySelector(mode === 'example' ? '#cap-example-block' : mode === 'assist' ? '#cap-assist' : '#cap-fill-self');
+        if (!panel) continue;
+        assert.equal(panel.hidden, mode !== selected, `${name}: Panel ${mode} nur bei passender Auswahl sichtbar`);
+      }
     }
-    assert.match(html, /<div class="cap-manual-divider">Oder manuell ausfüllen<\/div>/, `${name}: manueller Weg gekennzeichnet`);
-    assert.ok(html.indexOf('cap-manual-divider') < html.indexOf('id="cap-title"'), `${name}: Hinweis vor dem Titel-Feld`);
-    assert.match(html, /<details class="pkg-guide" open><summary>Leitlinien \/ Hinweise<\/summary><div class="pkg-guide-body">/, `${name}: Guide offen`);
+    assert.equal(html.includes('Oder manuell ausfüllen'), false, `${name}: kein manueller Trenner mehr`);
+    assert.equal(html.includes('cap-manual-divider'), false, `${name}: kein Trenner-Markup`);
+    assert.match(html, /<details class="pkg-guide"><summary>Leitlinien \/ Hinweise<\/summary><div class="pkg-guide-body">/, `${name}: Guide standardmäßig zugeklappt`);
+    assert.equal(html.includes('<details class="pkg-guide" open'), false, `${name}: Guide nicht offen`);
     assert.match(html, /<ul><li>Erster Punkt &lt;b&gt;roh&lt;\/b&gt;<\/li><li>Zweiter Punkt<\/li><\/ul>/, `${name}: Guide als Liste maskiert`);
     assert.equal(html.includes('<pre class="pkg-docs">'), false, `${name}: kein Monospace-Pre`);
   }
+});
+
+test('Radio-Umschaltung ändert nur die Sichtbarkeit: keine Felder, Vorschau oder Acks werden geleert', async () => {
+  calls = [];
+  const example = { id: 'uptime', label: 'Uptime', title: 'Uptime', params: {}, functions: [] };
+  const cfg = { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SIMILAR_PREVIEW };
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const title = dialogBody.querySelector('#cap-title')!;
+  const desc = dialogBody.querySelector('[data-param="description"]')!;
+  const command = dialogBody.querySelector('[data-param="command"]')!;
+  title.value = 'Mein Titel';
+  desc.value = 'Meine Beschreibung';
+  command.value = 'echo hallo';
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const ack = previewEl.querySelector('#cap-similar-ack')!;
+  assert.ok(ack, 'Vorschau mit Ack gerendert');
+  ack.checked = true;
+  ack.dispatch('change');
+  const previewHtml = previewEl.innerHTML;
+
+  const panel = (mode: string) => dialogBody.querySelector(mode === 'example' ? '#cap-example-block' : mode === 'assist' ? '#cap-assist' : '#cap-fill-self')!;
+  const selfRadio = dialogBody.querySelector('[data-fill-mode="self"]')!;
+  selfRadio.checked = true;
+  selfRadio.dispatch('change');
+  assert.equal(panel('self').hidden, false, 'Selbst-Panel sichtbar');
+  assert.equal(panel('example').hidden, true, 'Beispiel-Panel verborgen');
+  assert.equal(panel('assist').hidden, true, 'KI-Panel verborgen');
+  assert.match(dialogBody.innerHTML, /Fülle Titel, Beschreibung und Befehl unten selbst aus\./);
+  assert.equal(title.value, 'Mein Titel', 'Titel bleibt');
+  assert.equal(desc.value, 'Meine Beschreibung', 'Beschreibung bleibt');
+  assert.equal(command.value, 'echo hallo', 'Befehl bleibt');
+  assert.equal(previewEl.innerHTML, previewHtml, 'Vorschau bleibt');
+  assert.equal(ack.checked, true, 'Ack bleibt');
+
+  // Change-Event mit Radio als Ziel (Bubbling im Browser) gilt nicht als Formularänderung.
+  dialogBody.dispatch('change', { target: selfRadio });
+  dialogBody.dispatch('input', { target: selfRadio });
+  assert.equal(previewEl.innerHTML, previewHtml, 'Radio-Change leert die Vorschau nicht');
+  assert.equal(ack.checked, true, 'Ack bleibt bei Radio-Change');
+
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  assert.equal(panel('assist').hidden, false, 'KI-Panel sichtbar');
+  assert.equal(panel('self').hidden, true, 'Selbst-Panel verborgen');
+  assert.equal(title.value, 'Mein Titel');
+  assert.equal(previewEl.innerHTML, previewHtml);
+
+  const exampleRadio = dialogBody.querySelector('[data-fill-mode="example"]')!;
+  exampleRadio.checked = true;
+  exampleRadio.dispatch('change');
+  assert.equal(panel('example').hidden, false, 'Beispiel-Panel sichtbar');
+  assert.equal(panel('assist').hidden, true, 'KI-Panel verborgen');
+  assert.equal(title.value, 'Mein Titel');
+  assert.equal(previewEl.innerHTML, previewHtml);
+});
+
+test('Radio-Wechsel verwirft offene KI-Karte; Beispielwahl leert offene KI-Karte; veraltete Antwort wird verworfen', async () => {
+  calls = [];
+  const example = { id: 'uptime', label: 'Uptime', title: 'Uptime', params: {}, functions: [] };
+  const cfg = { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return { json: { suggestion: { title: 'T', description: 'D', command: 'echo t' }, explanation: 'E', warnings: [] } };
+    }
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  wish.value = 'Wunsch';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.ok(resultEl.querySelector('#cap-assist-card'), 'Karte offen');
+
+  const selfRadio = dialogBody.querySelector('[data-fill-mode="self"]')!;
+  selfRadio.checked = true;
+  selfRadio.dispatch('change');
+  assert.equal(resultEl.innerHTML, '', 'Wechsel zu Selbst leert die KI-Karte');
+  assert.equal(dialogBody.querySelector('#cap-assist-status')!.textContent, '');
+
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  wish.value = 'Noch ein Wunsch';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.ok(resultEl.querySelector('#cap-assist-card'), 'Karte wieder offen');
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'uptime';
+  select.dispatch('change');
+  assert.equal(resultEl.innerHTML, '', 'Beispielwahl leert offene KI-Karte');
+
+  // Laufender Request, dann Wechsel weg von KI: Antwort darf keine Karte mehr schreiben.
+  calls = [];
+  let release!: (r: MockResult) => void;
+  const wait = new Promise<MockResult>((resolve) => {
+    release = resolve;
+  });
+  let phase = 0;
+  handler = async (call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [] } };
+    if (call.method === 'GET' && path.startsWith('/packages?kind=template')) return { json: { installed: [TEMPLATE] } };
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      phase += 1;
+      if (phase === 1) return await wait;
+      return { json: { suggestion: { title: 'T', description: 'D', command: 'echo t' }, explanation: 'E', warnings: [] } };
+    }
+    return { status: 404, json: { error: `unerwartet: ${call.method} ${path}` } };
+  };
+  await openAssistCreate(cfg);
+  const assistRadio2 = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  const selfRadio2 = dialogBody.querySelector('[data-fill-mode="self"]')!;
+  const wish2 = dialogBody.querySelector('#cap-assist-wish')!;
+  const resultEl2 = dialogBody.querySelector('#cap-assist-result')!;
+  assistRadio2.checked = true;
+  assistRadio2.dispatch('change');
+  wish2.value = 'Laufend';
+  const running = dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0] as Promise<void>;
+  selfRadio2.checked = true;
+  selfRadio2.dispatch('change');
+  release({ json: { suggestion: { title: 'Alt', description: 'Alt', command: 'echo alt' }, explanation: 'Alt', warnings: [] } });
+  await running;
+  await settle();
+  assert.equal(resultEl2.innerHTML, '', 'veraltete Antwort nach Radio-Wechsel verworfen');
 });
 
 test('KI-Anfrage: Ladezustand, Request-Body ohne current, Karte, Verfeinern mit current, kein Chatverlauf', async () => {

@@ -296,13 +296,13 @@ export function assistBlocked(cfg) {
   return assistSupported(cfg) && cfg.assist.status !== 'passed';
 }
 
-// Markup des Unterblocks „Mit KI vorschlagen“ im Create-Dialog (Teil von
-// #cap-prefill, einer von zwei Vorbefuellwegen neben dem Beispiel).
-export function assistSectionHtml(cfg) {
+// Markup des Panels „Mit KI vorschlagen“ im Create-Dialog (Teil von
+// #cap-prefill; die Radio-Auswahl in capabilities.js blendet es ein/aus).
+export function assistSectionHtml(cfg, opts = {}) {
   if (!assistSupported(cfg)) return '';
   const blocked = assistBlocked(cfg);
-  return `<div id="cap-assist" class="cap-prefill-block cap-assist">
-    <h5 class="cap-prefill-title">Mit KI vorschlagen</h5>
+  const hidden = opts?.hidden === true ? ' hidden' : '';
+  return `<div id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist"${hidden}>
     <div class="field">
       <div class="field-head"><label for="cap-assist-wish">Was soll die Fähigkeit tun?</label></div>
       <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="z. B. Zeige den freien Speicherplatz auf /"></textarea>

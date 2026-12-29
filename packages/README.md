@@ -133,12 +133,14 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
 
 ### Vorlagen-Rahmen, Beispiele und Funktionsauswahl
 
-Eine Vorlage ist der **Rahmen**; im Formular „Neue Fähigkeit“ bündelt der
-Abschnitt „Vorlage ausfüllen“ die Vorbefüllhilfen: ein optionales **Beispiel**
+Eine Vorlage ist der **Rahmen**; im Formular „Neue Fähigkeit“ bietet der
+Abschnitt „Vorlage ausfüllen“ eine Radio-Gruppe: ein optionales **Beispiel**
 (`examples`), das Titel, Parameter, Regeln und die Funktionsauswahl vorbefüllt,
-sowie die **KI-Ausfüllhilfe** („Mit KI vorschlagen“); darunter steht „Oder
-manuell ausfüllen“ für die gleichwertige Handeingabe. Alles bleibt änderbar;
-wirksam wird nur, was beim Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und der
+die **KI-Ausfüllhilfe** („Mit der KI vorschlagen“) und „Selbst entwerfen“ für
+die gleichwertige Handeingabe. Nur der gewählte Weg zeigt sein Panel, der
+erste verfügbare Vorbefüllweg ist voreingestellt; das Umschalten leert keine
+Felder, Vorschau oder Bestätigungen. Alles bleibt änderbar; wirksam wird nur,
+was beim Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und der
 Server liest `examples` weder beim Anlegen noch beim Bearbeiten. Nach dem
 Laden zeigt die UI den Hinweis „Beispiel – vor dem Anlegen prüfen“; ein
 Beispielwechsel setzt das Formular zurück, löscht die Vorschau und verwirft
@@ -615,10 +617,10 @@ welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
 Beispiele (z. B. `beispiel-http`) und Treiber können es leer lassen.
 
 Die Admin-UI zeigt `guide` im Detail-Dialog eines Treibers (installiert und
-verfügbar) als einklappbaren Abschnitt **„Leitlinien / Hinweise"** mit
-maskiertem Text an. Bei Vorlagen erscheinen die Leitlinien im
-Fähigkeiten-Dialog (Anlegen/Bearbeiten der daraus erzeugten Fähigkeit), nicht
-im Paketdialog.
+verfügbar) als standardmäßig eingeklappten Abschnitt **„Leitlinien /
+Hinweise"** mit maskiertem Text an. Bei Vorlagen erscheinen die Leitlinien
+ebenfalls standardmäßig eingeklappt im Fähigkeiten-Dialog
+(Anlegen/Bearbeiten der daraus erzeugten Fähigkeit), nicht im Paketdialog.
 Das Feld ist **nur UI**: Es fließt weder in Agent-Prompt noch in Inventory
 oder Tool-Beschreibungen ein (keine Prompt-Injection-Fläche). Alte Gateways
 ignorieren unbekannte Manifest-Felder; deshalb ist kein `minGatewayVersion`

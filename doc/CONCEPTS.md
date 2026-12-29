@@ -17,11 +17,12 @@ Neben Treibern (Code, der ein fremdes System anbindet) gibt es **Vorlagen**:
 Rezepte aus dem Repository mit Fragen, Beispieltext, Regeln und Leitlinien.
 Die Vorlage ist der **Rahmen**; optionale **Beispiele** (`examples`) und die
 **KI-Ausfüllhilfe** befüllen das Formular „Neue Fähigkeit“ als
-Vorbefüllhilfen vor (Abschnitt „Vorlage ausfüllen“ mit „Beispiel der Vorlage“
-und „Mit KI vorschlagen“; darunter steht „Oder manuell ausfüllen“ für die
-gleichwertige Handeingabe). Alles bleibt änderbar; wirksam wird nur, was beim
-Anlegen im Formular steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen
-prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
+Vorbefüllhilfen vor. Im Abschnitt „Vorlage ausfüllen“ wählt man per Radio
+zwischen **„Beispiel der Vorlage“**, **„Mit der KI vorschlagen“** und
+**„Selbst entwerfen“**; nur der gewählte Weg zeigt sein Panel, der erste
+verfügbare Vorbefüllweg ist voreingestellt, und das Umschalten leert keine
+Felder. Alles bleibt änderbar; wirksam wird nur, was beim Anlegen im Formular
+steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
 `examples` weder beim Anlegen noch beim Bearbeiten. Eine Vorlage legt nichts
 Funktionierendes an und wird **ohne** Installationsbestätigung installiert.
 Gefährliche Bausteine wie `shell()` oder eine LAN-Freigabe bestätigt erst das
@@ -35,9 +36,10 @@ entfernt.
 
 Was SmartPilot tatsächlich tut, ist eine **Fähigkeit**: Sie entsteht auf der
 Seite **Fähigkeiten** aus einer installierten Vorlage und trägt einen eigenen
-Titel (z. B. „Wetter Berlin“). Beim Anlegen wählt man optional ein Beispiel,
-bei mehreren Funktionen die **Funktionsauswahl** (Checkboxen, Vorgabe alle;
-Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
+Titel (z. B. „Wetter Berlin“). Beim Anlegen wählt man im Abschnitt „Vorlage
+ausfüllen“ per Radio ein Beispiel, „Mit der KI vorschlagen“ oder „Selbst
+entwerfen“, bei mehreren Funktionen die **Funktionsauswahl** (Checkboxen,
+Vorgabe alle; Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
 nicht gesendet) und eine **Vorschau** zeigt, welche Funktionen, Vorgänge und
 Verbindungen entstehen; ähnliche Namen müssen bestätigt werden. Jede
 Formularänderung leert die Vorschau und verwirft einen gesetzten
