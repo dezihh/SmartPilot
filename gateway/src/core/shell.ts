@@ -48,7 +48,13 @@ export function runShell(cmd: string, trace: TraceEvent[]): Promise<string | nul
           trace.push({
             ts: Date.now(),
             step: 'template.shell.error',
-            detail: { cmd, error: String(err.message).slice(0, 300), stderr: String(stderr).slice(0, 300) },
+            detail: {
+              cmd,
+              error: String(err.message).slice(0, 300),
+              stderr: String(stderr).slice(0, 300),
+              code: err.code ?? null,
+              killed: err.killed === true,
+            },
           });
           return resolve(null);
         }
@@ -58,4 +64,21 @@ export function runShell(cmd: string, trace: TraceEvent[]): Promise<string | nul
       }
     );
   });
+}
+
+// Fehlertext fuer die Anzeige aus dem detail von template.shell.error.
+// Pruefreihenfolge: maxBuffer-Code vor killed, weil Node bei beidem killed
+// setzen kann; danach Exit-Code, dazu stderr (max. 300 Zeichen).
+export function shellErrorText(detail: unknown): string {
+  const d =
+    detail && typeof detail === 'object' && !Array.isArray(detail)
+      ? (detail as Record<string, unknown>)
+      : {};
+  let base: string;
+  if (d.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') base = 'Ausgabe zu groß';
+  else if (d.killed === true) base = 'Zeitüberschreitung (5 s)';
+  else if (typeof d.code === 'number') base = `Exit-Code ${d.code}`;
+  else base = typeof d.error === 'string' && d.error ? d.error.slice(0, 300) : 'Befehl fehlgeschlagen';
+  const stderr = typeof d.stderr === 'string' ? d.stderr.trim().slice(0, 300) : '';
+  return stderr ? `${base}: ${stderr}` : base;
 }

@@ -31,7 +31,8 @@ const {
   shellCommandChanges,
   COMMAND_PARAM_MAX_LENGTH,
 } = await import('../src/core/packages.js');
-const { decodeShellCommand } = await import('../src/core/shell.js');
+const { decodeShellCommand, runShell, shellErrorText } = await import('../src/core/shell.js');
+const { setLogSink } = await import('../src/core/logger.js');
 const { extractLiterals } = await import('../src/core/extract.js');
 
 const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
@@ -66,7 +67,12 @@ after(() => {
   closeDb();
 });
 
-function call(method: string, path: string, body?: unknown): Promise<{ status: number; json: unknown; text: string }> {
+function call(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts: { auth?: boolean } = {}
+): Promise<{ status: number; json: unknown; text: string }> {
   return new Promise((resolveCall, reject) => {
     const payload = body === undefined ? null : JSON.stringify(body);
     const req = request(
@@ -76,7 +82,7 @@ function call(method: string, path: string, body?: unknown): Promise<{ status: n
         path,
         method,
         headers: {
-          ...AUTH,
+          ...(opts.auth === false ? {} : AUTH),
           'Content-Type': 'application/json',
           ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}),
         },
@@ -452,4 +458,206 @@ test('shellCommandsOf/shellCommandChanges: kodierte Befehle werden dekodiert ver
     { name: 'f', from: 'echo alt', to: 'echo neu' },
   ]);
   assert.deepEqual(shellCommandChanges(mk('echo alt'), mk('echo alt')), []);
+});
+
+// ---- Testlauf (POST /admin/api/capabilities/preview/run) ----
+
+let markerCounter = 0;
+function markerPath(): string {
+  markerCounter += 1;
+  return `/tmp/sp-preview-run-${process.pid}-${markerCounter}.marker`;
+}
+
+function dbSnapshot(): { packages: unknown[]; items: unknown[] } {
+  const db = getDb();
+  return {
+    packages: db.prepare('SELECT * FROM packages ORDER BY id').all(),
+    items: db.prepare('SELECT * FROM package_items ORDER BY package_id, kind, name').all(),
+  };
+}
+
+function runBody(title: string, command: string, run: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...createBody(title, command),
+    dangerousAck: true,
+    run,
+    ...extra,
+  };
+}
+
+test('Testlauf ohne Auth -> 401', { skip: SKIP }, async () => {
+  installTemplate();
+  const res = await call('POST', '/admin/api/capabilities/preview/run', runBody('Echo', 'echo hallo', { name: 'echo_run', command: 'echo hallo' }), { auth: false });
+  assert.equal(res.status, 401, res.text);
+});
+
+test('Testlauf Negativfaelle: nichts wird ausgefuehrt (Ack, run-Abgleich, Vorlage ohne Shell)', { skip: SKIP }, async () => {
+  installTemplate();
+  const marker = markerPath();
+  const markerCmd = `touch ${marker}`;
+  const run = { name: 'marker_run', command: markerCmd };
+
+  // /preview fuehrt weiterhin nichts aus.
+  const preview = await call('POST', '/admin/api/capabilities/preview', createBody('Marker', markerCmd));
+  assert.equal(preview.status, 200, preview.text);
+  assert.deepEqual((preview.json as { commands: unknown }).commands, [run]);
+  assert.equal(existsSync(marker), false, 'Vorschau fuehrt nichts aus');
+
+  // fehlender Ack
+  const noAck = await call('POST', '/admin/api/capabilities/preview/run', {
+    ...createBody('Marker', markerCmd),
+    run,
+  });
+  assert.equal(noAck.status, 400, noAck.text);
+  assert.equal((noAck.json as { code?: string }).code, 'dangerous_ack');
+  assert.equal(existsSync(marker), false, 'ohne Ack nichts ausgefuehrt');
+
+  // Ack als String ist nicht strikt true
+  const stringAck = await call('POST', '/admin/api/capabilities/preview/run', {
+    ...createBody('Marker', markerCmd),
+    dangerousAck: 'true',
+    run,
+  });
+  assert.equal(stringAck.status, 400, stringAck.text);
+  assert.equal((stringAck.json as { code?: string }).code, 'dangerous_ack');
+  assert.equal(existsSync(marker), false, 'String-Ack fuehrt nichts aus');
+
+  // ungueltiger Create-Body
+  const invalid = await call('POST', '/admin/api/capabilities/preview/run', { dangerousAck: true, run });
+  assert.equal(invalid.status, 400, invalid.text);
+  assert.ok(Array.isArray((invalid.json as { errors?: unknown }).errors));
+  assert.equal(existsSync(marker), false, 'ungueltiger Body fuehrt nichts aus');
+
+  // run.command manipuliert (Server-Befehl waere echo, Client will touch)
+  const manipulated = await call('POST', '/admin/api/capabilities/preview/run', {
+    ...createBody('Echo', 'echo server'),
+    dangerousAck: true,
+    run: { name: 'echo_run', command: markerCmd },
+  });
+  assert.equal(manipulated.status, 409, manipulated.text);
+  assert.equal(existsSync(marker), false, 'manipulierter Befehl wird nie ausgefuehrt');
+
+  // unbekannter Funktionsname
+  const unknownName = await call('POST', '/admin/api/capabilities/preview/run', runBody('Marker', markerCmd, {
+    name: 'anderer_run',
+    command: markerCmd,
+  }));
+  assert.equal(unknownName.status, 409, unknownName.text);
+  assert.equal(existsSync(marker), false, 'unbekannter Name fuehrt nichts aus');
+
+  // run fehlt
+  const noRun = await call('POST', '/admin/api/capabilities/preview/run', runBody('Marker', markerCmd, undefined));
+  assert.equal(noRun.status, 409, noRun.text);
+  assert.equal(existsSync(marker), false, 'fehlendes run fuehrt nichts aus');
+
+  // Vorlage ohne Shell
+  const noShellTpl = loadManifest('aufgabenliste');
+  installPackage(noShellTpl, { source: 'registry', registryUrl: 'https://registry.example/packages/de' });
+  const noShell = await call('POST', '/admin/api/capabilities/preview/run', {
+    templateId: noShellTpl.id,
+    title: 'Aufgaben',
+    params: {},
+    dangerousAck: true,
+    run: { name: 'aufgaben', command: markerCmd },
+  });
+  assert.equal(noShell.status, 409, noShell.text);
+  assert.equal(existsSync(marker), false, 'Vorlage ohne Shell fuehrt nichts aus');
+});
+
+test('Testlauf Erfolg: echo mit Zeilenumbruch, DB unveraendert, Log ohne Befehl/Ausgabe', { skip: SKIP }, async () => {
+  installTemplate();
+  const command = "printf 'zeile1\\nzeile2'";
+  const body = runBody('Echo', command, { name: 'echo_run', command });
+  const before = dbSnapshot();
+  const lines: string[] = [];
+  setLogSink((line) => lines.push(line));
+  let res;
+  try {
+    res = await call('POST', '/admin/api/capabilities/preview/run', body);
+  } finally {
+    setLogSink(undefined);
+  }
+  assert.equal(res.status, 200, res.text);
+  const rj = res.json as Record<string, unknown>;
+  assert.equal(rj.name, 'echo_run');
+  assert.equal(rj.command, command);
+  assert.equal(rj.ok, true);
+  assert.equal(rj.output, 'zeile1\nzeile2');
+  assert.equal(rj.error, '');
+  assert.equal(typeof rj.durationMs, 'number');
+  assert.equal('trace' in rj, false, 'kein trace in der Antwort');
+  assert.deepEqual(dbSnapshot(), before, 'DB vor/nach dem Lauf gleich');
+  const logLine = lines.find((l) => l.includes('Capability-Testlauf'));
+  assert.ok(logLine, 'Logzeile geschrieben');
+  assert.match(logLine!, /functionName=echo_run/);
+  assert.match(logLine!, /ok=true/);
+  assert.equal(logLine!.includes('printf'), false, 'Log ohne Befehl');
+  assert.equal(logLine!.includes('zeile1'), false, 'Log ohne Ausgabe');
+});
+
+test('Testlauf Exit ungleich 0 liefert stderr als Fehler', { skip: SKIP }, async () => {
+  installTemplate();
+  const command = 'echo kaputt >&2; exit 3';
+  const body = runBody('Fehler', command, { name: 'fehler_run', command });
+  const before = dbSnapshot();
+  const res = await call('POST', '/admin/api/capabilities/preview/run', body);
+  assert.equal(res.status, 200, res.text);
+  const rj = res.json as Record<string, unknown>;
+  assert.equal(rj.ok, false);
+  assert.equal(rj.output, '');
+  assert.equal(rj.error, 'Exit-Code 3: kaputt');
+  assert.deepEqual(dbSnapshot(), before, 'DB unveraendert');
+});
+
+test('Testlauf Output-Cap 4000 Zeichen', { skip: SKIP }, async () => {
+  installTemplate();
+  const command = "printf '%05000d' 0 | tr ' ' x";
+  const body = runBody('Lang', command, { name: 'lang_run', command });
+  const res = await call('POST', '/admin/api/capabilities/preview/run', body);
+  assert.equal(res.status, 200, res.text);
+  const rj = res.json as { ok: boolean; output: string };
+  assert.equal(rj.ok, true);
+  assert.equal(rj.output.length, 4000);
+});
+
+test('Testlauf Fehlertext-Zuordnung: maxBuffer vor killed, Timeout, Exit-Code, stderr-Kappung', () => {
+  assert.equal(
+    shellErrorText({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', killed: true, stderr: '' }),
+    'Ausgabe zu groß',
+    'maxBuffer-Code hat Vorrang vor killed'
+  );
+  assert.equal(shellErrorText({ code: null, killed: true, stderr: '' }), 'Zeitüberschreitung (5 s)');
+  assert.equal(shellErrorText({ code: 2, killed: false, stderr: 'fehler\n' }), 'Exit-Code 2: fehler');
+  assert.equal(shellErrorText({ code: 2, stderr: 'y'.repeat(400) }), `Exit-Code 2: ${'y'.repeat(300)}`);
+  assert.equal(shellErrorText({ error: 'spawn ENOENT' }), 'spawn ENOENT');
+  assert.equal(shellErrorText(null), 'Befehl fehlgeschlagen');
+});
+
+test('runShell Trace-Detail enthaelt code und killed', async () => {
+  const trace: { ts: number; step: string; detail?: unknown }[] = [];
+  const out = await runShell('echo kaputt >&2; exit 7', trace);
+  assert.equal(out, null);
+  const detail = trace.find((e) => e.step === 'template.shell.error')?.detail as Record<string, unknown>;
+  assert.equal(detail.code, 7);
+  assert.equal(detail.killed, false);
+  assert.equal(detail.stderr, 'kaputt\n');
+});
+
+test('Testlauf interner Fehler -> 400', { skip: SKIP }, async () => {
+  installTemplate();
+  const command = 'echo ok';
+  const body = runBody('Echo', command, { name: 'echo_run', command });
+  const lines: string[] = [];
+  setLogSink((line) => {
+    if (line.includes('Capability-Testlauf')) throw new Error('log kaputt');
+    lines.push(line);
+  });
+  let res;
+  try {
+    res = await call('POST', '/admin/api/capabilities/preview/run', body);
+  } finally {
+    setLogSink(undefined);
+  }
+  assert.equal(res.status, 400, res.text);
+  assert.match(String((res.json as { error?: string }).error ?? ''), /log kaputt/);
 });

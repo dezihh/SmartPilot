@@ -45,6 +45,9 @@ import {
 } from '../core/capabilities.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
+import { runShell, shellErrorText } from '../core/shell.js';
+import { log } from '../core/logger.js';
+import type { TraceEvent } from '../types.js';
 
 export const capabilitiesRoutes = Router();
 
@@ -350,6 +353,43 @@ function dangerAckPayload(
 capabilitiesRoutes.post('/admin/api/capabilities/preview', requireAdminAuth, (req, res) => {
   try {
     res.json(previewPayload(evaluateCreate(req.body)));
+  } catch (e) {
+    res.status(400).json({ error: errMsg(e) });
+  }
+});
+
+// Testlauf: fuehrt den Server-Eintrag eines Vorschau-Befehls direkt aus
+// (runShell, kein renderActionTemplate, kein MCP-Kontext) und schreibt nichts.
+capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? (req.body as Record<string, unknown>)
+      : null;
+    const ev = evaluateCreate(req.body);
+    if (ev.errors.length || !ev.applied) {
+      return res.status(400).json({ error: ev.errors.join('; ') || 'Vorschau ungueltig', errors: ev.errors });
+    }
+    if (body?.dangerousAck !== true) {
+      return res.status(400).json(dangerAckPayload('Gefaehrliche Aktion: Bestaetigung erforderlich (dangerous_ack)', ev.applied));
+    }
+    const run = body.run && typeof body.run === 'object' && !Array.isArray(body.run) ? (body.run as Record<string, unknown>) : null;
+    const runName = typeof run?.name === 'string' ? run.name : '';
+    const runCommand = typeof run?.command === 'string' ? run.command : '';
+    const match = shellCommandsOf(ev.applied).find((c) => c.name === runName && c.command === runCommand);
+    if (!match) return res.status(409).json({ error: 'Befehl nicht in der aktuellen Vorschau gefunden - Vorschau bitte erneut ausfuehren', code: 'preview_stale' });
+    const trace: TraceEvent[] = [];
+    const started = Date.now();
+    const output = await runShell(match.command, trace);
+    const durationMs = Date.now() - started;
+    const ok = output !== null;
+    let error = '';
+    if (!ok) {
+      const detail = trace.find((e) => e.step === 'template.shell.error')?.detail;
+      error = shellErrorText(detail);
+    }
+    // Logzeile ohne Befehl und ohne Ausgabe.
+    log.info('Capability-Testlauf', { templateId: ev.templateId, functionName: match.name, ok, durationMs });
+    res.json({ name: match.name, command: match.command, ok, output: output ?? '', error, durationMs });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }
