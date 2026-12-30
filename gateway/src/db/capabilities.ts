@@ -86,6 +86,22 @@ export interface CapabilityView {
   template_update_available: boolean;
 }
 
+const SEMVER_RE = /^\d+\.\d+\.\d+$/;
+
+// Update-Hinweis nur, wenn der gespeicherte Snapshot lesbar ist, zu row.version
+// passt und die installierte Vorlage eine gueltige, echt hoehere Version hat.
+function templateUpdateAvailable(
+  row: InstalledPackageRow,
+  templateOk: InstalledPackageRow | null
+): boolean {
+  if (!templateOk) return false;
+  const snapshot = row.manifest ? parseStoredManifest(row.manifest) : null;
+  if (!snapshot || typeof snapshot.version !== 'string' || snapshot.version.trim() === '') return false;
+  if (!SEMVER_RE.test(row.version) || !SEMVER_RE.test(templateOk.version)) return false;
+  if (snapshot.version !== row.version) return false;
+  return compareSemver(templateOk.version, row.version) > 0;
+}
+
 function capabilityView(row: InstalledPackageRow): CapabilityView {
   const template = row.template_id ? getInstalledPackage(row.template_id) : undefined;
   const templateOk = template && template.kind === 'template' ? template : null;
@@ -106,7 +122,7 @@ function capabilityView(row: InstalledPackageRow): CapabilityView {
     template_installed: templateOk !== null,
     template_version: templateOk?.version ?? null,
     template_title: templateOk?.title ?? null,
-    template_update_available: templateOk ? compareSemver(templateOk.version, row.version) > 0 : false,
+    template_update_available: templateUpdateAvailable(row, templateOk),
   };
 }
 
