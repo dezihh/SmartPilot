@@ -12,6 +12,8 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+## [0.18.0] – 2026-12-30
+
 ### Hinzugefügt
 
 - **Abmelden in der Admin-UI:** Header-Button „Abmelden“ (`common.logout`,
@@ -2318,7 +2320,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/dezihh/SmartPilot/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/dezihh/SmartPilot/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/dezihh/SmartPilot/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/dezihh/SmartPilot/compare/v0.16.0...v0.17.0
