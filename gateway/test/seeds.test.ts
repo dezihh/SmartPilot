@@ -74,10 +74,13 @@ test('Seed ist idempotent: erneutes Init fuegt nichts hinzu, User-Edits bleiben'
   closeDb();
 });
 
-test('restoreDefaultSettings: Settings auf Defaults, entity_index unangetastet', () => {
+test('restoreDefaultSettings: Settings auf Defaults, entity_index und seed_profile unangetastet', () => {
   freshInit();
   setSetting('llm_model', 'user-modell');
   setSetting('memory_turns', '99');
+  setSetting('assistant_language', 'en');
+  setSetting('ui_language', 'en');
+  setSetting('seed_profile', 'example@1.1.1');
   setSetting('entity_index', 'KEEP-INDEX');
   restoreDefaultSettings();
   const db = getDb();
@@ -85,8 +88,14 @@ test('restoreDefaultSettings: Settings auf Defaults, entity_index unangetastet',
   assert.equal(llm, undefined, 'llm_model geloescht (leer = Default)');
   const mt = db.prepare("SELECT value FROM settings WHERE key = 'memory_turns'").get() as { value: string };
   assert.equal(mt.value, '4');
+  for (const key of ['assistant_language', 'ui_language']) {
+    const lang = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string };
+    assert.equal(lang.value, 'de', `${key} auf Default de zurueckgesetzt`);
+  }
   const idx = db.prepare("SELECT value FROM settings WHERE key = 'entity_index'").get() as { value: string } | undefined;
   assert.equal(idx?.value, 'KEEP-INDEX', 'Index-Konfiguration bleibt');
+  const marker = db.prepare("SELECT value FROM settings WHERE key = 'seed_profile'").get() as { value: string } | undefined;
+  assert.equal(marker?.value, 'example@1.1.1', 'Seed-Marker bleibt erhalten (kein erneuter Erstseed)');
   closeDb();
 });
 
