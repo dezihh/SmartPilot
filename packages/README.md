@@ -379,7 +379,7 @@ Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
 
 ### Vorlage `open-meteo-wetter` („Wetter (Open-Meteo)“)
 
-Die Vorlage (**1.1.0**, `minGatewayVersion: 0.15.0`) liefert pro Fähigkeit die
+Die Vorlage (**1.1.1**, `minGatewayVersion: 0.15.0`) liefert pro Fähigkeit die
 Funktion **`${cap}_run`** (`sideEffect: read`, `budget: 1`) und den Vorgang
 **`${cap}`** (`mode_from_rules: true`, `function_ref: "${cap}_run"`,
 `trigger_phrases: ["${triggers}"]`, `system_prompt: "${hybrid_prompt}"`,
@@ -405,11 +405,22 @@ Werten und Tageswerten (DWD-ICON-Modell, `models=icon_seamless`) ab; die URL
 trägt fest `forecast_days=3`, `forecast_days` klemmt nur die Ausgabe im
 Template (1–3), und `http(…, 600000)` cacht 10 Minuten. WMO-Wettercodes sind
 vollständig inklusive 77 (Schneegriesel) in sprechbare Texte abgebildet;
+unbekannte Codes ergeben „wechselhaft“. Das Paket liefert nur die
+Regenwahrscheinlichkeit, **keine** Niederschlagsmenge, UV oder weitere Größen;
 Zahlen sind `none`-sicher (`null`/leer → „nicht verfügbar“, `0` bleibt `0`,
 Temperaturen mit Dezimalkomma). Tägliche Werte sind gegen fehlende Arrays/
 Einträge abgesichert; die Attributionszeile erscheint nur bei nichtleerem
-`attribution`; bei Abruffehler (kein `current`) lautet die Antwort „Ich konnte
-das Wetter gerade nicht abrufen.“ Beispiele: **„Wetter heute“** (`heute`,
+`attribution`; der Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den
+Daten steht; bei Abruffehler (kein `current`) lautet die Antwort „Ich konnte
+das Wetter gerade nicht abrufen.“ **Validierung/Auslöser:** Den
+Koordinatenbereich (−90..90 / −180..180) sowie Zeitzonen- und
+Attributionsregeln prüft nur der KI-Assistent; Formular und Server validieren
+`latitude`, `longitude`, `timezone`, `attribution` und `forecast_days`
+außerhalb des Assists nicht (das Template klemmt `forecast_days` auf 1–3;
+ungültige Koordinaten führen erst beim Abruf zum Fehlersatz). Auslöser werden
+als Wortfolge (Phrase) erkannt; `wetter münchen` trifft „Wie ist das Wetter in
+München?“ nicht, dafür z. B. `wetter in münchen` hinterlegen; die
+KI-Ausfüllhilfe schlägt passende Auslöser vor. Beispiele: **„Wetter heute“** (`heute`,
 `forecast_days: 1`, Auslöser `wetter heute, aktuelles wetter, wetterbericht
 heute`) und **„Wettervorhersage“** (`vorhersage`, `forecast_days: 3`,
 Auslöser `wettervorhersage, wetter morgen, wetter übermorgen, wie wird das
@@ -432,7 +443,8 @@ standardmäßig aktiv.
 `longitude`, `timezone` und `attribution` (darf leer sein = aus) vor;
 `hybrid_prompt` und `forecast_days` sind nicht Teil des Assists. Koordinaten
 sind in 0.15.0 vom LLM **geschätzt** (Server-Warnung „Koordinaten … geschätzt“,
-bitte im Formular prüfen); Geocoding ist nur ein Folge-TODO.
+bitte im Formular prüfen); ein Open-Meteo-Geocoding ist in 0.15.0 nicht
+eingebunden (Folgepunkt).
 
 ### Vorlage `beispiel-http` („HTTP-Abruf“)
 

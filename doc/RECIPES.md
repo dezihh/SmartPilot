@@ -22,7 +22,7 @@ Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
 | `searxng` | SearXNG-Brücke (stdio) + Such-Allowlist | SearXNG-Instanz |
 | `mqtt` | MQTT-Broker (stdio, interner Server) + `mqtt_get`/`mqtt_snapshot`/`mqtt_set` | MQTT-Broker (z. B. Mosquitto) |
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
-| `open-meteo-wetter` (Wetter (Open-Meteo), 1.1.0) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
+| `open-meteo-wetter` (Wetter (Open-Meteo), 1.1.1) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
 | `autobahn` | `${cap}` (Verkehr; Region anpassen!) | keine (öffentliche API) |
 | `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
 | `victoriametrics-telegraf` | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln) | VictoriaMetrics/Prometheus mit Telegraf |
@@ -96,7 +96,8 @@ Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
    bitte lesen“) oder **„Selbst entwerfen“** (Handeingabe). Die KI füllt die
    Felder der jeweiligen Vorlage vor (Shell: Titel, Beschreibung, Befehl,
    Auslöser; Wetter: zusätzlich Koordinaten, Zeitzone und Quellenangabe;
-   Koordinaten sind geschätzt, Warnung beachten). Nur der gewählte
+   Koordinaten sind geschätzt, Warnung beachten; ein Open-Meteo-Geocoding ist
+   in 0.15.0 nicht eingebunden, Folgepunkt). Nur der gewählte
    Weg zeigt sein Panel, der erste verfügbare Weg ist voreingestellt; alles
    bleibt änderbar, und wirksam wird nur, was beim Anlegen im Formular steht.
    Ein Beispielwechsel setzt das Formular zurück und leert die Vorschau;
@@ -190,7 +191,7 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
 
 ## Wetter-Fähigkeit (Open-Meteo)
 
-Die Vorlage `open-meteo-wetter` 1.1.0 („Wetter (Open-Meteo)“) legt pro Fähigkeit
+Die Vorlage `open-meteo-wetter` 1.1.1 („Wetter (Open-Meteo)“) legt pro Fähigkeit
 die Funktion **`${cap}_run`** und den Vorgang **`${cap}`** an (deterministisch
 oder hybrid, `side_effect: read`, `internet: true`, `shell: false`,
 `write: false`; `confirm` standardmäßig aus). Der Standardort ist **Berlin**
@@ -208,24 +209,43 @@ Zeitzone (Dezimal mit Punkt; München z. B. `48.137`/`11.575`). Der Ablauf:
    Quellenangabe; **die Koordinaten sind in 0.15.0 vom LLM geschätzt** (keine
    Geocoding-Abfrage), die Warnung „Koordinaten … geschätzt“ erscheint im
    Formular — bitte prüfen und bei Bedarf korrigieren. Gib den Ort im Wunsch
-   ausdrücklich an (z. B. „Wetter für München“).
+   ausdrücklich an (z. B. „Wetter für München“). Ein Open-Meteo-Geocoding ist
+   in 0.15.0 nicht eingebunden (Folgepunkt).
 3. **Antwortart:** „Deterministisch“ liefert die fertige Wetterantwort (schnell,
    ohne LLM); „Hybrid-LLM-Unterstützung“ lässt die Wetterdaten vom LLM mit dem
    Hybrid-Prompt formulieren (Anfrage und Wetterdaten gehen an den
    LLM-Anbieter, keine Secrets).
-4. **Mehrere Orte:** Für jeden weiteren Ort eine weitere Fähigkeit aus
-   derselben Vorlage anlegen (eigener Titel wie „Wetter München“, eigene
-   Koordinaten, **disjunkte Auslöser**, z. B. `wetter münchen`). Ein Stichwort
-   trifft jeden Satz, der es enthält; Phrasen mit „und“ gehen an den
-   Assistenten.
+4. **Mehrere Orte und Auslöser:** Für jeden weiteren Ort eine weitere
+   Fähigkeit aus derselben Vorlage anlegen (eigener Titel wie „Wetter München“,
+   eigene Koordinaten, **disjunkte Auslöser**, z. B. `wetter münchen, wetter in
+   münchen`). Auslöser werden als Wortfolge (Phrase) erkannt — ganze Wörter in
+   dieser Reihenfolge, Groß-/Kleinschreibung und Satzzeichen egal; `wetter
+   münchen` trifft „Wie ist das Wetter in München?“ **nicht** (dazwischen liegt
+   „in“), dafür `wetter in münchen` (oder eine andere passende Phrase)
+   hinterlegen. Die KI-Ausfüllhilfe schlägt passende Auslöser vor. Kombinierte
+   Fragen mit „und“ gehen an den Assistenten. Die Vorschau zeigt
+   Trigger-Kollisionen mit vorhandenen Auslösern; exakt gleiche Auslöser lehnt
+   das Anlegen ab, sehr ähnliche brauchen eine ausdrückliche Bestätigung.
 5. **Quellenangabe (CC BY 4.0):** `attribution` steht standardmäßig auf
    `Quelle: Open-Meteo.com (CC BY 4.0)` und erscheint als eigene Zeile am Ende.
    Feld leeren blendet die Zeile aus — dann die Quelle anderweitig nennen
-   (z. B. im Hybrid-Prompt/System). Lizenz:
+   (z. B. im Hybrid-Prompt/System). Der Standard-Hybrid-Prompt nennt die
+   Quelle, wenn sie in den Daten steht; die Quellenangabe nicht löschen, wenn
+   die Quelle nicht anderweitig im Hybrid-Prompt/System gesichert ist. Lizenz:
    <https://creativecommons.org/licenses/by/4.0/>.
 6. **Prüfen:** Tab **Funktionen** → `${cap}_run` → **Ausführen**; optional im
    Fähigkeiten-Dialog Vorschau/Testlauf und den Vorgang `${cap}` mit
    `wetter heute` bzw. `wettervorhersage` testen.
+
+**Grenzen der Vorlage:** Den Koordinatenbereich (−90..90 / −180..180) sowie
+Zeitzonen- und Attributionsregeln prüft nur der KI-Assistent; Formular und
+Server validieren `latitude`, `longitude`, `timezone`, `attribution` und
+`forecast_days` außerhalb des Assists nicht. Das Template klemmt
+`forecast_days` auf 1–3; ungültige Koordinaten führen erst beim Abruf zum
+Fehlersatz „Ich konnte das Wetter gerade nicht abrufen.“ Ein unbekannter
+WMO-Code wird als „wechselhaft“ ausgegeben; das Paket liefert nur die
+Regenwahrscheinlichkeit, keine Niederschlagsmenge, UV oder weitere Größen;
+`null`/fehlende Werte werden „nicht verfügbar“, `0` bleibt `0`.
 
 **Open-Meteo-Nutzung:** Die Free API (`api.open-meteo.com`, DWD-ICON-Modell)
 ist **ohne Key nur für nicht-kommerzielle Nutzung** (inklusive Home Automation)

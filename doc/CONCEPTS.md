@@ -29,7 +29,8 @@ serverseitige Feldliste (`GET /admin/api/packages/:id/config` liefert
 `assist.fields`), für `shell-command` Titel, Beschreibung, Befehl und Auslöser,
 für `open-meteo-wetter` Titel, Beschreibung, Auslöser, Breitengrad, Längengrad,
 Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus). Bei
-Wetter-Koordinaten ist der Vorschlag geschätzt; der Server ergänzt die Warnung
+Wetter-Koordinaten ist der Vorschlag geschätzt; ein Open-Meteo-Geocoding ist in
+0.15.0 nicht eingebunden (Folgepunkt). Der Server ergänzt die Warnung
 „Koordinaten … geschätzt“ und der Admin prüft die Werte im Formular. Paket-
 und Fähigkeits-Parameter werden vererbt: Parameter ohne `scope` (z. B.
 `latitude`/`longitude`/`timezone` des Wetters) gehören zur Paket-Konfiguration
@@ -101,10 +102,14 @@ ist.
 
 **Vorgang und Auslöser bei Fähigkeiten:** Eine Fähigkeit kann einen Vorgang
 anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
-`shell-command` 1.2.1 und `open-meteo-wetter` 1.1.0 sind die Auslöser ein
-Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile; ein Stichwort wie
-„speicherplatz“ trifft „Wie viel Speicherplatz ist frei?“, Phrasen mit „und“
-gehen an den Assistenten). **Deterministisch** liefert die Funktionsausgabe
+`shell-command` 1.2.1 und `open-meteo-wetter` 1.1.1 sind die Auslöser ein
+Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile). Auslöser werden
+als Wortfolge (Phrase) erkannt — ganze Wörter in Reihenfolge; ein Stichwort
+wie „speicherplatz“ trifft „Wie viel Speicherplatz ist frei?“, „wetter
+münchen“ trifft „Wie ist das Wetter in München?“ dagegen nicht (dafür z. B.
+„wetter in münchen“ hinterlegen; die KI-Ausfüllhilfe schlägt passende
+Auslöser vor). Phrasen mit „und“ gehen an den Assistenten.
+**Deterministisch** liefert die Funktionsausgabe
 1:1 (schnell, ohne LLM); **Hybrid** lässt sie vom LLM mit dem Hybrid-Prompt
 (`system_prompt` bzw. `${hybrid_prompt}`) formulieren. Freie oder kombinierte
 Fragen beantwortet der Assistent über die Funktion `${cap}_run` (bei
@@ -302,7 +307,8 @@ sein = aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Assists).
 Koordinaten werden vom LLM aus dem genannten Ort geschätzt (dezimal mit Punkt,
 Breitengrad −90 bis 90, Längengrad −180 bis 180); der Server ergänzt die
 Warnung „Koordinaten … geschätzt“ und die UI bittet um Prüfung im Formular.
-Die Zeitzone ist `auto` oder eine IANA-Zeitzone wie `Europe/Berlin`. Der
+Die Zeitzone ist `auto` oder eine IANA-Zeitzone wie `Europe/Berlin`; ein
+Open-Meteo-Geocoding ist in 0.15.0 nicht eingebunden (Folgepunkt). Der
 Nutzer übernimmt den Vorschlag ausdrücklich oder verwirft ihn, kann ihn per
 neuem Wunsch verfeinern (mit dem offenen Vorschlag als Kontext, ohne Verlauf)
 und sieht bei Shell-Befehlen am Befehlsfeld den Hinweis „KI-Vorschlag,

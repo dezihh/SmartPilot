@@ -74,9 +74,18 @@ Aufbereitet wird mit Jinja-Templates (Nunjucks) — ohne Programmieren.
 
 | Frage | Was passiert |
 |---|---|
-| „Wie ist das Wetter?" | Open-Meteo, fester Ablauf, ohne LLM (Fähigkeit aus der Vorlage `open-meteo-wetter`) |
+| „Wetter heute“ oder „Wie wird das Wetter?“ (hinterlegter Auslöser) | Open-Meteo, fester Ablauf, ohne LLM (Fähigkeit aus der Vorlage `open-meteo-wetter`) |
 | „Wie ist der Strompreis?" | Börsen-API, LLM formuliert den Satz |
 | „Hausstatus" | Home Assistant, sofern als Paket angebunden |
+
+Welche Fragen den festen Ablauf auslösen, hängt von den **Auslösern** der
+Fähigkeit ab: Sie werden als Wortfolge (Phrase) erkannt — ganze Wörter in
+dieser Reihenfolge, Groß-/Kleinschreibung und Satzzeichen egal. `wetter
+münchen` trifft „Wie ist das Wetter in München?“ deshalb **nicht** (dazwischen
+liegt „in“); dafür z. B. `wetter in münchen` (oder eine andere passende
+Phrase) hinterlegen. Die KI-Ausfüllhilfe schlägt passende Auslöser vor.
+Kombinierte Fragen mit „und“ beantwortet der Assistent; Trigger-Kollisionen
+zeigt die Vorschau, exakt gleiche Auslöser lehnt das Anlegen ab.
 
 ## Wie es funktioniert
 

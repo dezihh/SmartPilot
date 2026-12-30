@@ -144,9 +144,14 @@ Trage mehrere natürliche Nutzerfragen ein, je eine pro Zeile. Teste eine
 wörtliche Phrase und mindestens eine leichte Abwandlung. Bei Fähigkeiten mit
 `mode_from_rules` (`shell-command`, `open-meteo-wetter`) stammen die Trigger
 aus dem Pflicht-Parameter „Auslöser“ (`triggers`): kommagetrennt oder je
-Zeile, getrimmt, leere Einträge entfallen; ein Stichwort trifft jeden Satz,
-der es enthält. Phrasen mit „und“ greifen nicht, weil kombinierte Fragen an
-den Assistenten gehen.
+Zeile, getrimmt, leere Einträge entfallen. Auslöser werden als Wortfolge
+(Phrase) erkannt — ganze Wörter in dieser Reihenfolge, Groß-/Kleinschreibung
+und Satzzeichen egal; `wetter münchen` trifft „Wie ist das Wetter in
+München?“ nicht (dazwischen liegt „in“), dafür z. B. `wetter in münchen`
+hinterlegen. Die KI-Ausfüllhilfe schlägt passende Auslöser vor; die Vorschau
+zeigt Trigger-Kollisionen, exakt gleiche Auslöser lehnt das Anlegen ab.
+Phrasen mit „und“ greifen nicht, weil kombinierte Fragen an den Assistenten
+gehen.
 
 ### Modus
 
@@ -157,7 +162,7 @@ den Assistenten gehen.
 **Vorgang vs. Agent:** Ein Vorgang gilt nur bei erkanntem Auslöser. Freie oder
 kombinierte Fragen übernimmt immer der Agent; die Funktion bleibt als
 `fn_<name>` verfügbar. Bei `mode_from_rules`-Vorgängen (`shell-command` 1.2.1,
-`open-meteo-wetter` 1.1.0) steuert die Arbeitsweise der Fähigkeit den Vorgang:
+`open-meteo-wetter` 1.1.1) steuert die Arbeitsweise der Fähigkeit den Vorgang:
 „Hybrid-LLM-Unterstützung“ angehakt ergibt `hybrid`, sonst `deterministic`;
 `rules.confirm` wird zu `confirm` des Vorgangs (`llm` in `modes` wird für
 diesen Vorgang ignoriert). Fehlt `rules.modes` in der API-Anfrage und erlaubt
@@ -293,7 +298,7 @@ nicht eingebunden.
 
 ## Wetter-Fähigkeit (Open-Meteo)
 
-Die Vorlage `open-meteo-wetter` 1.1.0 („Wetter (Open-Meteo)“) legt pro
+Die Vorlage `open-meteo-wetter` 1.1.1 („Wetter (Open-Meteo)“) legt pro
 Fähigkeit die Funktion `${cap}_run` und den Vorgang `${cap}` an. Der Ort ist
 frei wählbar; Standard ist **Berlin** (`latitude` `52.52`, `longitude`
 `13.405`, `timezone` `auto`). Die drei Parameter haben kein `scope` und stehen
@@ -304,7 +309,13 @@ Längengrad −180 bis 180) und `timezone` (`auto` = Standort oder IANA-Name wie
 `Europe/Berlin`, nicht URL-encodiert) den Paketwert; ein leeres Pflichtfeld
 übernimmt beim Anlegen den Paketwert. Für weitere Orte legst du eine weitere
 Fähigkeit aus derselben Vorlage mit eigenem Titel, eigenen Koordinaten und
-disjunkten Auslösern an (z. B. „Wetter München“ mit `wetter münchen`).
+disjunkten Auslösern an (z. B. „Wetter München“ mit `wetter münchen, wetter in
+münchen`). **Server-Validierung:** Den Koordinatenbereich (−90..90 / −180..180)
+sowie die Zeitzonen- und Attributionsregeln prüft **nur der KI-Assistent**;
+Formular und Server validieren `latitude`, `longitude`, `timezone`,
+`attribution` und `forecast_days` außerhalb des Assists **nicht** (das Template
+klemmt `forecast_days` auf 1–3; ungültige Koordinaten führen erst beim Abruf
+zum Fehlersatz „Ich konnte das Wetter gerade nicht abrufen.“).
 
 Die Beispiele **„Wetter heute“** (`forecast_days: 1`) und
 **„Wettervorhersage“** (`forecast_days: 3`) füllen das Formular vor.
@@ -319,7 +330,9 @@ in den Regeln standardmäßig `false` (ohne Rückfrage) und im Fähigkeiten-Dial
 einschaltbar; der Assistent-Pfad fragt nicht nach. **KI-Koordinaten:** „Mit
 der KI vorschlagen“ füllt auch Koordinaten, Zeitzone und Quellenangabe vor;
 die Koordinaten sind in 0.15.0 vom LLM geschätzt (Warnung im Formular, bitte
-prüfen), ein Geocoding-Dienst ist nicht eingebunden. Open-Meteo: Die Free API
+prüfen), ein Open-Meteo-Geocoding ist nicht eingebunden (Folgepunkt). Der
+Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den Daten steht.
+Open-Meteo: Die Free API
 ist ohne Key nur für **nicht-kommerzielle Nutzung** (inklusive Home
 Automation) innerhalb der Limits (< 10.000 Anfragen/Tag, 5.000/Stunde,
 600/Minute pro IP/Anwendung) gedacht; **kommerzielle Nutzung** erfordert einen

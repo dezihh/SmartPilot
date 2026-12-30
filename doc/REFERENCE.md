@@ -495,7 +495,7 @@ Klartext.
   Zeichen). Der Endpunkt schreibt nichts in die Datenbank, führt nichts aus
   und liefert kein Ack; geloggt werden nur Vorlagen-ID, Dauer, Code und
   Aufrufanzahl.
-- Vorlage **`open-meteo-wetter` 1.1.0** (`minGatewayVersion: 0.15.0`,
+- Vorlage **`open-meteo-wetter` 1.1.1** (`minGatewayVersion: 0.15.0`,
   Wettervorlage): Parameter `latitude` (Default `52.52`, Pflicht),
   `longitude` (Default `13.405`, Pflicht), `timezone` (Default `auto`),
   `attribution` (Default `Quelle: Open-Meteo.com (CC BY 4.0)`, `scope:
@@ -508,12 +508,20 @@ Klartext.
   read`, `budget: 1`) ruft `https://api.open-meteo.com/v1/forecast` mit
   `forecast_days=3` fest in der URL und `http(…, 600000)` (Cache 10 min) ab;
   `forecast_days` klemmt die Ausgabe im Template auf 1–3 Tage (1 = heute,
-  2 = heute + morgen, 3 = heute bis übermorgen). WMO-Wettercodes sind
-  vollständig inklusive 77 (Schneegriesel) als sprechbare Texte abgebildet;
-  fehlende Werte (`null`/leer) ergeben „nicht verfügbar“, `0` bleibt `0`;
-  tägliche Werte werden einzeln gegen fehlende Arrays/Einträge abgesichert.
-  Die Attributionszeile erscheint nur, wenn `attribution` nicht leer ist.
-  Bei Abruffehler (kein `current`) lautet die Antwort „Ich konnte das Wetter
+  2 = heute + morgen, 3 = heute bis übermorgen). **Validierung:** Den
+  Koordinatenbereich (−90..90 / −180..180) sowie die Zeitzonen- und
+  Attributionsregeln prüft nur der KI-Assistent; Formular und Server
+  validieren `latitude`, `longitude`, `timezone`, `attribution` und
+  `forecast_days` außerhalb des Assists nicht (ungültige Koordinaten führen
+  erst beim Abruf zum Fehlersatz). WMO-Wettercodes sind vollständig inklusive
+  77 (Schneegriesel) als sprechbare Texte abgebildet; unbekannte Codes
+  ergeben „wechselhaft“. Das Paket liefert nur die Regenwahrscheinlichkeit,
+  **keine** Niederschlagsmenge, UV oder weitere Größen; fehlende Werte
+  (`null`/leer) ergeben „nicht verfügbar“, `0` bleibt `0`; tägliche Werte
+  werden einzeln gegen fehlende Arrays/Einträge abgesichert. Die
+  Attributionszeile erscheint nur, wenn `attribution` nicht leer ist. Der
+  Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den Daten steht. Bei
+  Abruffehler (kein `current`) lautet die Antwort „Ich konnte das Wetter
   gerade nicht abrufen.“ Aktion `${cap}` mit `mode_from_rules: true`,
   `function_ref: "${cap}_run"`, `trigger_phrases: ["${triggers}"]`,
   `system_prompt: "${hybrid_prompt}"`, `side_effect: "read"`; Regeln
@@ -523,7 +531,7 @@ Klartext.
   Auslöser u. a. „wetter heute“, „aktuelles wetter“) und `vorhersage`
   (`forecast_days: 3`, „wettervorhersage“, „wetter morgen“,
   „wetter übermorgen“) ohne Koordinaten, beide `confirm: false` und
-  `write: false`. Seed: `open-meteo-wetter` 1.1.0 mit `latitude` `52.52`,
+  `write: false`. Seed: `open-meteo-wetter` 1.1.1 mit `latitude` `52.52`,
   `longitude` `13.405`, `timezone` `auto` (Berlin).
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
