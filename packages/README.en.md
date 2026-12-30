@@ -79,21 +79,30 @@ packages/
   titles, triggers and templates. Switching back does not restore older
   capability texts either; create a new capability from the English template
   or edit the existing one manually.
-- **Fresh first-start seed stays German** regardless of `registry_language`
-  (the seed is part of the gateway image, not of the registry channel).
-- The admin UI, router/engine, system prompts, AI autofill helper and Alexa
-  remain German in 0.16.0. Technical IDs and keys are identical in both
-  channels.
+- **Fresh first-start seed defaults to German** regardless of
+  `registry_language` (the seed is part of the gateway image, not of the
+  registry channel). `SEED_ASSISTANT_LANGUAGE=en` selects the English example
+  weather manifest (`open-meteo-weather.manifest.json`) and sets the initial
+  `assistant_language=en`; existing databases keep their value.
+- **Separate language settings:** `registry_language` only selects the package
+  channel. `assistant_language` controls the engine answers and `ui_language`
+  controls the admin UI including AI fill-in and index assistants (`de`/`en`,
+  default `de`); see [doc/CONFIGURATION.md](../doc/CONFIGURATION.md). Installed
+  templates and triggers are **not** translated automatically.
+- The admin UI and engine follow `ui_language`/`assistant_language` since
+  0.17.0; system prompts and seeds remain German as the reference baseline (EN
+  mode appends an English runtime instruction), and Alexa remains `de-DE`
+  until step 4. Technical IDs and keys are identical in both channels.
 
 ## Triggers and phrases
 
 Triggers are matched as **phrases**: whole words in this order, case and
 punctuation ignored. A phrase matches only that word sequence, so `weather
 today` does not match "what's the weather today". Pick a phrase that matches
-the actual wording. The German router's "und" handling is a step-3 boundary:
-the English channel does not claim an equivalent "and" behaviour yet. Example
-triggers in the English packages are disjoint (no overlap between examples of
-the same template).
+the actual wording. The English engine/router supports language-specific
+conjunctions (`and`/`as well as`/`also`/`plus`); configured trigger phrases
+remain snapshots and are not translated. Example triggers in the English
+packages are disjoint (no overlap between examples of the same template).
 
 ## Contribution rules
 

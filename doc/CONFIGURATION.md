@@ -23,16 +23,20 @@ und Grenzen stehen in [Referenz](REFERENCE.md).
 
 ## Basiseinstellungen und Erweiterte Einstellungen
 
-Beim ersten Start werden Standardwerte angelegt. Bestehende Datenbankwerte
-werden dabei nicht überschrieben. Jeder Tab hat ein eigenes **Speichern**;
-**Defaults wiederherstellen** (Tab „Erweiterte Einstellungen“) setzt alle
-Einstellungen außer der Index-Konfiguration zurück.
+Beim ersten Start werden Standardwerte angelegt (`assistant_language` folgt
+dabei `SEED_ASSISTANT_LANGUAGE`, sonst `de`; `ui_language` startet `de`).
+Bestehende Datenbankwerte werden dabei nicht überschrieben. Jeder Tab hat ein
+eigenes **Speichern**; **Defaults wiederherstellen** (Tab „Erweiterte
+Einstellungen“) setzt alle Einstellungen außer der Index-Konfiguration zurück
+und damit beide Sprach-Settings auf `de`.
 
 ### Basiseinstellungen (Anwenderbereich)
 
 | Einstellung | Empfehlung für den Einstieg |
 |---|---|
 | Assistentenname (`assistant_name`) | kurz und aussprechbar; Grundlage von Begrüßung und Identität |
+| Antwortsprache (`assistant_language`) | `de` (Standard) oder `en`; steuert Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, Zeitkontext und KI-Akzeptanztest; wirkt ab der nächsten Anfrage ohne Reload |
+| Sprache der Oberfläche (`ui_language`) | `de` (Standard) oder `en`; steuert Admin-UI (Felder, Dialoge, Hinweise, Datums-/Zahlenformate), KI-Ausfüllhilfe und Index-Assistent; Wechsel nach Speichern mit Reload (siehe „Antwort- und UI-Sprache“) |
 | Anzeigename (`display_title`) | Name in Admin-UI und Echo-Show-Display |
 | Ähnlichkeitserkennung (`fuzzy_global`) | An: ungefähre Formulierungen werden erkannt; Aus: nur exakte Trigger-Phrasen |
 | Nachfrage offen halten (`session_followup`) | `yes` (immer offen), `no` (keine automatische Nachfrage), `llm` (Modell entscheidet per `keep_open`, Standard). Gilt als Default für Fähigkeiten, die nichts Eigenes setzen (`followUp: inherit`). Altwerte werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes` |
@@ -47,7 +51,7 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Tool-Runden (`max_tool_iterations`) | Standard beibehalten |
 | Tool-Deadline (`tool_deadline_ms`) | innerhalb des verfügbaren Antwortfensters halten |
 | Agent-Tool-Auswahl (`agent_tools`, `agent_tool_limit`) | nur tatsächlich benötigte Werkzeuge erlauben |
-| Paketsprache (`registry_language`) | `de` (Standard) oder `en`; wählt den Sprachkanal der Paket-Registry (`packages/<lang>/`) |
+| Paketsprache (`registry_language`) | `de` (Standard) oder `en`; wählt den Sprachkanal der Paket-Registry (`packages/<lang>/`); getrennt von `assistant_language` und `ui_language` |
 | Session-Keywords (`session_keywords`) | Fallback im Modus `llm`: enthält die Frage ein Keyword, bleibt die Session offen. Gilt nur für Fähigkeiten ohne eigene Weiter-Wörter (`followUpKeywords`), z. B. im freien Agenten oder bei Fähigkeiten ohne eigene Liste |
 | Verbatim-Logs (`log_verbatim`) | `1` (Standard) speichert Frage/Antwort; `0` speichert nur Metadaten |
 | Log-Aufbewahrung (`log_retention_days`) | Standard 30 Tage (1–3650) |
@@ -68,18 +72,103 @@ pro Instanz**; ein ungültiger Wert fällt auf `de` zurück.
 - Reinstall ist ein Upsert: Bei Vorlagen werden Manifest, Titel und Regeln
   ersetzt, bei Treibern die Items aktualisiert; lokal geänderte Items bleiben
   ohne `take` erhalten (`keep`/`take`).
-- **Bestehende Fähigkeiten bleiben Snapshots** (deutsche Titel, Auslöser,
-  Templates); auch der Rückwechsel stellt alte Fähigkeitstexte nicht wieder
-  her. Ein **frischer Erststart-Seed bleibt deutsch**, unabhängig von
-  `registry_language`.
-- Admin-UI, Engine, System-Prompts, KI-Ausfüllhilfe und Alexa bleiben in
-  0.16.0 deutsch; technische IDs und Keys sind in beiden Kanälen gleich.
+- **Bestehende Fähigkeiten bleiben Snapshots** (Titel, Auslöser, Templates);
+  auch der Rückwechsel stellt alte Fähigkeitstexte nicht wieder her. Für
+  Englisch die EN-Vorlage aus `packages/en` (mit `registry_language=en`) neu
+  installieren bzw. eine neue Fähigkeit daraus anlegen; Trigger werden nicht
+  automatisch übersetzt.
+- Ein **frischer Erststart-Seed ist standardmäßig deutsch**, unabhängig von
+  `registry_language`; mit `SEED_ASSISTANT_LANGUAGE=en` wählt er die englische
+  Beispielvorlage (siehe „Antwort- und UI-Sprache“).
+- Der Paketkanal ist getrennt von `assistant_language` und `ui_language`
+  (siehe unten); Admin-UI und Engine folgen ab 0.17.0 diesen beiden
+  Einstellungen, System-Prompts/Seeds bleiben deutsch als Referenz
+  (EN-Laufzeitinstruktion am Promptende), Alexa bleibt bis Schritt 4 `de-DE`.
+  Technische IDs und Keys sind in beiden Kanälen gleich.
 - Für paralleles DE/EN zwei Instanzen nutzen (z. B. Dev und `testinstall`).
   Details: [packages/README.md](../packages/README.md),
   [packages/README.en.md](../packages/README.en.md).
 
 Ein separates kleines Tool-Modell ist eine spätere Optimierung. Zuerst sollte
 der gesamte Ablauf mit einem Modell zuverlässig funktionieren.
+
+### Antwort- und UI-Sprache (`assistant_language`, `ui_language`)
+
+Seit 0.17.0 steuern zwei getrennte Einstellungen (jeweils `de`/`en`, Standard
+`de`) die Sprache von Antworten und Oberfläche; sie sind unabhängig von
+`registry_language` (Paketkanal) und voneinander:
+
+| Setting | Steuert |
+|---|---|
+| `assistant_language` | Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, `nowContext` und KI-Akzeptanztest (`llmCheck`) |
+| `ui_language` | Admin-UI inklusive Felder, Dialoge, Hinweise, Datums-/Zahlenformate sowie KI-Ausfüllhilfe (`capabilityAssist`) und Index-Assistent (`indexAssistant`) |
+
+- **Werte/Defaults:** nur `de` oder `en`, Default `de`. Der DB-Reader fällt bei
+  fehlendem oder ungültigem Wert auf `de` zurück (nur exakt `en` gilt als
+  Englisch; `EN`, `fr`, leer oder Whitespace → `de`).
+- **Settings-API:** `PUT /admin/api/settings` prüft `assistant_language` und
+  `ui_language` strikt **vor** allen Schreibvorgängen (atomar); ein ungültiger
+  Wert beantwortet den ganzen Request mit HTTP 400
+  `{"error": ..., "code": "invalid_language"}`, andere Keys desselben Requests
+  werden nicht gespeichert. Bootstrap liefert `settings` und
+  `settingDefaults`; Backup/Restore behandelt die Keys generisch wie alle
+  anderen Einstellungen.
+- **Schema:** bleibt **13**, keine Migration. Fehlende Sprach-Keys werden beim
+  Start idempotent angelegt (`INSERT OR IGNORE`), vorhandene Werte bleiben
+  unangetastet. `SEED_SETTINGS` enthält beide (`de`); **Defaults
+  wiederherstellen** setzt beide auf `de` (Index-Konfiguration bleibt wie
+  bisher unberührt).
+- **UI (`ui_language`):** Wechsel wird beim Speichern übernommen und lädt die
+  Seite neu. Die Login-Seite hat einen Umschalter `Deutsch | English` vor der
+  Anmeldung (DE-Default, kein Browser-Sprach-Raten); `localStorage`
+  `smartpilot.ui_language` ist nur Komfort-Cache (kein Token). Nach dem
+  Bootstrap gilt der Serverwert. Übersetzt sind alle Tabs, Expertenmenü,
+  Dialoge, `alert`/`confirm` und Datums-/Zahlenformate; `data-i18n*` setzt nur
+  `textContent`/Attribute (kein HTML).
+- **Antwort (`assistant_language`):** wirkt ab der nächsten Anfrage ohne
+  Reload. `POST /api/query` akzeptiert optional `language` (`de`/`en`, exakt);
+  die Anfrage hat Vorrang vor `assistant_language` (siehe
+  [Referenz](REFERENCE.md#optionale-antwortsprache-query-api)). Die Sprache wird
+  einmal pro Request aufgelöst und explizit durchgereicht.
+- **KI:** KI-Ausfüllhilfe und Index-Assistent folgen `ui_language`,
+  KI-Akzeptanztest dem `assistant_language` (DE/EN-Fragen, Grader und Details;
+  gleiche Task-IDs und Schwellen). Der LLM-Check-Fingerprint enthält die
+  Sprache: DE bleibt bitgleich, EN hat einen eigenen Hash; ein Sprachwechsel
+  `de`↔`en` macht das Ergebnis `stale`. Gespeichert wird optional `language`
+  (Alt-Ergebnisse ohne Feld gelten als `de`), `LLM_CHECK_VERSION` bleibt `1`.
+
+**`SEED_ASSISTANT_LANGUAGE`:** optionale `.env`-Variable (`de`/`en`, Default
+`de`; nur exakt `en` aktiviert Englisch). Sie setzt bei frischer oder fehlender
+Zeile den Initialwert von `assistant_language` (vorhandene DB-Werte bleiben)
+und wählt beim Erstseed die englische Beispielvorlage
+(`open-meteo-weather.manifest.json`, zusätzlich im Image; DE-Dateiname/-pfad
+und Berlin-Werte unverändert). Eine fehlende EN-Datei blockiert den Start
+nicht; `SEED_PROFILE`, `seed_profile` und `ui_language` bleiben unverändert.
+Die Variable wirkt nur beim Erstseed bzw. beim Anlegen fehlender Sprach-Keys,
+nicht rückwirkend auf eine bestehende Datenbank.
+
+**Bewusste Grenzen:**
+
+- Installierte Fähigkeiten, Pakete, Vorlagen und Trigger werden **nicht**
+  übersetzt (Snapshots). Für Englisch die EN-Vorlage aus `packages/en` mit
+  `registry_language=en` neu installieren bzw. eine neue Fähigkeit anlegen;
+  keine automatische Trigger-Übersetzung.
+- Nutzereditierte DB-Prompts und Beschreibungen werden nicht umgeschrieben.
+  Im EN-Modus wird eine statische EN-Sprachinstruktion ans Promptende
+  angehängt (idempotent); harte eigene DE-Formatregeln im Prompt bleiben
+  Sache des Nutzers. `seedPrompts` bleibt DE-Referenz.
+- **Alexa bleibt bis Schritt 4 `de-DE`:** Skill-Interaktionsmodell und
+  Lambda-Sprechtexte/Stimme sind deutsch; bei `assistant_language=en` liefert
+  das Gateway den englischen Kern, Alexa rahmt ihn weiter deutsch (deutsche
+  Stimme/Texte) — Übergang, EN-Tests über Monitor/API. In 0.17.0 wird keine
+  Locale an die Lambda weitergegeben; die `language`-Schnittstelle bereitet
+  Schritt 4 vor. Die Python-Tests der Lambda bleiben unverändert.
+- Die Backend-API-Rohtexte bleiben deutsch (DE-Vertrag unverändert; kein
+  `Accept-Language`). Die EN-UI übersetzt clientseitig über den
+  Fehlerkatalog (stabile `code`s plus verankerte bekannte Textmuster); ein
+  unbekannter Backend-Fehler zeigt eine generische EN-Statusmeldung statt
+  deutschem Rohtext, `rawText` bleibt verfügbar. Neue Backend-Fehler ab
+  0.17.0 tragen einen stabilen `code`.
 
 ## Agent-Prompts
 
@@ -377,10 +466,10 @@ Self-Hosting ist möglich.
 
 | Ebene | Inhalt | Beispiele |
 |---|---|---|
-| `.env` | Secrets und Start-Infrastruktur (vor dem Prozessstart fest) | `ADMIN_TOKEN`, `API_TOKEN`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `TRUST_PROXY`, `SEED_PROFILE` |
-| Basiseinstellungen (Admin-UI) | Anwenderwerte | `assistant_name`, `display_title`, `fuzzy_global`, `session_followup`, `memory_turns`, `memory_minutes` |
-| KI-Akzeptanztest | Karte in den Basiseinstellungen, kein Setting-Key (Ergebnis liegt intern als `llm_check_result` in der DB) | Modell/Endpoint/Prüfversion, Button „KI-Akzeptanztest starten“ |
-| Erweiterte Einstellungen (Admin-UI) | Betriebs-Tuning zur Laufzeit | `llm_max_tokens`, `llm_reasoning_effort`, `max_tool_iterations`, `tool_deadline_ms`, `agent_tools`, `agent_tool_limit`, `http_timeout_ms`, `http_body_cap`, `http_headers`, `http_private_allow`, `session_keywords` |
+| `.env` | Secrets und Start-Infrastruktur (vor dem Prozessstart fest) | `ADMIN_TOKEN`, `API_TOKEN`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `TRUST_PROXY`, `SEED_PROFILE`, `SEED_ASSISTANT_LANGUAGE` |
+| Basiseinstellungen (Admin-UI) | Anwenderwerte | `assistant_name`, `assistant_language`, `ui_language`, `display_title`, `fuzzy_global`, `session_followup`, `memory_turns`, `memory_minutes` |
+| KI-Akzeptanztest | Karte in den Basiseinstellungen, kein Setting-Key (Ergebnis liegt intern als `llm_check_result` in der DB) | Modell/Endpoint/Prüfversion/Sprache, Button „KI-Akzeptanztest starten“ |
+| Erweiterte Einstellungen (Admin-UI) | Betriebs-Tuning zur Laufzeit | `llm_max_tokens`, `llm_reasoning_effort`, `max_tool_iterations`, `tool_deadline_ms`, `registry_language`, `agent_tools`, `agent_tool_limit`, `http_timeout_ms`, `http_body_cap`, `http_headers`, `http_private_allow`, `session_keywords` |
 | Paket-Parameter | Werte eines installierten Pakets | `host`, `token`, `port` (aus `manifest.params`) |
 | DB-Tabellen | Inhalte | Vorgänge, Funktionen, Prompts, MCP-Server, Logs |
 

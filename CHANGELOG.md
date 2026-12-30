@@ -12,6 +12,82 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Antwort- und UI-Sprache DE/EN:** zwei getrennte Settings
+  `assistant_language` (Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid,
+  Hilfe, Router/Klassifikation, `nowContext`, KI-Akzeptanztest) und
+  `ui_language` (Admin-UI inklusive Felder, Dialoge, Hinweise, Datums- und
+  Zahlenformate, KI-Ausfüllhilfe, Index-Assistent), jeweils `de`/`en`, Default
+  `de`, Reader-Fallback `de` bei fehlend/ungültig. `registry_language` bleibt
+  der separate Paketkanal.
+- **Admin-UI DE/EN:** bundlerloses `web/js/i18n.js` plus `i18n-dict-*.js`
+  (DE/EN-Paare pro Schlüssel, `data-i18n*` nur `textContent`/Attribute, kein
+  HTML), `<html lang>`; alle zehn Tabs, Expertenmenü, Dialoge,
+  `alert`/`confirm` und Formatierungen übersetzt. Login-Umschalter
+  `Deutsch | English` vor der Anmeldung (DE-Default, kein Browser-Raten;
+  `localStorage['smartpilot.ui_language']` nur Komfort-Cache ohne Token), nach
+  Bootstrap gilt der Serverwert; UI-Sprachwechsel speichert und lädt neu,
+  `assistant_language` wirkt ab der nächsten Anfrage ohne Reload.
+- **Antwortsprache pro Anfrage:** `POST /api/query` akzeptiert optional
+  `language` (`de|en`, strikt exakt; Priorität Request > `assistant_language`);
+  ungültiger Wert → HTTP 400 `code:'invalid_language'` vor Engine-/LLM-/
+  Tool-Aufrufen (keine Ausführung). Die Sprache wird einmal pro Request
+  aufgelöst und explizit durchgereicht; Antwortvertrag unverändert;
+  Schnittstelle für Alexa Schritt 4.
+- **KI-Funktionen DE/EN:** `capabilityAssist` folgt `ui_language` (DE/EN-Specs
+  pro Sprache unveränderlich; gleicher JSON-Vertrag, Limits und Codes),
+  `indexAssistant` folgt `ui_language`, `llmCheck` folgt `assistant_language`
+  (EN-Fragen/Grader/Details, gleiche Task-IDs/Schwellen); der
+  Admin-Hybrid-Testlauf nutzt `assistant_language` wie die Engine. Der
+  LLM-Check speichert optional `language` (Alt-Ergebnis = `de`); der
+  Fingerprint enthält die Sprache (DE bitgleich, EN eigener Hash), ein Wechsel
+  `de`↔`en` ergibt `stale`, `LLM_CHECK_VERSION` bleibt `1`.
+- **EN-Beispielseed:** `SEED_ASSISTANT_LANGUAGE` (`de`/`en`, Default `de`, nur
+  exakt `en` → `en`) setzt bei frischer/fehlender Zeile den Initialwert von
+  `assistant_language` und wählt beim Erstseed das englische Wettermanifest
+  (`open-meteo-weather.manifest.json` zusätzlich im Image; DE-Dateiname/-pfad
+  und Berlin-Werte unverändert; fehlende EN-Datei blockiert den Start nicht).
+- **Fehlerkatalog der EN-UI:** `web/js/api-errors.js` +
+  `web/js/api-error-catalog.js` (9 stabile Codes, 310 verankerte Muster);
+  unbekannte Backend-Fehler zeigen eine generische EN-Statusmeldung statt
+  deutschem Rohtext, `rawText` bleibt erhalten; DE-Verhalten bytegleich.
+
+### Geändert
+
+- **Settings-API:** `PUT /admin/api/settings` validiert
+  `assistant_language`/`ui_language` strikt (`de`/`en`) vor allen
+  Schreibvorgängen (atomar, HTTP 400 `code:'invalid_language'`);
+  `SEED_SETTINGS` enthält beide (`de`), „Defaults wiederherstellen“ setzt
+  beide auf `de`; Bootstrap liefert `settings`/`settingDefaults`;
+  Backup/Restore behandelt die Keys generisch.
+- **Engine/Router/Hilfe:** DE-Texte bytegleich, EN-Texte über zentrale
+  `runtimeMessages`; sprachabhängige Konjunktionen und Negationen
+  (Negations-Union DE∪EN für Write-Sicherheit), Bestätigung, Chat-/Version-
+  Erkennung, Hilfe-Trigger (EN nur in-memory) und `nowContext` (`en-GB`);
+  EN-Instruktion idempotent am Promptende, DB-Prompts/Seeds werden nicht
+  umgeschrieben; `entityIndex`-Cache-Key enthält die Sprache.
+
+### Hinweis zu bestehenden Installationen
+
+- **Keine Schema-Migration:** Das Schema bleibt **13**. Fehlende Sprach-Keys
+  werden beim Start idempotent angelegt (`assistant_language` mit
+  `SEED_ASSISTANT_LANGUAGE`, Default `de`; `ui_language` `de`); vorhandene
+  Werte bleiben unverändert. DE-Antworten und DE-API-Vertrag bleiben
+  bestandsgleich.
+- **Grenzen:** Installierte Fähigkeiten, Pakete, Vorlagen und Trigger werden
+  **nicht** übersetzt (Snapshots; EN-Paket aus `packages/en` mit
+  `registry_language=en` installieren bzw. neue Fähigkeit aus der EN-Vorlage
+  anlegen). Nutzereditierte DB-Prompts/Beschreibungen werden nicht
+  umgeschrieben (EN-Laufzeitinstruktion am Promptende; harte eigene
+  Formatregeln prüfen). **Alexa bleibt bis Schritt 4 `de-DE`** (Skill/Lambda-
+  `STRINGS`/TTS; bei `assistant_language=en` englischer Kern mit deutscher
+  Stimme/Rahmen, keine Locale-Weitergabe in 0.17.0, EN-Tests über Monitor/API;
+  Alexas Python-Tests unverändert). Backend-API-Rohtexte bleiben deutsch (EN-UI
+  übersetzt clientseitig; unbekannte Fehler generische EN-Statusmeldung,
+  `rawText` bleibt; neue Backend-Fehler ab 0.17.0 mit stabilem `code`). Kein
+  neues Stemming/Paket.
+
 ## [0.16.0] – 2026-12-30
 
 ### Hinzugefügt

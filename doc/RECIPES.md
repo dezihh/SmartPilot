@@ -13,9 +13,13 @@ und **„Verfügbar"**, oben Suche und der Filter **„Updates (n)"**. Ein Paket
 legt Registry-Einträge, Index-Quellen und/oder Funktionen an — teils mit
 Parameterformular (Host/Port/Token) und Vorschau. Die Registry wird aus
 `packages/<lang>/` im Repository geladen; das Setting `registry_language`
-(Standard `de`, auch `en`) wählt den Sprachkanal. Grundgedanke, Parametrierung
-und Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md),
-der englische Kanal in [`packages/README.en.md`](../packages/README.en.md).
+(Standard `de`, auch `en`) wählt den Sprachkanal. Antwort- und UI-Sprache
+(`assistant_language`, `ui_language`) sind davon getrennt; installierte Pakete
+und Trigger werden nicht automatisch übersetzt (siehe
+[Konfiguration](CONFIGURATION.md#antwort--und-ui-sprache-assistant_language-ui_language)).
+Grundgedanke, Parametrierung und Vertrauensmodell stehen in
+[`packages/README.md`](../packages/README.md), der englische Kanal in
+[`packages/README.en.md`](../packages/README.en.md).
 
 | Paket | Liefert | Gegenseite nötig |
 |---|---|---|

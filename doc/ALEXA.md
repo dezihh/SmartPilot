@@ -267,6 +267,17 @@ Der Skill ist derzeit nur auf **Deutsch (de-DE)** eingerichtet. Eine weitere
 Sprache braucht ein eigenes Interaktionsmodell für diese Locale und passende
 Sprechtexte in der Lambda (aktuell nur `de-DE` hinterlegt).
 
+**Übergang ab 0.17.0:** `assistant_language=en` schaltet die Antworten des
+Gateways (Engine, Router, Hilfe, LLM-Sprachinstruktion) auf Englisch. Die
+Alexa-Lambda bleibt bis Schritt 4 dennoch auf `de-DE`: Interaktionsmodell,
+Skill-/Lambda-Texte (`STRINGS`) und Stimme sind deutsch; das Gateway liefert
+den englischen Kern, Alexa rahmt ihn weiter deutsch (deutsche Stimme und
+Rahmentexte). In 0.17.0 wird keine Locale an die Lambda weitergegeben und
+`POST /api/query` wird von der Lambda noch ohne `language` aufgerufen; die
+optionale `language`-Schnittstelle (`de|en`) bereitet Schritt 4 vor.
+Englische Antworten in diesem Übergang über den Monitor/die API prüfen, nicht
+über Alexa. Die Python-Tests der Lambda bleiben unverändert.
+
 ## Nutzung
 
 - Wecken und öffnen: „Alexa, öffne Smart Pilot“.

@@ -9,7 +9,7 @@ der [Installation](INSTALLATION.md).
 |---|---|
 | Monitor / Test | Anfrage ohne Alexa ausführen; Antwort bereinigt oder als Rohdaten, Trace nur per Schalter |
 | Fähigkeiten | aus Vorlagen angelegte Fähigkeiten verwalten |
-| Basiseinstellungen | Anwenderwerte: Assistenten-Name, Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis, KI-Akzeptanztest (nur für Komfortfunktionen; produktiv automatisch beim Start geprüft) |
+| Basiseinstellungen | Anwenderwerte: Assistenten-Name, Antwortsprache und UI-Sprache (`de`/`en`), Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis, KI-Akzeptanztest (nur für Komfortfunktionen; produktiv automatisch beim Start geprüft) |
 | Paketmanagement | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
 | Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords und Agent-Prompts (das Modell steht in der `.env`) |
 | Vorgänge | Trigger und Antwortmodus konfigurieren |
@@ -17,6 +17,57 @@ der [Installation](INSTALLATION.md).
 | Index-Quellen | gecachte Lesesichten konfigurieren |
 | Tool-Registry | MCP-Server verbinden und Werkzeuge abfragen |
 | Logs | Anfragen, Route, Laufzeit und Verbrauch prüfen |
+
+## Sprach-Settings
+
+Drei getrennte Settings mit Werten `de`/`en` (Default `de`; nur exakt `en`
+gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
+
+| Key | Steuert | Default |
+|---|---|---|
+| `assistant_language` | Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, `nowContext`, `llmCheck` | `de` |
+| `ui_language` | Admin-UI (Felder/Dialoge/Hinweise/Datums-/Zahlenformate), `capabilityAssist`, `indexAssistant` | `de` |
+| `registry_language` | Paketkanal (`packages/<lang>/`), separat ohne Kopplung | `de` |
+
+- **API-Validierung:** `PUT /admin/api/settings` prüft `assistant_language`
+  und `ui_language` strikt vor allen Schreibvorgängen (atomar); ungültig →
+  HTTP 400 `{"error": "...", "code": "invalid_language"}`, kein Key des
+  Requests wird geschrieben. `SEED_SETTINGS` enthält beide (`de`);
+  `POST /admin/api/settings/restore-defaults` setzt beide auf `de`
+  (Index-Konfiguration ausgenommen).
+- **Bootstrap:** `GET /admin/api/bootstrap` liefert `settings` und
+  `settingDefaults` (inklusive beider Sprach-Keys) sowie `seedPrompts`.
+- **Schema/Persistenz:** Schema bleibt **13** (keine Migration). Beim Start
+  werden fehlende Sprach-Keys idempotent eingefügt (`assistant_language` mit
+  `SEED_ASSISTANT_LANGUAGE`, Default `de`; `ui_language` `de`), vorhandene Werte
+  bleiben unverändert. Backup/Restore exportiert und importiert die Settings
+  generisch, die Sprach-Keys haben kein Sonderformat.
+- **KI-Zuordnung:** `capabilityAssist` und `indexAssistant` folgen
+  `ui_language`, `llmCheck` und der Admin-Hybrid-Testlauf folgen
+  `assistant_language`; Assist-Spezifikationen sind pro Sprache unveränderlich
+  (gleicher JSON-Vertrag, Limits und Codes).
+
+## Admin-UI-Sprache und Fehlerkatalog
+
+- Die Admin-UI ist bundlerlos über `web/js/i18n.js` und
+  `web/js/i18n-dict-*.js` übersetzt (flache ES-Module, DE/EN-Paare pro Schlüssel,
+  Fallback EN→DE→Key, Platzhalter nur mit eigenen Properties).
+  `data-i18n*` setzt ausschließlich `textContent`/`placeholder`/`title`/
+  `aria-label`/`data-help` — kein HTML; dynamische Werte werden escaped.
+  `<html lang>` folgt der aktiven Sprache. Keine `t()`-Einfrierung auf
+  Modulebene.
+- Login-Umschalter `Deutsch | English` vor der Anmeldung (DE-Default, kein
+  Browser-Raten); `localStorage['smartpilot.ui_language']` ist nur
+  Komfort-Cache (kein Token, try/catch). Nach dem Bootstrap gilt der
+  Serverwert; ein UI-Sprachwechsel speichert und lädt neu.
+- Fehlergrenze im Client (`web/js/api-errors.js` +
+  `web/js/api-error-catalog.js`): DE bleibt bytegleich beim bisherigen
+  `<status>: <Rohtext>`-Verhalten. EN nutzt zuerst `data.code` (9 stabile
+  Codes, u. a. `invalid_language`), dann verankerte bekannte Textmuster
+  (310 Muster); unbekannte Fehler liefern eine generische EN-Statusmeldung
+  ohne deutschen Rohtext. `err.rawText` bleibt für Diagnose erhalten.
+  Direkt-API-Antworten bleiben deutsch; kein `Accept-Language`. Neue
+  Backend-Fehler ab 0.17.0 tragen einen stabilen `code`.
 
 ## Funktionsfelder
 
@@ -261,7 +312,8 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
   Argumente, optionale Transformation, Aliase, Probefragen). Ein
   deterministischer Validator führt es probehalber aus (nur erkennbar lesende
   Tools), prüft den Datenvertrag (mindestens fünf Einträge) und lässt das LLM
-  maximal dreimal nachbessern.
+  maximal dreimal nachbessern. Sprache und Prompts folgen `ui_language`
+  (Default `de`).
 - `POST /admin/api/index/apply` `{ "draft": …, "indexKey": "ma"? }` — speichert
   das erneut geprüfte Draft nach Admin-Bestätigung und verwirft den Cache. Ohne
   `indexKey` landen die Werte im Standard-Index (`entity_index`), mit Key in
@@ -272,15 +324,17 @@ Neue Index-Quellen ohne Handarbeit entwerfen:
 Prüft per Testlauf (manuell oder automatisch beim Start), ob das konfigurierte Modell die Komfortfunktionen
 (künftig KI-gestütztes Einrichten und Erstellen) zuverlässig beherrscht.
 Normale Funktionen bleiben ohne Test nutzbar. Bewertet wird deterministisch im
-Gateway (kein Selbsturteil des Modells), mit kleinen synthetischen deutschen
-Beispielen; das Ergebnis enthält keine Secrets und keine Endpoint-URL im
-Klartext.
+Gateway (kein Selbsturteil des Modells), mit kleinen synthetischen Beispielen
+in der aktiven `assistant_language` (DE/EN; gleiche Task-IDs und Schwellen,
+Fragen/Grader/Details sprachabhängig); das Ergebnis enthält keine Secrets und
+keine Endpoint-URL im Klartext.
 
 - `GET /admin/api/llm/check` — Status und Ergebnis: `configured`, `status`
   (`missing` = kein Modell/Endpoint, `unchecked`, `passed`, `failed`,
   `stale`), aktueller Modellname, Prüfversion sowie `result` mit
-  `version`, `model`, `testedAt`, `passed`, `score` und `results`
-  (`id`, `passed`, `detail`).
+  `version`, `model`, `testedAt`, `passed`, `score`, `results`
+  (`id`, `passed`, `detail`) und `language` (`de`/`en`; Alt-Ergebnis ohne Feld
+  gilt als `de`).
 - `POST /admin/api/llm/check` — startet den Test manuell; fünf Aufgaben
   (JSON-Schema, Parameter aus Satz, Vorlagenwahl, Nachfragen statt Erfinden,
   Vorlagenausgabe), sequenziell mit kleinem Token-Budget; Timeouts/Fehler je
@@ -299,10 +353,12 @@ Klartext.
   `llm_check_skipped` mit Grund – ohne Secrets oder Endpoint-URL.
 - Das Ergebnis liegt als Setting `llm_check_result` in der Datenbank
   (`version`, `model`, `fingerprint`, `testedAt`, `passed`, `score`,
-  `results`). Der Fingerprint bindet das Ergebnis an Modellname, Endpoint
-  (nur gehashte URL) und Prüfversion; weicht davon etwas ab oder fehlt die
-  Konfiguration, ist der Status **veraltet** (`stale`) bzw. `missing` und gilt
-  nie als bestanden. Ein Zeitablauf besteht nicht. Künftige KI-Funktionen
+  `results`, optional `language`). Der Fingerprint bindet das Ergebnis an
+  Modellname, Endpoint (nur gehashte URL), Prüfversion und Sprache
+  (`LLM_CHECK_VERSION` bleibt `1`): DE bitgleich zu bisher, EN mit eigenem
+  Hash. Weicht davon etwas ab (auch ein Sprachwechsel `de`↔`en`) oder fehlt
+  die Konfiguration, ist der Status **veraltet** (`stale`) bzw. `missing` und
+  gilt nie als bestanden. Ein Zeitablauf besteht nicht. Künftige KI-Funktionen
   können `llmCheckStatus()` serverseitig als Freigabe nutzen.
 
 ## Paket-Konfiguration (Admin-API)
@@ -667,8 +723,9 @@ alle Hybrid-Vorgänge.
 | `MCP_INIT_TIMEOUT_MS` | `15000` | Zeitlimit für den stdio-MCP-Init (`initialize`/`tools/list`) |
 | `MCP_MODULES_DIR` | `<DB-Verzeichnis>/mcp_modules` | Ablage für provisionierte stdio-MCP-Artefakte (Default neben der DB, z. B. `./data/mcp_modules`) |
 | `PACKAGES_REGISTRY_URL` | `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages` | Basis-URL der Paket-Registry (Sprache aus `registry_language` — `de`/`en` — wird angehängt; z. B. für Test-Branches) |
-| `SEED_DIR` | `/app/seed` | Verzeichnis der mitgelieferten Beispiel-Manifeste im Image |
+| `SEED_DIR` | `/app/seed` | Verzeichnis der mitgelieferten Beispiel-Manifeste im Image (`open-meteo-wetter.manifest.json` DE, `open-meteo-weather.manifest.json` EN) |
 | `SEED_PROFILE` | `example` | Beispieldaten beim Erststart: `example` installiert die Vorlage `open-meteo-wetter` (Berlin `52.52`/`13.405`/`auto`; Fähigkeit entsteht im Tab „Fähigkeiten“), `none` startet leer; wirkt nur, solange keine Datenbank existiert |
+| `SEED_ASSISTANT_LANGUAGE` | `de` | Startsprache (`de`/`en`, nur exakt `en` → `en`): Initialwert von `assistant_language` bei frischer/fehlender Zeile und Auswahl des EN-Beispielmanifests beim Erstseed; bestehende DB behält ihren Wert, fehlende EN-Datei blockiert den Start nicht |
 | `TZ` | `Europe/Berlin` | Zeitzone fuer `now.hour`/`now.date`/`now.time` im Template-Kontext |
 | `MCP_FAILURE_TTL_MS` | `30000` | Sperre nach fehlgeschlagenem MCP-Init (kein erneuter Versuch im Fenster) |
 | `ALEXA_SKILL_ID` | leer | erwartete Skill-ID; prüft den Header `X-Alexa-Skill-Id` der Lambda nur warnend (reine Log-Info, **keine** Sicherheitsgrenze) |
@@ -728,6 +785,25 @@ Zusätzlich kann ein Vorgang pro Tool die erlaubten Parameter festlegen
 (`tool_params`). Das Tool-Schema im Prompt wird auf diese Felder gekürzt;
 Argumente außerhalb der Liste weist die Engine zur Laufzeit ab
 (Trace `tool.param_blocked`). Leer = alle Parameter erlaubt.
+
+## Optionale Antwortsprache (Query-API)
+
+`POST /api/query` akzeptiert neben `text`, `sessionId`, `userId` und `channel`
+optional `language` (`"de"` oder `"en"`, strikt exakt; Groß-/Kleinschreibung
+und Whitespace sind ungültig).
+
+- Fehlt `language`, gilt das Setting `assistant_language`.
+- **Vorrang:** Request-`language` > `assistant_language`.
+- Ungültiger Wert → HTTP 400
+  `{"error": "language muss de oder en sein", "code": "invalid_language"}`
+  **vor** jeder Engine-/LLM-/Tool-Ausführung (keine Aufrufe).
+- `processQuery` löst die Sprache einmal pro Request auf und reicht sie
+  explizit durch (kein Modul-Global; ein Mid-flight-Sprachwechsel ändert den
+  laufenden Request nicht).
+- Der Antwortvertrag (`speech`, `ssml`, `display`, `followUp`/`keepOpen`)
+  bleibt unverändert.
+- Die Option ist die Schnittstelle für Alexa (Schritt 4); die Alexa-Lambda
+  sendet in 0.17.0 noch keine Locale und bleibt `de-DE`.
 
 ## Antwortvertrag
 

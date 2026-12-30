@@ -626,15 +626,27 @@ englischen Kanal: [packages/README.en.md](README.en.md).
   deutschen Titel, Ausloeser und Templates. Auch der Rueckwechsel stellt alte
   Faehigkeitstexte nicht wieder her; neu aus der englischen Vorlage anlegen
   oder von Hand anpassen.
-- **Der frische Erststart-Seed bleibt deutsch**, unabhaengig von
-  `registry_language` (der Seed liegt im Gateway-Image, nicht im Kanal).
-- Admin-UI, Engine, System-Prompts, KI-Ausfuellhilfe und Alexa bleiben in
-  0.16.0 deutsch; technische IDs und Keys sind in beiden Kanaelen gleich.
+- **Der frische Erststart-Seed ist standardmaessig deutsch**, unabhaengig von
+  `registry_language` (der Seed liegt im Gateway-Image, nicht im Kanal). Mit
+  `SEED_ASSISTANT_LANGUAGE=en` waehlt er die englische Beispielvorlage
+  (`open-meteo-weather.manifest.json` im Image) und setzt `assistant_language`
+  fuer eine frische Datenbank auf `en`; bestehende Datenbanken behalten ihren
+  Wert.
+- **Getrennte Sprach-Settings:** `registry_language` waehlt nur den
+  Paketkanal. `assistant_language` steuert die Antworten der Engine,
+  `ui_language` die Admin-UI inklusive KI-Ausfuellhilfe und Index-Assistent
+  (jeweils `de`/`en`, Default `de`); siehe
+  [doc/CONFIGURATION.md](../doc/CONFIGURATION.md). Installierte Vorlagen und
+  Trigger werden **nicht** automatisch uebersetzt.
+- Admin-UI und Engine folgen ab 0.17.0 `ui_language` bzw.
+  `assistant_language`; System-Prompts/Seeds bleiben deutsch als Referenz
+  (EN-Laufzeitinstruktion am Promptende), Alexa bleibt bis Schritt 4 `de-DE`.
+  Technische IDs und Keys sind in beiden Kanaelen gleich.
 - **Ausloeser sind Wortfolgen (Phrasen):** `weather today` trifft „what's the
-  weather today“ nicht; ein passendes Muster waehlen. Das „und“-Verhalten des
-  deutschen Routers ist eine Schritt-3-Grenze und wird fuer den englischen
-  Kanal nicht als „and“-Verhalten zugesagt; die Beispiel-Ausloeser der
-  englischen Pakete sind disjunkt.
+  weather today“ nicht; ein passendes Muster waehlen. Die englische
+  Engine/Router unterstuetzt sprachabhaengige Konjunktionen (`and`/`as well
+  as`/`also`/`plus`); konfigurierte Ausloeser bleiben Snapshots und werden
+  nicht uebersetzt. Die Beispiel-Ausloeser der englischen Pakete sind disjunkt.
 
 ### Sprachparitaet und Uebersetzungspflicht
 

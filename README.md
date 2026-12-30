@@ -36,7 +36,9 @@ liegen danach nur `compose.yaml`, `.env` und `data/`.
 3. Beim Erststart ist die **Vorlage `open-meteo-wetter`** (Beispielstandort
    Berlin) schon installiert — ohne weitere Zugangsdaten. Die Fähigkeit dazu
    legst du im Tab **Fähigkeiten** an. `SEED_PROFILE=none` startet leer (wirkt
-   nur, solange keine Datenbank existiert).
+   nur, solange keine Datenbank existiert). Der Seed ist standardmäßig deutsch;
+   `SEED_ASSISTANT_LANGUAGE=en` wählt die englische Beispielvorlage und setzt
+   `assistant_language` für eine frische Datenbank auf `en`.
 
 - **Update:** neue `compose.yaml` aus dem Release laden, `pull`, `up -d`.
 - **Anpassung** (anderer Port, anderes Image): `compose.override.yaml` daneben.
@@ -136,9 +138,46 @@ denselben Paket-IDs. Das Setting `registry_language` (Standard `de`, erlaubt
 `de` und `en`) wählt den Kanal; es gilt immer ein Kanal pro Instanz. Beim
 Umschalten ändern sich nur Registry-Liste und Vorschau (EN-Namen und
 EN-Paket-READMEs); installierte Pakete bleiben bis zur Einzel-Reinstall
-(`Neu installieren`). Die Admin-UI, Engine, Seeds, KI-Ausfüllhilfe und Alexa
-bleiben in 0.16.0 deutsch. Kanonische Referenz:
+(`Neu installieren`). Kanonische Referenz:
 [packages/README.en.md](packages/README.en.md).
+
+**Sprache ab 0.17.0:** Drei voneinander unabhängige Einstellungen mit Werten
+`de`/`en` (Standard `de`) steuern die Sprache:
+
+- `assistant_language` — Antworten der Engine: Sprechtexte,
+  LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, Zeitkontext und
+  KI-Akzeptanztest; wirkt ab der nächsten Anfrage ohne Reload. `POST /api/query`
+  akzeptiert optional `language` (`de`/`en`), das `assistant_language`
+  überschreibt (HTTP 400 `invalid_language` vor Engine-/LLM-/Tool-Aufrufen;
+  Antwortvertrag unverändert).
+- `ui_language` — Admin-UI inklusive Felder, Dialoge, Hinweise, Datums- und
+  Zahlenformate sowie KI-Ausfüllhilfe und Index-Assistent; Wechsel nach
+  Speichern mit Reload. Die Login-Seite hat den Umschalter `Deutsch | English`
+  vor der Anmeldung (lokaler Komfort-Cache `smartpilot.ui_language`, kein
+  Token); nach dem Bootstrap gilt der Serverwert.
+- `registry_language` — Paketkanal wie bisher, getrennt von den beiden anderen.
+
+`SEED_ASSISTANT_LANGUAGE` (`de`/`en`, Standard `de`, nur exakt `en` → `en`)
+setzt bei frischer oder fehlender Einstellung den Startwert von
+`assistant_language` und wählt beim Erstseed die englische Wettervorlage
+(`open-meteo-weather.manifest.json` im Image); fehlt die EN-Datei, startet das
+Gateway ohne Seed weiter. `SEED_PROFILE`, `seed_profile` und die
+Berlin-Beispielwerte bleiben unverändert. Details:
+[Konfiguration](doc/CONFIGURATION.md).
+
+**Grenzen:** Installierte Fähigkeiten, Pakete, Vorlagen und Trigger werden
+**nicht** übersetzt (Snapshots); für Englisch die EN-Vorlage aus `packages/en`
+(mit `registry_language=en`) neu installieren bzw. eine neue Fähigkeit aus der
+EN-Vorlage anlegen. Nutzereditierte DB-Prompts und Beschreibungen werden nicht
+umgeschrieben (eine EN-Laufzeitinstruktion am Promptende überstimmt die
+Standardsprache, harte eigene Formatregeln bleiben zu prüfen). Die
+Backend-API-Rohtexte bleiben deutsch; die EN-UI übersetzt clientseitig (bekannte
+Codes und verankerte Muster, sonst generische EN-Statusmeldung, `rawText`
+bleibt erhalten). **Alexa bleibt bis Schritt 4 auf `de-DE`**: Bei
+`assistant_language=en` liefert das Gateway den englischen Kern, die Lambda
+rahmt ihn weiter deutsch (deutsche Stimme/Texte) — EN-Tests über Monitor/API.
+Die Datenbank bleibt bei Schema 13 (keine Migration; fehlende Sprach-Keys
+werden idempotent angelegt).
 
 In den **Basiseinstellungen** prüft der **KI-Akzeptanztest** das konfigurierte
 Modell deterministisch für künftige Komfortfunktionen (im produktiven Betrieb
