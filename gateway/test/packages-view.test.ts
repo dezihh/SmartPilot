@@ -7,6 +7,7 @@ import type { RuleMode } from '../web/js/packages-view.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PACKAGES_MESSAGES } from '../web/js/i18n-dict-packages.js';
+import { setUiLanguage } from '../web/js/i18n.js';
 import {
   ASSIST_DISABLED_HINT,
   ASSIST_PRIVACY_HINT,
@@ -887,7 +888,8 @@ test('rulesSelectionError: mindestens eine erlaubte Arbeitsweise, Det-Vorlagen n
 
 test('ruleSummary: Klartext statt Schalter', () => {
   assert.deepEqual(ruleSummary(undefined), [
-    'Nur lesen', 'Bei Unsicherheit nachfragen',
+    'Nur lesen', 'Vorher nachfragen: Ja', 'Sprachausgabe mit Betonung: Nein',
+    'Bei Unsicherheit nachfragen',
     'Arbeitsweise: Deterministisch / KI / Hybrid-LLM-Unterstützung', 'Nachfrage offen halten: Standard (global)',
   ]);
   assert.deepEqual(ruleSummary({
@@ -895,21 +897,32 @@ test('ruleSummary: Klartext statt Schalter', () => {
     index: true, internet: true, shell: true, modes: ['hybrid'],
     followUp: 'llm', followUpKeywords: ['liste', 'noch mehr'],
   }), [
-    'Darf auch schalten', 'Nutzt Geräteliste (Angabe der Vorlage)', 'Nutzt Internet (Angabe der Vorlage)',
+    'Darf auch schalten', 'Vorher nachfragen: Nein', 'Sprachausgabe mit Betonung: Ja',
+    'Nutzt Geräteliste (Angabe der Vorlage)', 'Nutzt Internet (Angabe der Vorlage)',
     'Kommando/Shell erlauben', 'Arbeitsweise: Hybrid-LLM-Unterstützung',
     'Nachfrage offen halten: Modell entscheidet', 'Weiter-Wörter: liste, noch mehr',
   ]);
   assert.deepEqual(ruleSummary({ modes: ['deterministic', 'hybrid'], followUp: 'yes' }), [
-    'Nur lesen', 'Bei Unsicherheit nachfragen',
+    'Nur lesen', 'Vorher nachfragen: Ja', 'Sprachausgabe mit Betonung: Nein',
+    'Bei Unsicherheit nachfragen',
     'Arbeitsweise: Deterministisch / Hybrid-LLM-Unterstützung', 'Nachfrage offen halten: Ja',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'yes' }), [
-    'Nur lesen', 'Bei Unsicherheit nachfragen',
+    'Nur lesen', 'Vorher nachfragen: Ja', 'Sprachausgabe mit Betonung: Nein',
+    'Bei Unsicherheit nachfragen',
     'Arbeitsweise: Deterministisch / KI / Hybrid-LLM-Unterstützung', 'Nachfrage offen halten: Ja',
   ]);
   assert.deepEqual(ruleSummary({ followUp: 'no' }).at(-1), 'Nachfrage offen halten: Nein');
-  assert.ok(!ruleSummary({ confirm: true, ssml: true }).some((line) => /Vorher nachfragen|Sprachausgabe/.test(line)));
+  const confirmOff = ruleSummary({ confirm: false, ssml: true });
+  assert.ok(confirmOff.includes('Vorher nachfragen: Nein'));
+  assert.ok(confirmOff.includes('Sprachausgabe mit Betonung: Ja'));
+  const defaults = ruleSummary({ confirm: true, ssml: false });
+  assert.ok(defaults.includes('Vorher nachfragen: Ja'));
+  assert.ok(defaults.includes('Sprachausgabe mit Betonung: Nein'));
   assert.ok(!ruleSummary({ index: false, internet: false }).some((line) => /Geräteliste|Internet/.test(line)));
+  for (const line of [...confirmOff, ...defaults]) {
+    assert.doesNotMatch(line, /erzwingt|verhindert|garantiert|enforce|prevent|guarantee/i, 'neutrale Regel-Beschreibung');
+  }
 });
 
 // ---- Faehigkeiten-Ansicht, Namenspruefung, Vorschau ----
@@ -1009,11 +1022,66 @@ test('capabilityPreviewModel + previewCreateLines: was entsteht, Fehler, Bestaet
     'Vorgang „wetter_berlin“ (Modus: hybrid) — Auslöser: „wetter berlin“',
     'Verbindung „conn_wetter_berlin“',
     'Nachschlageliste „idx_wetter_berlin“',
+    'Regeln: Nur lesen · Vorher nachfragen: Ja · Sprachausgabe mit Betonung: Nein · '
+      + 'Bei Unsicherheit nachfragen · Arbeitsweise: Deterministisch / KI / Hybrid-LLM-Unterstützung · '
+      + 'Nachfrage offen halten: Standard (global)',
   ]);
   const plain = capabilityPreviewModel({ ok: true, actions: [{ name: 'a', mode: 'deterministic' }] });
   assert.equal(plain.needsConfirm, false);
   assert.deepEqual(previewCreateLines(plain), ['Vorgang „a“ (Modus: deterministisch)']);
   assert.deepEqual(previewCreateLines(null), []);
+  assert.deepEqual(
+    previewCreateLines(capabilityPreviewModel({ ok: true, rules: {} })),
+    [],
+    'leere Regeln erzeugen keine Regel-Zeile',
+  );
+  assert.deepEqual(
+    previewCreateLines(capabilityPreviewModel({ ok: true, rules: null })),
+    [],
+    'null-Regeln erzeugen keine Regel-Zeile',
+  );
+  assert.deepEqual(
+    previewCreateLines(capabilityPreviewModel({ ok: true, rules: { unbekannt: true } })),
+    [],
+    'nur bekannte Regel-Schluessel erzeugen eine Zeile',
+  );
+  const allOn = capabilityPreviewModel({
+    ok: true,
+    rules: {
+      write: true, confirm: false, ssml: true, askWhenUnsure: false,
+      index: true, internet: true, shell: true, modes: ['hybrid'],
+      followUp: 'llm', followUpKeywords: ['liste', 'mehr'],
+    },
+  });
+  assert.deepEqual(previewCreateLines(allOn), [
+    'Regeln: Darf auch schalten · Vorher nachfragen: Nein · Sprachausgabe mit Betonung: Ja · '
+      + 'Nutzt Geräteliste (Angabe der Vorlage) · Nutzt Internet (Angabe der Vorlage) · '
+      + 'Kommando/Shell erlauben · Arbeitsweise: Hybrid-LLM-Unterstützung · '
+      + 'Nachfrage offen halten: Modell entscheidet · Weiter-Wörter: liste, mehr',
+  ]);
+  const subset = capabilityPreviewModel({ ok: true, rules: { write: true, confirm: true } });
+  assert.deepEqual(previewCreateLines(subset), [
+    'Regeln: Darf auch schalten · Vorher nachfragen: Ja · Sprachausgabe mit Betonung: Nein · '
+      + 'Bei Unsicherheit nachfragen · Arbeitsweise: Deterministisch / KI / Hybrid-LLM-Unterstützung · '
+      + 'Nachfrage offen halten: Standard (global)',
+  ]);
+  try {
+    setUiLanguage('en');
+    const enLines = previewCreateLines(capabilityPreviewModel({
+      ok: true,
+      actions: [{ name: 'a', mode: 'deterministic' }],
+      rules: { write: true, confirm: false, ssml: true, modes: ['hybrid'] },
+    }));
+    assert.deepEqual(enLines, [
+      'Action “a” (mode: deterministic)',
+      'Rules: May also switch · Ask before running: No · Speech output with emphasis: Yes · '
+        + 'Ask when unsure · Mode: Hybrid LLM support · Keep follow-up open: Default (global)',
+    ]);
+    const enRuleLine = enLines.at(-1)!;
+    assert.doesNotMatch(enRuleLine, /Nur lesen|Vorher nachfragen|Sprachausgabe|Bei Unsicherheit|Arbeitsweise|Nachfrage|Weiter-Wörter|Regeln:/);
+  } finally {
+    setUiLanguage('de');
+  }
   const broken = capabilityPreviewModel({ ok: false, errors: ['title fehlt', 'Kollision'] });
   assert.equal(broken.ok, false);
   assert.deepEqual(broken.errors, ['title fehlt', 'Kollision']);

@@ -635,7 +635,7 @@ function renderFunctions() {
 
 let currentFunctionParameters = null;
 
-function openFunctionEditor(id) {
+function openFunctionEditor(id, opts = {}) {
   const f = id ? (state.bootstrap.functions ?? []).find((x) => x.id === id) : null;
   currentFunctionParameters = f?.parameters ?? null;
   $('fn-editor').classList.remove('hidden');
@@ -649,6 +649,8 @@ function openFunctionEditor(id) {
   $('fn-template').value = f?.template ?? '';
   $('fn-test-args').value = prefillArgs(f);
   $('fn-enabled').checked = f ? !!f.enabled : true;
+  // Experten-Sprung ruft den Helper nach dem Hash-Update selbst auf.
+  if (opts.reveal !== false) revealExpertEditor('fn-editor');
 }
 
 function functionPayload() {
@@ -771,7 +773,7 @@ async function openExpertTarget(target, opts = {}) {
   } else {
     exists = expertTargetExists({ tab, ref: Number(ref) }, state.bootstrap);
     if (exists) {
-      if (tab === 'functions') openFunctionEditor(Number(ref));
+      if (tab === 'functions') openFunctionEditor(Number(ref), { reveal: false });
       else if (tab === 'actions') openActionEditor(Number(ref));
       else openServerEditor(Number(ref));
     }

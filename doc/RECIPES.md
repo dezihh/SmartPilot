@@ -28,10 +28,10 @@ Grundgedanke, Parametrierung und Vertrauensmodell stehen in
 | `searxng` | SearXNG-Brücke (stdio) + Such-Allowlist | SearXNG-Instanz |
 | `mqtt` | MQTT-Broker (stdio, interner Server) + `mqtt_get`/`mqtt_snapshot`/`mqtt_set` | MQTT-Broker (z. B. Mosquitto) |
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
-| `open-meteo-wetter` (Wetter (Open-Meteo), 1.1.1) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
+| `open-meteo-wetter` (Wetter (Open-Meteo), 1.2.0) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
 | `autobahn` | `${cap}` (Verkehr; Region anpassen!) | keine (öffentliche API) |
 | `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
-| `victoriametrics-telegraf` | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln) | VictoriaMetrics/Prometheus mit Telegraf |
+| `victoriametrics-telegraf` (1.1.0) | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln; `metrics_url` als URL-Feld über `${cap}_api`) | VictoriaMetrics/Prometheus mit Telegraf |
 | `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |
 | `portainer` | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` | Portainer + API-Key |
 | `shell-command` (Shell-Aufrufe) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) und Vorgang `${cap}` mit Auslöser (deterministisch oder hybrid; Beispiele ohne Rückfrage, eigene Befehle mit Rückfrage) | keine |
@@ -39,11 +39,28 @@ Grundgedanke, Parametrierung und Vertrauensmodell stehen in
 | `beispiel-http` (HTTP-Abruf) | `${cap}_meine_ip` (deterministisch), `${cap}_luftqualitaet` (hybrid), `${cap}_posts` (GET), `${cap}_neuer_post` (POST, Demo-API speichert nicht), `${cap}_abruf` (eigene URL als Text) — alle über benannte Verbindungen mit freien URL-Feldern und Beispielen | keine (öffentliche API) |
 | `beispiel-llm` | `${cap}` (reiner LLM-Vorgang, ohne Tools; Name aus dem Fähigkeits-Titel abgeleitet) | keine |
 
+**Hinweis zu `victoriametrics-telegraf` (1.1.0, `minGatewayVersion: 0.12.0`):**
+`metrics_url` ist Pflicht-URL-Parameter (`type: "url"`, `scope: "capability"`,
+kein Default) und wird über die benannte Verbindung `${cap}_api`
+(`http.request`) aufgerufen; die URL wird nicht mehr aus der Paket-Konfiguration
+geerbt. Loopback-/Metadaten-Ziele sind immer gesperrt (auch mit LAN-Haken/Ack),
+private LAN-Ziele nur per Checkbox „Ziel liegt im lokalen Netz“ + Bestätigung.
+Bestehende Fähigkeiten mit älterem Snapshot (literale `http()`-URL) laufen
+weiter, sind aber ungehärtet; zum Härten neu anlegen.
+
 **Hinweis zu `web_url_read`:** Das Lesen konkreter Seiten/Feeds läuft über das
 MCP-Werkzeug `web_url_read`. Es gehört zur `searxng`-Brücke (`mcp-searxng`) und
 existiert nur, wenn das SearXNG-Paket installiert ist — die Brave-Funktion
 `recherche` nutzt es für das Feed-Lesen, die reine Websuche (`brave_web_search`)
-funktioniert auch ohne.
+funktioniert auch ohne. **SSRF-Hinweis:** Der Gateway-`http()`-SSRF-Schutz gilt
+für dieses MCP-Werkzeug **nicht**: Die stdio-Brücke ruft URLs aus
+LLM-/Nutzerkontext direkt im Gateway-Container ab (interne/LAN-Ziele sowie
+Prompt-Injection-/Fremdinhalt-Risiken). Abhilfen: `web_url_read` aus
+`allowTools` entfernen, den Container-Egress per Firewall/Docker-Netzwerk
+beschränken oder Paket/Werkzeug weglassen (Details: `packages/de|en/searxng`
+1.0.5 und `packages/de|en/brave-search` 1.1.5). Der `searxng`-Health-Check
+prüft nur den Sidecar-MCP-Handshake, nicht die HTTP-Erreichbarkeit der
+SearXNG-Instanz.
 
 Vorgehen:
 
@@ -139,10 +156,14 @@ Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
    Metadaten-Adressen werden immer abgelehnt.
 5. **Vorschau** zeigt, was entsteht (Funktionen, Vorgänge mit Modus und
    Auslösern — z. B. `Vorgang „speicherplatz“ (Modus: deterministisch) —
-   Auslöser: „speicherplatz“, „festplatte“` —, Verbindungen inkl. URL und
+   Auslöser: „speicherplatz“, „festplatte“` —, bei nichtleeren Regeln eine
+   Regelübersicht inkl. `confirm`/`ssml`, Verbindungen inkl. URL und
    „LAN“, Nachschlagelisten). Jede Änderung an Beispiel, Funktionen, URL oder
    Haken leert die Vorschau. Ist ein Name schon vergeben, erscheint eine
    Fehlermeldung; bei sehr ähnlichen Namen hilft ein Bestätigungshaken.
+   Exakte/ähnliche Kollisionen werden auch beim Bearbeiten (PATCH) mit HTTP 409
+   abgelehnt (Codes `name_conflict_exact`/`name_conflict_similar`), ohne etwas
+   zu ändern; vorbestehende Kollisionen bleiben per Großvater erlaubt.
 6. **Fähigkeit anlegen** → die Kachel erscheint in der Übersicht.
 
 In der Kachel öffnet der Dialog **Bearbeiten**: Titel umbenennen (der feste
@@ -198,7 +219,8 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
 
 ## Wetter-Fähigkeit (Open-Meteo)
 
-Die Vorlage `open-meteo-wetter` 1.1.1 („Wetter (Open-Meteo)“) legt pro Fähigkeit
+Die Vorlage `open-meteo-wetter` 1.2.0 („Wetter (Open-Meteo)“,
+`minGatewayVersion: 0.17.2`) legt pro Fähigkeit
 die Funktion **`${cap}_run`** und den Vorgang **`${cap}`** an (deterministisch
 oder hybrid, `side_effect: read`, `internet: true`, `shell: false`,
 `write: false`; `confirm` standardmäßig aus). Der Standardort ist **Berlin**
@@ -208,8 +230,9 @@ Zeitzone (Dezimal mit Punkt; München z. B. `48.137`/`11.575`). Der Ablauf:
 
 1. **Neue Fähigkeit** → Vorlage „Wetter (Open-Meteo)“ wählen.
 2. **Beispiel** wählen: **„Wetter heute“** (`forecast_days: 1`) oder
-   **„Wettervorhersage“** (`forecast_days: 3`; 2 = heute + morgen, andere
-   Werte werden auf 1–3 begrenzt). Die Beispiele füllen Titel, Beschreibung,
+   **„Wettervorhersage“** (`forecast_days: 3`; 2 = heute + morgen, ganze Zahl
+   1–3; ungültige Werte/Änderungen lehnt der Server mit HTTP 400 ab, kein
+   stilles Begrenzen). Die Beispiele füllen Titel, Beschreibung,
    Auslöser und Vorhersagetage vor; sie setzen `confirm: false` und
    `write: false`, eigene Auslöser/Koordinaten bleiben änderbar.
    „Mit der KI vorschlagen“ füllt zusätzlich Koordinaten, Zeitzone und
@@ -244,12 +267,16 @@ Zeitzone (Dezimal mit Punkt; München z. B. `48.137`/`11.575`). Der Ablauf:
    Fähigkeiten-Dialog Vorschau/Testlauf und den Vorgang `${cap}` mit
    `wetter heute` bzw. `wettervorhersage` testen.
 
-**Grenzen der Vorlage:** Den Koordinatenbereich (−90..90 / −180..180) sowie
-Zeitzonen- und Attributionsregeln prüft nur der KI-Assistent; Formular und
-Server validieren `latitude`, `longitude`, `timezone`, `attribution` und
-`forecast_days` außerhalb des Assists nicht. Das Template klemmt
-`forecast_days` auf 1–3; ungültige Koordinaten führen erst beim Abruf zum
-Fehlersatz „Ich konnte das Wetter gerade nicht abrufen.“ Ein unbekannter
+**Grenzen der Vorlage:** Server und Formular prüfen `latitude` (−90..90),
+`longitude` (−180..180) und `forecast_days` (ganze Zahl 1–3) auf
+Punkt-Dezimalformat und Bereich; ungültige Werte oder Änderungen werden mit
+HTTP 400 (`code: "invalid_param_value"`, `param`) abgelehnt (nie still
+begrenzt); UI-Number-Felder setzen `min`/`max`/`step`. Unveränderte Altwerte
+(z. B. `forecast_days=9`) bleiben per Großvater beim Bearbeiten erlaubt; eine
+echte Änderung auf ungültig wird abgelehnt. Die Template-Klemmung auf 1–3
+bleibt für Alt-Snapshots harmlos. Zeitzonen- und Attributionsregeln prüft nur
+der KI-Assistent; Formular und Server validieren `timezone` und `attribution`
+außerhalb des Assists nicht. Ein unbekannter
 WMO-Code wird als „wechselhaft“ ausgegeben; das Paket liefert nur die
 Regenwahrscheinlichkeit, keine Niederschlagsmenge, UV oder weitere Größen;
 `null`/fehlende Werte werden „nicht verfügbar“, `0` bleibt `0`.
@@ -260,7 +287,7 @@ innerhalb der Limits (< 10.000 Anfragen/Tag, 5.000/Stunde, 600/Minute pro
 IP/Anwendung) gedacht. **Kommerzielle Nutzung** erfordert einen **Paid-Plan mit
 Key** (`customer-api.open-meteo.com`) — nicht Teil des Pakets. Self-Hosting ist
 möglich. Der Gateway-Container braucht Internetzugang; die Vorlage ist eine
-Vorlage mit `minGatewayVersion: 0.15.0`.
+Vorlage mit `minGatewayVersion: 0.17.2` (Wetterpaket 1.2.0).
 
 ## Eigene Funktionen erweitern
 

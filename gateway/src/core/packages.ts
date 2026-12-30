@@ -64,6 +64,52 @@ export interface PackageParam {
   multiline?: boolean;
   /** Feld nur in der Hybrid-Arbeitsweise zeigen (nur scope capability). */
   showWhenMode?: 'hybrid';
+  /**
+   * Zahlenbereich fuer type "number" (inklusiv, endliche Zahl). Server und
+   * Formular pruefen den Wert; ungueltige Eingaben werden nie still begrenzt.
+   */
+  minimum?: number;
+  maximum?: number;
+  /** Nur ganze Zahlen erlauben (nur mit type "number"). */
+  integer?: boolean;
+}
+
+// Fehler bei ungueltigem Parameterwert mit stabilem Code fuer die API.
+export class ParamValueError extends Error {
+  readonly code = 'invalid_param_value' as const;
+  readonly param: string;
+
+  constructor(param: string, message: string) {
+    super(message);
+    this.name = 'ParamValueError';
+    this.param = param;
+  }
+}
+
+// Dezimalformat mit Punkt: klares Vorzeichen, Ziffern, optional ein Punkt
+// mit Ziffern. Kein Komma, kein Exponent, kein Hex, kein NaN/Infinity.
+const NUMERIC_PARAM_RE = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+
+// Prueft einen Wert fuer type:"number" (inkl. minimum/maximum/integer) und
+// liefert null oder die deutsche Fehlerursache. Kein stilles Clampen.
+export function validateNumberValue(
+  p: Pick<PackageParam, 'minimum' | 'maximum' | 'integer'>,
+  value: unknown
+): string | null {
+  if (typeof value !== 'string') return 'muss ein String sein';
+  const text = value.trim();
+  if (!text) return 'darf nicht leer sein';
+  if (!NUMERIC_PARAM_RE.test(text)) return 'gueltige Dezimalzahl mit Punkt erwartet';
+  const n = Number(text);
+  if (!Number.isFinite(n)) return 'muss eine endliche Zahl sein';
+  if (p.integer === true && !Number.isInteger(n)) return 'muss eine Ganzzahl sein';
+  if (typeof p.minimum === 'number' && Number.isFinite(p.minimum) && n < p.minimum) {
+    return `muss mindestens ${p.minimum} sein`;
+  }
+  if (typeof p.maximum === 'number' && Number.isFinite(p.maximum) && n > p.maximum) {
+    return `darf hoechstens ${p.maximum} sein`;
+  }
+  return null;
 }
 
 // Laengengrenze fuer type:"command"-Parameter (einzeiliger Shell-Befehl).
@@ -958,6 +1004,15 @@ function validateExamples(
             const urlRes = validateUrlValue(value);
             if (!urlRes.ok) errors.push(`${labelPrefix}: Parameter "${key}": ${urlRes.error}`);
           }
+          if (
+            param.type === 'number' ||
+            param.minimum !== undefined ||
+            param.maximum !== undefined ||
+            param.integer !== undefined
+          ) {
+            const numErr = validateNumberValue(param, value);
+            if (numErr) errors.push(`${labelPrefix}: Parameter "${key}": ${numErr}`);
+          }
         }
       }
     }
@@ -1163,6 +1218,36 @@ export function validateManifest(
           errors.push(`param "${p.key}": scope muss capability sein`);
         }
         if (p?.help !== undefined && typeof p.help !== 'string') errors.push(`param "${p.key}": help muss ein String sein`);
+        if (Object.prototype.hasOwnProperty.call(p ?? {}, 'pattern')) {
+          errors.push(`param "${p.key}": pattern wird nicht unterstuetzt`);
+        }
+        const hasNumericConstraint =
+          p?.minimum !== undefined || p?.maximum !== undefined || p?.integer !== undefined;
+        if (hasNumericConstraint && p?.type !== 'number') {
+          errors.push(`param "${p.key}": minimum/maximum/integer sind nur fuer type number erlaubt`);
+        }
+        if (p?.minimum !== undefined && (typeof p.minimum !== 'number' || !Number.isFinite(p.minimum))) {
+          errors.push(`param "${p.key}": minimum muss eine endliche Zahl sein`);
+        }
+        if (p?.maximum !== undefined && (typeof p.maximum !== 'number' || !Number.isFinite(p.maximum))) {
+          errors.push(`param "${p.key}": maximum muss eine endliche Zahl sein`);
+        }
+        if (
+          typeof p?.minimum === 'number' &&
+          Number.isFinite(p.minimum) &&
+          typeof p?.maximum === 'number' &&
+          Number.isFinite(p.maximum) &&
+          p.minimum > p.maximum
+        ) {
+          errors.push(`param "${p.key}": minimum darf nicht groesser als maximum sein`);
+        }
+        if (p?.integer !== undefined && typeof p.integer !== 'boolean') {
+          errors.push(`param "${p.key}": integer muss boolean sein`);
+        }
+        if (p?.type === 'number' && p.default !== undefined) {
+          const numErr = validateNumberValue(p, p.default);
+          if (numErr) errors.push(`param "${p.key}": default ${numErr}`);
+        }
         if (p?.multiline !== undefined && typeof p.multiline !== 'boolean') {
           errors.push(`param "${p.key}": multiline muss boolean sein`);
         }
@@ -1422,7 +1507,20 @@ export function requiredParams(m: PackageManifest): string[] {
   return [...keys];
 }
 
-export function paramValues(m: PackageManifest, provided: Record<string, string> = {}): Record<string, string> {
+/**
+ * Loest Parameterwerte auf (provided -> default -> leer) und prueft Pflicht,
+ * command, url und multiline fuer alle Keys. Zahlenfelder (type "number" oder
+ * mit minimum/maximum/integer) werden dezimal mit Punkt, endlich, optional
+ * ganzzahlig und innerhalb der inklusiven Grenzen verlangt (ParamValueError).
+ * Mit `opts.changedKeys` laufen diese neuen Zahlen-/Bereichspruefungen nur
+ * fuer die genannten Keys (Grossvater fuer unveraenderte Altwerte); ohne
+ * `opts` werden alle Keys geprueft.
+ */
+export function paramValues(
+  m: PackageManifest,
+  provided: Record<string, string> = {},
+  opts: { changedKeys?: ReadonlySet<string> } = {}
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of m.params ?? []) {
     let v = provided[p.key] ?? p.default ?? '';
@@ -1442,6 +1540,15 @@ export function paramValues(m: PackageManifest, provided: Record<string, string>
     }
     if (p.multiline === true && String(v).length > MULTILINE_PARAM_MAX_LENGTH) {
       throw new Error(`Parameter "${p.label}": darf hoechstens ${MULTILINE_PARAM_MAX_LENGTH} Zeichen lang sein`);
+    }
+    const isNumeric =
+      p.type === 'number' || p.minimum !== undefined || p.maximum !== undefined || p.integer !== undefined;
+    if (isNumeric && (opts.changedKeys === undefined || opts.changedKeys.has(p.key))) {
+      const text = String(v);
+      const err = validateNumberValue(p, text);
+      if (err) throw new ParamValueError(p.key, `Parameter "${p.label}": ${err}`);
+      out[p.key] = text.trim();
+      continue;
     }
     out[p.key] = String(v);
   }

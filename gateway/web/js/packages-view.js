@@ -304,7 +304,10 @@ export function paramForm(manifest, current = {}, opts = {}) {
     const lan = isUrl
       ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> ${esc(t('packages.param.lanTarget'))}</label>`
       : '';
-    return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}"${modeAttrs}>${lan}${modeHint}</div>`;
+    const numberAttrs = type === 'number'
+      ? `${typeof p.minimum === 'number' && Number.isFinite(p.minimum) ? ` min="${esc(String(p.minimum))}"` : ''}${typeof p.maximum === 'number' && Number.isFinite(p.maximum) ? ` max="${esc(String(p.maximum))}"` : ''} step="${p.integer === true ? '1' : 'any'}"`
+      : '';
+    return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}"${modeAttrs}${numberAttrs}>${lan}${modeHint}</div>`;
   }).join('');
 }
 
@@ -1315,6 +1318,8 @@ export function rulesSelectionError(templateRaw, selectionRaw) {
 export function ruleSummary(rulesRaw) {
   const r = normalizeRuleInput(rulesRaw);
   const out = [r.write ? t('packages.rules.write.label') : t('packages.rules.readOnly')];
+  out.push(t('packages.rules.summary.confirm', { label: r.confirm ? t('common.yes') : t('common.no') }));
+  out.push(t('packages.rules.summary.ssml', { label: r.ssml ? t('common.yes') : t('common.no') }));
   if (r.askWhenUnsure) out.push(t('packages.rules.askWhenUnsure.label'));
   if (r.index) out.push(t('packages.rules.summary.usesDevices'));
   if (r.internet) out.push(t('packages.rules.summary.usesInternet'));
@@ -1465,6 +1470,16 @@ const PREVIEW_MODE_LABELS = {
   get llm() { return t('packages.rules.modePreview.llm'); },
 };
 
+const PREVIEW_RULE_KEYS = new Set([
+  ...RULE_DEFS.map((def) => def.key),
+  'modes', 'followUp', 'followUpKeywords',
+]);
+
+function hasPreviewRuleKeys(rules) {
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) return false;
+  return Object.keys(rules).some((key) => PREVIEW_RULE_KEYS.has(key));
+}
+
 // Klartext-Zeilen „Das entsteht“ aus dem Vorschau-Modell.
 export function previewCreateLines(model) {
   const lines = [];
@@ -1489,6 +1504,9 @@ export function previewCreateLines(model) {
     }
   }
   for (const key of model?.indexes ?? []) lines.push(t('packages.preview.index', { name: quote(key) }));
+  if (hasPreviewRuleKeys(model?.rules)) {
+    lines.push(t('packages.preview.rules', { rules: ruleSummary(model.rules).join(' · ') }));
+  }
   return lines;
 }
 

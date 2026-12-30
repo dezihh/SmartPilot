@@ -27,6 +27,21 @@ Bestätigung wird gespeichert.
 
 ## Sprache
 
+### Login erscheint in falscher Sprache
+
+Die Login-Seite hat keinen Sprachumschalter; sie folgt der Basiseinstellung
+`ui_language` (Tab **Basiseinstellungen**, „Sprache der Oberfläche“). Prüfe
+dort den Wert: exakt `de` → deutscher Login, `en` → englischer Login. Fehlt der
+Wert, ist er leer, ungültig oder die Datenbank nicht lesbar, zeigt der Login
+**englisch** (statisches HTML/JS ist englisch; `GET /admin/login-config`
+liefert dann 200 `en`). Eine frische Datenbank startet mit `ui_language=de`,
+also deutsch. Die Login-Seite nutzt keinen `localStorage`; alte
+Umschalter-/Cache-Hinweise sind überholt. Bei 401 auf `login-config`,
+`js/i18n.js` oder einem `i18n-dict-*.js`-Modul prüfen, ob die öffentlichen
+Login-Assets ohne Session ausgeliefert werden (siehe
+[Referenz](REFERENCE.md#sprach-settings)); im Zweifel Browser-Cache leeren und
+die Seite neu laden.
+
 ### UI EN, Fähigkeitsantwort DE
 
 Die UI-Sprache (`ui_language`) übersetzt nicht die installierten Fähigkeiten:
@@ -66,8 +81,11 @@ auf Englisch anpassen; `seedPrompts` bleibt die deutsche Referenz.
 ### EN-UI zeigt generische EN-Fehlermeldung
 
 Die EN-UI übersetzt API-Fehler clientseitig: zuerst über einen stabilen
-`code` (9 Codes, u. a. `invalid_language`), dann über verankerte bekannte
-Textmuster (inklusive häufiger Wrapper wie `Vorlage: ...`,
+`code` (13 Codes, u. a. `invalid_language`, `invalid_param_value`,
+`name_conflict_exact`, `name_conflict_similar` und
+`invalid_action_mode_for_rules`), dann
+über verankerte bekannte Textmuster (inklusive häufiger Wrapper wie
+`Vorlage: ...`,
 `ruleDefaults: ...`, `Beispiel "...": ...`, `param "...": default ...` und
 `Manifest nicht ladbar (...)`). Ein unbekannter oder mehrfach verschachtelter
 Backend-Fehler (oder eine ungematchte Meldung) zeigt deshalb eine generische
@@ -90,9 +108,9 @@ wiederhergestellt. `POST /api/query` lehnt ein ungültiges `language` ebenfalls
 mit HTTP 400 `invalid_language` **vor** Engine-/LLM-/Tool-Aufrufen ab (keine
 Ausführung). `POST /admin/api/settings/restore-defaults` setzt beide auf `de`
 und erhält `seed_profile` sowie `entity_index*`. Fehlende oder gespeicherte
-ungültige Werte in der DB (direkte DB-Manipulation/Altbestand) fallen auf
-`de` zurück; `language` am `/api/query` hat Vorrang vor
-`assistant_language`.
+ungültige Werte in der DB (direkte DB-Manipulation/Altbestand) fallen in der
+Admin-UI/KI auf `de` zurück, die Login-Seite zeigt dann Englisch; `language`
+am `/api/query` hat Vorrang vor `assistant_language`.
 
 ## KI-Akzeptanztest
 
@@ -129,6 +147,24 @@ Endpoint-URL.
 Toolnamen kommen vom MCP-Server und können sich zwischen Versionen ändern.
 **Tools abfragen** ist die Quelle der Wahrheit. Passe Templates erst nach
 dieser Prüfung an.
+
+### SearXNG-/Music-Assistant-Health rot (Handshake steht)
+
+- **`music-assistant` (1.1.10):** Der Health-Check prüft nach dem
+  MCP-Handshake zusätzlich das Werkzeug `players_list_players`
+  (`healthTool`). Ältere `ma-provider-mcp`-Plugin-Stände ohne dieses Werkzeug
+  melden Health rot, obwohl der Handshake steht — dann das Plugin aktualisieren
+  und erneut prüfen.
+- **`searxng` (1.0.5):** Der Health-Check prüft **nur** den Sidecar-MCP-
+  Handshake (`mcp-searxng`), **nicht** die HTTP-Erreichbarkeit der
+  SearXNG-Instanz. Eine rote Suche bei grünem Health liegt deshalb meist an
+  `searxng_url`/JSON-API (`search.formats` enthält `json`), nicht am Handshake.
+- **`web_url_read`-SSRF:** Das MCP-Werkzeug `web_url_read` (`searxng` 1.0.5,
+  `brave-search` 1.1.5) ruft URLs aus LLM-/Nutzerkontext direkt im
+  Gateway-Container ab; der Gateway-`http()`-SSRF-Schutz gilt **nicht**
+  (interne/LAN-Ziele, Prompt-Injection-/Fremdinhalt-Risiken). Abhilfen:
+  `web_url_read` aus `allowTools` entfernen, den Container-Egress per
+  Firewall/Docker-Netzwerk beschränken oder Paket/Werkzeug nicht einsetzen.
 
 ## Index
 
@@ -182,6 +218,20 @@ Template muss daraus eine sprechbare Ausgabe bilden.
 Mindestens eine Trigger-Phrase muss ausreichend ähnlich sein und der Vorgang
 muss aktiv sein. Teste zunächst die Phrase wörtlich.
 
+### Vorgang folgt Regeln: `llm` abgelehnt, Checkbox folgt dem Editor
+
+Bei einer Aktion einer Fähigkeit mit `mode_from_rules` (z. B. `shell-command`,
+`open-meteo-wetter`) erlaubt `PUT /admin/api/actions/:id` nur `deterministic`
+oder `hybrid`; `mode: "llm"` wird mit HTTP 400
+`code: "invalid_action_mode_for_rules"` abgelehnt (kein Schreibvorgang).
+Ein Moduswechsel synchronisiert `packages.rules.modes` der Fähigkeit atomar
+(`hybrid` ergänzt `hybrid`; `deterministic` entfernt `hybrid` und stellt
+`deterministic` sicher; andere Regeln und Snapshot-Manifest bleiben
+unverändert); die Antwort enthält `rulesSynced: true`. Die Arbeitsweise-
+Checkbox im Fähigkeitendialog folgt damit dem Vorgangs-Editor. Rename der
+Aktion oder Aktionen ohne `mode_from_rules` bleiben unverändert
+(`rulesSynced: false`).
+
 ## Agent
 
 ### Agent ruft kein Werkzeug auf
@@ -217,6 +267,28 @@ behandelt. Verwende einen schlankeren Endpoint oder erhöhe das Limit bewusst.
 In Docker liest `/proc/uptime` möglicherweise die Container- statt der
 Host-Laufzeit. Für Hostdaten ist eine ausdrücklich freigegebene externe Quelle
 nötig.
+
+### VictoriaMetrics-Ziel abgelehnt (Loopback/LAN)
+
+- `metrics_url` des Pakets `victoriametrics-telegraf` (1.1.0) ist ein
+  URL-Feld (`type: "url"`, Pflicht, kein Default) über die benannte Verbindung
+  `${cap}_api`; es wird nicht mehr aus der Paket-Konfiguration geerbt.
+- Loopback-/Metadaten-Ziele sind **immer** gesperrt — auch mit LAN-Haken/Ack.
+  Private LAN-Ziele brauchen die Checkbox „Ziel liegt im lokalen Netz“ und
+  eine Bestätigung (`allowPrivate` setzt der Nutzer im Fähigkeitsformular).
+- Bestehende Fähigkeiten mit älterem Snapshot (literale `http()`-URL) laufen
+  weiter, sind aber ungehärtet und werden nicht automatisch umgeschrieben;
+  zum Härten eine neue Fähigkeit aus der Vorlage anlegen.
+
+### Shell: Kindprozess läuft weiter oder hängt
+
+`shell()` startet `/bin/sh -c` als eigene Prozessgruppe und beendet bei
+Timeout (5 s) oder 1-MB-Bufferlimit die gesamte Gruppe per `SIGKILL`
+(Fallback direkter Prozess-Kill); ein Hard-Timer bis Promise-Settle
+verhindert Hänger durch Pipes von Hintergrundjobs. `setsid`- oder
+daemonisierende Kommandos können sich der Gruppe entziehen und überleben den
+Abbruch. Es bleibt **keine Sandbox** (Container-Rechte, minimale Umgebung,
+keine Dateisystem-/Netz-Isolation).
 
 ## Paketmanagement
 
@@ -287,6 +359,44 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
    Checkbox im Detail-Dialog (`dangerousAck`). Vorlagen werden ohne
    Installations-Ack installiert; ihre Bestätigung erfolgt erst beim Anlegen
    einer Fähigkeit (`dangerous_ack`).
+6. `victoriametrics-telegraf` 1.1.0 verlangt `minGatewayVersion 0.12.0`,
+   `open-meteo-wetter` 1.2.0 verlangt `0.17.2`; ältere Gateways aktualisieren.
+
+### Wetter-Parameter abgelehnt (HTTP 400 `invalid_param_value`)
+
+`latitude` (−90..90), `longitude` (−180..180) und `forecast_days` (ganze Zahl
+1–3) werden von Server und Formular geprüft (Dezimal mit **Punkt**, kein
+Komma/Exponent, kein stilles Begrenzen). Ungültige Werte oder Änderungen
+liefern HTTP 400 mit `code: "invalid_param_value"` und `param`; die UI-Number-
+Felder setzen `min`/`max`/`step`. Unveränderte Altwerte (z. B.
+`forecast_days=9`) bleiben per Großvater bei PATCH/Paket-Update erlaubt; eine
+echte Änderung auf ungültig wird abgelehnt. Zeitzonen- und
+Attributionsregeln prüft weiterhin nur der KI-Assistent.
+
+### Namens-/Trigger-Kollision beim Bearbeiten (PATCH)
+
+`PATCH /admin/api/capabilities/:id` prüft das aufgelöste Manifest gegen fremde
+Einträge und blockiert nur **neu hinzugekommene** exakte oder ähnliche
+Kandidaten (eigene Einträge ausgeschlossen; vorbestehende Kollisionen bleiben
+per Großvater erlaubt). Exakt → HTTP 409 `code: "name_conflict_exact"`,
+ähnlich ohne `confirmSimilar: true` → HTTP 409
+`code: "name_conflict_similar"` mit `needsConfirmation: true`; bei 409 wird
+nichts gespeichert und keine Seiteneffekte ausgeführt. Die Codes stehen auch
+additiv an der Create-409-Antwort.
+
+### Backup-Zähler und Vorlagen-Update-Hinweis
+
+- Beim Restore werden fehlende/ungültige `kind`-Werte je Paket abgeleitet
+  (explizit gültig gewinnt; sonst `template_id`/`source === 'capability'` →
+  capability; sonst lesbares Manifest → `derivePackageKind`; sonst `driver`).
+  Die Antwort meldet additiv `kindFallbackCount` (Fallback auf `driver`) und
+  `kindConflictCount` (explizites `kind` widerspricht den
+  Fähigkeits-Indizien, wird aber nicht überschrieben); Altbackups mit
+  Manifest als Text oder Objekt werden übernommen.
+- `template_update_available` ist nur `true`, wenn das gespeicherte
+  Snapshot-Manifest lesbar ist, `snapshot.version === row.version` gilt, beide
+  Versionen SemVer sind und die installierte Vorlage echt neuer ist; sonst
+  bleibt der Hinweis aus.
 
 ### Nach der Installation greift nichts
 

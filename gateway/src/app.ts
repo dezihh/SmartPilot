@@ -12,6 +12,7 @@ import {
 import { checkRateLimit } from './rateLimit.js';
 import { config } from './config.js';
 import { getSchemaVersion, getDb } from './db.js';
+import { getLoginUiLanguage } from './db/settings.js';
 import { queryRoutes, handleQuery, handleLambdaTrace } from './routes/query.js';
 import { adminRoutes } from './routes/admin.js';
 import { mcpServersRoutes } from './routes/mcpServers.js';
@@ -177,12 +178,38 @@ export function createApp(): Express {
   admin.get('/admin/js/login.js', (_req, res) => {
     sendAdminAsset(res, join('js', 'login.js'));
   });
+  // Login-Sprache aus der Basiseinstellung ui_language (Fallback Englisch).
+  // Vor dem Auth-Guard und ausserhalb von /admin/api (kein API-Rate-Limiter,
+  // geschuetzter Namespace bleibt unberuehrt).
+  admin.get('/admin/login-config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ui_language: getLoginUiLanguage() });
+  });
+  // login.js importiert i18n.js; i18n.js importiert genau diese sieben
+  // Woerterbuch-Module. Nur diese feste Liste ist oeffentlich (keine Wildcard,
+  // keine sonstigen Admin-Assets).
+  const publicLoginI18nFiles = [
+    'js/i18n.js',
+    'js/i18n-dict-common.js',
+    'js/i18n-dict-markup.js',
+    'js/i18n-dict-settings.js',
+    'js/i18n-dict-packages.js',
+    'js/i18n-dict-capabilities.js',
+    'js/i18n-dict-expert.js',
+    'js/i18n-dict-monitor.js',
+  ];
+  for (const relative of publicLoginI18nFiles) {
+    admin.get(`/admin/${relative}`, (_req, res) => {
+      sendAdminAsset(res, relative);
+    });
+  }
 
   // Statische Admin-UI: Bearer-Token ODER Session-Cookie. Ein vorgelagerter
   // Proxy kann so die UI ohne App-Login bedienen ; das Token bleibt
-  // proxy-seitig und gelangt nie in den Browser. Die drei Login-Dateien sind
-  // bereits oben als eigene Routen oeffentlich; eine zusaetzliche Pfadliste
-  // hier waere toter Code (F-005).
+  // proxy-seitig und gelangt nie in den Browser. Die Login-Dateien (Seite,
+  // CSS, JS) und die exakt benoetigten i18n-Module sind bereits oben als
+  // eigene Routen oeffentlich; eine zusaetzliche Pfadliste hier waere toter
+  // Code (F-005).
   admin.use('/admin', (req, res, next) => {
     if (!requestAuthorized(req)) {
       if (req.headers.accept?.includes('text/html')) {

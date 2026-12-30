@@ -8,7 +8,4 @@ input { width: 100%; background: var(--bg); color: var(--text); border: 1px soli
 button { width: 100%; background: var(--accent); color: #fff; border: 0; border-radius: 0.4rem; padding: 0.65rem; font: inherit; cursor: pointer; }
 button:disabled { opacity: 0.6; }
 .error { color: #f87171; font-size: 0.85rem; margin-top: 0.75rem; min-height: 1.2em; }
-.lang-switch { display: flex; gap: 0.5rem; justify-content: flex-end; margin-bottom: 1rem; }
-.lang-switch button { width: auto; background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 0.25rem 0.5rem; font-size: 0.8rem; }
-.lang-switch button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
   

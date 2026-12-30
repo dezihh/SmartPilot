@@ -483,9 +483,6 @@ export const MARKUP_MESSAGES = {
   'markup.login.accessTokenLabel': { de: 'Access-Token', en: 'Access token' },
   'markup.login.tokenPlaceholder': { de: 'ADMIN_TOKEN eingeben', en: 'Enter ADMIN_TOKEN' },
   'markup.login.submit': { de: 'Anmelden', en: 'Sign in' },
-  'markup.login.languageSwitchAria': { de: 'Sprache auswählen', en: 'Choose language' },
-  'markup.login.langDe': { de: 'Deutsch', en: 'Deutsch' },
-  'markup.login.langEn': { de: 'English', en: 'English' },
   'markup.login.failed': { de: 'Anmeldung fehlgeschlagen', en: 'Sign-in failed' },
   'markup.login.error': { de: 'Fehler beim Anmelden', en: 'Error while signing in' },
 };

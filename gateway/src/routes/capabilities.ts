@@ -29,6 +29,7 @@ import {
 import { existingNameCandidates, listCapabilities, parseCapabilityRules } from '../db/capabilities.js';
 import {
   paramValues,
+  ParamValueError,
   substituteManifest,
   substituteTemplateCap,
   validateCapabilityRules,
@@ -54,6 +55,7 @@ import {
   slugifyCapabilityTitle,
   type NameMatch,
 } from '../core/capabilities.js';
+import { normalize } from '../core/router.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { runShell, shellErrorText } from '../core/shell.js';
@@ -182,6 +184,11 @@ interface CreateEvaluation {
   exact: NameMatch[];
   similar: NameMatch[];
   dangerous: { dangerous: boolean; items: string[]; info: string[] };
+  paramError?: ParamValueError;
+}
+
+function invalidParamPayload(e: ParamValueError): { error: string; code: string; param: string } {
+  return { error: e.message, code: e.code, param: e.param };
 }
 
 function evaluateCreate(rawBody: unknown): CreateEvaluation {
@@ -279,6 +286,7 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
     try {
       values = paramValues(effectiveTemplate, merged);
     } catch (e) {
+      if (e instanceof ParamValueError) ev.paramError = e;
       ev.errors.push(errMsg(e));
     }
   }
@@ -477,7 +485,9 @@ async function formulateHybridTestAnswer(
 // Vorschau: alles berechnen, nichts schreiben.
 capabilitiesRoutes.post('/admin/api/capabilities/preview', requireAdminAuth, (req, res) => {
   try {
-    res.json(previewPayload(evaluateCreate(req.body)));
+    const ev = evaluateCreate(req.body);
+    if (ev.paramError) return res.status(400).json(invalidParamPayload(ev.paramError));
+    res.json(previewPayload(ev));
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }
@@ -491,6 +501,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
       ? (req.body as Record<string, unknown>)
       : null;
     const ev = evaluateCreate(req.body);
+    if (ev.paramError) return res.status(400).json(invalidParamPayload(ev.paramError));
     if (ev.errors.length || !ev.applied) {
       return res.status(400).json({ error: ev.errors.join('; ') || 'Vorschau ungueltig', errors: ev.errors });
     }
@@ -655,12 +666,14 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
         ? (req.body as Record<string, unknown>)
         : {};
     const ev = evaluateCreate(req.body);
+    if (ev.paramError) return res.status(400).json(invalidParamPayload(ev.paramError));
     if (ev.errors.length) {
       return res.status(400).json({ error: ev.errors.join('; '), errors: ev.errors, similar: ev.similar });
     }
     if (ev.conflicts.length) {
       return res.status(409).json({
         error: ev.conflicts.join('; '),
+        code: 'name_conflict_exact',
         collisions: ev.conflicts,
         exact: ev.exact,
         similar: ev.similar,
@@ -669,6 +682,7 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
     if (ev.similar.length && body.confirmSimilar !== true) {
       return res.status(409).json({
         error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+        code: 'name_conflict_similar',
         needsConfirmation: true,
         similar: ev.similar,
       });
@@ -731,6 +745,25 @@ capabilitiesRoutes.get('/admin/api/capabilities', requireAdminAuth, (_req, res) 
 
 function titleCheck(id: string, title: string) {
   return checkCapabilityNames([{ kind: 'capability', value: title, id }], existingNameCandidates(id));
+}
+
+function nameMatchKey(m: NameMatch): string {
+  return [
+    m.kind,
+    normalize(m.value),
+    m.owner ?? '',
+    m.existingKind,
+    normalize(m.existingValue),
+    m.existingOwner ?? '',
+  ].join('\u0000');
+}
+
+function paramValuesDiffer(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if ((a[key] ?? '') !== (b[key] ?? '')) return true;
+  }
+  return false;
 }
 
 // Zeilen-/Art-Pruefung ohne Manifest (fuer DELETE, ACK und PATCH-Einstieg).
@@ -925,7 +958,8 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       title = body.title.trim();
     }
     const slug = id.startsWith('cap_') ? id.slice('cap_'.length) : id;
-    let rules = parseCapabilityRules(pkg.rules);
+    const storedRules = parseCapabilityRules(pkg.rules);
+    let rules = storedRules;
     if (body.rules !== undefined) {
       const rulesRes = validateCapabilityRules(snapshot.rules, body.rules, snapshot.ruleDefaults);
       if (!rulesRes.ok) return res.status(400).json({ error: rulesRes.errors.join('; '), errors: rulesRes.errors });
@@ -961,10 +995,23 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
       else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
     }
+    // Grossvater: Zahlen-/Bereichspruefung nur fuer fehlende oder geaenderte
+    // Werte; unveraenderte Altwerte (z. B. forecast_days "9") bleiben so
+    // bearbeitbar, solange sie nicht geaendert werden.
+    const changedKeys = new Set(
+      (snapshot.params ?? [])
+        .filter(
+          (p) =>
+            !Object.prototype.hasOwnProperty.call(currentParams, p.key) ||
+            merged[p.key] !== currentParams[p.key]
+        )
+        .map((p) => p.key)
+    );
     let values: Record<string, string>;
     try {
-      values = paramValues(snapshot, merged);
+      values = paramValues(snapshot, merged, { changedKeys });
     } catch (e) {
+      if (e instanceof ParamValueError) return res.status(400).json(invalidParamPayload(e));
       return res.status(400).json({ error: errMsg(e) });
     }
     const lanRes = applyLanTargets({ ...stripExamples(snapshot), id, name: title }, body.allowPrivate);
@@ -1005,6 +1052,64 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
           similar: check.similar,
         });
       }
+    }
+
+    // Trigger-/Namenskollision gegen fremde Eintraege: nur neu hinzugekommene
+    // exakte oder aehnliche Kandidaten blockieren (Grossvater fuer Bestand).
+    let appliedForNames: PackageManifest;
+    try {
+      const resolved = resolveRuleActions(applied, rules ?? undefined);
+      const valid = validateManifest(resolved);
+      if (!valid.ok) return res.status(400).json({ error: valid.errors.join('; '), errors: valid.errors });
+      appliedForNames = valid.manifest;
+    } catch (e) {
+      return res.status(400).json({ error: errMsg(e) });
+    }
+    let previousResolved: PackageManifest | null = null;
+    if (previousApplied) {
+      try {
+        const resolved = resolveRuleActions(previousApplied, storedRules ?? undefined);
+        const valid = validateManifest(resolved);
+        if (valid.ok) previousResolved = valid.manifest;
+      } catch {
+        previousResolved = null;
+      }
+    }
+    const existingCandidates = existingNameCandidates(id);
+    const newCheck = checkCapabilityNames(
+      capabilityNameCandidates(title, appliedForNames, id),
+      existingCandidates
+    );
+    let addedExact = newCheck.exact;
+    let addedSimilar = newCheck.similar;
+    if (previousResolved) {
+      const previousCheck = checkCapabilityNames(
+        capabilityNameCandidates(oldTitle, previousResolved, id),
+        existingCandidates
+      );
+      const oldExact = new Set(previousCheck.exact.map(nameMatchKey));
+      const oldSimilar = new Set(previousCheck.similar.map(nameMatchKey));
+      addedExact = newCheck.exact.filter((m) => !oldExact.has(nameMatchKey(m)));
+      addedSimilar = newCheck.similar.filter((m) => !oldSimilar.has(nameMatchKey(m)));
+    } else if (!paramValuesDiffer(values, currentParams)) {
+      addedExact = [];
+      addedSimilar = [];
+    }
+    if (addedExact.length) {
+      return res.status(409).json({
+        error: addedExact.map(describeMatch).join('; '),
+        code: 'name_conflict_exact',
+        exact: addedExact,
+        similar: addedSimilar,
+      });
+    }
+    if (addedSimilar.length && body.confirmSimilar !== true) {
+      return res.status(409).json({
+        error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+        code: 'name_conflict_similar',
+        needsConfirmation: true,
+        similar: addedSimilar,
+      });
     }
 
     let report;

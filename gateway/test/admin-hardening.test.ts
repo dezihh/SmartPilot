@@ -58,15 +58,40 @@ function get(path: string, opts: { token?: string; accept?: string } = {}): Prom
 
 before(() => resetRateLimitsForTests());
 
+const LOGIN_I18N_PATHS = [
+  '/admin/js/i18n.js',
+  '/admin/js/i18n-dict-common.js',
+  '/admin/js/i18n-dict-markup.js',
+  '/admin/js/i18n-dict-settings.js',
+  '/admin/js/i18n-dict-packages.js',
+  '/admin/js/i18n-dict-capabilities.js',
+  '/admin/js/i18n-dict-expert.js',
+  '/admin/js/i18n-dict-monitor.js',
+];
+
 test('F-005: Login-Assets bleiben ohne Auth erreichbar', async () => {
-  for (const path of ['/admin/login.html', '/admin/css/login.css', '/admin/js/login.js']) {
+  for (const path of ['/admin/login.html', '/admin/css/login.css', '/admin/js/login.js', ...LOGIN_I18N_PATHS]) {
     const r = await get(path);
     assert.equal(r.status, 200, `${path} muss ohne Session 200 liefern`);
+  }
+  const cfg = await get('/admin/login-config');
+  assert.equal(cfg.status, 200, '/admin/login-config muss ohne Session 200 liefern');
+  assert.match(String(cfg.headers['content-type'] ?? ''), /application\/json/);
+  assert.deepEqual(JSON.parse(cfg.text), { ui_language: 'de' });
+  for (const path of LOGIN_I18N_PATHS) {
+    const r = await get(path);
+    assert.match(String(r.headers['content-type'] ?? ''), /javascript/, `${path} JS-Content-Type`);
   }
 });
 
 test('Admin-UI-Assets werden nicht im Browser gecacht (Cache-Control: no-store)', async () => {
-  const publicPaths = ['/admin/login.html', '/admin/css/login.css', '/admin/js/login.js'];
+  const publicPaths = [
+    '/admin/login.html',
+    '/admin/css/login.css',
+    '/admin/js/login.js',
+    '/admin/login-config',
+    ...LOGIN_I18N_PATHS,
+  ];
   for (const path of publicPaths) {
     const r = await get(path);
     assert.equal(r.status, 200, path);

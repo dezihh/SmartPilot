@@ -109,6 +109,8 @@ test('SETTINGS_FIELDS: DE-Default-Labels/Hilfen, Getter wirken nach setUiLanguag
   assert.match(uiLanguage.help, /lädt die Seite neu/);
   assert.match(uiLanguage.help, /„Defaults wiederherstellen" setzt beide Sprachen auf de/);
   assert.match(uiLanguage.help, /nicht rückwirkend übersetzt/);
+  assert.match(uiLanguage.help, /Login-Seite/);
+  assert.match(uiLanguage.help, /bei fehlendem oder ungültigem Wert ist der Login englisch/);
 
   // Bestehende Felder behalten ihre DE-Defaults exakt.
   const fuzzy = fieldByKey(fields, 'fuzzy_global');
@@ -142,6 +144,8 @@ test('SETTINGS_FIELDS: DE-Default-Labels/Hilfen, Getter wirken nach setUiLanguag
   assert.match(uiLanguage.help, /AI fill-in assistant/);
   assert.match(uiLanguage.help, /reloads the page/);
   assert.match(uiLanguage.help, /“Restore defaults” resets both languages to de/);
+  assert.match(uiLanguage.help, /login page/);
+  assert.match(uiLanguage.help, /without a valid value the login is in English/);
   assert.deepEqual(assistantLanguage.options, [['de', 'Deutsch'], ['en', 'English']], 'Endonyme bleiben invariant');
   assert.deepEqual(uiLanguage.options, [['de', 'Deutsch'], ['en', 'English']], 'Endonyme bleiben invariant');
   assert.deepEqual(fuzzy.options, [['1', 'On'], ['0', 'Off']]);

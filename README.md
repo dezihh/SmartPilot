@@ -152,9 +152,15 @@ EN-Paket-READMEs); installierte Pakete bleiben bis zur Einzel-Reinstall
   Antwortvertrag unverändert).
 - `ui_language` — Admin-UI inklusive Felder, Dialoge, Hinweise, Datums- und
   Zahlenformate sowie KI-Ausfüllhilfe und Index-Assistent; Wechsel nach
-  Speichern mit Reload. Die Login-Seite hat den Umschalter `Deutsch | English`
-  vor der Anmeldung (lokaler Komfort-Cache `smartpilot.ui_language`, kein
-  Token); nach dem Bootstrap gilt der Serverwert.
+  Speichern mit Reload. Die Login-Seite hat keinen Sprachumschalter: Sie folgt
+  der Basiseinstellung `ui_language` (nur exakt `de` → Deutsch, sonst Englisch;
+  fehlend/ungültig/unlesbar → Englisch), statischer HTML/JS-Fallback ist
+  englisch. Eine frische Datenbank hat `ui_language=de`, der Login ist dort
+  zunächst deutsch. Der öffentliche Endpunkt `GET /admin/login-config` liefert
+  nur den Sprachcode (`no-store`), das Login-Frontend nutzt keinen
+  `localStorage`; öffentliche Login-Assets inklusive `js/i18n.js` und der
+  `i18n-dict-*.js`-Module sind ohne Session erreichbar. Details:
+  [Referenz](doc/REFERENCE.md).
 - `registry_language` — Paketkanal wie bisher, getrennt von den beiden anderen.
 
 `SEED_ASSISTANT_LANGUAGE` (`de`/`en`, Standard `de`, nur exakt `en` → `en`)

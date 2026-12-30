@@ -39,14 +39,16 @@ der Hybrid-Antwort.
 | `triggers` | Auslöser, kommagetrennt, spezifisch/disjunkt | – |
 | `hybrid_prompt` | Prompt für die KI-Formulierung (nur Hybrid; Anfrage und Wetterdaten gehen an den LLM-Anbieter, keine Secrets) | Standardprompt Wetter |
 | `attribution` | Quellenangabe als eigene Zeile; Feld leeren blendet sie aus | `Quelle: Open-Meteo.com (CC BY 4.0)` |
-| `forecast_days` | `1` = nur heute, `2` = heute + morgen, `3` = heute bis übermorgen; andere Werte werden auf 1–3 begrenzt | `3` |
+| `forecast_days` | `1` = nur heute, `2` = heute + morgen, `3` = heute bis übermorgen; ganze Zahl 1–3; ungültige Werte/Änderungen lehnt der Server mit HTTP 400 ab (kein stilles Begrenzen) | `3` |
 
-**Validierung:** Den Koordinatenbereich (−90..90 / −180..180) sowie die
-Zeitzonen- und Attributionsregeln prüft **nur der KI-Assistent**. Formular und
-Server validieren `latitude`, `longitude`, `timezone`, `attribution` und
-`forecast_days` außerhalb des Assists **nicht**; das Template klemmt
-`forecast_days` auf 1–3, und ungültige Koordinaten führen erst beim Abruf zum
-Fehlersatz „Ich konnte das Wetter gerade nicht abrufen.“
+**Validierung:** Server und Formular prüfen `latitude` (Bereich −90..90),
+`longitude` (−180..180) und `forecast_days` (ganze Zahl 1–3) auf
+Punkt-Dezimalformat und Bereich; ungültige Werte oder Änderungen werden mit
+HTTP 400 abgelehnt (nie still begrenzt). Die Zeitzonen- und Attributionsregeln
+prüft **nur der KI-Assistent**; Formular und Server validieren `timezone` und
+`attribution` außerhalb des Assists **nicht**. Unveränderte Altwerte (z. B.
+`forecast_days` 9) bleiben per Großvater beim Bearbeiten erlaubt; die
+Template-Klemmung auf 1–3 bleibt für Alt-Snapshots harmlos.
 
 Der Standardort Berlin gilt für neue Fähigkeiten. Die Paketwerte lassen sich
 in den **Grundeinstellungen des Pakets** ändern; das wirkt **nicht rückwirkend**
@@ -90,6 +92,8 @@ arbeiten aus ihrem gespeicherten Snapshot weiter und erhalten **keine** neue
 Aktion, keine Trigger und keine Quellenangabe. Für die neuen Funktionen lege
 eine neue Fähigkeit aus dieser Vorlage an; ein Vorlagen-Update ändert
 bestehende Fähigkeiten nicht, und Bearbeiten nutzt den gespeicherten Snapshot.
+Unveränderte Altwerte (z. B. `forecast_days` 9) bleiben beim Bearbeiten
+erlaubt (Großvater); eine Änderung auf einen ungültigen Wert wird abgelehnt.
 
 ## Prüfen und testen
 

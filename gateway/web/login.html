@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,15 +8,11 @@
 </head>
 <body>
   <div class="card">
-    <div class="lang-switch" role="group" aria-label="Sprache auswählen" data-i18n-aria-label="markup.login.languageSwitchAria">
-      <button type="button" data-lang="de" aria-pressed="true" data-i18n="markup.login.langDe">Deutsch</button>
-      <button type="button" data-lang="en" aria-pressed="false" data-i18n="markup.login.langEn">English</button>
-    </div>
     <h1 data-i18n="markup.login.title">SmartPilot Admin</h1>
     <form id="login-form">
-      <label for="token" data-i18n="markup.login.accessTokenLabel">Access-Token</label>
-      <input id="token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN eingeben" data-i18n-placeholder="markup.login.tokenPlaceholder" required>
-      <button id="login-send" type="submit" data-i18n="markup.login.submit">Anmelden</button>
+      <label for="token" data-i18n="markup.login.accessTokenLabel">Access token</label>
+      <input id="token" type="password" autocomplete="current-password" placeholder="Enter ADMIN_TOKEN" data-i18n-placeholder="markup.login.tokenPlaceholder" required>
+      <button id="login-send" type="submit" data-i18n="markup.login.submit">Sign in</button>
       <div id="error" class="error"></div>
     </form>
   </div>

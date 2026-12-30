@@ -39,14 +39,16 @@ answer.
 | `triggers` | Triggers, comma-separated, specific/disjoint | – |
 | `hybrid_prompt` | Prompt for AI wording (hybrid only; request and weather data go to the LLM provider, no secrets) | Default weather prompt |
 | `attribution` | Source attribution as its own line; clearing the field hides it | `Source: Open-Meteo.com (CC BY 4.0)` |
-| `forecast_days` | `1` = today only, `2` = today + tomorrow, `3` = today to the day after tomorrow; other values are clamped to 1-3 | `3` |
+| `forecast_days` | `1` = today only, `2` = today + tomorrow, `3` = today to the day after tomorrow; integer 1-3; the server rejects invalid values/changes with HTTP 400 (no silent clamping) | `3` |
 
-**Validation:** Only the **AI assistant** checks the coordinate range
-(-90..90 / -180..180) as well as the time zone and attribution rules. Form and
-server do **not** validate `latitude`, `longitude`, `timezone`, `attribution`
-and `forecast_days` outside the assistant; the template clamps `forecast_days`
-to 1-3, and invalid coordinates only lead to the error sentence "I couldn't
-retrieve the weather right now." on fetch.
+**Validation:** Server and form check `latitude` (range -90..90), `longitude`
+(-180..180) and `forecast_days` (integer 1-3) for decimal-point format and
+range; invalid values or changes are rejected with HTTP 400 (never silently
+clamped). Only the **AI assistant** checks the time zone and attribution
+rules; form and server do **not** validate `timezone` and `attribution`
+outside the assistant. Unchanged legacy values (e.g. `forecast_days` 9) remain
+editable (grandfather); the template clamp to 1-3 remains harmless for legacy
+snapshots.
 
 The default location Berlin applies to new capabilities. The package values
 can be changed in the **package basic settings**; this does **not** affect
@@ -86,7 +88,9 @@ then name the source elsewhere (e.g. in the hybrid prompt/system).
 continue to run from their stored snapshot and receive **no** new action, no
 triggers and no source attribution. For the new features create a new
 capability from this template; a template update does not change existing
-capabilities, and editing uses the stored snapshot.
+capabilities, and editing uses the stored snapshot. Unchanged legacy values
+(e.g. `forecast_days` 9) remain editable (grandfather); a change to an invalid
+value is rejected.
 
 ## Check and test
 

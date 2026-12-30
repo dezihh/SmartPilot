@@ -315,14 +315,31 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
   `args`, `env`, Verbindungs-`baseUrl`/`allowPrivate`) verändert
   (`dangerSignature` enthält Verbindungen und `dangerousItems`).
   `http()`-Ziele in Manifesten gelten als vertraut (SSRF-Prüfung nur für
-  dynamische, argumentgesteuerte URLs) — dazu zählt auch die bekannte
-  Altlast `victoriametrics-telegraf` mit `metrics_url` in literaler
-  `http()`-URL; nur Registries einsetzen, denen man vertraut. Freie
-  URL-Felder (`type: "url"`) stehen demgegenüber nie im Template-Code,
-  sondern nur in `httpConnections[].baseUrl`: `validateUrlValue` blockt
-  Loopback/Metadaten immer, öffentliche Ziele brauchen keinen Ack, ein
-  LAN-Ziel im Formular verlangt Checkbox und Ack; zur Laufzeit gelten
+  dynamische, argumentgesteuerte URLs); nur Registries einsetzen, denen man
+  vertraut. Freie URL-Felder (`type: "url"`) stehen demgegenüber nie im
+  Template-Code, sondern nur in `httpConnections[].baseUrl`:
+  `validateUrlValue` blockt Loopback/Metadaten immer, öffentliche Ziele
+  brauchen keinen Ack, ein LAN-Ziel im Formular verlangt Checkbox und Ack
+  (`allowPrivate` setzt der Server im Snapshot); zur Laufzeit gelten
   IP-Pinning, Same-Origin, Pfad-Containment und LAN-Sperre. Grenzen: keine
   Query, keine Header/Auth, keine globalen `http_headers`; Redirects auf
   fremde Hosts werden geblockt. Antworten einer freien URL-Abfrage
   (`${cap}_abruf`) sind Fremdinhalt an das LLM (Prompt-Injection-Restrisiko).
+
+  **VictoriaMetrics:** `victoriametrics-telegraf` 1.1.0
+  (`minGatewayVersion: 0.12.0`) nutzt `metrics_url` als solches URL-Feld
+  (Pflicht, `type: "url"`, `scope: "capability"`, kein Default) über die
+  benannte Verbindung `${cap}_api`; die URL wird nicht mehr aus der
+  Paket-Konfiguration geerbt. Loopback-/Metadaten-Ziele sind immer gesperrt
+  (auch mit LAN-Haken/Ack), private LAN-Ziele nur per Checkbox und
+  Bestätigung. Bestehende Snapshots mit literaler `http()`-URL bleiben
+  funktionsfähig, sind aber ungehärtet und werden nicht automatisch
+  umgeschrieben — zum Härten eine neue Fähigkeit anlegen.
+
+  **MCP-Werkzeuge mit URL-Abruf:** `web_url_read` in `searxng` (1.0.5) und
+  `brave-search` (1.1.5) läuft nicht über den Gateway-`http()`-SSRF-Schutz:
+  die stdio-Brücke ruft URLs aus LLM-/Nutzerkontext direkt im Gateway-Container
+  ab (interne/LAN-Ziele, Prompt-Injection-/Fremdinhalt-Risiken); Abhilfen
+  stehen in den Paket-READMEs (`allowTools` entfernen, Container-Egress
+  beschränken, Paket weglassen). `searxng`-Health prüft nur den
+  Sidecar-MCP-Handshake, nicht die HTTP-Erreichbarkeit der SearXNG-Instanz.

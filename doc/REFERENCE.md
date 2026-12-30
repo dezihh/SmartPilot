@@ -20,13 +20,14 @@ der [Installation](INSTALLATION.md).
 
 ## Sprach-Settings
 
-Drei getrennte Settings mit Werten `de`/`en` (Default `de`; nur exakt `en`
-gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
+Drei getrennte Settings mit Werten `de`/`en` (Default `de`; für Admin-UI/KI
+gilt: nur exakt `en` ist Englisch, der globale DB-Reader fällt sonst auf `de`
+zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
 
 | Key | Steuert | Default |
 |---|---|---|
 | `assistant_language` | Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, `nowContext`, `llmCheck` | `de` |
-| `ui_language` | Admin-UI (Felder/Dialoge/Hinweise/Datums-/Zahlenformate), `capabilityAssist`, `indexAssistant` | `de` |
+| `ui_language` | Admin-UI (Felder/Dialoge/Hinweise/Datums-/Zahlenformate), `capabilityAssist`, `indexAssistant`; außerdem die Login-Seite | `de` |
 | `registry_language` | Paketkanal (`packages/<lang>/`), separat ohne Kopplung | `de` |
 
 - **API-Validierung:** `PUT /admin/api/settings` prüft `assistant_language`
@@ -50,6 +51,35 @@ gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
   `ui_language`, `llmCheck` und der Admin-Hybrid-Testlauf folgen
   `assistant_language`; Assist-Spezifikationen sind pro Sprache unveränderlich
   (gleicher JSON-Vertrag, Limits und Codes).
+- **Login-Sprache (`getLoginUiLanguage()`):** Die Login-Seite folgt der
+  gespeicherten Basiseinstellung `ui_language`, hat aber **keinen**
+  Sprachumschalter. Es gilt strikt: exakt `de` → Deutsch; `en`, fehlend, leer,
+  ungültig oder unlesbar → Englisch. Statisches HTML/JS-Fallback ist englisch.
+  Eine frische Datenbank hat Seed `ui_language=de`, der Login ist dort zunächst
+  deutsch. Der globale Fallback `de` von `getUiLanguage()` gilt unverändert für
+  Admin-UI und KI. Die Admin-UI nutzt `localStorage`
+  (`smartpilot.ui_language`) nur als Komfort-Cache; der Login verwendet kein
+  `localStorage`.
+- **Öffentlicher Login-Endpunkt:** `GET /admin/login-config` (unter
+  `BASE_PATH`, außerhalb `/admin/api`, vor dem Auth-Guard) liefert ohne Session
+  nur `{ "ui_language": "de" | "en" }` mit `Cache-Control: no-store`; bei
+  DB-Fehler antwortet er mit HTTP 200 und `en`. Das Login-Frontend holt ihn
+  relativ (`new URL('login-config', location.href)`, `no-store`, Timeout 2 s);
+  der Login-POST geht relativ an `login` und funktioniert auch bei
+  Config-/Netzwerkfehler sofort.
+- **Öffentliche Login-Assets:** Ohne Session werden `login.html`,
+  `css/login.css`, `js/login.js` sowie explizit `js/i18n.js` und die sieben
+  Dict-Module (`i18n-dict-common.js`, `-markup.js`, `-settings.js`,
+  `-packages.js`, `-capabilities.js`, `-expert.js`, `-monitor.js`) ausgeliefert
+  (keine Wildcard; CSP unverändert, keine Inline-Scripts). Alle übrigen
+  Admin-Assets (u. a. `index.html`, `app.js`, `lib.js`,
+  `api-error-catalog.js`, `style.css`) und `/admin/api/*` bleiben geschützt.
+
+| Wert `ui_language` | Login-Sprache | Global (`getUiLanguage()`) |
+|---|---|---|
+| `de` | `de` | `de` |
+| `en` | `en` | `en` |
+| fehlend/leer/ungültig/unlesbar | `en` | `de` |
 
 ## Admin-UI-Sprache und Fehlerkatalog
 
@@ -60,14 +90,17 @@ gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
   `aria-label`/`data-help` — kein HTML; dynamische Werte werden escaped.
   `<html lang>` folgt der aktiven Sprache. Keine `t()`-Einfrierung auf
   Modulebene.
-- Login-Umschalter `Deutsch | English` vor der Anmeldung (DE-Default, kein
-  Browser-Raten); `localStorage['smartpilot.ui_language']` ist nur
-  Komfort-Cache (kein Token, try/catch). Nach dem Bootstrap gilt der
-  Serverwert; ein UI-Sprachwechsel speichert und lädt neu.
+- Login ohne Sprachumschalter: Die Seite folgt der Basiseinstellung
+  `ui_language` über `GET /admin/login-config` („Login-Sprache“ oben). Für die
+  Admin-UI ist `localStorage['smartpilot.ui_language']` weiterhin nur
+  Komfort-Cache (kein Token, try/catch); nach dem Bootstrap gilt der
+  Serverwert; ein UI-Sprachwechsel speichert und lädt neu. Der Login nutzt
+  keinen `localStorage`.
 - Fehlergrenze im Client (`web/js/api-errors.js` +
   `web/js/api-error-catalog.js`): DE bleibt bytegleich beim bisherigen
-  `<status>: <Rohtext>`-Verhalten. EN nutzt zuerst `data.code` (9 stabile
-  Codes, u. a. `invalid_language`), dann verankerte bekannte Textmuster
+  `<status>: <Rohtext>`-Verhalten. EN nutzt zuerst `data.code` (13 stabile
+  Codes, u. a. `invalid_language` und `invalid_param_value`), dann verankerte
+  bekannte Textmuster
   (378 Muster, inklusive häufiger Wrapper wie `Vorlage: ...`,
   `ruleDefaults: ...`, `Beispiel "...": ...`, `param "...": default ...` und
   `Manifest nicht ladbar (...)`); unbekannte oder mehrfach verschachtelte
@@ -75,6 +108,14 @@ gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
   `err.rawText` bleibt für Diagnose erhalten. Direkt-API-Antworten bleiben
   deutsch; kein `Accept-Language`. Neue Backend-Fehler ab 0.17.0 tragen einen
   stabilen `code`.
+- **Stabile Fehlercodes (Auswahl):** `invalid_language` (400),
+  `invalid_param_value` (400, zusätzlich `param`), `dangerous_ack` (400),
+  `invalid_action_mode_for_rules` (400), `name_conflict_exact` (409),
+  `name_conflict_similar` (409, zusätzlich `needsConfirmation: true`),
+  `preview_stale` (409), `hybrid_unavailable` (422),
+  `llm_check_required`/`assist_unsupported_template` (422),
+  `assist_bad_request` (400), `assist_llm_error`/`assist_invalid_response`
+  (502).
 
 ## Funktionsfelder
 
@@ -109,11 +150,20 @@ Argumentierte Funktionen sollten erforderliche Felder in `required` nennen.
 **Shell-Ausführung (`shell()`):** Der Befehl läuft im Gateway-Container ohne
 Sandbox und mit **reduzierter Umgebung** (`PATH`, `HOME=/tmp`,
 `LANG=C.UTF-8`, `LC_ALL=C.UTF-8`, `TMPDIR=/tmp` — `process.env` des Gateways
-wird nicht geerbt). Es gibt **Timeout 5 s** und einen **Output-Cap von 4000
-Zeichen**; Fehler liefern `null`. Dateien im Container bleiben lesbar und
-veränderbar, eine Read-only-Zusage gibt es nicht. Der Befehl steht im
-Klartext in der Datenbank und im Trace (`template.shell` bzw.
-`template.shell.error`); dort keine Secrets eintragen.
+wird nicht geerbt). Der Befehl startet als eigene **Prozessgruppe**
+(`/bin/sh -c`, `detached`, POSIX/Linux); bei **Timeout 5 s** oder
+Überschreiten des **1-MB-Puffers** (stdout/stderr) wird die gesamte
+Prozessgruppe (Shell und Kindprozesse) per `SIGKILL` beendet, mit Fallback
+auf den Shell-Prozess, falls die Gruppe nicht mehr existiert. Ein Hard-Timer
+bis zum Promise-Settle verhindert Hänger durch geerbte Pipes von
+Hintergrundjobs. Es bleibt **keine Sandbox**: Der Prozess läuft mit den
+Rechten des Containers, ohne Dateisystem- oder Netz-Isolation; `setsid`- oder
+daemonisierende Prozesse können sich der Prozessgruppe entziehen und den
+Abbruch überleben. Der **Output-Cap von 4000 Zeichen** bleibt; Fehler liefern
+`null`. Dateien im Container bleiben lesbar und veränderbar, eine
+Read-only-Zusage gibt es nicht. Der Befehl steht im Klartext in der Datenbank
+und im Trace (`template.shell` bzw. `template.shell.error`); dort keine
+Secrets eintragen.
 
 ## Manifest-Parameter (`params`)
 
@@ -122,8 +172,10 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `type` | `text`, `password`, `number`, `command` oder `url`; `password`/`secret: true` gelten als Secret |
 | `scope` | optional; `capability` = gehört zur Fähigkeit, nicht zur Vorlage (gilt immer auch für `type: "command"` und `type: "url"`). Ohne `scope` ist der Parameter einer Vorlage ein Paket-Parameter (in der Paket-Konfiguration gespeichert, an neue Fähigkeiten vererbt und dort überschreibbar) |
-| `required`, `default`, `placeholder`, `secret`, `help` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung, Hilfetext |
+| `required`, `default`, `placeholder`, `secret`, `help` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung, Hilfetext; Werte und `default` bei `type: "number"` sind Dezimalstrings mit Punkt (kein Komma/Exponent) |
 | `multiline` | optional; mehrzeiliges Textfeld (`true` nur bei `type: "text"`/ohne `type`, nicht `secret`/`password`); Werte behalten Zeilenumbrüche, max. 2000 Zeichen |
+| `minimum`, `maximum` | optional; nur mit `type: "number"`, endliche Zahlen, inklusive Grenzen, `minimum <= maximum`; prüft `validateManifest`, `paramValues` und die API (HTTP 400 `invalid_param_value`, kein stilles Begrenzen); die UI setzt `min`/`max` |
+| `integer` | optional; nur mit `type: "number"`, Boolean; verlangt ganze Zahlen; die UI setzt `step="1"` (sonst `"any"`); `pattern` wird nicht unterstützt |
 | `showWhenMode` | optional; nur `"hybrid"`: Feld im Dialog nur bei angehakter Hybrid-Unterstützung sichtbar (nur `scope: "capability"`, nicht `secret`) |
 
 - **`type: "command"`** ist ein einzeiliger Shell-Befehl: nicht leer, ohne
@@ -176,6 +228,15 @@ Klartext in der Datenbank und im Trace (`template.shell` bzw.
   Base-URL als vollen Endpunkt ab. Grenzen: keine Query in der URL,
   abschließender `/` wird entfernt, Redirects auf fremde Hosts werden
   geblockt, keine Header/Auth und keine globalen `http_headers`.
+- **`type: "number"`/Zahlenfelder:** `paramValues` prüft `type: "number"`
+  (sowie Parameter mit `minimum`/`maximum`/`integer`) als Dezimalstring mit
+  Punkt (kein Komma, Exponent, Hex, `NaN`/`Infinity`), endlich, optional
+  ganzzahlig und innerhalb der inklusiven Grenzen; ungültig → `ParamValueError`
+  mit `code: "invalid_param_value"` und `param` (API: HTTP 400, kein stilles
+  Begrenzen). Bei Bearbeiten/Update (PATCH der Fähigkeit, Paket-Update/-Config)
+  prüft die Großvaterregel nur fehlende oder geänderte Keys: unveränderte
+  Altwerte (z. B. `forecast_days=9`) blockieren nicht, eine echte Änderung auf
+  ungültig wird abgelehnt. Frische Anlagen/Preview prüfen alle Werte/Defaults.
 - **`multiline: true`** (nur `type: "text"` bzw. ohne `type`, nicht `secret`/
   `password`): mehrzeiliges Textfeld; der Wert behält Zeilenumbrüche und ist
   auf maximal **2000 Zeichen** begrenzt (`MULTILINE_PARAM_MAX_LENGTH`, geprüft
@@ -205,12 +266,18 @@ max. 2000 Zeichen), dazu der Vorgang `${cap}` mit `mode_from_rules: true`,
 aus der Registry installieren (`minGatewayVersion` wird erzwungen). Die
 Beispiele setzen `confirm: false`, eigene Befehle erben `confirm: true`.
 
-`web_url_read` ist kein Template-Baustein, sondern ein MCP-Werkzeug des
-SearXNG-stdio-Servers (`mcp-searxng`); es existiert nur, wenn dieser Server
-in der Tool-Registry angebunden ist. Rezepte nutzen es für das Lesen
+`web_url_read` ist kein Template-Baustein, sondern ein MCP-Werkzeug der
+SearXNG-stdio-Brücke (`mcp-searxng`); es existiert nur, wenn dieser Server in
+der Tool-Registry angebunden ist, und die Brave-Brücke (`brave-search`)
+nutzt es zusätzlich für das Feed-Lesen. Rezepte nutzen es für das Lesen
 konkreter Treffer-URLs und Feeds (`maxLength` begrenzt den Text). Der
-SSRF-Schutz des Gateways gilt für den `http()`-Baustein, nicht für dieses
-MCP-Werkzeug.
+SSRF-Schutz des Gateways gilt für den `http()`-Baustein, **nicht** für dieses
+MCP-Werkzeug: Die Brücke ruft URLs aus LLM-/Nutzerkontext direkt im
+Gateway-Container ab — interne/LAN-Ziele sowie Prompt-Injection- und
+Fremdinhalt-Risiken sind möglich. Abhilfen: `web_url_read` aus `allowTools`
+entfernen, den Container-Egress per Firewall/Docker-Netzwerk beschränken oder
+das Paket/das Werkzeug nicht einsetzen. Details und Hinweise je Paket:
+`packages/de|en/searxng` (1.0.5) und `packages/de|en/brave-search` (1.1.5).
 
 Setzt das Setting `http_headers` (Admin-UI, JSON
 `{"host[:port]":{"Header":"Wert"}}`), sendet `http()` die Header nur an genau
@@ -228,9 +295,12 @@ dem Formular landet nie im Template-Code: Ein Manifest-Parameter
 (z. B. `${url}`), damit gelten IP-Pinning, Same-Origin, Pfad-Containment und
 LAN-Sperre zur Laufzeit. Öffentliche Ziele brauchen keinen Ack; ein LAN-Ziel
 verlangt Checkbox „Ziel liegt im lokalen Netz“ und Ack, sensible Hosts
-(Loopback/Metadaten/Broadcast) werden auch mit Haken abgelehnt. Bekannte
-Grenze: `victoriametrics-telegraf` nutzt `metrics_url` noch in einer
-literalen `http()`-URL (nicht über eine Verbindung, zur Laufzeit ungeprüft).
+(Loopback/Metadaten/Broadcast) werden auch mit Haken abgelehnt.
+`victoriametrics-telegraf` 1.1.0 nutzt `metrics_url` als solches URL-Feld über
+die benannte Verbindung `${cap}_api` (`minGatewayVersion: 0.12.0`); die URL
+wird nicht mehr aus der Paket-Konfiguration geerbt. Bestehende Snapshots mit
+literaler `http()`-URL bleiben funktionsfähig, sind aber ungehärtet und
+werden nicht automatisch umgeschrieben — zum Härten neu anlegen.
 
 **Benannte Verbindungen** (`http_connections`) bündeln Base-URL, Header und
 eine explizite LAN-Freigabe. Im Template: `http('portainer:/api/endpoints')`
@@ -379,6 +449,10 @@ keine Endpoint-URL im Klartext.
 - `POST /admin/api/packages/:id/install` — optional `expectedVersion` der
   bestätigten Ausgangsversion; weicht sie von der installierten Version ab
   (oder ist das Paket nicht installiert), antwortet die Route mit HTTP 409.
+  Bei Updates/Reinstall prüft `paramValues` neue Zahlen-/Bereichs-Constraints
+  nur für fehlende oder geänderte Parameter (Großvater für unveränderte
+  Altwerte); ungültige Werte → HTTP 400 `code: "invalid_param_value"` +
+  `param`.
   `report` führt `removed`, `keptLocal`, `keptShared` und `restored` getrennt.
   Die Antwort enthält zusätzlich `effects` (`changes`, `capabilities`,
   `other`, `attentionCapabilityIds`): betroffene Fähigkeiten mit Kategorie
@@ -443,8 +517,23 @@ keine Endpoint-URL im Klartext.
   mit Namen auf `KEY`/`TOKEN`/`PASSWORD`/`SECRET` steht (Details:
   [`packages/README.md`](../packages/README.md)). Eine Vorlage speichert nur
   ihr Manifest und verlangt kein Ack; ihre Bestätigung erfolgt erst beim
-  Anlegen/Ändern einer Fähigkeit. Ohne erforderliches Ack antwortet die Route
+  Anlegen/Ändern einer Fähigkeit. Auch hier prüft `paramValues` neue
+  Zahlen-/Bereichs-Constraints nur für fehlende oder geänderte Parameter;
+  ungültig → HTTP 400 `code: "invalid_param_value"` + `param`. Ohne
+  erforderliches Ack antwortet die Route
   mit HTTP 400 und `code: dangerous_ack`.
+- `GET /admin/api/backup` — logischer JSON-Export (`kind:
+  "smartpilot-config-backup"`, `formatVersion: 1`) von Einstellungen,
+  Prompts, MCP-Servern, Funktionen, Aktionen, HTTP-Verbindungen, Paketen und
+  Items (`?tokens=1` exportiert Secrets, sonst maskiert). `POST
+  /admin/api/backup/restore` (`{ backup, confirm: true }`) validiert die
+  Sprach-Settings vorab (`code: "invalid_language"`). Fehlendes oder
+  ungültiges `kind` je Paket wird abgeleitet: ein explizit gültiges `kind`
+  gewinnt (Widerspruch zu `template_id`/`source === 'capability'` wird nur
+  gezählt), sonst `template_id`/`source === 'capability'` → capability, sonst
+  lesbares Manifest → `derivePackageKind`, sonst `driver` als Fallback. Antwort
+  additiv `{ ok: true, kindFallbackCount, kindConflictCount }`; Manifeste aus
+  Altbackups werden als JSON-Text oder Objekt übernommen.
 - `PATCH /admin/api/packages/:id/enabled` — `{ "enabled": boolean }`.
   Deaktiviert oder aktiviert ein installiertes Paket; 404 bei unbekannter ID,
   400 bei ungültigem Body. Gesperrte Artefakte werden sofort aus MCP-Cache und
@@ -472,7 +561,11 @@ keine Endpoint-URL im Klartext.
   nur Admin), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
   `similar`, `confirmRequired`, `dangerous`/`dangerousItems`, `infoItems`,
   `commands` (`[{ name, command }]`, dekodierte Shell-Befehle), `connections`.
-  Die Vorschau zeigt Vorgänge mit Modus und Auslösern. Schreibt nichts, führt
+  Die Vorschau zeigt Vorgänge mit Modus und Auslösern und bei nichtleeren
+  Regeln eine Regelübersicht inklusive `confirm`/`ssml` (z. B. „Regeln: Nur
+  lesen · Vorher nachfragen: Ja · …“), neutral formuliert ohne
+  Durchsetzungsbehauptung für Laufzeitregeln. Ungültige Parameterwerte →
+  HTTP 400 `code: "invalid_param_value"` + `param`. Schreibt nichts, führt
   nichts aus und ruft nie das LLM (auch nicht bei Hybrid).
 - `POST /admin/api/capabilities/preview/run` — Testlauf für Admins: Create-Body
   wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`
@@ -481,7 +574,8 @@ keine Endpoint-URL im Klartext.
   `shellCommandsOf(ev.applied)` und führt genau diesen Server-Befehl direkt per
   `runShell` aus (kein `renderActionTemplate`, kein MCP-Kontext); der
   Client-Befehl dient nur dem Abgleich. HTTP 400 bei ungültigem Body oder
-  fehlendem/nicht strikt booleschem Ack (`code: "dangerous_ack"`), HTTP 409
+  fehlendem/nicht strikt booleschem Ack (`code: "dangerous_ack"`), ungültigem
+  Parameterwert (`code: "invalid_param_value"` + `param`), HTTP 409
   ohne passenden Eintrag (z. B. geänderte Vorschau oder Vorlage ohne Shell).
   `testQuestion` wird getrimmt und ist auf 500 Zeichen begrenzt (kein String
   oder zu lang → HTTP 400); leer/weggelassen nutzt den ersten Trigger der
@@ -558,25 +652,33 @@ keine Endpoint-URL im Klartext.
   Zeichen). Der Endpunkt schreibt nichts in die Datenbank, führt nichts aus
   und liefert kein Ack; geloggt werden nur Vorlagen-ID, Dauer, Code und
   Aufrufanzahl.
-- Vorlage **`open-meteo-wetter` 1.1.1** (`minGatewayVersion: 0.15.0`,
-  Wettervorlage): Parameter `latitude` (Default `52.52`, Pflicht),
-  `longitude` (Default `13.405`, Pflicht), `timezone` (Default `auto`),
-  `attribution` (Default `Quelle: Open-Meteo.com (CC BY 4.0)`, `scope:
-  "capability"`, leer = keine Quellenzeile), `description`, `triggers`,
-  `hybrid_prompt` (mehrzeilig, `showWhenMode: "hybrid"`), `forecast_days`
-  (Default `3`, jeweils `scope: "capability"`). `latitude`/`longitude`/
-  `timezone` haben kein `scope`: sie stehen in der Paket-Konfiguration und
-  werden an neue Fähigkeiten vererbt (überschreibbar; leeres Pflichtfeld
-  erbt beim Anlegen den Paketwert). Funktion `${cap}_run` (`sideEffect:
-  read`, `budget: 1`) ruft `https://api.open-meteo.com/v1/forecast` mit
-  `forecast_days=3` fest in der URL und `http(…, 600000)` (Cache 10 min) ab;
-  `forecast_days` klemmt die Ausgabe im Template auf 1–3 Tage (1 = heute,
-  2 = heute + morgen, 3 = heute bis übermorgen). **Validierung:** Den
-  Koordinatenbereich (−90..90 / −180..180) sowie die Zeitzonen- und
-  Attributionsregeln prüft nur der KI-Assistent; Formular und Server
-  validieren `latitude`, `longitude`, `timezone`, `attribution` und
-  `forecast_days` außerhalb des Assists nicht (ungültige Koordinaten führen
-  erst beim Abruf zum Fehlersatz). WMO-Wettercodes sind vollständig inklusive
+- Vorlage **`open-meteo-wetter` 1.2.0** (`minGatewayVersion: 0.17.2`,
+  Wettervorlage): Parameter `latitude` (Default `52.52`, Pflicht,
+  `type: "number"`, `minimum: -90`, `maximum: 90`), `longitude` (Default
+  `13.405`, Pflicht, `type: "number"`, `minimum: -180`, `maximum: 180`),
+  `timezone` (Default `auto`), `attribution` (Default
+  `Quelle: Open-Meteo.com (CC BY 4.0)`, `scope: "capability"`, leer = keine
+  Quellenzeile), `description`, `triggers`, `hybrid_prompt` (mehrzeilig,
+  `showWhenMode: "hybrid"`), `forecast_days` (Default `3`, `type: "number"`,
+  `minimum: 1`, `maximum: 3`, `integer: true`, jeweils `scope: "capability"`).
+  `latitude`/`longitude`/`timezone` haben kein `scope`: sie stehen in der
+  Paket-Konfiguration und werden an neue Fähigkeiten vererbt (überschreibbar;
+  leeres Pflichtfeld erbt beim Anlegen den Paketwert). Funktion `${cap}_run`
+  (`sideEffect: read`, `budget: 1`) ruft
+  `https://api.open-meteo.com/v1/forecast` mit `forecast_days=3` fest in der
+  URL und `http(…, 600000)` (Cache 10 min) ab; `forecast_days` klemmt die
+  Ausgabe im Template auf 1–3 Tage (1 = heute, 2 = heute + morgen, 3 = heute
+  bis übermorgen). **Validierung:** Server und Formular prüfen `latitude`
+  (−90..90), `longitude` (−180..180) und `forecast_days` (ganze Zahl 1–3) auf
+  Punkt-Dezimalformat (kein Komma) und Bereich (UI-Number-Felder mit
+  `min`/`max`/`step`); ungültige Werte oder Änderungen werden an Create,
+  Preview, Preview-Run und PATCH mit HTTP 400 (`code: "invalid_param_value"`,
+  `param`) abgelehnt (nie still begrenzt). Unveränderte Altwerte (z. B.
+  `forecast_days=9`) bleiben per Großvater beim Bearbeiten erlaubt, eine
+  echte Änderung auf ungültig wird abgelehnt. Die Zeitzonen- und
+  Attributionsregeln prüft weiterhin nur der KI-Assistent; Formular und
+  Server validieren `timezone` und `attribution` außerhalb des Assists nicht.
+  WMO-Wettercodes sind vollständig inklusive
   77 (Schneegriesel) als sprechbare Texte abgebildet; unbekannte Codes
   ergeben „wechselhaft“. Das Paket liefert nur die Regenwahrscheinlichkeit,
   **keine** Niederschlagsmenge, UV oder weitere Größen; fehlende Werte
@@ -594,7 +696,7 @@ keine Endpoint-URL im Klartext.
   Auslöser u. a. „wetter heute“, „aktuelles wetter“) und `vorhersage`
   (`forecast_days: 3`, „wettervorhersage“, „wetter morgen“,
   „wetter übermorgen“) ohne Koordinaten, beide `confirm: false` und
-  `write: false`. Seed: `open-meteo-wetter` 1.1.1 mit `latitude` `52.52`,
+  `write: false`. Seed: `open-meteo-wetter` 1.2.0 mit `latitude` `52.52`,
   `longitude` `13.405`, `timezone` `auto` (Berlin).
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
@@ -610,15 +712,21 @@ keine Endpoint-URL im Klartext.
   `command` und `url`) kommen nur aus dem Formular; explizit leere optionale
   Text-/Zahlenwerte (z. B. `attribution: ""`) werden leer gespeichert und
   bleiben leer, fehlende Felder beim Bearbeiten behalten den bestehenden Wert.
-  Fehlt ein Pflichtwert ohne Paketwert/Default, antwortet die Route mit 400. HTTP 400 bei
-  ungültigen Eingaben/Regeln, HTTP 409 bei ID-/Namens-/Trigger-Kollision oder
-  unbestätigter Ähnlichkeit; Kollisionen überschreiben oder teilen keine
-  fremden Zeilen.
+  Fehlt ein Pflichtwert ohne Paketwert/Default, antwortet die Route mit 400.
+  Ungültige Parameterwerte → HTTP 400 `code: "invalid_param_value"` + `param`;
+  HTTP 400 bei ungültigen Eingaben/Regeln, HTTP 409 bei ID-/Namens-/Trigger-
+  Kollision (`code: "name_conflict_exact"`) oder unbestätigter Ähnlichkeit
+  (`code: "name_conflict_similar"`, `needsConfirmation: true`); Kollisionen
+  überschreiben oder teilen keine fremden Zeilen.
 - `GET /admin/api/capabilities` — Fähigkeiten mit `id`, `title`,
   `template_id`, `kind`, `enabled`, `attention`, `rules`, `version`, `params`
   (maskiert; bei Alt-Fähigkeiten ohne lesbares Manifest jeder nichtleere Wert
   als `(gesetzt)`), `items` und Vorlagenzustand (`template_installed`,
-  `template_version`, `template_update_available`). `attention` (`0`/`1`) zeigt
+  `template_version`, `template_update_available`).
+  `template_update_available` ist nur `true`, wenn das gespeicherte
+  Snapshot-Manifest lesbar ist, `snapshot.version === row.version` gilt, beide
+  Versionen SemVer sind und die installierte Vorlage echt neuer ist; sonst
+  `false`. `attention` (`0`/`1`) zeigt
   an, dass ein Treiber-Update oder Deaktivieren die Fähigkeit betroffen hat;
   `GET /admin/api/packages?kind=capability` liefert es ebenfalls.
 - `PATCH /admin/api/capabilities/:id` — Body `{ title?, params?, rules?,
@@ -627,7 +735,17 @@ keine Endpoint-URL im Klartext.
   `expectedManifestHash` → 409), Titel (Slug/ID/technische Namen bleiben) und
   Regeln. Verwendet immer den gespeicherten Snapshot, nie die aktuelle
   Vorlage; Antwort enthält `report` (`kept`/`updated`/…), `manifestHash`,
-  `restartRequired`/`restartHint`, `attention: 0`. Ein neues `dangerousAck:
+  `restartRequired`/`restartHint`, `attention: 0`. Neue Zahlen-/
+  Bereichs-Constraints prüft `paramValues` nur für fehlende oder geänderte
+  Keys (Großvater: unveränderte Altwerte wie `forecast_days=9` blockieren
+  nicht); ungültig → HTTP 400 `code: "invalid_param_value"` + `param`.
+  Namens-/Trigger-Kollisionen prüft PATCH auf dem aufgelösten Manifest gegen
+  fremde Einträge (eigene ausgeschlossen); nur neu hinzugekommene exakte oder
+  ähnliche Kandidaten blockieren (Großvater für vorbestehende Kollisionen):
+  exakt → HTTP 409 `code: "name_conflict_exact"`, ähnlich ohne
+  `confirmSimilar: true` → HTTP 409 `code: "name_conflict_similar"` +
+  `needsConfirmation: true`; bei 409 keine Persistenz und keine
+  Seiteneffekte. Ein neues `dangerousAck:
   true` ist nur nötig, wenn sich der Gefahreninhalt ändert (z. B. der
   Shell-Befehl); sonst antwortet der Server mit HTTP 400 und `code:
   "dangerous_ack"` sowie `commands`, `dangerousItems`, `infoItems` und
@@ -696,8 +814,22 @@ einen Fehler); Aktionen ohne Marker bleiben unverändert. Die Funktion läuft in
 Namens-/Kollisionsprüfung der Vorschau. Beim PATCH einer lokal geänderten
 markierten Aktion bleiben alle Felder erhalten; nur wenn sich die Hybrid-Wahl
 oder `confirm` in den Regeln gegenüber den gespeicherten `rules` geändert hat,
-werden genau `mode` bzw. `confirm` aktualisiert. Ein manueller Modus-Edit im
-Vorgangs-Editor ändert die Fähigkeits-Checkbox nicht.
+werden genau `mode` bzw. `confirm` aktualisiert. Ein Modus-Edit im
+Vorgangs-Editor (`PUT /admin/api/actions/:id`) folgt bei Aktionen einer
+Fähigkeit mit `mode_from_rules` dem Sync unten; bei anderen Aktionen bleibt
+die Fähigkeits-Checkbox unberührt.
+
+**Vorgangs-Editor und Fähigkeitsregeln (`PUT /admin/api/actions/:id`):**
+Betrifft die Aktion genau einer Fähigkeit mit `mode_from_rules: true` im
+gespeicherten Snapshot (nicht beim Umbenennen), synchronisiert der PUT in
+einer Transaktion `packages.rules.modes`: `mode: "hybrid"` ergänzt `hybrid`;
+`mode: "deterministic"` entfernt `hybrid` und stellt `deterministic` sicher;
+andere Regeln und das Snapshot-Manifest bleiben unverändert. `mode: "llm"`
+wird mit HTTP 400 `code: "invalid_action_mode_for_rules"` abgelehnt (kein
+Schreibvorgang); erlaubt die Vorlage den Zielmodus nicht, lehnt die Route
+ebenfalls mit 400 ab. Die Antwort enthält additiv `rulesSynced: boolean`
+(`true` bei Synchronisation, sonst `false`). Andere Aktionen bleiben
+unverändert.
 
 **Hybrid-Fallback:** Wirft `chatCompletion` bei einem Vorgang im Modus
 `hybrid`, liefert das Gateway die Funktionsausgabe `rendered` direkt zurück,
@@ -830,8 +962,16 @@ Funktionen des Gateways.
 - Öffentlich nur `/api/query` anbieten und mit `API_TOKEN` schützen.
 - Den Alexa-Trigger der Lambda auf die eigene Skill-ID beschränken.
 - Secrets nur über lokale Konfiguration oder Secret Store übergeben.
-- Dynamische HTTP-URLs nicht ins private Netz erlauben.
-- Shell-Templates nur administrativ pflegen.
+- Dynamische HTTP-URLs nicht ins private Netz erlauben; freie URL-Felder
+  (`type: "url"`) laufen über benannte Verbindungen (Loopback/Metadaten immer
+  gesperrt, LAN nur per Checkbox + Ack).
+- MCP-Werkzeuge mit URL-Abruf (z. B. `web_url_read` in `searxng` 1.0.5 und
+  `brave-search` 1.1.5) laufen **nicht** über den Gateway-`http()`-SSRF-Schutz:
+  die stdio-Brücke ruft URLs aus LLM-/Nutzerkontext im Gateway-Container ab;
+  Abhilfen und Risiken stehen in den Paket-READMEs.
+- Shell-Templates nur administrativ pflegen; `shell()` ist keine Sandbox
+  (Prozessgruppe beendet Kindprozesse bei Timeout/Bufferlimit, `setsid` kann
+  sich entziehen).
 - Interne IDs nie vom Modell erfinden lassen.
 - Schreibende Aktionen erst nach erfolgreichem Tool-Aufruf bestätigen.
 

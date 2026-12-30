@@ -102,7 +102,7 @@ ist.
 
 **Vorgang und Auslöser bei Fähigkeiten:** Eine Fähigkeit kann einen Vorgang
 anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
-`shell-command` 1.2.1 und `open-meteo-wetter` 1.1.1 sind die Auslöser ein
+`shell-command` 1.2.1 und `open-meteo-wetter` 1.2.0 sind die Auslöser ein
 Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile). Auslöser werden
 als Wortfolge (Phrase) erkannt — ganze Wörter in Reihenfolge; ein Stichwort
 wie „speicherplatz“ trifft „Wie viel Speicherplatz ist frei?“, „wetter
@@ -260,9 +260,15 @@ erscheint ein Warnbanner.
 
 `shell(...)` führt Befehle im **Gateway-Container** aus — ohne Sandbox, mit
 reduzierter Umgebung (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL`, `TMPDIR=/tmp`),
-Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl steht im Klartext in
-Datenbank und Trace; Dateien im Container bleiben lesbar. Es gibt **keine**
-Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
+Timeout 5 s und Output-Cap 4000 Zeichen. Der Befehl startet als eigene
+Prozessgruppe (POSIX/Linux); bei Timeout oder Überschreiten des 1-MB-Puffers
+wird die **gesamte Prozessgruppe** (Shell und Kindprozesse) per `SIGKILL`
+beendet. Weiterhin gibt es **keine Sandbox**: Der Prozess läuft mit den
+Rechten des Containers, ohne Dateisystem- oder Netz-Isolation; `setsid`- oder
+daemonisierende Prozesse können sich der Prozessgruppe entziehen und
+überleben den Abbruch (die Promise endet trotzdem über den Hard-Timer). Der
+Befehl steht im Klartext in Datenbank und Trace; Dateien im Container bleiben
+lesbar. Es gibt **keine** Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
 Systemabfragen (Uptime, CPU-Typ, Speicherplatz) sind jetzt **Beispiele**
 (`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.2.1) und
 keine eigenen Funktionen mehr. Die Vorlage wird ohne Installationsbestätigung

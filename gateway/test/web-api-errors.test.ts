@@ -57,6 +57,29 @@ test('EN: bekannter Code gewinnt, kein deutscher Rohtext, rawText bleibt', () =>
   setUiLanguage('de');
 });
 
+test('EN: neue Katalog-Codes (Kollision/Modus/Param) gewinnen, DE bleibt Rohtext', () => {
+  const cases: Array<[string, number]> = [
+    ['invalid_param_value', 400],
+    ['name_conflict_exact', 409],
+    ['name_conflict_similar', 409],
+    ['invalid_action_mode_for_rules', 400],
+  ];
+  for (const [code, status] of cases) {
+    const rawText = `{"error":"deutscher Rohtext","code":"${code}"}`;
+    const data = { error: 'deutscher Rohtext', code };
+    const en = formatApiError({ status, rawText, data, language: 'en' });
+    assert.equal(en.message, `${status}: ${API_ERROR_CODE_MESSAGES[code]}`, `code=${code}`);
+    assert.equal(en.message.includes('deutscher Rohtext'), false, `code=${code}`);
+    assert.equal(en.status, status);
+    assert.deepEqual(en.data, data);
+    assert.equal(en.rawText, rawText);
+
+    const de = formatApiError({ status, rawText, data, language: 'de' });
+    assert.equal(de.message, `${status}: ${rawText}`, `code=${code}`);
+    assert.deepEqual(de.data, data);
+  }
+});
+
 test('EN: unbekannter Code/unbekannter Text -> generische EN-Meldung ohne DE-Rohtext', () => {
   const rawText = '{"error":"Paket nicht gefunden"}';
   const data = { error: 'Paket nicht gefunden' };

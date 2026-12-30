@@ -379,7 +379,7 @@ Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
 
 ### Vorlage `open-meteo-wetter` („Wetter (Open-Meteo)“)
 
-Die Vorlage (**1.1.1**, `minGatewayVersion: 0.15.0`) liefert pro Fähigkeit die
+Die Vorlage (**1.2.0**, `minGatewayVersion: 0.17.2`) liefert pro Fähigkeit die
 Funktion **`${cap}_run`** (`sideEffect: read`, `budget: 1`) und den Vorgang
 **`${cap}`** (`mode_from_rules: true`, `function_ref: "${cap}_run"`,
 `trigger_phrases: ["${triggers}"]`, `system_prompt: "${hybrid_prompt}"`,
@@ -391,14 +391,14 @@ Gateway-Containers zu `api.open-meteo.com`.
 
 | Parameter | Scope | Default | Bedeutung |
 |---|---|---|---|
-| `latitude` | ohne (Paket, vererbt/überschreibbar) | `52.52` (Berlin) | Breitengrad, Dezimal mit Punkt, −90..90, Pflicht; leer erbt Paketwert |
-| `longitude` | ohne (Paket, vererbt/überschreibbar) | `13.405` (Berlin) | Längengrad, Dezimal mit Punkt, −180..180, Pflicht; leer erbt Paketwert |
+| `latitude` | ohne (Paket, vererbt/überschreibbar) | `52.52` (Berlin) | Breitengrad, `type: "number"`, Dezimal mit Punkt, `minimum: -90`, `maximum: 90`, Pflicht; leer erbt Paketwert |
+| `longitude` | ohne (Paket, vererbt/überschreibbar) | `13.405` (Berlin) | Längengrad, `type: "number"`, Dezimal mit Punkt, `minimum: -180`, `maximum: 180`, Pflicht; leer erbt Paketwert |
 | `timezone` | ohne (Paket, vererbt/überschreibbar) | `auto` | `auto` (Standort) oder IANA-Zone wie `Europe/Berlin` (nicht URL-encodiert) |
 | `description` | `capability` | – | Funktionsbeschreibung/Inventory, Pflicht |
 | `triggers` | `capability` | – | Auslöser, kommagetrennt, Pflicht, disjunkt wählen |
 | `hybrid_prompt` | `capability` | Standardprompt Wetter | mehrzeilig, `showWhenMode: "hybrid"`, max. 2000 Zeichen; leer = Default |
 | `attribution` | `capability` | `Quelle: Open-Meteo.com (CC BY 4.0)` | eigene Zeile am Ende; Feld leeren = aus (bei CC BY 4.0 dann anderweitig nennen); einzeilig; KI-Vorschlag max. 120 Zeichen |
-| `forecast_days` | `capability` | `3` | 1 = heute, 2 = heute + morgen, 3 = heute bis übermorgen; im Template auf 1–3 begrenzt |
+| `forecast_days` | `capability` | `3` | 1 = heute, 2 = heute + morgen, 3 = heute bis übermorgen; `type: "number"`, `minimum: 1`, `maximum: 3`, `integer: true`; ungültige Werte/Änderungen → HTTP 400 statt stilles Begrenzen |
 
 Die Funktion ruft `https://api.open-meteo.com/v1/forecast` mit `current`-
 Werten und Tageswerten (DWD-ICON-Modell, `models=icon_seamless`) ab; die URL
@@ -412,12 +412,16 @@ Temperaturen mit Dezimalkomma). Tägliche Werte sind gegen fehlende Arrays/
 Einträge abgesichert; die Attributionszeile erscheint nur bei nichtleerem
 `attribution`; der Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den
 Daten steht; bei Abruffehler (kein `current`) lautet die Antwort „Ich konnte
-das Wetter gerade nicht abrufen.“ **Validierung/Auslöser:** Den
-Koordinatenbereich (−90..90 / −180..180) sowie Zeitzonen- und
-Attributionsregeln prüft nur der KI-Assistent; Formular und Server validieren
-`latitude`, `longitude`, `timezone`, `attribution` und `forecast_days`
-außerhalb des Assists nicht (das Template klemmt `forecast_days` auf 1–3;
-ungültige Koordinaten führen erst beim Abruf zum Fehlersatz). Auslöser werden
+das Wetter gerade nicht abrufen.“ **Validierung/Auslöser:** Server und
+Formular prüfen `latitude` (−90..90), `longitude` (−180..180) und
+`forecast_days` (ganze Zahl 1–3) auf Punkt-Dezimalformat und Bereich;
+ungültige Werte oder Änderungen werden mit HTTP 400 (`code:
+"invalid_param_value"`, `param`) abgelehnt (nie still begrenzt).
+Zeitzonen- und Attributionsregeln prüft nur der KI-Assistent; Formular und
+Server validieren `timezone` und `attribution` außerhalb des Assists nicht.
+Unveränderte Altwerte (z. B. `forecast_days` 9) bleiben per Großvater beim
+Bearbeiten erlaubt, eine Änderung auf einen ungültigen Wert wird abgelehnt;
+die Template-Klemmung auf 1–3 bleibt für Alt-Snapshots harmlos. Auslöser werden
 als Wortfolge (Phrase) erkannt; `wetter münchen` trifft „Wie ist das Wetter in
 München?“ nicht, dafür z. B. `wetter in münchen` hinterlegen; die
 KI-Ausfüllhilfe schlägt passende Auslöser vor. Beispiele: **„Wetter heute“** (`heute`,
@@ -557,8 +561,10 @@ Jeder Parameter kann die Darstellung steuern:
 | `help` | Hilfetext unter dem Feld (optional) |
 | `type` | `text`, `password`, `number`, `command` oder `url` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl, max. 2000 Zeichen, nur als einziges Argument von `shell('${param}')` in Funktions-Templates, kein `default`/`secret`, wird base64-kodiert (`spcmd64:`) ins Template geschrieben; `url` ist eine freie http(s)-Basis-URL, siehe unten) |
 | `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"` und immer für `type: "url"`). Ohne `scope` (und nicht `command`/`url`) ist der Parameter ein Paket-Parameter der Vorlage: er erscheint in der Paket-Konfiguration, wird an neue Fähigkeiten vererbt und ist dort überschreibbar; ein leeres Pflichtfeld erbt beim Anlegen den Paketwert (Beispiel: `latitude`/`longitude`/`timezone` von `open-meteo-wetter`) |
-| `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
+| `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung; Werte und `default` bei `type: "number"` sind Dezimalstrings mit Punkt (kein Komma/Exponent) |
 | `multiline` | optional; mehrzeiliges Textfeld nur bei `type: "text"` bzw. ohne `type`, nicht `secret`/`password`; Zeilenumbrüche bleiben erhalten, Wert und `default` max. 2000 Zeichen, leer/Leerzeichen fällt in `paramValues` auf den `default` zurück; die UI nutzt ein `<textarea>` mit `maxlength` |
+| `minimum`, `maximum` | optional; nur mit `type: "number"`, endliche Zahlen, inklusive Grenzen, `minimum <= maximum`; prüft `validateManifest`, `paramValues` und die API (HTTP 400 `invalid_param_value`, kein stilles Begrenzen); die UI setzt `min`/`max` |
+| `integer` | optional; nur mit `type: "number"`, Boolean; verlangt ganze Zahlen; die UI setzt `step="1"` (sonst `"any"`); `pattern` wird nicht unterstützt |
 | `showWhenMode` | optional; nur `"hybrid"` erlaubt und nur mit `scope: "capability"`, nicht `secret`; Feld erscheint im Dialog nur bei angehakter Hybrid-Unterstützung (live), ausgeblendete Felder werden nicht gesendet, der gespeicherte Wert bleibt erhalten |
 
 Nach dem Install lassen sich die Werte über **Konfigurieren** in der
@@ -918,6 +924,12 @@ Install:
     `baseUrl` (neues Ack bei Zieländerung). Sensible Hosts
     (Loopback/Metadaten) werden immer abgelehnt.
   - `http()`-Templates werden als Info ausgewiesen (externe Aufrufe).
+  - MCP-Werkzeuge mit URL-Abruf (z. B. `web_url_read` in `searxng` 1.0.5 und
+    `brave-search` 1.1.5) laufen als Teil einer stdio-Brücke **nicht** über
+    den Gateway-`http()`-SSRF-Schutz: die Brücke ruft URLs aus LLM-/
+    Nutzerkontext direkt im Gateway-Container ab. Risiken und Abhilfen
+    (`allowTools` entfernen, Container-Egress beschränken, Paket weglassen)
+    gehören in die Paket-README.
   - Antworten von freien URL-Abfragen (z. B. `${cap}_abruf` in
     `beispiel-http`) sind Fremdinhalt an das LLM (Prompt-Injection-
     Restrisiko); sie werden als Text übergeben und im `inventory_prompt` als

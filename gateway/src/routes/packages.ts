@@ -47,7 +47,7 @@ import {
   isCapabilityAssistSupported,
 } from '../core/capabilityAssist.js';
 import { packageEffects } from '../db/packageEffects.js';
-import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam } from '../core/packages.js';
+import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam, ParamValueError } from '../core/packages.js';
 import { extractLiterals } from '../core/extract.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
@@ -367,7 +367,24 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
         merged[p.key] = String(v);
       }
     }
-    const values = paramValues({ ...manifest, params: activeParams }, merged);
+    // Grossvater: bei Update/Reinstall werden die neuen Zahlen-/Bereichs-
+    // pruefungen nur fuer fehlende oder geaenderte Werte angewandt; eine
+    // frische Installation prueft alle Werte/Defaults.
+    const changedKeys = installedBefore
+      ? new Set(
+          activeParams
+            .filter(
+              (p) =>
+                !Object.prototype.hasOwnProperty.call(current, p.key) || merged[p.key] !== current[p.key]
+            )
+            .map((p) => p.key)
+        )
+      : undefined;
+    const values = paramValues(
+      { ...manifest, params: activeParams },
+      merged,
+      changedKeys ? { changedKeys } : undefined
+    );
     const effects = packageEffects(manifest.id, { mode: 'update', candidate: { manifest, values } });
     const report = installPackage(manifest, {
       source: body.manifest ? 'import' : 'registry',
@@ -386,6 +403,9 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
     }
     res.json({ report, effects });
   } catch (e) {
+    if (e instanceof ParamValueError) {
+      return res.status(400).json({ error: e.message, code: e.code, param: e.param });
+    }
     res.status(400).json({ error: errMsg(e) });
   }
 });
@@ -659,7 +679,14 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
         merged[p.key] = String(v);
       }
     }
-    const values = paramValues({ ...manifest, params: activeParams }, merged);
+    const changedKeys = new Set(
+      activeParams
+        .filter(
+          (p) => !Object.prototype.hasOwnProperty.call(current, p.key) || merged[p.key] !== current[p.key]
+        )
+        .map((p) => p.key)
+    );
+    const values = paramValues({ ...manifest, params: activeParams }, merged, { changedKeys });
     const report = installPackage(manifest, {
       source: pkg.source,
       registryUrl: pkg.registry_url,
@@ -671,6 +698,9 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
     invalidateIndex();
     res.json({ report });
   } catch (e) {
+    if (e instanceof ParamValueError) {
+      return res.status(400).json({ error: e.message, code: e.code, param: e.param });
+    }
     if (e instanceof DangerAckRequiredError) {
       return res.status(400).json({ error: errMsg(e), code: 'dangerous_ack' });
     }
@@ -711,6 +741,55 @@ packagesRoutes.get('/admin/api/backup', requireAdminAuth, (req, res) => {
   });
 });
 
+type BackupPackageKind = 'driver' | 'template' | 'capability';
+
+function isBackupPackageKind(value: unknown): value is BackupPackageKind {
+  return value === 'driver' || value === 'template' || value === 'capability';
+}
+
+// Altbackups kennen die Spalte kind nicht. Faehigkeits-Indizien (template_id
+// bzw. source) gehen der Manifest-Ableitung vor; unlesbares Manifest faellt
+// auf driver zurueck (wird gezaehlt). Ein explizites gueltiges kind bleibt
+// unveraendert, ein Widerspruch zu den Faehigkeits-Indizien wird nur gezaehlt.
+function inferBackupPackageKind(p: Record<string, unknown>): {
+  kind: BackupPackageKind;
+  conflict: boolean;
+  fallback: boolean;
+} {
+  const hasTemplateId = typeof p.template_id === 'string' && p.template_id.trim() !== '';
+  const hasCapabilitySource = p.source === 'capability';
+  if (isBackupPackageKind(p.kind)) {
+    return {
+      kind: p.kind,
+      conflict: p.kind !== 'capability' && (hasTemplateId || hasCapabilitySource),
+      fallback: false,
+    };
+  }
+  if (hasTemplateId || hasCapabilitySource) return { kind: 'capability', conflict: false, fallback: false };
+  let manifest: unknown = p.manifest;
+  if (typeof manifest === 'string') {
+    try {
+      manifest = JSON.parse(manifest) as unknown;
+    } catch {
+      manifest = null;
+    }
+  }
+  if (manifest && typeof manifest === 'object' && !Array.isArray(manifest)) {
+    return { kind: derivePackageKind(manifest as PackageManifest), conflict: false, fallback: false };
+  }
+  return { kind: 'driver', conflict: false, fallback: true };
+}
+
+// Manifest kann in Altbackups als JSON-Text oder bereits als Objekt vorliegen;
+// die DB-Spalte erwartet Text (ein Objekt wuerde SQLite als Named-Parameter
+// interpretieren).
+function backupManifestText(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
 packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) => {
   const body = req.body as { backup?: Record<string, unknown>; confirm?: boolean };
   if (!body.confirm) return res.status(400).json({ error: 'Bestaetigung erforderlich (confirm: true)' });
@@ -731,6 +810,8 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
         ? (backup.settings as { key: string; value: unknown }[])
         : Object.entries(backup.settings as Record<string, unknown>).map(([key, value]) => ({ key, value }))
       : null;
+  let kindFallbackCount = 0;
+  let kindConflictCount = 0;
   try {
   // Sprach-Settings vor jeglicher Aenderung pruefen (atomar): nur exakt
   // String "de"/"en"; fehlende Keys in alten Sicherungen bleiben erlaubt
@@ -821,8 +902,10 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
     for (const p of (backup.packages as Record<string, unknown>[] | undefined) ?? []) {
       if (!p.id) continue;
       const pkgEnabled = p.enabled === false || p.enabled === 0 || p.enabled === '0' ? 0 : 1;
-      const pkgKind =
-        p.kind === 'template' || p.kind === 'capability' ? (p.kind as string) : 'driver';
+      const inferred = inferBackupPackageKind(p);
+      if (inferred.fallback) kindFallbackCount += 1;
+      if (inferred.conflict) kindConflictCount += 1;
+      const pkgKind = inferred.kind;
       const pkgTemplateId = typeof p.template_id === 'string' ? p.template_id : null;
       const pkgTitle = typeof p.title === 'string' ? p.title : null;
       const pkgRules =
@@ -840,7 +923,7 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
         (p.source as string) ?? 'registry',
         (p.registry_url as string | null) ?? null,
         (p.params as string | null) ?? null,
-        (p.manifest as string | null) ?? null,
+        backupManifestText(p.manifest),
         (p.manifest_hash as string | null) ?? null,
         pkgEnabled,
         (p.installed_at as string) ?? new Date().toISOString(),
@@ -877,7 +960,7 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
   })();
   invalidateMcpCache();
   invalidateIndex();
-  res.json({ ok: true });
+  res.json({ ok: true, kindFallbackCount, kindConflictCount });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }

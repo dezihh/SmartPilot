@@ -175,7 +175,13 @@ Rendern aus:
   **reduzierter Umgebung** (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL=C.UTF-8`,
   `TMPDIR=/tmp`; `process.env` wird nicht geerbt), Timeout 5 s + Output-Cap
   4000 Zeichen; Befehl und Fehler stehen im Klartext im Trace
-  (`template.shell`/`template.shell.error`). `shell()` ist nur in der
+  (`template.shell`/`template.shell.error`). Der Befehl läuft als eigene
+  Prozessgruppe (`detached`, POSIX/Linux); Timeout oder 1-MB-Bufferlimit
+  beenden die gesamte Prozessgruppe (Shell + Kinder) per `SIGKILL`, ein
+  Hard-Timer bis zum Promise-Settle verhindert Hänger durch geerbte Pipes
+  von Hintergrundjobs. Es bleibt **keine Sandbox** (Container-Rechte, minimale
+  Umgebung, keine Dateisystem-/Netz-Isolation); `setsid`/daemonisierende
+  Prozesse können sich der Gruppe entziehen. `shell()` ist nur in der
   Vorlage `shell-command` („Shell-Aufrufe“) vertraglich erlaubt.
 - `fn(name)` — Einbettung anderer Funktionen (Tiefe ≤ 3, Zyklus-Erkennung)
 - `args`, `now` — Argumente bzw. Gateway-Zeit
@@ -283,6 +289,7 @@ ein `{"speech": …}`-Objekt, setzt er `ssml: true` bzw. übernimmt Display-Date
 | **API-Auth** (`/api/*`) | **eigener** Bearer-Token `API_TOKEN` (constant-time via `timingSafeEqual`); keine Admin-Session. Wer das API-Token hat, erhält **keinen** Admin-Zugang. |
 | **Admin-Auth** (`/admin/*`) | Bearer-Token `ADMIN_TOKEN` (constant-time); Admin-UI zusätzlich per Session-Cookie (`HttpOnly`, `SameSite=Lax`, `Path=/admin`, 12 h) |
 | **Admin-Login** (`POST /admin/login`) | Token → Session-Cookie, rate-limited (10 Versuche/Minute pro IP) |
+| **Öffentliche Login-Seite** | Ohne Session: `login.html`, `css/login.css`, `js/login.js` sowie explizit `js/i18n.js` und die sieben `i18n-dict-*.js`-Module (Liste in [Referenz](REFERENCE.md#sprach-settings); keine Wildcard, CSP unverändert). `GET /admin/login-config` (unter `BASE_PATH`, außerhalb `/admin/api`, vor dem Guard) liefert nur `{ "ui_language": "de" \| "en" }` mit `Cache-Control: no-store`, bei DB-Fehler 200 `en`. Alle übrigen Admin-Assets und `/admin/api/*` bleiben geschützt. |
 | **MCP-Server-Auth** (Gateway → MCP) | je Server: ohne Token (LAN-intern) oder Bearer-Token in der Registry; stdio über `env` |
 
 Beide Ebenen sind bewusst getrennt: Client-Authentifizierung sagt „welcher
@@ -327,7 +334,11 @@ Credentials pragmatisch per `.env`/Env-Vars; MCP-Token in der Registry.
   `tools`, `prompts`, `logs`, `usage`, `llm/check` (Status und manueller
   KI-Akzeptanztest), `packages/*` (+ `backup`/`restore`), `capabilities/*`
   (+ `preview`, `:id/ack`), `http-connections` (+ `:id`).
-- Statische Admin-UI (`web/`) hinter Session-Auth; Admin-Zugriff bedeutet
+- Statische Admin-UI (`web/`) hinter Session-Auth; ausgenommen sind nur die
+  explizit gelisteten öffentlichen Login-Assets (`login.html`, `login.css`,
+  `login.js`, `js/i18n.js`, sieben `i18n-dict-*.js`-Module) und
+  `GET /admin/login-config`; es gibt keine Wildcard-Freigabe, CSP bleibt
+  unverändert. Admin-Zugriff bedeutet
   bewusst weitreichende Kontrolle (Templates mit `shell`, stdio-MCP). Die
   Fähigkeiten-UI zeigt Shell-Befehle vollständig (HTML-maskiert) und bei
   Änderungen alt → neu mit Bestätigungs-Checkbox; manuelle Shell-Funktionen im

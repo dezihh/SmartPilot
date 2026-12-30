@@ -207,7 +207,7 @@ test('strompreis: leerer/fehlerhafter Abruf -> klare Meldung statt Exception', {
 
 function vmTemplate(): string {
   return templateOf('de', 'victoriametrics-telegraf', '${cap}')
-    .replaceAll('${metrics_url}', 'http://vm:8428')
+    .replaceAll('${cap}', 'vm')
     .replaceAll('${host}', 'hotel');
 }
 
@@ -216,20 +216,43 @@ function vmMetric(value: string | null): unknown {
   return { status: 'success', data: { result: [{ metric: {}, value: [0, value] }] } };
 }
 
-function vmHandler(values: { cpu?: string | null; ram?: string | null; disk?: string | null; up?: string | null }): (url: string) => unknown {
-  return (url) => {
-    if (url.includes('cpu_usage_user')) return values.cpu === undefined ? null : vmMetric(values.cpu);
-    if (url.includes('mem_used_percent')) return values.ram === undefined ? null : vmMetric(values.ram);
-    if (url.includes('disk_used_percent')) return values.disk === undefined ? null : vmMetric(values.disk);
-    if (url.includes('system_uptime')) return values.up === undefined ? null : vmMetric(values.up);
-    return null;
+type VmRequestHandler = (name: string, path: string, opts?: Record<string, unknown>) => unknown;
+
+function vmRequestHandler(
+  values: { cpu?: string | null; ram?: string | null; disk?: string | null; up?: string | null },
+  connection = 'vm_api'
+): VmRequestHandler {
+  return (name, path, opts) => {
+    assert.equal(name, connection);
+    assert.equal(path, '/api/v1/query');
+    const query = (opts?.query ?? {}) as { query?: unknown };
+    assert.equal(typeof query.query, 'string', 'PromQL muss als query-Objekt uebergeben werden');
+    const promql = String(query.query);
+    const url = new URL('http://vm:8428' + path);
+    url.searchParams.set('query', promql);
+    assert.equal(url.searchParams.get('query'), promql);
+    assert.equal(/%25/.test(url.search), false, 'keine doppelte URL-Kodierung');
+    if (promql.startsWith('cpu_usage_user')) return values.cpu === undefined ? null : vmMetric(values.cpu);
+    if (promql.startsWith('mem_used_percent')) return values.ram === undefined ? null : vmMetric(values.ram);
+    if (promql.startsWith('disk_used_percent')) return values.disk === undefined ? null : vmMetric(values.disk);
+    if (promql.startsWith('system_uptime')) return values.up === undefined ? null : vmMetric(values.up);
+    assert.fail(`unerwartete PromQL: ${promql}`);
   };
 }
 
+function renderVm(tpl: string, onRequest: VmRequestHandler): string {
+  return render(
+    tpl,
+    (url) => assert.fail(`literaler http()-Aufruf: ${url}`),
+    {},
+    onRequest,
+  );
+}
+
 test('victoriametrics: alle Metriken vorhanden', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
-  const out = render(
+  const out = renderVm(
     vmTemplate(),
-    vmHandler({ cpu: '42.3', ram: '63.5', disk: '71.6', up: '216000' }),
+    vmRequestHandler({ cpu: '42.3', ram: '63.5', disk: '71.6', up: '216000' }),
   );
   assert.equal(out, '[VictoriaMetrics] hotel: CPU 42,3 %, RAM 63,5 %, Disk / 72 %, Uptime 2,5 Tage');
 });
@@ -237,17 +260,53 @@ test('victoriametrics: alle Metriken vorhanden', { skip: SKIP_MANIFEST('de', 'vi
 test('victoriametrics: leere/fehlerhafte Antworten -> keine Werte verfügbar', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
   const tpl = vmTemplate();
   const expected = '[VictoriaMetrics] hotel: keine Werte verfügbar.';
-  for (const handler of [() => null, () => ({ status: 'error', data: { result: [] } }), vmHandler({ cpu: null, ram: null, disk: null, up: null })]) {
-    assert.equal(render(tpl, handler), expected);
+  for (const handler of [
+    () => null,
+    () => ({ status: 'error', data: { result: [] } }),
+    vmRequestHandler({ cpu: null, ram: null, disk: null, up: null }),
+  ]) {
+    assert.equal(renderVm(tpl, handler), expected);
   }
 });
 
 test('victoriametrics: partielle Antwort nennt nur vorhandene Werte', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
-  const out = render(vmTemplate(), vmHandler({ cpu: '42.3', ram: null, disk: null, up: '216000' }));
+  const out = renderVm(vmTemplate(), vmRequestHandler({ cpu: '42.3', ram: null, disk: null, up: '216000' }));
   assert.equal(
     out,
     '[VictoriaMetrics] hotel: CPU 42,3 %, RAM nicht verfügbar, Disk / nicht verfügbar, Uptime 2,5 Tage',
   );
+});
+
+test('victoriametrics: 4 Abfragen ueber benannte Verbindung, PromQL unveraendert und einmal kodiert', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
+  const tpl = vmTemplate();
+  assert.equal(/\bhttp\s*\(/.test(tpl), false, 'kein literaler http()-Aufruf mehr');
+  assert.equal((tpl.match(/\bhttp\.request\('vm_api', '\/api\/v1\/query'/g) ?? []).length, 4);
+  const calls: { name: string; path: string; promql: string; encoded: string }[] = [];
+  const out = renderVm(tpl, (name, path, opts) => {
+    const query = (opts?.query ?? {}) as { query?: unknown };
+    assert.equal(typeof query.query, 'string');
+    const promql = String(query.query);
+    const url = new URL('http://vm:8428' + path);
+    url.searchParams.set('query', promql);
+    assert.equal(url.searchParams.get('query'), promql);
+    assert.equal(/%25/.test(url.search), false);
+    calls.push({ name, path, promql, encoded: url.search });
+    return vmMetric('1');
+  });
+  assert.deepEqual(
+    calls.map((c) => ({ name: c.name, path: c.path, promql: c.promql })),
+    [
+      { name: 'vm_api', path: '/api/v1/query', promql: 'cpu_usage_user{cpu="cpu-total",host="hotel"}' },
+      { name: 'vm_api', path: '/api/v1/query', promql: 'mem_used_percent{host="hotel"}' },
+      { name: 'vm_api', path: '/api/v1/query', promql: 'disk_used_percent{host="hotel",path="/"}' },
+      { name: 'vm_api', path: '/api/v1/query', promql: 'system_uptime{host="hotel"}' },
+    ],
+  );
+  for (const call of calls) {
+    assert.match(call.encoded, /%7B/);
+    assert.match(call.encoded, /%22/);
+  }
+  assert.equal(out, '[VictoriaMetrics] hotel: CPU 1 %, RAM 1 %, Disk / 1 %, Uptime 0 Tage');
 });
 
 // ---- autobahn ----
@@ -1181,13 +1240,16 @@ test('autobahn EN: args.road grenzt auch die Fehlermeldung ein', {
 // ---- EN: victoriametrics-telegraf ----
 
 function vmTemplateEn(): string {
-  return enFunctionTemplate('victoriametrics-telegraf', '${cap}', { metrics_url: 'http://vm:8428' });
+  return enFunctionTemplate('victoriametrics-telegraf', '${cap}');
 }
 
 test('victoriametrics EN: alle Metriken vorhanden mit Dezimalpunkt', {
   skip: skipUnlessEn('victoriametrics-telegraf'),
 }, () => {
-  const out = render(vmTemplateEn(), vmHandler({ cpu: '42.3', ram: '63.5', disk: '71.6', up: '216000' }));
+  const out = renderVm(
+    vmTemplateEn(),
+    vmRequestHandler({ cpu: '42.3', ram: '63.5', disk: '71.6', up: '216000' }, 'demo_api'),
+  );
   assert.equal(out, '[VictoriaMetrics] hotel: CPU 42.3 %, RAM 63.5 %, Disk / 72 %, Uptime 2.5 days');
   assertEnglishOutput(out, 'victoriametrics EN alle Metriken');
 });
@@ -1200,9 +1262,9 @@ test('victoriametrics EN: leere/fehlerhafte Antworten -> no values available ohn
   for (const handler of [
     () => null,
     () => ({ status: 'error', data: { result: [] } }),
-    vmHandler({ cpu: null, ram: null, disk: null, up: null }),
+    vmRequestHandler({ cpu: null, ram: null, disk: null, up: null }, 'demo_api'),
   ]) {
-    const out = render(tpl, handler);
+    const out = renderVm(tpl, handler);
     assert.equal(out, expected);
     assert.equal(out.includes('0 %'), false);
     assert.equal(out.includes('0 days'), false);
@@ -1213,7 +1275,10 @@ test('victoriametrics EN: leere/fehlerhafte Antworten -> no values available ohn
 test('victoriametrics EN: partielle Antwort nennt nur vorhandene Werte, keine Fake-0%', {
   skip: skipUnlessEn('victoriametrics-telegraf'),
 }, () => {
-  const out = render(vmTemplateEn(), vmHandler({ cpu: '42.3', ram: null, disk: null, up: '216000' }));
+  const out = renderVm(
+    vmTemplateEn(),
+    vmRequestHandler({ cpu: '42.3', ram: null, disk: null, up: '216000' }, 'demo_api'),
+  );
   assert.equal(
     out,
     '[VictoriaMetrics] hotel: CPU 42.3 %, RAM not available, Disk / not available, Uptime 2.5 days',

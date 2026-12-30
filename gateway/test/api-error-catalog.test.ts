@@ -218,6 +218,10 @@ function sampleFromPattern(pattern: RegExp): string {
 test('Code-Katalog: alle stabilen Backend-Codes mit EN-Meldung, Lookup sicher', () => {
   const expectedCodes = [
     'invalid_language',
+    'invalid_param_value',
+    'name_conflict_exact',
+    'name_conflict_similar',
+    'invalid_action_mode_for_rules',
     'dangerous_ack',
     'preview_stale',
     'hybrid_unavailable',

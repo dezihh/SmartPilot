@@ -47,3 +47,20 @@ search:
 
 1. Tool registry → **Query tools** — the search tools appear.
 2. Monitor/test: "news from heise" or "what's new about the AI week".
+
+## Health check
+
+The health check only verifies the MCP handshake of the sidecar (`mcp-searxng`),
+not the HTTP reachability of the SearXNG instance behind it.
+
+## SSRF note on `web_url_read`
+
+`web_url_read` is an MCP tool of the stdio bridge. The gateway SSRF protection
+for `http()` (`type: "url"`, `allowPrivate`, same-origin, sensitive-host
+blocking) does not apply: the bridge fetches URLs from LLM/user context directly
+from the gateway container. Internal/LAN targets and prompt-injection and
+foreign-content risks are therefore possible.
+
+Mitigations: remove `web_url_read` from `allowTools` (if URL fetching is not
+needed), restrict container egress via firewall/Docker network, or do not use
+the package/tool.

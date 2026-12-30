@@ -843,6 +843,19 @@ test('JS: kein t()/tp() ungeschuetzt in innerHTML/outerHTML/insertAdjacentHTML',
   assert.deepEqual(problems, []);
 });
 
+test('Login ohne Sprachumschalter: entfernte Switch-Keys fehlen in Dict, login.html und login.js', () => {
+  const removed = ['markup.login.languageSwitchAria', 'markup.login.langDe', 'markup.login.langEn'];
+  const loginJs = readJs('login.js');
+  for (const key of removed) {
+    assert.equal(Object.hasOwn(MARKUP_MESSAGES, key), false, `${key} noch im Dict`);
+    assert.equal(MESSAGES.has(key), false, `${key} noch in den Dictionaries`);
+    assert.equal(LOGIN_HTML.includes(key), false, `${key} noch in login.html`);
+    assert.equal(loginJs.includes(key), false, `${key} noch in login.js`);
+  }
+  assert.equal(/data-lang|lang-switch|aria-pressed/.test(LOGIN_HTML), false, 'login.html: Switch-Markup uebrig');
+  assert.equal(/data-lang|lang-switch/.test(loginJs), false, 'login.js: Switch-Logik uebrig');
+});
+
 // --- Modul-Konventionen ----------------------------------------------------
 
 const ALL_WEB_JS = readdirSync(JS_DIR)
