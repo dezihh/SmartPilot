@@ -26,6 +26,42 @@ export const PACKAGES_MESSAGES = {
     de: 'Update verfügbar: v{from} → v{to}',
     en: 'Update available: v{from} → v{to}',
   },
+  'packages.tile.languageMismatch': {
+    de: 'Installiert: {installed} · Registry: {registry}',
+    en: 'Installed: {installed} · Registry: {registry}',
+  },
+  'packages.languageNotice.channelDiff': {
+    de: 'Registry-Sprache ({registry}) weicht von der Oberflächen-Sprache ({ui}) ab. Neue Pakete kommen aus dem Kanal {registry}.',
+    en: 'Registry language ({registry}) differs from the UI language ({ui}). New packages come from the {registry} channel.',
+  },
+  'packages.languageNotice.installedMismatch.one': {
+    de: '{count} installiertes Paket hat eine andere Sprache als der Registry-Kanal ({registry}). Im Paketdialog neu installieren, um die Sprache zu wechseln.',
+    en: '{count} installed package has a different language than the registry channel ({registry}). Reinstall it from the package dialog to switch.',
+  },
+  'packages.languageNotice.installedMismatch.other': {
+    de: '{count} installierte Pakete haben eine andere Sprache als der Registry-Kanal ({registry}). Im Paketdialog neu installieren, um die Sprache zu wechseln.',
+    en: '{count} installed packages have a different language than the registry channel ({registry}). Reinstall them from the package dialog to switch.',
+  },
+  'packages.languageNotice.switchToUi': {
+    de: 'Registry auf {ui} umstellen',
+    en: 'Switch registry to {ui}',
+  },
+  'packages.languageNotice.switched': {
+    de: 'Registry-Sprache auf {language} umgestellt. Installierte Pakete sind unverändert.',
+    en: 'Registry language switched to {language}. Installed packages are unchanged.',
+  },
+  'packages.languageNotice.switchFailed': {
+    de: 'Registry-Sprache konnte nicht umgestellt werden: {error}',
+    en: 'Could not switch registry language: {error}',
+  },
+  'packages.dialog.languageMismatchLine': {
+    de: 'Installierte Sprache: {installed} · Registry-Sprache: {registry}',
+    en: 'Installed language: {installed} · Registry language: {registry}',
+  },
+  'packages.dialog.reinstallLanguage': {
+    de: 'Auf {language} neu installieren',
+    en: 'Reinstall in {language}',
+  },
   'packages.reason.registryUnavailable': {
     de: 'Registry nicht erreichbar',
     en: 'Registry unreachable',

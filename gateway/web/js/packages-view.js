@@ -94,12 +94,28 @@ export function packageKindLabel(kind) {
   return PACKAGE_KIND_LABELS[packageKindOf(kind)];
 }
 
-function installedTile(pkg, entry, decision) {
+// Basis-Sprachkennung ("de-DE" -> "de"); nur exakte ISO-639-1-Basen, sonst null.
+export function baseLanguageTag(value) {
+  if (typeof value !== 'string') return null;
+  const base = value.trim().toLowerCase().split('-')[0];
+  return /^[a-z]{2}$/.test(base) ? base : null;
+}
+
+function installedTile(pkg, entry, decision, opts = {}) {
   const name = pkg.name ?? entry?.name ?? pkg.id;
   const updateAvailable = decision.state === 'update';
   const version = pkg.version ?? entry?.version ?? '';
   const registryVersion = entry?.version ?? null;
   const kind = packageKindOf(pkg.kind ?? entry?.kind);
+  const installedLanguage = baseLanguageTag(pkg?.language);
+  const registryLanguage = opts.registryLanguage ?? null;
+  const languageMismatch = Boolean(
+    opts.registryAvailable
+    && entry
+    && installedLanguage !== null
+    && registryLanguage !== null
+    && installedLanguage !== registryLanguage
+  );
   return {
     id: pkg.id,
     name,
@@ -126,10 +142,13 @@ function installedTile(pkg, entry, decision) {
     blockedReason: decision.state === 'blocked' ? decision.reason : null,
     reason: decision.reason ?? null,
     registryName: entry?.name ?? null,
+    installedLanguage,
+    registryLanguage,
+    languageMismatch,
   };
 }
 
-function availableTile(entry, gatewayVersion) {
+function availableTile(entry, gatewayVersion, registryLanguage) {
   const name = entry.name ?? entry.id;
   const blockedReason = blockedReasonFor(entry, gatewayVersion);
   const state = blockedReason ? 'blocked' : 'available';
@@ -159,26 +178,33 @@ function availableTile(entry, gatewayVersion) {
     reason: blockedReason,
     minGatewayVersion: entry.minGatewayVersion ?? null,
     registryName: null,
+    installedLanguage: null,
+    registryLanguage,
+    languageMismatch: false,
   };
 }
 
 // Leitet aus GET /admin/api/packages + Gateway-Version die beiden Kachel-
 // bereiche ab: installierte Pakete (mit Update-Badge) und verfuegbare
-// Registry-Pakete ohne Installation.
-export function derivePackageTiles({ installed = [], registry = [], registryError = null, gatewayVersion = '' } = {}) {
+// Registry-Pakete ohne Installation. language ist die aktive Registry-Sprache.
+export function derivePackageTiles({ installed = [], registry = [], registryError = null, gatewayVersion = '', language = null } = {}) {
   const registryList = Array.isArray(registry) ? registry : [];
   const registryAvailable = Array.isArray(registry) && !registryError;
   const entryById = new Map(registryList.map((e) => [e.id, e]));
+  const registryBase = baseLanguageTag(language);
   // Faehigkeiten sind keine Pakete und erscheinen nie als installierbare Kachel.
   const installedList = (Array.isArray(installed) ? installed : []).filter((p) => p?.kind !== 'capability');
   const installedIds = new Set(installedList.map((p) => p.id));
   const installedTiles = installedList.map((pkg) => {
     const entry = entryById.get(pkg.id);
     const decision = derivePackageState(pkg, entry, { registryError, gatewayVersion, registryAvailable });
-    return installedTile(pkg, entry, decision);
+    return installedTile(pkg, entry, decision, {
+      registryAvailable,
+      registryLanguage: registryAvailable ? registryBase : null,
+    });
   });
   const availableTiles = registryAvailable
-    ? registryList.filter((e) => !installedIds.has(e.id)).map((e) => availableTile(e, gatewayVersion))
+    ? registryList.filter((e) => !installedIds.has(e.id)).map((e) => availableTile(e, gatewayVersion, registryBase))
     : [];
   return {
     installed: installedTiles,
@@ -186,6 +212,7 @@ export function derivePackageTiles({ installed = [], registry = [], registryErro
     registryError: registryError ?? null,
     gatewayVersion: gatewayVersion ?? null,
     updateCount: installedTiles.filter((t) => t.updateAvailable).length,
+    languageMismatchCount: installedTiles.filter((t) => t.languageMismatch).length,
   };
 }
 

@@ -279,6 +279,7 @@ td.actions { text-align: right; white-space: nowrap; }
 .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 0.78em; font-weight: 600; vertical-align: middle; background: rgba(255, 255, 255, 0.08); color: var(--muted, #aaa); }
 .chip.ok { background: rgba(46, 204, 113, 0.18); color: #7fe0a5; }
 .chip.update { background: rgba(241, 196, 15, 0.18); color: #ffd45e; }
+.chip.language-mismatch { background: rgba(241, 196, 15, 0.18); color: #ffd45e; }
 .chip.cat-driver { background: rgba(52, 152, 219, 0.18); color: #8ecaf5; }
 .chip.cat-function { background: rgba(155, 89, 182, 0.18); color: #d0a6e6; }
 .chip.cat-mixed { background: rgba(230, 126, 34, 0.18); color: #f0b27a; }
@@ -338,6 +339,9 @@ td.actions { text-align: right; white-space: nowrap; }
 .pkg-tile-name { font-size: 0.95rem; }
 .pkg-tile-summary { color: var(--text-muted); font-size: 0.82rem; line-height: 1.35; overflow-wrap: anywhere; }
 .pkg-tile-meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.pkg-language-notice { margin-top: 0.5rem; padding: 0.45rem 0.6rem; border: 1px solid rgba(241, 196, 15, 0.5); border-radius: 0.4rem; background: rgba(241, 196, 15, 0.06); }
+.pkg-language-notice p { margin: 0 0 0.35rem; }
+.pkg-language-notice p:last-child { margin-bottom: 0; }
 .pkg-state { display: inline-block; font-size: 0.75rem; color: var(--text-muted); }
 .pkg-state-blocked, .pkg-state-unknown { color: #ffd45e; }
 .pkg-state-disabled { color: var(--text-muted); }

@@ -2188,3 +2188,162 @@ test('paramForm: KI-Kennzeichnung am Befehlsfeld nur mit Option', () => {
   assert.match(withNote, /id="cap-assist-command-note"[^>]*hidden/);
   assert.match(withNote, new RegExp(ASSIST_UNVERIFIED_LABEL));
 });
+
+// ---- Paket-Sprache: Entscheidungstabelle fuer languageMismatch ----
+const LANG_INSTALLED = { id: 'demo', version: '1.0.0', name: 'Demo', kind: 'driver', language: 'de' };
+const LANG_ENTRY = { id: 'demo', version: '1.0.0', name: 'Demo', kind: 'driver' };
+
+function langView(overrides: Record<string, unknown> = {}) {
+  return derivePackageTiles({
+    installed: [LANG_INSTALLED],
+    registry: [LANG_ENTRY],
+    language: 'de',
+    gatewayVersion: '0.6.4',
+    ...overrides,
+  });
+}
+
+test('Sprache: gleiche Basis und de vs de-DE/de-DE -> kein Mismatch', () => {
+  for (const [installedLang, registryLang] of [
+    ['de', 'de'],
+    ['de', 'de-DE'],
+    ['de-DE', 'de'],
+    ['DE', 'de'],
+  ] as const) {
+    const view = langView({
+      installed: [{ ...LANG_INSTALLED, language: installedLang }],
+      language: registryLang,
+    });
+    const tile = view.installed[0]!;
+    assert.equal(tile.installedLanguage, 'de', `${installedLang}/${registryLang}`);
+    assert.equal(tile.registryLanguage, 'de', `${installedLang}/${registryLang}`);
+    assert.equal(tile.languageMismatch, false, `${installedLang}/${registryLang}`);
+    assert.equal(view.languageMismatchCount, 0, `${installedLang}/${registryLang}`);
+  }
+});
+
+test('Sprache: verschieden mit Registry-Eintrag -> Mismatch, Felder und Count', () => {
+  const view = langView({ installed: [{ ...LANG_INSTALLED, language: 'de' }], language: 'en' });
+  const tile = view.installed[0]!;
+  assert.equal(tile.installedLanguage, 'de');
+  assert.equal(tile.registryLanguage, 'en');
+  assert.equal(tile.languageMismatch, true);
+  assert.equal(tile.state, 'current');
+  assert.equal(view.languageMismatchCount, 1);
+  const avail = langView({ installed: [], language: 'en' }).available[0]!;
+  assert.equal(avail.installedLanguage, null);
+  assert.equal(avail.registryLanguage, 'en');
+  assert.equal(avail.languageMismatch, false);
+});
+
+test('Sprache: exotischer Code fr ist mismatch, invalid/leer wird null', () => {
+  const fr = langView({ installed: [{ ...LANG_INSTALLED, language: 'fr' }], language: 'de' }).installed[0]!;
+  assert.equal(fr.installedLanguage, 'fr');
+  assert.equal(fr.registryLanguage, 'de');
+  assert.equal(fr.languageMismatch, true);
+
+  for (const bad of ['', 'english', 'de_AT', ' d ', 42, null, undefined]) {
+    const view = langView({ installed: [{ ...LANG_INSTALLED, language: bad }], language: 'de' });
+    const tile = view.installed[0]!;
+    assert.equal(tile.installedLanguage, null, String(bad));
+    assert.equal(tile.languageMismatch, false, String(bad));
+    assert.equal(view.languageMismatchCount, 0, String(bad));
+  }
+});
+
+test('Sprache: fehlende/ungueltige Registry-Sprache -> kein Mismatch', () => {
+  for (const lang of [undefined, null, '', 'english', 'de_AT', 42]) {
+    const view = derivePackageTiles({
+      installed: [{ ...LANG_INSTALLED, language: 'de' }],
+      registry: [LANG_ENTRY],
+      ...(lang === undefined ? {} : { language: lang as string | null }),
+      gatewayVersion: '0.6.4',
+    });
+    const tile = view.installed[0]!;
+    assert.equal(tile.installedLanguage, 'de', String(lang));
+    assert.equal(tile.registryLanguage, null, String(lang));
+    assert.equal(tile.languageMismatch, false, String(lang));
+    assert.equal(view.languageMismatchCount, 0, String(lang));
+  }
+});
+
+test('Sprache: Altbestand language null oder fehlend -> kein Mismatch', () => {
+  for (const legacy of [{ ...LANG_INSTALLED, language: null }, { id: 'demo', version: '1.0.0', kind: 'driver' }]) {
+    const view = derivePackageTiles({
+      installed: [legacy],
+      registry: [LANG_ENTRY],
+      language: 'en',
+      gatewayVersion: '0.6.4',
+    });
+    const tile = view.installed[0]!;
+    assert.equal(tile.installedLanguage, null);
+    assert.equal(tile.languageMismatch, false);
+    assert.equal(view.languageMismatchCount, 0);
+  }
+});
+
+test('Sprache: lokales Paket ohne Registry-Eintrag -> kein Mismatch', () => {
+  const view = derivePackageTiles({
+    installed: [{ ...LANG_INSTALLED, id: 'local-only', language: 'de' }],
+    registry: [LANG_ENTRY],
+    language: 'en',
+    gatewayVersion: '0.6.4',
+  });
+  const tile = view.installed[0]!;
+  assert.equal(tile.state, 'local');
+  assert.equal(tile.languageMismatch, false);
+  assert.equal(view.languageMismatchCount, 0);
+});
+
+test('Sprache: registryError oder registry=null -> kein Mismatch', () => {
+  const viaError = langView({ language: 'en', registryError: 'offline' });
+  assert.equal(viaError.installed[0]!.languageMismatch, false);
+  assert.equal(viaError.installed[0]!.registryLanguage, null);
+  assert.equal(viaError.languageMismatchCount, 0);
+  const viaNull = langView({ language: 'en', registry: null });
+  assert.equal(viaNull.installed[0]!.languageMismatch, false);
+  assert.equal(viaNull.installed[0]!.registryLanguage, null);
+  assert.equal(viaNull.languageMismatchCount, 0);
+});
+
+test('Sprache: Capability gefiltert, Mischbestand zaehlt nur passende Kacheln', () => {
+  const view = derivePackageTiles({
+    installed: [
+      { id: 'cap', kind: 'capability', language: 'en' },
+      { ...LANG_INSTALLED, id: 'a', language: 'de' },
+      { ...LANG_INSTALLED, id: 'b', language: 'de' },
+      { ...LANG_INSTALLED, id: 'c', language: 'en' },
+    ],
+    registry: [
+      { id: 'cap', version: '1.0.0' },
+      { id: 'a', version: '1.0.0' },
+      { id: 'b', version: '1.0.0' },
+      { id: 'c', version: '1.0.0' },
+    ],
+    language: 'en',
+    gatewayVersion: '0.6.4',
+  });
+  assert.equal(view.installed.length, 3, 'Capability erscheint nicht als Kachel');
+  assert.deepEqual(
+    view.installed.filter((t) => t.languageMismatch).map((t) => t.id).sort(),
+    ['a', 'b'],
+  );
+  assert.equal(view.languageMismatchCount, 2);
+});
+
+test('Sprache: Aufruf ohne language bleibt kompatibel (Count 0, Felder null/false)', () => {
+  const view = derivePackageTiles({
+    installed: [LANG_INSTALLED],
+    registry: [LANG_ENTRY, { id: 'neu', version: '2.0.0', name: 'Neu' }],
+    gatewayVersion: '0.6.4',
+  });
+  const tile = view.installed[0]!;
+  assert.equal(tile.installedLanguage, 'de');
+  assert.equal(tile.registryLanguage, null);
+  assert.equal(tile.languageMismatch, false);
+  assert.equal(view.languageMismatchCount, 0);
+  const avail = view.available[0]!;
+  assert.equal(avail.installedLanguage, null);
+  assert.equal(avail.registryLanguage, null);
+  assert.equal(avail.languageMismatch, false);
+});
