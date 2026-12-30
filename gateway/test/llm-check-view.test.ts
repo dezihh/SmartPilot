@@ -120,7 +120,7 @@ test('Basiseinstellungen enthalten die Karte KI-Akzeptanztest statisch verdrahte
     'Karte steht unterhalb der Einstellungsfelder'
   );
   const card = basicTab.slice(basicTab.indexOf('id="llm-check-card"'));
-  assert.match(card, /<h2>KI-Akzeptanztest<\/h2>/);
+  assert.match(card, /<h2[^>]*>KI-Akzeptanztest<\/h2>/);
   assert.match(card, /class="help"[^>]*data-help="[^"]*Komfortfunktionen/);
   assert.match(card, /data-help="[^"]*Gilt für Komfortfunktionen/);
   assert.match(card, /data-help="[^"]*KI-gestütztes Einrichten/);
@@ -136,10 +136,10 @@ test('Basiseinstellungen enthalten die Karte KI-Akzeptanztest statisch verdrahte
   const headEnd = card.indexOf('<div id="llm-check-hint"', headStart);
   assert.ok(headStart >= 0 && headEnd > headStart);
   const head = card.slice(headStart, headEnd);
-  assert.match(head, /<h2>KI-Akzeptanztest<\/h2>/);
+  assert.match(head, /<h2[^>]*>KI-Akzeptanztest<\/h2>/);
   assert.match(head, /id="llm-check-label"/, 'Status steht in der Überschriftzeile');
   assert.ok(
-    head.indexOf('id="llm-check-label"') > head.indexOf('<h2>KI-Akzeptanztest</h2>'),
+    head.indexOf('id="llm-check-label"') > head.indexOf('KI-Akzeptanztest</h2>'),
     'Status folgt auf die Überschrift'
   );
   assert.doesNotMatch(card, /<div class="llm-check-status">/);

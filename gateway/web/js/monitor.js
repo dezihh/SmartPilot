@@ -1,5 +1,12 @@
-import { $, api, esc } from './lib.js';
-import { answerDisplayText, traceVisible } from './monitor-view.js';
+import { $, api } from './lib.js';
+import { t } from './i18n.js';
+import {
+  monitorAnswerHtml,
+  monitorErrorHtml,
+  monitorProcessingHtml,
+  monitorTraceHtml,
+  traceVisible,
+} from './monitor-view.js';
 
 const ctx = {
   showTab: () => {},
@@ -13,25 +20,13 @@ export function initMonitor(next) { Object.assign(ctx, next); }
 let lastResult = null;
 
 function renderTrace() {
-  $('test-trace').innerHTML = (lastResult?.trace ?? [])
-    .map((t) => `<li><span class="ts">${new Date(t.ts).toLocaleTimeString()}</span>${esc(t.step)} <pre>${esc(t.detail ? JSON.stringify(t.detail) : '')}</pre></li>`)
-    .join('');
+  $('test-trace').innerHTML = monitorTraceHtml(lastResult?.trace ?? []);
 }
 
 function renderAnswer() {
   if (!lastResult) return;
-  const res = lastResult;
-  const r = res.response ?? {};
-  const badge = res.route === 'action' ? 'badge action' : 'badge agent';
   const raw = $('test-raw')?.checked === true;
-  $('test-result').innerHTML = `
-      <div class="test-answer">${esc(answerDisplayText(r, raw))}</div>
-      <div class="test-meta">
-        Route: <span class="${badge}">${esc(res.route)}</span>
-        ${res.score ? `Score: ${Number(res.score).toFixed(2)}` : ''}
-        Dauer: ${res.durationMs} ms
-        ${r.followUp ? '· Rückfrage (Session offen)' : ''}
-      </div>`;
+  $('test-result').innerHTML = monitorAnswerHtml(lastResult, raw);
 }
 
 function syncTraceVisibility() {
@@ -65,25 +60,27 @@ export async function testPackage(id) {
     const fns = items.filter((i) => i.kind === 'function').length;
     const acts = items.filter((i) => i.kind === 'action').length;
     const hint = [
-      fns ? `${fns} Funktion(en) — Vorschau im Tab „Funktionen" (lesend)` : '',
-      acts ? `${acts} Vorgang(e) — im Monitor bewusst auslösen` : '',
+      fns ? t('monitor.package.functionsHint', { count: fns }) : '',
+      acts ? t('monitor.package.actionsHint', { count: acts }) : '',
     ].filter(Boolean).join('; ');
-    alert(`Kein MCP-Server im Paket. ${hint || 'Nichts zu prüfen.'}`);
+    alert(`${t('monitor.package.noServer')} ${hint || t('monitor.package.nothingToCheck')}`);
     return;
   }
   const servers = ctx.getBootstrap().servers ?? [];
   const lines = [];
   for (const name of serverNames) {
     const row = servers.find((s) => s.name === name);
-    if (!row) { lines.push(`${name}: nicht gefunden`); continue; }
+    if (!row) { lines.push(t('monitor.package.notFound', { name })); continue; }
     try {
       const r = await api(`/mcp-servers/${encodeURIComponent(String(row.id))}/health`, { method: 'POST' });
-      lines.push(r.ok ? `${name}: ok — ${(r.tools ?? []).length} Werkzeug(e)` : `${name}: Fehler — ${r.error ?? 'unbekannt'}`);
+      lines.push(r.ok
+        ? t('monitor.package.ok', { name, count: (r.tools ?? []).length })
+        : t('monitor.package.error', { name, reason: r.error ?? t('monitor.package.unknown') }));
     } catch (e) {
-      lines.push(`${name}: Fehler — ${e.message}`);
+      lines.push(t('monitor.package.error', { name, reason: e.message }));
     }
   }
-  alert(`MCP-Prüfung (lesend):\n${lines.join('\n')}`);
+  alert(t('monitor.package.checkResult', { lines: lines.join('\n') }));
 }
 
 export async function sendTest() {
@@ -91,7 +88,7 @@ export async function sendTest() {
   if (!text) return;
   $('test-send').disabled = true;
   lastResult = null;
-  $('test-result').innerHTML = '<div class="test-meta">Verarbeite…</div>';
+  $('test-result').innerHTML = monitorProcessingHtml();
   $('test-trace').innerHTML = '';
   syncTraceVisibility();
   try {
@@ -102,7 +99,7 @@ export async function sendTest() {
     syncTraceVisibility();
   } catch (e) {
     lastResult = null;
-    $('test-result').innerHTML = `<div class="error-text">${esc(e.message)}</div>`;
+    $('test-result').innerHTML = monitorErrorHtml(e.message);
     $('test-trace').innerHTML = '';
     syncTraceVisibility();
   } finally {
