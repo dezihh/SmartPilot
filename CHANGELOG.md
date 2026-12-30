@@ -12,6 +12,46 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Sprach-Mismatch im Paketmanagement:** `GET /admin/api/packages` liefert pro
+  `installed[]` additiv `language: string | null` (Manifest-Sprache des
+  gespeicherten Snapshots; `null` bei Altbestand ohne `language`, ungültigem
+  Manifest oder korruptem JSON); top-level `language` bleibt die aktive
+  Registry-Kanal-Sprache. Die Paket-Kachel zeigt bei abweichender Basissprache
+  (z. B. installiert `de`, Registry-Eintrag `en`) einen Chip „Installiert: DE ·
+  Registry: EN“ (`Installed: DE · Registry: EN`); der Detail-Dialog nennt
+  installierte vs. Registry-Sprache und beschriftet den Reinstall-Button „Auf
+  EN neu installieren“ (`Reinstall in EN`). Kein Chip bei Registry
+  offline/Fehler, lokalem Paket ohne Eintrag, Altbestand `null` oder gleicher
+  Basissprache (`de-DE` vs. `de`).
+- **Sprachbanner `#pkg-language-notice`:** Unter der Statuszeile erscheint bei
+  `ui_language` ≠ `registry_language` ein Hinweis mit Button „Registry auf
+  EN/DE umstellen“; er setzt nur `registry_language` auf die aktuelle
+  UI-Sprache (`PUT /admin/api/settings`) und lädt Bootstrap/Pakete neu.
+  Installierte Pakete werden nicht abgemeldet oder geändert; vorhandene
+  Mismatches werden zusätzlich (Singular/Plural) mit Anleitung zum
+  Neuinstallieren im Paketdialog genannt.
+
+### Geändert
+
+- **`registry_language` als Auswahlfeld:** In den erweiterten Einstellungen ist
+  die Paketsprache jetzt ein Select `de` (Deutsch, Standard) / `en` (English);
+  die Feldhilfe erklärt den Sprachkanal und dass installierte
+  Pakete/Fähigkeiten nicht automatisch wechseln (im Paketdialog neu
+  installieren). Das Backend liest weiter tolerant (`^[a-z]{2}(-[a-z]{2})?$`,
+  sonst `de`; nicht Teil der strengen `invalid_language`-Prüfung); ein per
+  API/DB gesetzter Fremdwert (z. B. `fr`) bleibt serverseitig aktiv, das Select
+  zeigt `de` und normalisiert beim nächsten Speichern der erweiterten
+  Einstellungen auf `de`.
+- **Reinstall im aktiven Sprachkanal:** Ein Reinstall gleicher Version aus dem
+  aktiven Kanal nutzt dessen Manifest (`expectedVersion` unverändert, kein
+  Paketversions-Bump); `keep`/`take`, `dangerousAck` und der Parameter-Merge
+  bleiben gleich. Bestehende Fähigkeiten bleiben bytegleiche Snapshots und
+  werden nicht automatisch übersetzt.
+- **Keine Paketänderungen:** Manifeste (`packages/de|en/**`),
+  `index.json`-Einträge, `sha256`-Werte und Paketversionen bleiben unverändert.
+
 ## [0.18.1] – 2026-12-30
 
 ### Geändert

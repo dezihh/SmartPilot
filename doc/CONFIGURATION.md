@@ -55,7 +55,7 @@ beide Sprach-Settings auf `de`.
 | Tool-Runden (`max_tool_iterations`) | Standard beibehalten |
 | Tool-Deadline (`tool_deadline_ms`) | innerhalb des verfügbaren Antwortfensters halten |
 | Agent-Tool-Auswahl (`agent_tools`, `agent_tool_limit`) | nur tatsächlich benötigte Werkzeuge erlauben |
-| Paketsprache (`registry_language`) | `de` (Standard) oder `en`; wählt den Sprachkanal der Paket-Registry (`packages/<lang>/`); getrennt von `assistant_language` und `ui_language` |
+| Paketsprache (`registry_language`) | Auswahlfeld `de` (Deutsch, Standard) / `en` (English) in den Erweiterten Einstellungen; wählt den Sprachkanal der Paket-Registry (`packages/<lang>/`); getrennt von `assistant_language` und `ui_language` |
 | Session-Keywords (`session_keywords`) | Fallback im Modus `llm`: enthält die Frage ein Keyword, bleibt die Session offen. Gilt nur für Fähigkeiten ohne eigene Weiter-Wörter (`followUpKeywords`), z. B. im freien Agenten oder bei Fähigkeiten ohne eigene Liste |
 | Verbatim-Logs (`log_verbatim`) | `1` (Standard) speichert Frage/Antwort; `0` speichert nur Metadaten |
 | Log-Aufbewahrung (`log_retention_days`) | Standard 30 Tage (1–3650) |
@@ -63,19 +63,50 @@ beide Sprach-Settings auf `de`.
 
 ### Paketsprache (`registry_language`)
 
-Das Setting wählt den Sprachkanal der Registry: `de` (Standard) liest
-`packages/de/`, `en` liest `packages/en/` (dieselben Paket-IDs, englische
-Namen, READMEs, Auslöser und Ausgaben; 15 Pakete). Es gilt immer **ein Kanal
-pro Instanz**; ein ungültiger Wert fällt auf `de` zurück.
+Das Setting ist in den **Erweiterten Einstellungen** ein Auswahlfeld mit `de`
+(Deutsch, Standard) und `en` (English) und wählt den Sprachkanal der Registry:
+`de` liest `packages/de/`, `en` liest `packages/en/` (dieselben Paket-IDs,
+englische Namen, READMEs, Auslöser und Ausgaben; 15 Pakete). Es gilt immer
+**ein Kanal pro Instanz**.
 
-- **Umschalten** ändert nur Registry-Liste und Vorschau. Installierte Pakete
-  wechseln **nicht** automatisch und behalten ihr Manifest, bis du sie einzeln
-  neu installierst („Neu installieren" im Detail-Dialog).
+- **Tolerantes Lesen im Backend:** Akzeptiert wird das Muster
+  `^[a-z]{2}(-[a-z]{2})?$` (Leerraum wird entfernt, Groß-/Kleinschreibung
+  normalisiert); fehlende oder anders ungültige Werte fallen auf `de` zurück.
+  `registry_language` gehört nicht zur strengen Sprachvalidierung von
+  `assistant_language`/`ui_language`: Ein per API oder DB gesetzter Fremdwert
+  (z. B. `fr`) bleibt serverseitig aktiv (der Kanal `packages/fr/` liefert
+  dann 404); das Select zeigt ohne passende Option `de` und normalisiert beim
+  nächsten Speichern der erweiterten Einstellungen auf `de`.
+- **Umschalten** ändert nur die Registry-Quelle: Index-Liste, Manifeste sowie
+  Vorschau/README-Link kommen aus `packages/<lang>/`. Installierte Pakete
+  werden **nicht** abgemeldet oder gelöscht, wechseln **nicht** automatisch und
+  behalten ihr gespeichertes Manifest (Snapshot), bis du sie einzeln im
+  Paketdialog neu installierst. Es gibt keinen Datenverlust.
+- **Mismatch-Anzeige:** Weichen die Manifest-Sprache des installierten
+  Snapshots und die Sprache des Registry-Eintrags im aktiven Kanal in der
+  Basissprache voneinander ab (z. B. `de` vs. `en`), zeigt die Paket-Kachel
+  einen Chip („Installiert: DE · Registry: EN“ / „Installed: DE · Registry:
+  EN“). Der Detail-Dialog nennt installierte Sprache und Registry-Sprache und
+  beschriftet **Neu installieren** als „Auf EN neu installieren“ /
+  „Reinstall in EN“. Kein Chip erscheint, wenn die Registry offline ist oder
+  einen Fehler liefert, bei lokalen Paketen ohne Registry-Eintrag, bei
+  Altbestand ohne bekannte Manifest-Sprache (`language: null`) oder bei
+  gleicher Basissprache (`de-DE` vs. `de`).
+- **Hinweisbanner `#pkg-language-notice`:** Unter der Statuszeile erscheint ein
+  Banner, wenn `ui_language` und `registry_language` verschieden sind; der
+  Button „Registry auf EN/DE umstellen“ setzt nur `registry_language` auf die
+  aktuelle UI-Sprache (`PUT /admin/api/settings`) und lädt Bootstrap sowie
+  Pakete neu; installierte Pakete bleiben unverändert. Zusätzlich weist das
+  Banner (Singular/Plural) auf vorhandene Mismatches hin und empfiehlt, die
+  betroffenen Pakete im Paketdialog neu zu installieren; für diesen reinen
+  Mismatch-Hinweis gibt es keinen Switch-Button.
 - Das englische Paket startet mit der Version des deutschen Pakets: Bei
   gleicher Version erscheint **kein Update-Badge** — Reinstall nutzen.
 - Reinstall ist ein Upsert: Bei Vorlagen werden Manifest, Titel und Regeln
   ersetzt, bei Treibern die Items aktualisiert; lokal geänderte Items bleiben
-  ohne `take` erhalten (`keep`/`take`).
+  ohne `take` erhalten (`keep`/`take`). `dangerousAck`, `expectedVersion` und
+  die Parametervalidierung bleiben unverändert; ein Reinstall derselben Version
+  aus dem aktiven Kanal ist möglich.
 - **Bestehende Fähigkeiten bleiben Snapshots** (Titel, Auslöser, Templates);
   auch der Rückwechsel stellt alte Fähigkeitstexte nicht wieder her. Für
   Englisch die EN-Vorlage aus `packages/en` (mit `registry_language=en`) neu
@@ -92,9 +123,6 @@ pro Instanz**; ein ungültiger Wert fällt auf `de` zurück.
 - Für paralleles DE/EN zwei Instanzen nutzen (z. B. Dev und `testinstall`).
   Details: [packages/README.md](../packages/README.md),
   [packages/README.en.md](../packages/README.en.md).
-
-Ein separates kleines Tool-Modell ist eine spätere Optimierung. Zuerst sollte
-der gesamte Ablauf mit einem Modell zuverlässig funktionieren.
 
 ### Antwort- und UI-Sprache (`assistant_language`, `ui_language`)
 

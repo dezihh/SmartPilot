@@ -10,7 +10,7 @@ der [Installation](INSTALLATION.md).
 | Monitor / Test | Anfrage ohne Alexa ausführen; Antwort bereinigt oder als Rohdaten, Trace nur per Schalter |
 | Fähigkeiten | aus Vorlagen angelegte Fähigkeiten verwalten |
 | Basiseinstellungen | Anwenderwerte: Assistenten-Name, Antwortsprache und UI-Sprache (`de`/`en`), Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis, KI-Akzeptanztest (nur für Komfortfunktionen; produktiv automatisch beim Start geprüft), eigener Block **Admin-Token** mit **Token speichern** |
-| Paketmanagement | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
+| Paketmanagement | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Mismatch-Chip/Sprachbanner `#pkg-language-notice`, Backup und Restore |
 | Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords und Agent-Prompts (das Modell steht in der `.env`) |
 | Vorgänge | Trigger und Antwortmodus konfigurieren |
 | Funktionen | wiederverwendbare Templates erstellen und testen |
@@ -28,7 +28,7 @@ zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
 |---|---|---|
 | `assistant_language` | Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, `nowContext`, `llmCheck` | `de` |
 | `ui_language` | Admin-UI (Felder/Dialoge/Hinweise/Datums-/Zahlenformate), `capabilityAssist`, `indexAssistant`; außerdem die Login-Seite | `de` |
-| `registry_language` | Paketkanal (`packages/<lang>/`), separat ohne Kopplung | `de` |
+| `registry_language` | Paketkanal (`packages/<lang>/`), Select `de`/`en` in den Erweiterten Einstellungen, separat ohne Kopplung; API-tolerant | `de` |
 
 - **API-Validierung:** `PUT /admin/api/settings` prüft `assistant_language`
   und `ui_language` strikt vor allen Schreibvorgängen (atomar); ungültig →
@@ -47,6 +47,18 @@ zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
   atomar mit HTTP 400 `invalid_language` abgelehnt (keine Teilanwendung).
   Alte Sicherungen ohne diese Keys bleiben erlaubt (Reader-Fallback `de`);
   gültige Werte werden wiederhergestellt.
+- **`registry_language` tolerant:** Empfohlene Werte sind `de` und `en`; in den
+  Erweiterten Einstellungen ist es ein Select `de` (Deutsch, Standard) / `en`
+  (English). Das Backend akzeptiert Werte im Muster
+  `^[a-z]{2}(-[a-z]{2})?$` (Leerraum entfernt, Kleinschreibung normalisiert)
+  und fällt sonst auf `de` zurück. Der Key steht nicht in
+  `LANGUAGE_SETTING_KEYS`; `PUT /admin/api/settings` lehnt ihn daher nicht mit
+  `invalid_language` ab. Ein per API/DB gesetzter Fremdwert (z. B. `fr`) bleibt
+  serverseitig aktiv (der Kanal `packages/fr/` liefert 404); das Select zeigt
+  ohne passende Option `de` und normalisiert beim nächsten Speichern der
+  erweiterten Einstellungen auf `de`. Ein Kanalwechsel ändert nur
+  Registry-Index, Manifest-Quelle und README-Link; installierte Snapshots und
+  Fähigkeiten bleiben unverändert.
 - **KI-Zuordnung:** `capabilityAssist` und `indexAssistant` folgen
   `ui_language`, `llmCheck` und der Admin-Hybrid-Testlauf folgen
   `assistant_language`; Assist-Spezifikationen sind pro Sprache unveränderlich
@@ -441,9 +453,19 @@ keine Endpoint-URL im Klartext.
 ## Paket-Konfiguration (Admin-API)
 
 - `GET /admin/api/packages` — installierte Pakete (Name und Kategorie aus dem
-  persistierten Manifest) plus Registry-Liste. Ist der Registry-Index nicht
-  abrufbar, bleibt `registry` null und `registryError` nennt den Grund;
-  Fehlschläge werden nicht gecacht. `?force=1` umgeht den 60-s-Cache.
+  persistierten Manifest) plus Registry-Liste. Jedes `installed[]`-Element
+  liefert additiv `language: string | null` (Manifest-Sprache des gespeicherten
+  Snapshots; `null` bei Altbestand ohne `language`, ungültigem Manifest oder
+  korruptem JSON). Top-level `language` bleibt die aktive
+  **Registry-Kanal-Sprache** (`registry_language`), nicht die UI-Sprache. Ist
+  der Registry-Index nicht abrufbar, bleibt `registry` null und
+  `registryError` nennt den Grund; Fehlschläge werden nicht gecacht.
+  `?force=1` umgeht den 60-s-Cache. Die Paket-UI zeigt bei abweichender
+  Basissprache von Snapshot und Registry-Eintrag einen Chip auf der Kachel
+  („Installiert: DE · Registry: EN“ / „Installed: DE · Registry: EN“) und
+  unter der Statuszeile das Banner `#pkg-language-notice` (UI-/Registry-
+  Abweichung mit Button „Registry auf EN/DE umstellen“; Mismatch-Hinweis mit
+  Reinstall-Anleitung).
 - `GET /admin/api/packages/registry` — Registry-Einträge (inkl.
   `minGatewayVersion` je Paket); `?force=1` umgeht den Cache.
 - `POST /admin/api/packages/:id/install` — optional `expectedVersion` der
@@ -861,7 +883,7 @@ alle Hybrid-Vorgänge.
 | `MCP_NPM_ALLOW_SCRIPTS` | leer | `1` = Lifecycle-Skripte beim Provisionieren erlauben; Standard aus |
 | `MCP_INIT_TIMEOUT_MS` | `15000` | Zeitlimit für den stdio-MCP-Init (`initialize`/`tools/list`) |
 | `MCP_MODULES_DIR` | `<DB-Verzeichnis>/mcp_modules` | Ablage für provisionierte stdio-MCP-Artefakte (Default neben der DB, z. B. `./data/mcp_modules`) |
-| `PACKAGES_REGISTRY_URL` | `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages` | Basis-URL der Paket-Registry (Sprache aus `registry_language` — `de`/`en` — wird angehängt; z. B. für Test-Branches) |
+| `PACKAGES_REGISTRY_URL` | `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages` | Basis-URL der Paket-Registry (Sprache aus `registry_language` — Select `de`/`en`, Default `de`, API-tolerant — wird angehängt; z. B. für Test-Branches) |
 | `SEED_DIR` | `/app/seed` | Verzeichnis der mitgelieferten Beispiel-Manifeste im Image (`open-meteo-wetter.manifest.json` DE, `open-meteo-weather.manifest.json` EN) |
 | `SEED_PROFILE` | `example` | Beispieldaten beim Erststart: `example` installiert die Vorlage `open-meteo-wetter` (Berlin `52.52`/`13.405`/`auto`; Fähigkeit entsteht im Tab „Fähigkeiten“), `none` startet leer; wirkt nur, solange keine Datenbank existiert |
 | `SEED_ASSISTANT_LANGUAGE` | `de` | Startsprache (`de`/`en`, nur exakt `en` → `en`): Initialwert von `assistant_language` bei frischer/fehlender Zeile und Auswahl des EN-Beispielmanifests beim Erstseed; bestehende DB behält ihren Wert, fehlende EN-Datei blockiert den Start nicht |
