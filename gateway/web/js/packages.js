@@ -1,7 +1,8 @@
 import { API, $, api, esc, cmpVersion } from './lib.js';
-import { t, tp } from './i18n.js';
+import { getUiLanguage, t, tp } from './i18n.js';
 import {
   CONFIG_DANGER_ACK_LABEL,
+  baseLanguageTag,
   buildInstallBody,
   capabilityEffectLines,
   configDangerHtml,
@@ -58,6 +59,7 @@ let pkgState = {
   registryNotice: '',
 };
 let registryCheckInFlight = false;
+let languageSwitchInFlight = false;
 
 // Art-Chip: trennt Treiber und Vorlagen, unabhaengig von der Kategorie.
 function kindChip(kind) {
@@ -126,15 +128,28 @@ export function tileHtml(tile) {
   const badge = tile.updateAvailable
     ? `<span class="chip update">${esc(t('packages.tile.updateBadge', { version: tile.updateTo }))}</span>`
     : '';
+  const mismatchLabel = tile.languageMismatch
+    && typeof tile.installedLanguage === 'string'
+    && typeof tile.registryLanguage === 'string'
+    ? t('packages.tile.languageMismatch', {
+      installed: tile.installedLanguage.toUpperCase(),
+      registry: tile.registryLanguage.toUpperCase(),
+    })
+    : '';
+  const mismatch = mismatchLabel
+    ? `<span class="chip language-mismatch">${esc(mismatchLabel)}</span>`
+    : '';
   const disabled = tile.enabled === false;
   const stateClass = `${tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : ''}${disabled ? ' pkg-state-disabled' : ''}`;
   const disabledClass = disabled ? ' pkg-tile-disabled' : '';
-  const tileBtn = `<button type="button" class="pkg-tile${disabledClass}" data-pkg-open="${esc(tile.id)}" data-pkg-installed="${tile.installed ? '1' : '0'}" aria-label="${esc(`${tile.name} (v${tile.version}) — ${tileStatusText(tile)}`)}">
+  const ariaSuffix = mismatchLabel ? ` — ${mismatchLabel}` : '';
+  const tileAria = `${tile.name} (v${tile.version}) — ${tileStatusText(tile)}${ariaSuffix}`;
+  const tileBtn = `<button type="button" class="pkg-tile${disabledClass}" data-pkg-open="${esc(tile.id)}" data-pkg-installed="${tile.installed ? '1' : '0'}" aria-label="${esc(tileAria)}">
     ${tileLogoHtml(tile)}
     <span class="pkg-tile-body">
       <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.name)}</strong> <span class="pkg-version">v${esc(tile.version)}</span>${kindChip(tile.kind)}</span>
       <span class="pkg-tile-summary">${esc(tile.summary)}</span>
-      <span class="pkg-tile-meta"><span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</span>
+      <span class="pkg-tile-meta"><span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}${mismatch}</span>
     </span>
   </button>`;
   return `<div class="pkg-tile-cell">${tileBtn}</div>`;
@@ -162,12 +177,66 @@ function renderGrid(el, tiles, emptyText) {
   }
 }
 
+async function switchRegistryLanguageToUi(btn) {
+  if (languageSwitchInFlight) return;
+  const target = getUiLanguage();
+  languageSwitchInFlight = true;
+  if (btn) btn.disabled = true;
+  try {
+    await api('/settings', { method: 'PUT', body: { settings: { registry_language: target } } });
+    await refreshAfterChange();
+    pkgState.registryNotice = t('packages.languageNotice.switched', { language: target.toUpperCase() });
+  } catch (e) {
+    pkgState.registryNotice = t('packages.languageNotice.switchFailed', { error: e.message });
+  } finally {
+    languageSwitchInFlight = false;
+    if (btn) btn.disabled = false;
+    renderPackages();
+  }
+}
+
+function renderLanguageNotice(view) {
+  const notice = $('pkg-language-notice');
+  if (!notice) return;
+  const uiBase = baseLanguageTag(getUiLanguage());
+  const registryBase = baseLanguageTag(pkgState.language);
+  const channelDiff = Boolean(uiBase && registryBase && uiBase !== registryBase);
+  const mismatchCount = view.languageMismatchCount ?? 0;
+  if (!channelDiff && !(mismatchCount > 0)) {
+    notice.innerHTML = '';
+    notice.className = 'field-help pkg-language-notice hidden';
+    notice.classList?.add('hidden');
+    return;
+  }
+  const lines = [];
+  if (channelDiff) {
+    lines.push(`<p>${esc(t('packages.languageNotice.channelDiff', {
+      ui: uiBase.toUpperCase(),
+      registry: registryBase.toUpperCase(),
+    }))}</p>`);
+  }
+  if (mismatchCount > 0) {
+    lines.push(`<p>${esc(tp('packages.languageNotice.installedMismatch', mismatchCount, {
+      registry: typeof registryBase === 'string' ? registryBase.toUpperCase() : '',
+    }))}</p>`);
+  }
+  const switchBtn = channelDiff
+    ? `<button id="pkg-language-switch" class="btn small" type="button">${esc(t('packages.languageNotice.switchToUi', { ui: uiBase.toUpperCase() }))}</button>`
+    : '';
+  notice.innerHTML = `${lines.join('')}${switchBtn}`;
+  notice.className = 'field-help pkg-language-notice';
+  notice.classList?.remove('hidden');
+  const btn = notice.querySelector?.('#pkg-language-switch');
+  if (btn) btn.onclick = () => switchRegistryLanguageToUi(btn);
+}
+
 function renderPackages() {
   const view = derivePackageTiles({
     installed: pkgState.installed,
     registry: pkgState.registry,
     registryError: pkgState.registryError,
     gatewayVersion: state.bootstrap.version ?? '',
+    language: pkgState.language,
   });
   pkgState.view = view;
   const filterBtn = $('pkg-only-updates');
@@ -185,6 +254,7 @@ function renderPackages() {
       ? t('packages.registry.unreachableStatus', { error: view.registryError })
       : '');
   }
+  renderLanguageNotice(view);
   const opts = { query: pkgState.query, onlyUpdates: pkgState.onlyUpdates, kind: pkgState.kind };
   const installed = filterPackageTiles(view.installed, opts);
   const available = filterPackageTiles(view.available, opts);
@@ -680,8 +750,19 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ? ''
     : `<p class="field-help">${esc(t('packages.dialog.noServerHint'))}</p>`;
   const canReinstall = !tile.updateAvailable && tile.state !== 'blocked';
+  const reinstallLabel = tile.languageMismatch && typeof tile.registryLanguage === 'string'
+    ? t('packages.dialog.reinstallLanguage', { language: tile.registryLanguage.toUpperCase() })
+    : t('packages.diff.reinstall');
   const reinstallHtml = canReinstall
-    ? `<button id="pkg-dialog-reinstall" class="btn" type="button">${esc(t('packages.diff.reinstall'))}</button>`
+    ? `<button id="pkg-dialog-reinstall" class="btn" type="button">${esc(reinstallLabel)}</button>`
+    : '';
+  const languageMismatchHtml = tile.languageMismatch
+    && typeof tile.installedLanguage === 'string'
+    && typeof tile.registryLanguage === 'string'
+    ? `<p class="field-help pkg-language-mismatch-line">${esc(t('packages.dialog.languageMismatchLine', {
+      installed: tile.installedLanguage.toUpperCase(),
+      registry: tile.registryLanguage.toUpperCase(),
+    }))}</p>`
     : '';
   const createCapHtml = isTemplate
     ? `<button id="pkg-dialog-create-cap" class="btn primary" type="button">${esc(t('packages.dialog.createCapability'))}</button>`
@@ -699,6 +780,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${templateHint}
     ${tile.summary && description !== tile.summary ? `<p class="field-help">${esc(tile.summary)}</p>` : ''}
     ${metaHtml(m)}
+    ${languageMismatchHtml}
     ${m.requires ? `<p class="field-help"><strong>${esc(t('packages.dialog.requires'))}</strong> ${esc(m.requires)}</p>` : ''}
     <p class="field-help">${esc(t('packages.config.sourceLine', { id, source: row?.source ?? tile.source ?? '' }))}${row?.installed_at ? esc(t('packages.dialog.installedAt', { date: row.installed_at })) : ''}</p>
     ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">${esc(t('packages.dialog.registry', { name: tile.registryName }))}</p>` : ''}

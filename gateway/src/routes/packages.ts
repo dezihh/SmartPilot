@@ -472,6 +472,7 @@ packagesRoutes.get('/admin/api/packages', requireAdminAuth, async (req, res) => 
     return {
       ...p,
       kind: p.kind ?? 'driver',
+      language: parsed?.language ?? null,
       title: p.title ?? parsed?.name ?? p.id,
       enabled: p.enabled !== 0,
       params: maskInstalledPackageParams(row),

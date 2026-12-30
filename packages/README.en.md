@@ -20,6 +20,10 @@ packages/
 
 - `packages/en/` mirrors `packages/de/` with the **same package IDs** (15
   packages: 5 drivers, 10 templates). `language` in the manifest is `"en"`.
+- `language` is an optional manifest field (`de`/`en`, default `de`); every
+  shipped manifest sets it to match its channel (`de` under `packages/de/`,
+  `en` under `packages/en/`). It is stored in the installed snapshot and
+  reported as `installed[].language` by `GET /admin/api/packages`.
 - Technical IDs and keys are not translated: `id`, `${cap}` names,
   `function_ref`, `allowTools`, connection names, example IDs, `uses`, env
   keys, function/action/index names and `minGatewayVersion` stay identical to
@@ -36,9 +40,16 @@ packages/
 - The gateway fetches one channel: `PACKAGES_REGISTRY_URL` + `/<lang>` +
   `/index.json` and `/<id>/manifest.json`. Default base is
   `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages`.
-- The setting `registry_language` selects `<lang>`. Default is `de`; the
-  repository provides `de` and `en`. An invalid value falls back to `de`; a
-  channel folder that does not exist yields a 404 from the registry.
+- The setting `registry_language` selects `<lang>`; the index is loaded from
+  `packages/<registry_language>/index.json`. In the **extended settings** it is
+  a select with `de` (German, default) and `en` (English); the repository
+  provides these two channels. The backend reads the value tolerantly
+  (`^[a-z]{2}(-[a-z]{2})?$`, whitespace trimmed, lower-cased, otherwise `de`).
+  A foreign value set via API/DB (e.g. `fr`) stays active server-side (the
+  registry returns 404 for `packages/fr/`); the select then shows `de` without
+  a matching option and normalises to `de` on the next save of the extended
+  settings.
+- A channel folder that does not exist yields a 404 from the registry.
 - `PACKAGES_REGISTRY_URL` can point to a branch (for example `pkg-next`) to
   test before merging. `packages/en/` is reachable through the default URL only
   after the merge to `main`.
@@ -91,17 +102,38 @@ packages/
 
 - **One channel per instance.** The gateway reads exactly one language
   channel; there is no merging of `de` and `en`.
-- Switching `registry_language` changes only the registry list and the preview
-  (English names, summaries, package READMEs, manifest preview).
+- Switching `registry_language` (select `de`/`en` in the extended settings)
+  changes only the registry source, list and preview (including manifest
+  source, English names, package README link and manifest preview). There is
+  no deregistration and no data loss; installed packages stay unchanged.
 - **Installed packages do not switch automatically.** They keep their
-  installed manifest until you reinstall each package individually
+  installed manifest (snapshot) until you reinstall each package individually
   ("Neu installieren" in the package detail dialog).
+- If the manifest language of an installed snapshot (`language`) differs in
+  its base code from the registry entry of the active channel, the package
+  tile shows a mismatch chip ("Installiert: DE · Registry: EN" /
+  "Installed: DE · Registry: EN"); the detail dialog shows installed vs.
+  registry language and labels the button "Auf EN neu installieren" /
+  "Reinstall in EN". No chip appears when the registry is offline or errors,
+  for local packages without a registry entry, for legacy snapshots without
+  `language` (`null`), or when the base codes match (`de-DE` vs. `de`). The
+  banner `#pkg-language-notice` below the status line offers the button
+  "Registry auf EN/DE umstellen" when `ui_language` != `registry_language`
+  (sets only `registry_language` to the UI language; installed packages stay
+  unchanged) and additionally points to existing mismatches with reinstall
+  instructions.
 - The English package starts at the German version: an installed German package
   therefore shows **no update badge** for the English channel. Use reinstall
   to switch.
-- Reinstall is an upsert: for templates it replaces manifest, title and rules;
-  for drivers it updates items. Locally changed items are reported per element
-  (`keep` / `take`); locally changed items are kept without `take`.
+- **Reinstall of the same version:** reinstall uses the manifest of the active
+  channel; `expectedVersion` stays the installed version (no package version
+  bump needed), and `dangerousAck`, `keep`/`take` and parameter validation stay
+  unchanged. Reinstall is an upsert: for templates it replaces manifest, title
+  and rules; for drivers it updates items. Locally changed items are reported
+  per element (`keep` / `take`); locally changed items are kept without `take`.
+- **Manifests/index/SHA unchanged:** channel switching and mismatch display are
+  gateway/UI logic. Manifests under `packages/de|en/**`, `index.json` entries
+  and their `sha256` values are not changed for this.
 - **Existing capabilities remain snapshots:** they keep their stored German
   titles, triggers and templates. Switching back does not restore older
   capability texts either; create a new capability from the English template

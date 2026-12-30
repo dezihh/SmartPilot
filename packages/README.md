@@ -606,9 +606,17 @@ packages/
     <id>/SOURCE.txt       Herkunft/Lizenz des Logos (bytegleich)
 ```
 
-Die aktive Sprache kommt aus dem Gateway-Setting `registry_language`
-(Standard `de`, jetzt `de` und `en`). Das Gateway liest Manifest und Index
-unter `packages/<lang>/...` — ein Kanal pro Instanz, kein Zusammenfuehren.
+Die aktive Sprache kommt aus dem Gateway-Setting `registry_language` (Select
+`de`/`en` in den Erweiterten Einstellungen, Standard `de`). Das Gateway liest
+Index und Manifest unter `packages/<registry_language>/...` (Einstieg:
+`packages/<registry_language>/index.json`) — ein Kanal pro Instanz, kein
+Zusammenfuehren. Das optionale Manifest-Feld `language` (`de`/`en`, Default
+`de`) setzen alle ausgelieferten Manifeste passend zum Kanal (`de` unter
+`packages/de/`, `en` unter `packages/en/`). Das Backend liest
+`registry_language` tolerant (`^[a-z]{2}(-[a-z]{2})?$`, sonst `de`); ein per
+API/DB gesetzter Fremdwert (z. B. `fr`) bleibt serverseitig aktiv, das Select
+zeigt `de` und normalisiert beim Speichern der erweiterten Einstellungen auf
+`de`.
 `packages/en/` enthaelt alle **15 Pakete** mit denselben IDs wie `packages/de/`
 (5 Treiber, 10 Vorlagen) und englischen Namen, Zusammenfassungen, Prompts,
 Ausloesern, Template-Ausgaben und Paket-READMEs. Kanonische Referenz fuer den
@@ -616,18 +624,39 @@ englischen Kanal: [packages/README.en.md](README.en.md).
 
 ### Sprachkanal wechseln
 
-- Das Umschalten von `registry_language` aendert nur Registry-Liste und
-  Vorschau (englische Namen und Paket-READMEs).
+- Das Umschalten von `registry_language` (Select `de`/`en` in den Erweiterten
+  Einstellungen) aendert nur Registry-Quelle, Index-Liste und Vorschau
+  (inklusive Manifest-Quelle, englischer Namen und Paket-README-Link). Es gibt
+  keine Abmeldung und keinen Datenverlust; installierte Pakete bleiben
+  unveraendert.
 - **Installierte Pakete wechseln nicht automatisch** und behalten ihr
-  installiertes Manifest, bis der Nutzer sie einzeln neu installiert
+  installiertes Manifest (Snapshot), bis der Nutzer sie einzeln neu installiert
   (`Neu installieren` im Detail-Dialog).
+- Weicht die Manifest-Sprache eines installierten Snapshots (`language`) von
+  der Basissprache des Registry-Eintrags im aktiven Kanal ab, zeigt die
+  Paket-Kachel einen Mismatch-Chip („Installiert: DE · Registry: EN“ /
+  „Installed: DE · Registry: EN“); der Detail-Dialog nennt installierte und
+  Registry-Sprache und beschriftet den Button „Auf EN neu installieren“ /
+  „Reinstall in EN“. Kein Chip bei Registry offline/Fehler, lokalem Paket ohne
+  Eintrag, Altbestand ohne `language` (`null`) oder gleicher Basissprache
+  (`de-DE` vs. `de`). Das Banner `#pkg-language-notice` unter der Statuszeile
+  bietet bei `ui_language` ≠ `registry_language` den Button „Registry auf
+  EN/DE umstellen“ (setzt nur `registry_language` auf die UI-Sprache;
+  installierte Pakete bleiben unveraendert) und weist zusaetzlich auf
+  vorhandene Mismatches mit Reinstall-Anleitung hin.
 - Das englische Paket startet mit der Version des deutschen Pakets: Ein bereits
   auf Deutsch installiertes Paket zeigt deshalb **kein Update-Badge** fuer den
   englischen Kanal — Reinstall nutzen.
-- Reinstall ist ein Upsert: Bei Vorlagen werden Manifest, Titel und Regeln
-  ersetzt, bei Treibern die Items aktualisiert. Lokal geaenderte Items werden
-  pro Element gemeldet (`keep`/`take`); ohne `take` bleiben lokal geaenderte
-  Items erhalten.
+- **Reinstall gleicher Version:** Der Reinstall nutzt das Manifest des aktiven
+  Kanals; `expectedVersion` bleibt die installierte Version (kein
+  Paketversions-Bump noetig), `dangerousAck`, `keep`/`take` und die
+  Parameterpruefung bleiben unveraendert. Reinstall ist ein Upsert: Bei
+  Vorlagen werden Manifest, Titel und Regeln ersetzt, bei Treibern die Items
+  aktualisiert. Lokal geaenderte Items werden pro Element gemeldet
+  (`keep`/`take`); ohne `take` bleiben lokal geaenderte Items erhalten.
+- **Manifeste/Index/SHA unveraendert:** Sprachwechsel und Mismatch-Anzeige
+  sind Gateway-/UI-Logik. Manifeste unter `packages/de|en/**`,
+  `index.json`-Eintraege und deren `sha256` werden dafuer nicht geaendert.
 - **Bestehende Faehigkeiten bleiben Snapshots:** Sie behalten ihre gespeicherten
   deutschen Titel, Ausloeser und Templates. Auch der Rueckwechsel stellt alte
   Faehigkeitstexte nicht wieder her; neu aus der englischen Vorlage anlegen
@@ -700,7 +729,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `id`, `version` | ja | eindeutige Id, semver `x.y.z` |
 | `name`, `summary`, `description` | ja | Anzeige und Kurzbeschreibung |
 | `author`, `license`, `homepage` | empfohlen | Herkunft und Lizenz (Vertrauensmodell) |
-| `language` | optional | Sprachkuerzel (`de`/`en`), Default `de` |
+| `language` | optional | Sprachkuerzel (`de`/`en`), Default `de`; alle ausgelieferten Manifeste setzen es passend zum Kanal; gespeichert im Snapshot und als `installed[].language` gemeldet |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
 | `rules` | optional | Regel-Vorgaben der Vorlage (`write`, `confirm`, `ssml`, `askWhenUnsure`, `index`, `internet`, `shell`, `modes`); fehlende Felder → sichere Defaults |
 | `ruleDefaults` | optional | Voreinstellung für neue Fähigkeiten innerhalb des `rules`-Rahmens (z. B. `{ "write": false }` bei erlaubtem `write: true`); Fehlendes erbt `rules`, Anheben über `rules` hinaus wird abgelehnt; bestehende Fähigkeiten bleiben unverändert |

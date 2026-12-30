@@ -36,6 +36,9 @@ export interface PackageTile {
   reason: string | null;
   registryName: string | null;
   minGatewayVersion?: string | null;
+  installedLanguage?: string | null;
+  registryLanguage?: string | null;
+  languageMismatch?: boolean;
 }
 
 export interface PackagesView {
@@ -44,6 +47,7 @@ export interface PackagesView {
   registryError: string | null;
   gatewayVersion: string | null;
   updateCount: number;
+  languageMismatchCount?: number;
 }
 
 export interface PreviewConflict {
@@ -83,11 +87,13 @@ export function derivePackageState(
   registryEntry: Record<string, unknown> | null | undefined,
   opts?: { registryError?: string | null; gatewayVersion?: string; registryAvailable?: boolean; registry?: unknown },
 ): { state: PackageState; reason?: string | null; update?: { from: unknown; to: unknown } };
+export function baseLanguageTag(value: unknown): string | null;
 export function derivePackageTiles(input?: {
   installed?: Record<string, unknown>[];
   registry?: Record<string, unknown>[] | null;
   registryError?: string | null;
   gatewayVersion?: string;
+  language?: string | null;
 }): PackagesView;
 export function filterPackageTiles(tiles?: PackageTile[] | null, opts?: { query?: string; onlyUpdates?: boolean; kind?: string }): PackageTile[];
 export function paramForm(

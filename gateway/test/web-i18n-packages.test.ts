@@ -347,6 +347,611 @@ test('assistFieldLabel aus capabilities.js: Schluessel DE/EN, Serverlabel nur Fa
   assert.match(view.assistCardNotesHtml({ overwritten: ['latitude', 'custom'], fields }), /Replaced on apply: Latitude \(location\), Server &lt;Label&gt;\./);
 });
 
+
+// ---- Paket-Sprache: Kachel-Chip, Banner, Umschalter, Dialog ----
+
+type MiniListener = (event?: { target?: MiniElement }) => unknown;
+
+function parseTags(html: string, parent: MiniElement): MiniElement[] {
+  const out: MiniElement[] = [];
+  const tagRe = /<([a-zA-Z][\w-]*)([^>]*)>/g;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = tagRe.exec(html))) {
+    const tag = tagMatch[1] ?? 'div';
+    const attrs: Record<string, string> = {};
+    for (const attrMatch of (tagMatch[2] ?? '').matchAll(/([a-zA-Z_:][\w:.-]*)(?:="([^"]*)")?/g)) {
+      const key = attrMatch[1] ?? '';
+      if (key) attrs[key] = attrMatch[2] ?? '';
+    }
+    const child = new MiniElement(tag, attrs);
+    child.parent = parent;
+    out.push(child);
+  }
+  return out;
+}
+
+function matchesSelector(el: MiniElement, selector: string): boolean {
+  if (selector.startsWith('#')) return el.id === selector.slice(1);
+  const m = selector.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
+  if (!m) return false;
+  const key = m[1] ?? '';
+  if (!(key in el.attrs)) return false;
+  return m[2] === undefined || el.attrs[key] === m[2];
+}
+
+class MiniElement {
+  tagName: string;
+  attrs: Record<string, string>;
+  dataset: Record<string, string> = {};
+  id = '';
+  value = '';
+  checked = false;
+  disabled = false;
+  textContent = '';
+  open = false;
+  onclick: (() => unknown) | null = null;
+  children: MiniElement[] = [];
+  parent: MiniElement | null = null;
+  private cssClasses = new Set<string>();
+  private listeners = new Map<string, MiniListener[]>();
+  private html = '';
+
+  constructor(tag = 'div', attrs: Record<string, string> = {}) {
+    this.tagName = tag.toLowerCase();
+    this.attrs = { ...attrs };
+    this.id = attrs.id ?? '';
+    if (attrs.class) this.className = attrs.class;
+    for (const [key, val] of Object.entries(attrs)) {
+      if (key.startsWith('data-')) this.dataset[camel(key.slice(5))] = val;
+    }
+    if ('disabled' in attrs) this.disabled = true;
+  }
+
+  get className(): string {
+    return [...this.cssClasses].join(' ');
+  }
+
+  set className(value: string) {
+    this.cssClasses = new Set(String(value).split(/\s+/).filter(Boolean));
+  }
+
+  get classList() {
+    return {
+      add: (...names: string[]) => { for (const n of names) this.cssClasses.add(n); },
+      remove: (...names: string[]) => { for (const n of names) this.cssClasses.delete(n); },
+      contains: (name: string) => this.cssClasses.has(name),
+      toggle: (name: string, force?: boolean) => {
+        const on = force === undefined ? !this.cssClasses.has(name) : force;
+        if (on) this.cssClasses.add(name);
+        else this.cssClasses.delete(name);
+        return on;
+      },
+    };
+  }
+
+  get innerHTML(): string {
+    return this.html;
+  }
+
+  set innerHTML(value: string) {
+    this.html = value;
+    this.children = parseTags(value, this);
+  }
+
+  addEventListener(type: string, fn: MiniListener): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+
+  dispatch(type: string): unknown[] {
+    const results: unknown[] = [];
+    if (type === 'click' && typeof this.onclick === 'function') results.push(this.onclick());
+    for (const fn of this.listeners.get(type) ?? []) results.push(fn({ target: this }));
+    return results;
+  }
+
+  click(): unknown {
+    return this.onclick ? this.onclick() : undefined;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attrs[name] = value;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attrs[name] ?? null;
+  }
+
+  removeAttribute(name: string): void {
+    delete this.attrs[name];
+  }
+
+  showModal(): void {
+    this.open = true;
+  }
+
+  close(): void {
+    this.open = false;
+  }
+
+  querySelector(selector: string): MiniElement | null {
+    for (const child of this.children) {
+      if (matchesSelector(child, selector)) return child;
+      const nested = child.querySelector(selector);
+      if (nested) return nested;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector: string): MiniElement[] {
+    const out: MiniElement[] = [];
+    for (const child of this.children) {
+      if (matchesSelector(child, selector)) out.push(child);
+      out.push(...child.querySelectorAll(selector));
+    }
+    return out;
+  }
+}
+
+function camel(name: string): string {
+  return name.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
+}
+
+interface MiniDom {
+  status: MiniElement;
+  notice: MiniElement;
+  installedGrid: MiniElement;
+  availableGrid: MiniElement;
+  dialog: MiniElement;
+  dialogTitle: MiniElement;
+  dialogBody: MiniElement;
+}
+
+function installDom(): MiniDom {
+  const status = new MiniElement('div', { id: 'pkg-registry-status', class: 'field-help' });
+  const notice = new MiniElement('div', { id: 'pkg-language-notice', class: 'field-help pkg-language-notice hidden' });
+  const installedGrid = new MiniElement('div', { id: 'pkg-installed', class: 'pkg-grid' });
+  const availableGrid = new MiniElement('div', { id: 'pkg-available', class: 'pkg-grid' });
+  const updateFilter = new MiniElement('button', { id: 'pkg-only-updates' });
+  const dialog = new MiniElement('dialog', { id: 'pkg-dialog' });
+  const dialogTitle = new MiniElement('h3', { id: 'pkg-dialog-title' });
+  const dialogBody = new MiniElement('div', { id: 'pkg-dialog-body' });
+  const dialogClose = new MiniElement('button', { id: 'pkg-dialog-close' });
+  const byId = new Map<string, MiniElement>([
+    ['pkg-registry-status', status],
+    ['pkg-language-notice', notice],
+    ['pkg-installed', installedGrid],
+    ['pkg-available', availableGrid],
+    ['pkg-only-updates', updateFilter],
+    ['pkg-dialog', dialog],
+    ['pkg-dialog-title', dialogTitle],
+    ['pkg-dialog-body', dialogBody],
+    ['pkg-dialog-close', dialogClose],
+  ]);
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      getElementById: (id: string) => byId.get(id) ?? null,
+      body: { dataset: { token: '' } },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    },
+  });
+  return { status, notice, installedGrid, availableGrid, dialog, dialogTitle, dialogBody };
+}
+
+interface FetchCall {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | null;
+}
+
+interface FetchReply {
+  status?: number;
+  json: unknown;
+}
+
+let fetchCalls: FetchCall[] = [];
+let fetchHandler: (call: FetchCall) => FetchReply | Promise<FetchReply> = () => ({ json: {} });
+
+function pathOf(url: string): string {
+  const idx = url.indexOf('/api');
+  return idx >= 0 ? url.slice(idx + 4) : url;
+}
+
+function installFetch(): void {
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    value: async (input: string | URL, init?: RequestInit) => {
+      const method = String(init?.method ?? 'GET').toUpperCase();
+      const raw = typeof init?.body === 'string' ? init.body : null;
+      const call: FetchCall = {
+        method,
+        path: pathOf(String(input)),
+        body: raw ? (JSON.parse(raw) as Record<string, unknown>) : null,
+      };
+      fetchCalls.push(call);
+      const reply = await fetchHandler(call);
+      const status = reply.status ?? 200;
+      return {
+        ok: status < 400,
+        status,
+        json: async () => reply.json,
+        text: async () => JSON.stringify(reply.json),
+      } as Response;
+    },
+  });
+}
+
+async function settle(): Promise<void> {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+interface PackageFixture {
+  id: string;
+  name?: string;
+  version?: string;
+  kind?: string;
+  language?: string | null;
+  summary?: string;
+  items?: unknown[];
+}
+
+function installFixture(id: string, language: string | null): PackageFixture {
+  return { id, name: id, version: '1.0.0', kind: 'driver', summary: id, language, items: [] };
+}
+
+function registryFixture(id: string): Record<string, unknown> {
+  return { id, name: id, version: '1.0.0', kind: 'driver' };
+}
+
+async function loadFixture(
+  uiLanguage: 'de' | 'en',
+  data: {
+    installed?: PackageFixture[];
+    registry?: Record<string, unknown>[] | null;
+    language?: string | null;
+    registryError?: string | null;
+  },
+): Promise<MiniDom> {
+  setUiLanguage(uiLanguage);
+  const dom = installDom();
+  installFetch();
+  fetchCalls = [];
+  const payload = {
+    installed: data.installed ?? [],
+    registry: data.registry ?? [],
+    language: data.language ?? 'de',
+    registryError: data.registryError ?? null,
+  };
+  fetchHandler = (call) => {
+    if (call.method === 'GET' && call.path === '/packages') return { json: payload };
+    return { status: 404, json: { error: `unexpected: ${call.method} ${call.path}` } };
+  };
+  await pkgUi.loadMaintenance();
+  fetchCalls = [];
+  return dom;
+}
+
+test('Sprache: Dict-Keys inkl. Singular/Plural sind DE/EN vorhanden', () => {
+  const expected: Record<string, { de: string; en: string }> = {
+    'packages.tile.languageMismatch': {
+      de: 'Installiert: {installed} · Registry: {registry}',
+      en: 'Installed: {installed} · Registry: {registry}',
+    },
+    'packages.languageNotice.channelDiff': {
+      de: 'Registry-Sprache ({registry}) weicht von der Oberflächen-Sprache ({ui}) ab. Neue Pakete kommen aus dem Kanal {registry}.',
+      en: 'Registry language ({registry}) differs from the UI language ({ui}). New packages come from the {registry} channel.',
+    },
+    'packages.languageNotice.installedMismatch.one': {
+      de: '{count} installiertes Paket hat eine andere Sprache als der Registry-Kanal ({registry}). Im Paketdialog neu installieren, um die Sprache zu wechseln.',
+      en: '{count} installed package has a different language than the registry channel ({registry}). Reinstall it from the package dialog to switch.',
+    },
+    'packages.languageNotice.installedMismatch.other': {
+      de: '{count} installierte Pakete haben eine andere Sprache als der Registry-Kanal ({registry}). Im Paketdialog neu installieren, um die Sprache zu wechseln.',
+      en: '{count} installed packages have a different language than the registry channel ({registry}). Reinstall them from the package dialog to switch.',
+    },
+    'packages.languageNotice.switchToUi': {
+      de: 'Registry auf {ui} umstellen',
+      en: 'Switch registry to {ui}',
+    },
+    'packages.languageNotice.switched': {
+      de: 'Registry-Sprache auf {language} umgestellt. Installierte Pakete sind unverändert.',
+      en: 'Registry language switched to {language}. Installed packages are unchanged.',
+    },
+    'packages.languageNotice.switchFailed': {
+      de: 'Registry-Sprache konnte nicht umgestellt werden: {error}',
+      en: 'Could not switch registry language: {error}',
+    },
+    'packages.dialog.languageMismatchLine': {
+      de: 'Installierte Sprache: {installed} · Registry-Sprache: {registry}',
+      en: 'Installed language: {installed} · Registry language: {registry}',
+    },
+    'packages.dialog.reinstallLanguage': {
+      de: 'Auf {language} neu installieren',
+      en: 'Reinstall in {language}',
+    },
+  };
+  for (const [key, pair] of Object.entries(expected)) {
+    assert.ok(hasKey(key), `${key} fehlt`);
+    assert.equal(dict[key]?.de, pair.de, `${key}: de`);
+    assert.equal(dict[key]?.en, pair.en, `${key}: en`);
+  }
+});
+
+test('Sprache: Kachel-Chip DE/EN, kein zweiter Button, kein Chip ohne Mismatch', () => {
+  const tile = {
+    id: 'demo',
+    name: 'Demo',
+    version: '1.0.0',
+    registryVersion: '1.0.0',
+    kind: 'driver',
+    kindLabel: 'Treiber',
+    category: null,
+    logo: null,
+    initial: 'D',
+    source: 'registry',
+    installed: true,
+    installedAt: null,
+    items: [],
+    enabled: true,
+    state: 'current',
+    stateLabel: 'aktuell',
+    summary: 'Kurz',
+    updateAvailable: false,
+    updateTo: null,
+    updateLabel: '',
+    blockedReason: null,
+    reason: null,
+    registryName: null,
+    installedLanguage: 'de',
+    registryLanguage: 'en',
+    languageMismatch: true,
+  };
+  setUiLanguage('de');
+  const deHtml = pkgUi.tileHtml(tile);
+  assert.match(deHtml, /<span class="chip language-mismatch">Installiert: DE · Registry: EN<\/span>/);
+  assert.equal((deHtml.match(/<button\b/g) ?? []).length, 1, 'Kachel bleibt ein einziger Button');
+  assert.match(deHtml, /aria-label="[^"]*Installiert: DE · Registry: EN/);
+  assert.match(deHtml, /data-pkg-open="demo"/);
+  setUiLanguage('en');
+  const enHtml = pkgUi.tileHtml(tile);
+  assert.match(enHtml, /<span class="chip language-mismatch">Installed: DE · Registry: EN<\/span>/);
+  assert.match(enHtml, /aria-label="[^"]*Installed: DE · Registry: EN/);
+
+  const escaped = pkgUi.tileHtml({
+    ...tile,
+    installedLanguage: '<b>de</b>',
+    registryLanguage: '<i>en</i>',
+  });
+  assert.equal(escaped.includes('<b>de</b>'), false, 'Chip-Text wird escaped');
+  assert.equal(escaped.includes('<i>en</i>'), false, 'Chip-Text wird escaped');
+
+  const noMismatch = pkgUi.tileHtml({ ...tile, languageMismatch: false });
+  assert.equal(noMismatch.includes('language-mismatch'), false);
+  assert.equal(noMismatch.includes('Registry: EN'), false);
+});
+
+test('Sprache: Banner hidden bei UI=Registry und mismatchCount=0', async () => {
+  const dom = await loadFixture('de', {
+    installed: [installFixture('a', 'de')],
+    registry: [registryFixture('a')],
+    language: 'de',
+  });
+  assert.equal(dom.notice.innerHTML, '');
+  assert.equal(dom.notice.className.includes('hidden'), true);
+  assert.equal(dom.notice.classList.contains('hidden'), true);
+  assert.equal(dom.status.textContent, '');
+});
+
+test('Sprache: Banner UI!=Registry zeigt Kanal-Hinweis und Switch-Button (EN)', async () => {
+  const dom = await loadFixture('en', { language: 'de' });
+  assert.equal(dom.notice.classList.contains('hidden'), false);
+  assert.equal(dom.notice.className.includes('hidden'), false);
+  assert.match(dom.notice.innerHTML, /Registry language \(DE\) differs from the UI language \(EN\)\. New packages come from the DE channel\./);
+  assert.match(dom.notice.innerHTML, /<button id="pkg-language-switch" class="btn small" type="button">Switch registry to EN<\/button>/);
+  assert.equal(dom.notice.innerHTML.includes('installed package'), false, 'keine Mismatch-Zeile ohne Mismatch');
+  assert.equal(dom.status.textContent, '', 'Registry-Status bleibt reserviert');
+});
+
+test('Sprache: Banner Singular/Plural ohne Switch-Button (DE)', async () => {
+  const singular = await loadFixture('de', {
+    installed: [installFixture('a', 'en')],
+    registry: [registryFixture('a')],
+    language: 'de',
+  });
+  assert.match(singular.notice.innerHTML, /1 installiertes Paket hat eine andere Sprache als der Registry-Kanal \(DE\)\. Im Paketdialog neu installieren, um die Sprache zu wechseln\./);
+  assert.equal(singular.notice.innerHTML.includes('pkg-language-switch'), false);
+  assert.equal(singular.notice.querySelector('#pkg-language-switch'), null);
+
+  const plural = await loadFixture('de', {
+    installed: [installFixture('a', 'en'), installFixture('b', 'en')],
+    registry: [registryFixture('a'), registryFixture('b')],
+    language: 'de',
+  });
+  assert.match(plural.notice.innerHTML, /2 installierte Pakete haben eine andere Sprache als der Registry-Kanal \(DE\)\. Im Paketdialog neu installieren, um die Sprache zu wechseln\./);
+  assert.equal(plural.notice.innerHTML.includes('pkg-language-switch'), false);
+});
+
+test('Sprache: Banner RegistryError mit UI!=Registry zeigt Kanal-Hinweis/Button, Status getrennt', async () => {
+  const dom = await loadFixture('en', {
+    installed: [installFixture('a', 'en')],
+    registry: [registryFixture('a')],
+    registryError: 'offline',
+    language: 'de',
+  });
+  assert.match(dom.notice.innerHTML, /Registry language \(DE\) differs from the UI language \(EN\)/);
+  assert.match(dom.notice.innerHTML, /Switch registry to EN/);
+  assert.equal(dom.notice.innerHTML.includes('installed package'), false, 'kein Mismatch bei Registry-Fehler');
+  assert.match(dom.status.textContent, /offline/);
+  assert.equal(dom.status.textContent.includes('differs'), false);
+});
+
+test('Sprache: Switch-Button sendet PUT /settings, Bootstrap-Refresh, GET /packages und Status', async () => {
+  const dom = await loadFixture('en', { language: 'de' });
+  const btn = dom.notice.querySelector('#pkg-language-switch');
+  assert.ok(btn, 'Switch-Button sichtbar');
+
+  const order: string[] = [];
+  let switched = false;
+  pkgUi.setBootstrapRefreshHandler(async () => { order.push('bootstrap'); });
+  fetchHandler = (call) => {
+    if (call.method === 'PUT' && call.path === '/settings') {
+      order.push('put');
+      switched = true;
+      return { json: { settings: {} } };
+    }
+    if (call.method === 'GET' && call.path === '/packages') {
+      order.push('packages');
+      return {
+        json: {
+          installed: [],
+          registry: [],
+          registryError: null,
+          language: switched ? 'en' : 'de',
+        },
+      };
+    }
+    return { status: 404, json: { error: `unexpected: ${call.method} ${call.path}` } };
+  };
+  fetchCalls = [];
+  await btn.click();
+  assert.deepEqual(fetchCalls[0], {
+    method: 'PUT',
+    path: '/settings',
+    body: { settings: { registry_language: 'en' } },
+  });
+  assert.equal(fetchCalls.length, 2);
+  assert.equal(fetchCalls[1]?.method, 'GET');
+  assert.equal(fetchCalls[1]?.path, '/packages');
+  assert.deepEqual(order, ['put', 'bootstrap', 'packages']);
+  assert.equal(dom.status.textContent, 'Registry language switched to EN. Installed packages are unchanged.');
+  assert.equal(dom.notice.classList.contains('hidden'), true, 'Banner nach Umstellung versteckt');
+  assert.equal(dom.notice.innerHTML, '');
+  pkgUi.setBootstrapRefreshHandler(async () => {});
+});
+
+test('Sprache: Doppelklick sendet nur ein PUT /settings', async () => {
+  const dom = await loadFixture('en', { language: 'de' });
+  const btn = dom.notice.querySelector('#pkg-language-switch');
+  assert.ok(btn, 'Switch-Button sichtbar');
+  let resolvePut!: (reply: FetchReply) => void;
+  const pending = new Promise<FetchReply>((resolve) => { resolvePut = resolve; });
+  let putCount = 0;
+  fetchHandler = (call) => {
+    if (call.method === 'PUT' && call.path === '/settings') {
+      putCount++;
+      return pending;
+    }
+    if (call.method === 'GET' && call.path === '/packages') {
+      return { json: { installed: [], registry: [], language: 'de', registryError: null } };
+    }
+    return { status: 404, json: { error: `unexpected: ${call.method} ${call.path}` } };
+  };
+  fetchCalls = [];
+  const first = btn.click() as Promise<void>;
+  await settle();
+  const second = btn.click();
+  await settle();
+  assert.equal(putCount, 1, 'zweiter Klick startet kein zweites PUT');
+  resolvePut({ json: { settings: {} } });
+  await first;
+  await second;
+  await settle();
+  assert.equal(putCount, 1);
+  assert.equal(fetchCalls.filter((c) => c.method === 'PUT').length, 1);
+});
+
+test('Sprache: Fehlerpfad setzt Statuszeile, kein Reload, kein unhandled rejection', async () => {
+  const dom = await loadFixture('en', { language: 'de' });
+  const btn = dom.notice.querySelector('#pkg-language-switch');
+  assert.ok(btn, 'Switch-Button sichtbar');
+  pkgUi.setBootstrapRefreshHandler(async () => {});
+  fetchHandler = (call) => {
+    if (call.method === 'PUT' && call.path === '/settings') {
+      return { status: 500, json: { error: 'kaputt' } };
+    }
+    return { status: 404, json: { error: `unexpected: ${call.method} ${call.path}` } };
+  };
+  fetchCalls = [];
+  await btn.click();
+  assert.equal(fetchCalls.length, 1, 'kein GET /packages nach Fehler');
+  assert.equal(fetchCalls[0]?.method, 'PUT');
+  assert.match(dom.status.textContent, /^Could not switch registry language: 500/);
+  assert.equal(dom.notice.classList.contains('hidden'), false, 'Banner bleibt sichtbar');
+  const fresh = dom.notice.querySelector('#pkg-language-switch');
+  assert.ok(fresh, 'Button nach Fehler wieder da');
+  assert.equal(fresh.disabled, false);
+});
+
+async function openDialogFor(uiLanguage: 'de' | 'en', installedLang: string | null, registryLang: string | null) {
+  const dom = await loadFixture(uiLanguage, {
+    installed: [installFixture('demo', installedLang)],
+    registry: [registryFixture('demo')],
+    language: registryLang,
+  });
+  fetchHandler = (call) => {
+    if (call.method === 'GET' && call.path === '/packages') {
+      return {
+        json: {
+          installed: [installFixture('demo', installedLang)],
+          registry: [registryFixture('demo')],
+          language: registryLang,
+          registryError: null,
+        },
+      };
+    }
+    if (call.method === 'GET' && call.path === '/packages/demo/config') {
+      return {
+        json: {
+          id: 'demo', title: 'Demo', version: '1.0.0', source: 'registry',
+          params: [], values: {}, dangerous: false, dangerousItems: [],
+        },
+      };
+    }
+    if (call.method === 'GET' && call.path === '/packages/manifest/demo') {
+      return {
+        json: {
+          manifest: { id: 'demo', version: '1.0.0', kind: 'driver', name: 'Demo', params: [] },
+          dangerous: false,
+          dangerousItems: [],
+          infoItems: [],
+        },
+      };
+    }
+    return { status: 404, json: { error: `unexpected: ${call.method} ${call.path}` } };
+  };
+  const tileBtn = dom.installedGrid.querySelectorAll('[data-pkg-open]')[0];
+  assert.ok(tileBtn, 'Kachel gerendert');
+  tileBtn.dispatch('click');
+  await settle();
+  await settle();
+  await settle();
+  return dom;
+}
+
+test('Sprache: Dialog mit Mismatch zeigt Meta-Zeile und Sprach-Reinstall-Label DE/EN', async () => {
+  const de = await openDialogFor('de', 'de', 'en');
+  assert.match(de.dialogBody.innerHTML, /<p class="field-help pkg-language-mismatch-line">Installierte Sprache: DE · Registry-Sprache: EN<\/p>/);
+  assert.match(de.dialogBody.innerHTML, /<button id="pkg-dialog-reinstall" class="btn" type="button">Auf EN neu installieren<\/button>/);
+  assert.ok(de.dialogBody.querySelector('#pkg-dialog-reinstall'), 'Reinstall-Button vorhanden');
+
+  const en = await openDialogFor('en', 'de', 'en');
+  assert.match(en.dialogBody.innerHTML, /<p class="field-help pkg-language-mismatch-line">Installed language: DE · Registry language: EN<\/p>/);
+  assert.match(en.dialogBody.innerHTML, /<button id="pkg-dialog-reinstall" class="btn" type="button">Reinstall in EN<\/button>/);
+});
+
+test('Sprache: Dialog ohne Mismatch nutzt Standardlabel und keine Meta-Zeile', async () => {
+  const en = await openDialogFor('en', 'en', 'en');
+  assert.equal(en.dialogBody.innerHTML.includes('pkg-language-mismatch-line'), false);
+  assert.equal(en.dialogBody.innerHTML.includes('Reinstall in'), false);
+  assert.match(en.dialogBody.innerHTML, /<button id="pkg-dialog-reinstall" class="btn" type="button">Reinstall<\/button>/);
+
+  const legacy = await openDialogFor('de', null, 'en');
+  assert.equal(legacy.dialogBody.innerHTML.includes('pkg-language-mismatch-line'), false);
+  assert.match(legacy.dialogBody.innerHTML, /<button id="pkg-dialog-reinstall" class="btn" type="button">Neu installieren<\/button>/);
+});
+
 // ---- Statischer Check: keine verbliebenen hartkodierten DE-UI-Literale ----
 // Kleine Allowlist fuer technische Tokens/IDs/Platzhalter (keine UI-Texte).
 const ALLOWED_LITERALS: Record<string, string[]> = {

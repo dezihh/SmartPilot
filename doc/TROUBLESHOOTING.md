@@ -42,16 +42,52 @@ Login-Assets ohne Session ausgeliefert werden (siehe
 [Referenz](REFERENCE.md#sprach-settings)); im Zweifel Browser-Cache leeren und
 die Seite neu laden.
 
+### Deutsche Paketnamen/-texte in englischer Oberfläche
+
+Die Admin-UI ist englisch (`ui_language=en`), aber Paket-Kacheln, Dialoge oder
+Hinweise zeigen deutsche Namen/Texte (z. B. „Shell-Aufrufe“ statt „Shell
+Commands“).
+
+**Ursache:** Die EN-Paketmanifeste sind übersetzt; angezeigt wird aber das
+gespeicherte Manifest des installierten Snapshots, nicht der gerade aktive
+Registry-Kanal. Deutsche Namen entstehen durch ein DE-installiertes Paket
+und/oder `registry_language=de` (Standard). Fähigkeits- und Vorgangstitel sind
+Nutzerdaten/Snapshots und werden nie automatisch übersetzt.
+
+**Lösung:**
+
+1. In den **Erweiterten Einstellungen** das Auswahlfeld `registry_language`
+   (`de`/`en`) prüfen und auf `en` stellen. Ist die UI englisch und der Kanal
+   noch deutsch, zeigt das Banner `#pkg-language-notice` unter der Statuszeile
+   den Button „Registry auf EN/DE umstellen“; er setzt nur `registry_language`
+   auf die aktuelle UI-Sprache, installierte Pakete bleiben unverändert.
+2. Betroffene Pakete im **Paketdialog** einzeln neu installieren. Bei Mismatch
+   zeigt die Kachel „Installiert: DE · Registry: EN“ (bzw. englisch
+   „Installed: DE · Registry: EN“), der Dialog nennt installierte und
+   Registry-Sprache und beschriftet den Button „Auf EN neu installieren“
+   (`Reinstall in EN`). Der Reinstall derselben Version aus dem aktiven Kanal
+   nutzt dessen Manifest; `keep` erhält lokale Änderungen, `take` übernimmt
+   die Paketversion, `dangerousAck` bleibt unverändert.
+3. **Fähigkeiten behalten ihre Snapshots** (Titel, Auslöser, Templates): Ein
+   Reinstall der Vorlage ändert sie nicht. Für Englisch eine **neue** Fähigkeit
+   aus der EN-Vorlage anlegen oder bestehende Texte bewusst von Hand anpassen;
+   eine automatische Trigger-Übersetzung gibt es nicht.
+4. Ist die Registry offline oder liefert Fehler, gibt es keinen Mismatch-Chip;
+   ebenso nicht bei lokalen Paketen ohne Registry-Eintrag, Altbestand ohne
+   bekannte Manifest-Sprache (`language: null`) oder gleicher Basissprache
+   (`de-DE` vs. `de`).
+
 ### UI EN, Fähigkeitsantwort DE
 
 Die UI-Sprache (`ui_language`) übersetzt nicht die installierten Fähigkeiten:
-Titel, Auslöser, Templates/Beschreibungen in Paketen und Fähigkeit-Snapshots
-bleiben in der Sprache, in der sie installiert bzw. angelegt wurden. Für
-Englisch `registry_language=en` setzen, die EN-Vorlage aus `packages/en`
-installieren und eine **neue** Fähigkeit aus der englischen Vorlage anlegen
-(bestehende Fähigkeiten bleiben Snapshots; Reinstall der Vorlage ändert sie
-nicht). Eigene Prompts/Trigger von Hand anpassen; eine automatische
-Trigger-Übersetzung gibt es nicht.
+Titel, Auslöser, Templates/Beschreibungen in Fähigkeit-Snapshots bleiben in
+der Sprache, in der sie angelegt wurden. Für Englisch `registry_language=en`
+setzen (Auswahlfeld in den Erweiterten Einstellungen), die EN-Vorlage aus
+`packages/en` installieren bzw. neu installieren („Auf EN neu installieren“)
+und eine **neue** Fähigkeit aus der englischen Vorlage anlegen (bestehende
+Fähigkeiten bleiben Snapshots; der Reinstall der Vorlage ändert sie nicht).
+Eigene Prompts/Trigger von Hand anpassen; eine automatische Trigger-Übersetzung
+gibt es nicht.
 
 ### LLM-Check nach Sprachwechsel stale
 
@@ -297,8 +333,9 @@ keine Dateisystem-/Netz-Isolation).
 Das Gateway lädt die Registry über `raw.githubusercontent.com`
 (`packages/<lang>/…`) und braucht dafür Internetzugang.
 
-1. Prüfe das Setting `registry_language` (Default `de`, erlaubt `de` und `en`);
-   ein ungültiger Wert fällt auf `de` zurück.
+1. Prüfe das Setting `registry_language` (Default `de`, Select `de`/`en` in den
+   Erweiterten Einstellungen); ein Wert außerhalb des Musters
+   `^[a-z]{2}(-[a-z]{2})?$` fällt auf `de` zurück.
 2. „Registry prüfen" umgeht den 60-Sekunden-Registry-Cache; ein Neustart leert
    ihn.
 3. Ist die Registry nicht erreichbar, bleibt der Bereich „Verfügbar" leer und
@@ -312,19 +349,41 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
   dem Merge auf `main` erreichbar. Vorher bewusst eine Branch-URL setzen
   (`PACKAGES_REGISTRY_URL=…/pkg-next/packages` oder den Arbeitsbranch, Container
   neu erstellen) und prüfen, dass die URL auf `…/packages` endet (die Sprache
-  hängt das Gateway an). Ein ungültiger `registry_language`-Wert fällt auf `de`
-  zurück.
+  hängt das Gateway an). Ein Wert außerhalb des Musters
+  `^[a-z]{2}(-[a-z]{2})?$` fällt auf `de` zurück.
 - **Kanal wirkt verzögert:** Das Gateway cacht den Registry-Index 60 Sekunden
   („Registry prüfen" umgeht den Cache, Neustart leert ihn); nach einem Push
   kann die CDN-Kopie von `raw.githubusercontent.com` bis zu 5 Minuten alt sein.
-- **Paket bleibt deutsch:** `registry_language` ändert nur Liste und Vorschau.
-  Installierte Pakete behalten ihr Manifest, bis du sie einzeln neu
-  installierst („Neu installieren" im Detail-Dialog). Bei gleicher Version wie
-  im DE-Kanal gibt es kein Update-Badge — Reinstall nutzen.
+- **Auswahlfeld `de`/`en`:** `registry_language` steht in den **Erweiterten
+  Einstellungen** als Select `de` (Deutsch, Standard) / `en` (English) und
+  wählt den Sprachkanal `packages/<lang>/` (`de`/`en`). Das Backend liest
+  tolerant (`^[a-z]{2}(-[a-z]{2})?$`, Leerraum entfernt, Kleinschreibung;
+  sonst `de`); ein per API/DB gesetzter Fremdwert (z. B. `fr`) bleibt
+  serverseitig aktiv, das Select zeigt `de` und speichert beim nächsten
+  Speichern der erweiterten Einstellungen `de`.
+- **Paket bleibt deutsch:** Ein Kanalwechsel ändert nur Registry-Liste,
+  Manifest-Quelle und Vorschau/README-Link; installierte Pakete werden weder
+  abgemeldet noch gelöscht und behalten ihr gespeichertes Manifest, bis du sie
+  einzeln neu installierst. Bei gleicher Version wie im DE-Kanal gibt es kein
+  Update-Badge — Reinstall nutzen.
+- **Mismatch-Chip und Banner:** Weicht die gespeicherte Manifest-Sprache vom
+  Registry-Eintrag des aktiven Kanals ab (Basissprache verschieden, z. B. `de`
+  vs. `en`), zeigt die Paket-Kachel „Installiert: DE · Registry: EN“; der
+  Detail-Dialog zeigt installierte vs. Registry-Sprache und beschriftet den
+  Button „Auf EN neu installieren“ (`Reinstall in EN`). Bei `ui_language` ≠
+  `registry_language` zeigt das Banner `#pkg-language-notice` den Button
+  „Registry auf EN/DE umstellen“ (setzt nur `registry_language` auf die
+  UI-Sprache, installierte Pakete bleiben unverändert); vorhandene Mismatches
+  erscheinen als zusätzlicher Hinweis (Singular/Plural) mit Anleitung zum
+  Neuinstallieren. Kein Chip bei Registry offline/Fehler, lokalem Paket ohne
+  Eintrag, Altbestand `language: null` oder gleicher Basissprache.
 - **Lokale Änderungen bei Reinstall:** Der Reinstall ist ein Upsert (Vorlagen:
-  Manifest, Titel, Regeln; Treiber: Items). Lokal geänderte Items werden pro
-  Element gemeldet; `keep` behält die lokale Änderung, `take` übernimmt die
-  Paket-Version — ohne `take` bleibt die lokale Änderung erhalten.
+  Manifest, Titel, Regeln; Treiber: Items) und nutzt das Manifest des aktiven
+  Kanals; `expectedVersion`, `dangerousAck` und die Parameterprüfung bleiben
+  unverändert, ein Reinstall gleicher Version ist möglich. Lokal geänderte
+  Items werden pro Element gemeldet; `keep` behält die lokale Änderung, `take`
+  übernimmt die Paket-Version — ohne `take` bleibt die lokale Änderung
+  erhalten.
 - **Frischer Erststart bleibt standardmäßig deutsch:** Der Seed liegt im
   Gateway-Image und ist unabhängig von `registry_language` (nur solange keine
   Datenbank existiert). `SEED_ASSISTANT_LANGUAGE=en` wählt die englische
