@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { DEFAULT_SIGNATURE_TTL_SECONDS, MAX_SIGNATURE_TTL_SECONDS } from './apiSignature.js';
 import { parseLogLevel, type LogLevel } from './core/logger.js';
+import { languageOrDefault } from './language.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -125,6 +126,10 @@ export const config = {
   logLevel: resolveLogLevel(process.env.LOG_LEVEL),
   // Beispieldaten beim Erststart: 'example' (Default) oder 'none'.
   seedProfile: (process.env.SEED_PROFILE ?? '').trim() || DEFAULT_SEED_PROFILE,
+  // Startsprache fuer assistant_language beim erstmaligen Anlegen des
+  // Settings. Nur exakt 'en' aktiviert Englisch; fehlende oder ungueltige
+  // Werte fallen tolerant auf Deutsch zurueck (kein Rohwert in die DB).
+  seedAssistantLanguage: languageOrDefault(process.env.SEED_ASSISTANT_LANGUAGE),
   llm: {
     baseUrl: req('LLM_BASE_URL').replace(/\/+$/, ''),
     apiKey: req('LLM_API_KEY'),
