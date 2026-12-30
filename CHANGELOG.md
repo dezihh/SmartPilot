@@ -14,11 +14,26 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
-- **Englischer Paket-Registry-Kanal:** `packages/en/` mit englischen
-  Paketmanifesten, READMEs und eigenem Index (`packages/en/index.json`). Die
-  Einstellung `registry_language` (Standard `de`) wählt den Kanal; Paket-IDs
-  bleiben gleich, bestehende Installationen wechseln nicht automatisch.
-  Start mit den Pilot-Paketen `open-meteo-wetter` und `searxng`.
+- **Englischer Paket-Registry-Kanal:** `packages/en/` mit allen **15 Paketen**
+  (5 Treiber, 10 Vorlagen) und eigenem Index (`packages/en/index.json`).
+  Gleiche Paket-IDs wie `packages/de/`, `language: "en"`, englische Namen,
+  Zusammenfassungen, Prompts, Auslöser, Template-Ausgaben und Paket-READMEs
+  (z. B. `open-meteo-wetter` 1.1.1, `searxng` 1.0.4, `shell-command` 1.2.1;
+  technische IDs/Keys unverändert). Die Einstellung `registry_language`
+  (Standard `de`) wählt den Kanal (`de`/`en`), ein Kanal pro Instanz;
+  Umschalten ändert nur Registry-Liste und Vorschau, installierte Pakete
+  bleiben bis zur Einzel-Reinstall (gleiche Version wie DE → kein
+  Update-Badge, Reinstall nutzen). Vorlagen-Upsert ersetzt Manifest, Titel und
+  Regeln, Treiber-Items werden aktualisiert (lokal geänderte ohne `take`
+  behalten); bestehende Fähigkeiten bleiben Snapshots (deutsche Titel,
+  Auslöser, Templates), der frische Erststart-Seed bleibt deutsch.
+  EN-Auslöser sind Wortfolgen (Beispiele disjunkt); das „and“-Verhalten des
+  Routers ist eine Schritt-3-Grenze. Doku: neu `README.en.md` und
+  `packages/README.en.md`; Ergänzungen in `README.md`, `packages/README.md`,
+  `doc/CONFIGURATION.md`, `doc/TROUBLESHOOTING.md`, `doc/RECIPES.md`,
+  `doc/REFERENCE.md`, `doc/DEPLOYMENT.md` und `CONTRIBUTING.md`.
+  Sprachgrenzen 0.16.0: Admin-UI, Engine, System-Prompts, Seeds,
+  KI-Ausfüllhilfe und Alexa bleiben deutsch.
 
 ## [0.15.0] – 2026-12-30
 

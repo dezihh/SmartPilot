@@ -586,18 +586,71 @@ und Bestätigung gelten unverändert.
 
 ```
 packages/
-  <lang>/                 z. B. de (BCP-47-Kuerzel)
+  de/                     deutscher Kanal (Standard)
     index.json            Liste der verfuegbaren Pakete dieser Sprache
     <id>/manifest.json    Installations-Manifest
     <id>/README.md        Einrichtungs-/Nutzungsdoku
     <id>/logo.svg|png     Paket-Logo (optional, im Index als Data-URI)
     <id>/SOURCE.txt       Herkunft/Lizenz des Logos
+  en/                     englischer Kanal (dieselben Paket-IDs, language "en")
+    index.json            Index des englischen Kanals
+    <id>/manifest.json    englisches Manifest (technische IDs/Keys gleich)
+    <id>/README.md        englische Paket-README
+    <id>/logo.svg|png     Logo (bytegleich zum deutschen Paket)
+    <id>/SOURCE.txt       Herkunft/Lizenz des Logos (bytegleich)
 ```
 
 Die aktive Sprache kommt aus dem Gateway-Setting `registry_language`
-(Standard `de`). Das Gateway liest Manifest und Index unter
-`packages/<lang>/...` — weitere Sprachen (`packages/en/...`) koennen so ohne
-Umbau ergaenzt werden.
+(Standard `de`, jetzt `de` und `en`). Das Gateway liest Manifest und Index
+unter `packages/<lang>/...` — ein Kanal pro Instanz, kein Zusammenfuehren.
+`packages/en/` enthaelt alle **15 Pakete** mit denselben IDs wie `packages/de/`
+(5 Treiber, 10 Vorlagen) und englischen Namen, Zusammenfassungen, Prompts,
+Ausloesern, Template-Ausgaben und Paket-READMEs. Kanonische Referenz fuer den
+englischen Kanal: [packages/README.en.md](README.en.md).
+
+### Sprachkanal wechseln
+
+- Das Umschalten von `registry_language` aendert nur Registry-Liste und
+  Vorschau (englische Namen und Paket-READMEs).
+- **Installierte Pakete wechseln nicht automatisch** und behalten ihr
+  installiertes Manifest, bis der Nutzer sie einzeln neu installiert
+  (`Neu installieren` im Detail-Dialog).
+- Das englische Paket startet mit der Version des deutschen Pakets: Ein bereits
+  auf Deutsch installiertes Paket zeigt deshalb **kein Update-Badge** fuer den
+  englischen Kanal — Reinstall nutzen.
+- Reinstall ist ein Upsert: Bei Vorlagen werden Manifest, Titel und Regeln
+  ersetzt, bei Treibern die Items aktualisiert. Lokal geaenderte Items werden
+  pro Element gemeldet (`keep`/`take`); ohne `take` bleiben lokal geaenderte
+  Items erhalten.
+- **Bestehende Faehigkeiten bleiben Snapshots:** Sie behalten ihre gespeicherten
+  deutschen Titel, Ausloeser und Templates. Auch der Rueckwechsel stellt alte
+  Faehigkeitstexte nicht wieder her; neu aus der englischen Vorlage anlegen
+  oder von Hand anpassen.
+- **Der frische Erststart-Seed bleibt deutsch**, unabhaengig von
+  `registry_language` (der Seed liegt im Gateway-Image, nicht im Kanal).
+- Admin-UI, Engine, System-Prompts, KI-Ausfuellhilfe und Alexa bleiben in
+  0.16.0 deutsch; technische IDs und Keys sind in beiden Kanaelen gleich.
+- **Ausloeser sind Wortfolgen (Phrasen):** `weather today` trifft „what's the
+  weather today“ nicht; ein passendes Muster waehlen. Das „und“-Verhalten des
+  deutschen Routers ist eine Schritt-3-Grenze und wird fuer den englischen
+  Kanal nicht als „and“-Verhalten zugesagt; die Beispiel-Ausloeser der
+  englischen Pakete sind disjunkt.
+
+### Sprachparitaet und Uebersetzungspflicht
+
+- Jede funktionale Aenderung an `packages/de/<id>` braucht einen **EN-Port**
+  in `packages/en/<id>` mit gleicher technischer Struktur (IDs, `rules`,
+  `ruleDefaults`, `uses`, `allowTools`, Parameter-Keys und -Metadaten,
+  Funktions-/Aktions-/Verbindungs-/Index-Namen, `function_ref`, Example-IDs und
+  -`functions`, Server-Transport/Befehl/URL/Env-Keys, `minGatewayVersion`) sowie
+  einen englischen `changelog`-Eintrag (beginnt mit der Version, neueste oben).
+- Danach `node scripts/build-registry-index.mjs` ausfuehren; Paritaets- und
+  Changelog-Pruefungen bleiben gruen.
+- EN-Texte ohne Umlaute und ohne Dezimalkomma (Dezimalpunkt, englische
+  Einheiten); `now.weekday`/`now.date` sind deutsch formatiert und werden in
+  EN-Templates nicht genutzt; SSML bleibt aus; technische IDs wie
+  `open-meteo-wetter`/`aufgabenliste`/`strompreis` bleiben gleich.
+- Paket-READMEs unter `packages/en/**` sind englisch.
 
 ## Registry-Kanaele (stabil / pkg-next)
 
@@ -629,7 +682,7 @@ einen Branch, kommen die Pakete genau dieses Branches.
 | `id`, `version` | ja | eindeutige Id, semver `x.y.z` |
 | `name`, `summary`, `description` | ja | Anzeige und Kurzbeschreibung |
 | `author`, `license`, `homepage` | empfohlen | Herkunft und Lizenz (Vertrauensmodell) |
-| `language` | optional | Sprachkuerzel, Default `de` |
+| `language` | optional | Sprachkuerzel (`de`/`en`), Default `de` |
 | `category` | optional | `driver` (MCP-Treiber), `function` (Funktionen/Vorgänge) oder `mixed`; fehlt der Wert, wird er aus den Artefakten abgeleitet |
 | `rules` | optional | Regel-Vorgaben der Vorlage (`write`, `confirm`, `ssml`, `askWhenUnsure`, `index`, `internet`, `shell`, `modes`); fehlende Felder → sichere Defaults |
 | `ruleDefaults` | optional | Voreinstellung für neue Fähigkeiten innerhalb des `rules`-Rahmens (z. B. `{ "write": false }` bei erlaubtem `write: true`); Fehlendes erbt `rules`, Anheben über `rules` hinaus wird abgelehnt; bestehende Fähigkeiten bleiben unverändert |
@@ -732,7 +785,7 @@ Verstoesse im Klartext:
 - `dangerousItems`: Array aus nicht-leeren Hinweistexten (max. 300 Zeichen).
 - Param-Key: `a-z`, `0-9`, `_` (1–40) mit `label`. `multiline` (boolean) nur bei `type` `text`/ohne `type`, nicht `secret`/`password`; `default` max. 2000 Zeichen. `showWhenMode` nur `"hybrid"` und nur mit `scope: "capability"`, nicht `secret`.
 - `sideEffect`: nur `read` oder `write`.
-- `language`: z. B. `de`; `minGatewayVersion`: `x.y.z`.
+- `language`: z. B. `de` oder `en`; `minGatewayVersion`: `x.y.z`.
 - `logo`: nur `data:image/svg+xml;base64,…` oder `data:image/png;base64,…`,
   max. 16.384 Zeichen; externe URLs, relative Pfade, fremde MIME-Typen und
   Nicht-Strings werden abgelehnt.
@@ -783,8 +836,9 @@ Das Feld ist **nur UI**: Es fließt weder in Agent-Prompt noch in Inventory
 oder Tool-Beschreibungen ein (keine Prompt-Injection-Fläche). Alte Gateways
 ignorieren unbekannte Manifest-Felder; deshalb ist kein `minGatewayVersion`
 nötig. Das Registry-Index-Format bleibt unverändert — nach Textänderungen
-ändert sich jedoch der Manifest-Hash (`sha256` in `packages/de/index.json`),
-also `node scripts/build-registry-index.mjs` ausführen.
+ändert sich jedoch der Manifest-Hash (`sha256` im Index des jeweiligen
+Sprachkanals, `packages/<lang>/index.json`), also
+`node scripts/build-registry-index.mjs` ausführen.
 
 ## Pakete deaktivieren statt entfernen
 
@@ -887,13 +941,19 @@ eigenen Paket eines davon nebenbei lesen: `autobahn` als schlankes Beispiel
   URL-Felder nur als `type: "url"` über `httpConnections[].baseUrl`, nie als
   Literal im Template-Code.
 - **README-Struktur**: „Was es braucht (Gegenseite)“ → „Parameter beim
-  Install“ → „Nach der Installation“ (mit Pruefschritt).
+  Install“ → „Nach der Installation“ (mit Pruefschritt). Englische
+  Paket-READMEs: „What it needs (other side)“ → „Parameters on install“ →
+  „After installation“.
 - **Meta pflegen**: `author`, `license`, `changelog`; bei Shell- oder
   HTTP-Nutzung ist das ohnehin Teil des Vertrauensmodells. Optional ein
   Paket-Logo (`logo.svg`/`logo.png` + `SOURCE.txt`) mitliefern.
 
 Beitrag per Issue oder Pull Request gegen `packages/de/<id>/` — inklusive
-Eintrag in `packages/de/index.json`.
+Eintrag in `packages/de/index.json`. Funktionale Aenderungen an einem
+deutschen Paket immer mit EN-Port in `packages/en/<id>/` und Eintrag in
+`packages/en/index.json` einreichen (siehe „Sprachparitaet und
+Uebersetzungspflicht“; englische Referenz:
+[packages/README.en.md](README.en.md)).
 
 Signaturen oder eine gesonderte, geprüfte Registry sind als spaeterer
 Ausbau vorgesehen.

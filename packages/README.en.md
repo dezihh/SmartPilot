@@ -1,0 +1,123 @@
+# Package Registry — English Channel
+
+Canonical reference for the English package channel `packages/en/`. Layout,
+parameterisation and the trust model are the same as in the German reference
+[packages/README.md](README.md); this page covers the channel, switching
+behaviour and the rules for English contributions. The German documentation
+remains the main project documentation.
+
+## Layout
+
+```
+packages/
+  <lang>/                 BCP-47 language code: de, en
+    index.json            package list for this language
+    <id>/manifest.json    installation manifest
+    <id>/README.md        setup and usage docs (English in packages/en)
+    <id>/logo.svg|png     package logo (optional, data URI in the index)
+    <id>/SOURCE.txt       origin and licence of the logo
+```
+
+- `packages/en/` mirrors `packages/de/` with the **same package IDs** (15
+  packages: 5 drivers, 10 templates). `language` in the manifest is `"en"`.
+- Technical IDs and keys are not translated: `id`, `${cap}` names,
+  `function_ref`, `allowTools`, connection names, example IDs, `uses`, env
+  keys, function/action/index names and `minGatewayVersion` stay identical to
+  the German package.
+- `README.md` inside `packages/en/<id>/` is English; `logo.svg`/`logo.png` and
+  `SOURCE.txt` are byte-identical to the German package.
+- Every manifest is listed in `packages/en/index.json` with `id`, `name`,
+  `summary`, `version`, `kind`, `category`, `minGatewayVersion`, `logo` and
+  `sha256` (hash of the manifest file bytes). Index and manifest must agree on
+  kind and version.
+
+## Registry URL and `registry_language`
+
+- The gateway fetches one channel: `PACKAGES_REGISTRY_URL` + `/<lang>` +
+  `/index.json` and `/<id>/manifest.json`. Default base is
+  `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages`.
+- The setting `registry_language` selects `<lang>`. Default is `de`; the
+  repository provides `de` and `en`. An invalid value falls back to `de`; a
+  channel folder that does not exist yields a 404 from the registry.
+- `PACKAGES_REGISTRY_URL` can point to a branch (for example `pkg-next`) to
+  test before merging. `packages/en/` is reachable through the default URL only
+  after the merge to `main`.
+- Index and manifest are verified: the manifest's SHA-256 must match the index
+  entry; a missing hash is logged as a warning, a mismatch rejects the install.
+- After editing a manifest, README or logo run
+  `node scripts/build-registry-index.mjs` to regenerate the index (version and
+  hash come from the manifests).
+
+## Versions, hash and changelog
+
+- Manifest `version` is SemVer `x.y.z`; each language channel versions
+  independently. An English package starts at the German package's version and
+  diverges from there.
+- `changelog` starts with the version, newest entry first; an English port
+  carries its own English changelog entry.
+- Every functional change to `packages/de/<id>` requires an English port in
+  `packages/en/<id>` with the same technical structure and an English
+  changelog entry (see contribution rules below).
+- `minGatewayVersion` is copied 1:1 from the German package.
+
+## Switching channels
+
+- **One channel per instance.** The gateway reads exactly one language
+  channel; there is no merging of `de` and `en`.
+- Switching `registry_language` changes only the registry list and the preview
+  (English names, summaries, package READMEs, manifest preview).
+- **Installed packages do not switch automatically.** They keep their
+  installed manifest until you reinstall each package individually
+  ("Neu installieren" in the package detail dialog).
+- The English package starts at the German version: an installed German package
+  therefore shows **no update badge** for the English channel. Use reinstall
+  to switch.
+- Reinstall is an upsert: for templates it replaces manifest, title and rules;
+  for drivers it updates items. Locally changed items are reported per element
+  (`keep` / `take`); locally changed items are kept without `take`.
+- **Existing capabilities remain snapshots:** they keep their stored German
+  titles, triggers and templates. Switching back does not restore older
+  capability texts either; create a new capability from the English template
+  or edit the existing one manually.
+- **Fresh first-start seed stays German** regardless of `registry_language`
+  (the seed is part of the gateway image, not of the registry channel).
+- The admin UI, router/engine, system prompts, AI autofill helper and Alexa
+  remain German in 0.16.0. Technical IDs and keys are identical in both
+  channels.
+
+## Triggers and phrases
+
+Triggers are matched as **phrases**: whole words in this order, case and
+punctuation ignored. A phrase matches only that word sequence, so `weather
+today` does not match "what's the weather today". Pick a phrase that matches
+the actual wording. The German router's "und" handling is a step-3 boundary:
+the English channel does not claim an equivalent "and" behaviour yet. Example
+triggers in the English packages are disjoint (no overlap between examples of
+the same template).
+
+## Contribution rules
+
+- **Glossary and parity:** package/driver/template/capability; action/function/
+  trigger (phrase); mode/rules/preview/test run; create/ask before running/
+  confirmation; source attribution/guidelines/notes; AI autofill; inventory;
+  deterministic/hybrid/write unchanged.
+- **Functional change in `packages/de/<id>` → English port required:** update
+  `packages/en/<id>` with the same technical structure (IDs, `rules`,
+  `ruleDefaults`, `uses`, `allowTools`, parameter keys and metadata,
+  function/action/connection/index names, `function_ref`, example IDs and
+  `functions`, server transport/command/URL/env keys), keep parity tests and
+  changelog in sync, and regenerate `packages/en/index.json`.
+- **English texts:** no umlauts, decimal point instead of decimal comma,
+  English units; `now.weekday`/`now.date` are German-formatted and must not be
+  used in English templates; SSML stays off; technical IDs such as
+  `open-meteo-wetter`, `aufgabenliste` or `strompreis` remain unchanged.
+- **README structure:** "What it needs (other side)" → "Parameters on
+  install" → "After installation" (with a verification step).
+- **Manifest metadata:** `author`, `license`, `changelog`; optional package
+  logo (`logo.svg`/`logo.png` + `SOURCE.txt`) identical to the German package.
+- Submit contributions per issue or pull request against `packages/en/<id>/`
+  including the entry in `packages/en/index.json`; pull requests target the
+  `pkg-next` branch. For changes to German packages, see the German reference
+  [packages/README.md](README.md).
+
+Signature checks and a separate, reviewed registry remain a later extension.

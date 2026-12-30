@@ -155,14 +155,47 @@ nötig.
 Das Gateway lädt die Registry über `raw.githubusercontent.com`
 (`packages/<lang>/…`) und braucht dafür Internetzugang.
 
-1. Prüfe das Setting `registry_language` (Default `de`); ein ungültiger Wert
-   fällt auf `de` zurück.
+1. Prüfe das Setting `registry_language` (Default `de`, erlaubt `de` und `en`);
+   ein ungültiger Wert fällt auf `de` zurück.
 2. „Registry prüfen" umgeht den 60-Sekunden-Registry-Cache; ein Neustart leert
    ihn.
 3. Ist die Registry nicht erreichbar, bleibt der Bereich „Verfügbar" leer und
    installierte Pakete zeigen „Update-Status unbekannt" (nie „aktuell").
 4. Ohne Internet das Manifest **offline importieren** (unter „Erweitert &
    Sicherung" → Vorschau → installieren).
+
+### Englischer Paket-Kanal (`registry_language=en`)
+
+- **404 für `packages/en/...`:** Der Kanal ist über die Default-URL erst nach
+  dem Merge auf `main` erreichbar. Vorher bewusst eine Branch-URL setzen
+  (`PACKAGES_REGISTRY_URL=…/pkg-next/packages` oder den Arbeitsbranch, Container
+  neu erstellen) und prüfen, dass die URL auf `…/packages` endet (die Sprache
+  hängt das Gateway an). Ein ungültiger `registry_language`-Wert fällt auf `de`
+  zurück.
+- **Kanal wirkt verzögert:** Das Gateway cacht den Registry-Index 60 Sekunden
+  („Registry prüfen" umgeht den Cache, Neustart leert ihn); nach einem Push
+  kann die CDN-Kopie von `raw.githubusercontent.com` bis zu 5 Minuten alt sein.
+- **Paket bleibt deutsch:** `registry_language` ändert nur Liste und Vorschau.
+  Installierte Pakete behalten ihr Manifest, bis du sie einzeln neu
+  installierst („Neu installieren" im Detail-Dialog). Bei gleicher Version wie
+  im DE-Kanal gibt es kein Update-Badge — Reinstall nutzen.
+- **Lokale Änderungen bei Reinstall:** Der Reinstall ist ein Upsert (Vorlagen:
+  Manifest, Titel, Regeln; Treiber: Items). Lokal geänderte Items werden pro
+  Element gemeldet; `keep` behält die lokale Änderung, `take` übernimmt die
+  Paket-Version — ohne `take` bleibt die lokale Änderung erhalten.
+- **Frischer Erststart bleibt deutsch:** Der Seed liegt im Gateway-Image und
+  ist unabhängig von `registry_language` (nur solange keine Datenbank
+  existiert). Für einen englischen Start eine EN-Vorlage installieren und die
+  Fähigkeit daraus anlegen.
+- **Rückwechsel stellt alte Fähigkeitstexte nicht wieder her:** Bestehende
+  Fähigkeiten sind Snapshots und behalten ihre gespeicherten Titel, Auslöser
+  und Templates. Gewünschte Texte von Hand anpassen oder eine neue Fähigkeit
+  aus der passenden Vorlage anlegen.
+- **KI-Ausfüllhilfe bleibt deutsch:** In 0.16.0 sind Admin-UI, Engine,
+  System-Prompts, KI-Ausfüllhilfe und Alexa weiter deutsch; nur der
+  Paket-Kanal ist englisch. EN-Auslöser sind englische Wortfolgen (z. B.
+  trifft `weather today` „what's the weather today“ nicht); das „and“-Verhalten
+  des Routers ist eine Schritt-3-Grenze.
 
 ### Installation wird abgelehnt
 
