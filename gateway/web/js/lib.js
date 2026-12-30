@@ -15,6 +15,7 @@ export function token() {
 export async function api(path, options = {}) {
   const body = options.body && typeof options.body === 'object' ? JSON.stringify(options.body) : options.body;
   const res = await fetch(`${API}${path}`, {
+    cache: 'no-store',
     ...options,
     body,
     headers: {
@@ -101,6 +102,35 @@ export function writeStoredUiLanguage(lang, storage) {
 
 export function uiLanguageChanged(previous, next) {
   return normalizeUiLanguage(previous) !== normalizeUiLanguage(next);
+}
+
+// Server-confirmed language after PUT /settings: response.settings.ui_language
+// is authoritative; only a missing field falls back to the requested value.
+export function resolveUiLanguageSave(previous, requested, response) {
+  const settings = response?.settings;
+  const hasServerValue =
+    settings !== null && typeof settings === 'object' && Object.hasOwn(settings, 'ui_language');
+  const language = normalizeUiLanguage(hasServerValue ? settings.ui_language : requested);
+  return { language, changed: uiLanguageChanged(previous, language) };
+}
+
+// Runs async loads with latest-wins semantics: only the newest started load
+// may apply its result or report its error; older responses are ignored.
+export function createLatestLoader({ load, apply, onError }) {
+  let sequence = 0;
+  return async function run() {
+    const current = ++sequence;
+    try {
+      const value = await load();
+      if (current !== sequence) return false;
+      apply(value);
+      return true;
+    } catch (e) {
+      if (current !== sequence) return false;
+      onError(e);
+      return false;
+    }
+  };
 }
 
 // Marke der Admin-UI: Display-Titel aus den Einstellungen, sonst SmartPilot.

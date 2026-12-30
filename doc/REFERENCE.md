@@ -9,7 +9,7 @@ der [Installation](INSTALLATION.md).
 |---|---|
 | Monitor / Test | Anfrage ohne Alexa ausführen; Antwort bereinigt oder als Rohdaten, Trace nur per Schalter |
 | Fähigkeiten | aus Vorlagen angelegte Fähigkeiten verwalten |
-| Basiseinstellungen | Anwenderwerte: Assistenten-Name, Antwortsprache und UI-Sprache (`de`/`en`), Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis, KI-Akzeptanztest (nur für Komfortfunktionen; produktiv automatisch beim Start geprüft) |
+| Basiseinstellungen | Anwenderwerte: Assistenten-Name, Antwortsprache und UI-Sprache (`de`/`en`), Anzeigename, Ähnlichkeitserkennung, Nachfrage offen halten (Ja/Nein/LLM entscheidet), Gesprächsgedächtnis, KI-Akzeptanztest (nur für Komfortfunktionen; produktiv automatisch beim Start geprüft), eigener Block **Admin-Token** mit **Token speichern** |
 | Paketmanagement | Paket-Kacheln (Installiert/Verfügbar), Detail-Dialog, Backup und Restore |
 | Erweiterte Einstellungen | Laufzeitwerte, Agent-Vorgaben, HTTP-Grenzen, Session-Keywords und Agent-Prompts (das Modell steht in der `.env`) |
 | Vorgänge | Trigger und Antwortmodus konfigurieren |

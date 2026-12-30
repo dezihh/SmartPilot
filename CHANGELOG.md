@@ -12,6 +12,24 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Geändert
+
+- **Admin-Token in den Basiseinstellungen:** Passwortfeld und Speichern-Button
+  wandern aus dem Header in einen eigenen Block „Admin-Token“ innerhalb der
+  Basiseinstellungen und sind damit klar von „Einstellungen speichern“
+  getrennt; der Button heißt jetzt **„Token speichern“** (`Save token`). Der
+  Header enthält nur noch den „Abmelden“-Button.
+
+### Behoben
+
+- **Header-Layout der Admin-UI:** Der „Abmelden“-Button sitzt rechtsbündig im
+  Header; auf schmalen Bildschirmen bleibt die Ausrichtung sauber.
+- **Sprachwechsel der Oberfläche bleibt nach dem Speichern erhalten:**
+  `GET /admin/api/bootstrap` und `PUT /admin/api/settings` senden
+  `Cache-Control: no-store`; die Oberfläche übernimmt die serverbestätigte
+  Sprache aus der Speichern-Antwort, und veraltete Bootstrap-Antworten werden
+  ignoriert.
+
 ## [0.18.0] – 2026-12-30
 
 ### Hinzugefügt
