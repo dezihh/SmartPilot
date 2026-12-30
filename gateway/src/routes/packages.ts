@@ -39,6 +39,7 @@ import {
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { getUiLanguage } from '../db/settings.js';
+import { isLanguage, LANGUAGE_SETTING_KEYS, LANGUAGE_SETTING_ERROR } from '../language.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { llmCheckStatus } from '../core/llmCheck.js';
 import {
@@ -723,15 +724,28 @@ packagesRoutes.post('/admin/api/backup/restore', requireAdminAuth, (req, res) =>
     return res.status(400).json({ error: `Nicht unterstuetzte formatVersion: ${String(backup.formatVersion)}` });
   }
   const db = getDb();
+  // Export liefert ein Objekt {key: value}; aeltere/externe Sicherungen ggf. ein Array.
+  const settingsEntries: { key: string; value: unknown }[] | null =
+    backup.settings && typeof backup.settings === 'object'
+      ? Array.isArray(backup.settings)
+        ? (backup.settings as { key: string; value: unknown }[])
+        : Object.entries(backup.settings as Record<string, unknown>).map(([key, value]) => ({ key, value }))
+      : null;
   try {
+  // Sprach-Settings vor jeglicher Aenderung pruefen (atomar): nur exakt
+  // String "de"/"en"; fehlende Keys in alten Sicherungen bleiben erlaubt
+  // (Defaults/Reader fallen auf de zurueck).
+  if (settingsEntries) {
+    for (const s of settingsEntries) {
+      if (LANGUAGE_SETTING_KEYS.has(s.key) && !isLanguage(s.value)) {
+        return res.status(400).json({ error: LANGUAGE_SETTING_ERROR, code: 'invalid_language' });
+      }
+    }
+  }
   db.transaction(() => {
-    if (backup.settings && typeof backup.settings === 'object') {
+    if (settingsEntries) {
       db.prepare('DELETE FROM settings').run();
-      // Export liefert ein Objekt {key: value}; aeltere/externe Sicherungen ggf. ein Array.
-      const entries = Array.isArray(backup.settings)
-        ? (backup.settings as { key: string; value: string | null }[])
-        : Object.entries(backup.settings as Record<string, string | null>).map(([key, value]) => ({ key, value }));
-      for (const s of entries) {
+      for (const s of settingsEntries) {
         // tokens=0-Sicherungen enthalten Geheim-Settings als null: nicht als
         // Literal "null" speichern, sondern auslassen.
         if (s.value == null) continue;

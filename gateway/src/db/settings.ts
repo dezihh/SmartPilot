@@ -70,12 +70,14 @@ export function setSetting(key: string, value: string): void {
 }
 
 // Alle Settings auf Referenz-Defaults (SEED_SETTINGS aus schema.ts)
-// zuruecksetzen. Index-Konfiguration (entity_index*) bleibt unangetastet -
-// sie wird in eigener UI gepflegt. Konfigurierte .env-/Code-Felder
-// (llm_model etc.) fallen auf "leer = Default" zurueck.
+// zuruecksetzen. Index-Konfiguration (entity_index*) und der interne
+// Seed-Marker (seed_profile) bleiben unangetastet - die Index-Konfiguration
+// wird in eigener UI gepflegt, der Marker verhindert einen erneuten Erstseed.
+// Konfigurierte .env-/Code-Felder (llm_model etc.) fallen auf
+// "leer = Default" zurueck.
 export function restoreDefaultSettings(): void {
   const db = getDb();
-  db.prepare("DELETE FROM settings WHERE key NOT LIKE 'entity_index%'").run();
+  db.prepare("DELETE FROM settings WHERE key NOT LIKE 'entity_index%' AND key <> 'seed_profile'").run();
   for (const [key, value] of SEED_SETTINGS) {
     db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, value);
   }

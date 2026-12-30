@@ -551,6 +551,28 @@ test('Index-UI: DE/EN-Renderpfade, Editor-Titel, Alerts/Confirm und Vorschau', a
     },
   );
 
+  // Regression: saveIndexUi liest die Config aus dem Feld (nicht aus einem
+  // Buchstaben-/Klammerfehler) und sendet gueltiges JSON an PUT /indexes.
+  await withDom(
+    (url) => (url.endsWith('/indexes') ? jsonResponse({ indexes: [] }) : jsonResponse({ ok: true })),
+    async ({ doc, alerts, calls }) => {
+      doc.getElementById('idx-key')!.value = 'idx_test';
+      doc.getElementById('idx-desc')!.value = 'Beschreibung';
+      doc.getElementById('idx-config')!.value = '{"tool":"ha_eval_template","args":{"x":1},"ttlMs":60000}';
+      await indexesMod.saveIndexUi();
+      assert.deepEqual(alerts, []);
+      const put = calls.find((call) => (call.init as { method?: string } | undefined)?.method === 'PUT');
+      assert.ok(put, 'PUT /indexes wurde aufgerufen');
+      assert.match(put!.url, /\/indexes\/idx_test$/);
+      const body = JSON.parse(String((put!.init as { body?: string }).body)) as { config: string };
+      const cfg = JSON.parse(body.config) as Record<string, unknown>;
+      assert.equal(cfg.tool, 'ha_eval_template');
+      assert.deepEqual(cfg.args, { x: 1 });
+      assert.equal(cfg.desc, 'Beschreibung');
+      assert.equal(doc.getElementById('idx-editor')!.classList.contains('hidden'), true);
+    },
+  );
+
   // Vorschau: Status waehrend des Aufrufs, Erfolg mit leerem Trace, Fehler.
   for (const [lang, running, noTrace, errorPrefix] of [
     ['de', 'Rendere …', 'Hallo\n\n[trace] (keine Datenabrufe)', 'Fehler: '],

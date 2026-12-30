@@ -27,8 +27,9 @@ Beim ersten Start werden Standardwerte angelegt (`assistant_language` folgt
 dabei `SEED_ASSISTANT_LANGUAGE`, sonst `de`; `ui_language` startet `de`).
 Bestehende Datenbankwerte werden dabei nicht überschrieben. Jeder Tab hat ein
 eigenes **Speichern**; **Defaults wiederherstellen** (Tab „Erweiterte
-Einstellungen“) setzt alle Einstellungen außer der Index-Konfiguration zurück
-und damit beide Sprach-Settings auf `de`.
+Einstellungen“) setzt alle Einstellungen außer der Index-Konfiguration
+(`entity_index*`) und dem internen Seed-Marker `seed_profile` zurück und damit
+beide Sprach-Settings auf `de`.
 
 ### Basiseinstellungen (Anwenderbereich)
 
@@ -111,13 +112,17 @@ Seit 0.17.0 steuern zwei getrennte Einstellungen (jeweils `de`/`en`, Standard
   Wert beantwortet den ganzen Request mit HTTP 400
   `{"error": ..., "code": "invalid_language"}`, andere Keys desselben Requests
   werden nicht gespeichert. Bootstrap liefert `settings` und
-  `settingDefaults`; Backup/Restore behandelt die Keys generisch wie alle
-  anderen Einstellungen.
+  `settingDefaults`. Backup/Restore exportiert die Keys wie alle Settings;
+  beim Restore werden `assistant_language` und `ui_language` strikt (`de`/`en`)
+  **vor** jeglicher Änderung geprüft und ungültige Werte atomar mit HTTP 400
+  `invalid_language` abgelehnt. Alte Sicherungen ohne die Keys bleiben
+  zulässig (Defaults/Reader fallen auf `de` zurück), gültige Werte werden
+  wiederhergestellt.
 - **Schema:** bleibt **13**, keine Migration. Fehlende Sprach-Keys werden beim
   Start idempotent angelegt (`INSERT OR IGNORE`), vorhandene Werte bleiben
   unangetastet. `SEED_SETTINGS` enthält beide (`de`); **Defaults
-  wiederherstellen** setzt beide auf `de` (Index-Konfiguration bleibt wie
-  bisher unberührt).
+  wiederherstellen** setzt beide auf `de` (Index-Konfiguration `entity_index*`
+  und `seed_profile` bleiben wie bisher unberührt).
 - **UI (`ui_language`):** Wechsel wird beim Speichern übernommen und lädt die
   Seite neu. Die Login-Seite hat einen Umschalter `Deutsch | English` vor der
   Anmeldung (DE-Default, kein Browser-Sprach-Raten); `localStorage`

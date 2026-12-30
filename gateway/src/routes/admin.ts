@@ -36,11 +36,8 @@ import { assistIndex, applyDraft, type IndexDraft } from '../core/indexAssistant
 import { invalidateIndex } from '../core/entityIndex.js';
 import { llmCheckStatus, runLlmCheck, LlmNotConfiguredError } from '../core/llmCheck.js';
 import { getMcpContext } from '../mcp/registry.js';
-import { isLanguage } from '../language.js';
+import { isLanguage, LANGUAGE_SETTING_KEYS, LANGUAGE_SETTING_ERROR } from '../language.js';
 export const adminRoutes = Router();
-
-const LANGUAGE_SETTING_KEYS = new Set(['assistant_language', 'ui_language']);
-const LANGUAGE_SETTING_ERROR = 'assistant/ui language muss de oder en sein';
 
 const INDEX_KEY_RE = /^[a-z0-9_-]{1,30}$/;
 const INDEX_KEY_ERROR = 'Ungültiger Key (a-z 0-9 _ -, max. 30)';

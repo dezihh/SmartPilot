@@ -22,6 +22,7 @@ const { initDb, closeDb, getDb, getSchemaVersion, LATEST_SCHEMA_VERSION } = awai
 );
 const {
   getSetting,
+  getSettings,
   setSetting,
   deleteSetting,
   getAssistantLanguage,
@@ -139,10 +140,11 @@ test('Bestands-DB ohne Sprach-Keys erhaelt Defaults idempotent, User-Werte bleib
   closeDb();
 });
 
-test('restoreDefaultSettings setzt beide Sprach-Settings de, entity_index bleibt', () => {
+test('restoreDefaultSettings setzt beide Sprach-Settings de, entity_index und seed_profile bleiben', () => {
   freshDb('lang-restore', 'en');
   setSetting('assistant_language', 'en');
   setSetting('ui_language', 'en');
+  setSetting('seed_profile', 'example@1.1.1');
   setSetting('entity_index', 'KEEP-INDEX');
   restoreDefaultSettings();
   assert.equal(getSetting('assistant_language'), 'de');
@@ -150,6 +152,7 @@ test('restoreDefaultSettings setzt beide Sprach-Settings de, entity_index bleibt
   assert.equal(getAssistantLanguage(), 'de');
   assert.equal(getUiLanguage(), 'de');
   assert.equal(getSetting('entity_index'), 'KEEP-INDEX');
+  assert.equal(getSetting('seed_profile'), 'example@1.1.1');
   closeDb();
 });
 
@@ -292,9 +295,11 @@ test('PUT /admin/api/settings ist atomar: ungueltige Sprache verhindert andere W
   assert.equal(getSetting('ui_language'), 'de');
 });
 
-test('Restore-Defaults-API setzt beide Sprach-Settings de', async () => {
+test('Restore-Defaults-API setzt beide Sprach-Settings de, seed_profile bleibt', async () => {
+  ensureApiDb();
   setSetting('assistant_language', 'en');
   setSetting('ui_language', 'en');
+  setSetting('seed_profile', 'example@1.1.1');
   const res = await call('POST', '/admin/api/settings/restore-defaults', {}, ADMIN);
   assert.equal(res.status, 200);
   const j = res.json as { settings: Record<string, string> };
@@ -302,9 +307,13 @@ test('Restore-Defaults-API setzt beide Sprach-Settings de', async () => {
   assert.equal(j.settings.ui_language, 'de');
   assert.equal(getSetting('assistant_language'), 'de');
   assert.equal(getSetting('ui_language'), 'de');
+  assert.equal(getSetting('seed_profile'), 'example@1.1.1');
 });
 
-test('Backup/Restore alt oder ungueltig: Reader fallen auf de zurueck', async () => {
+test('Backup/Restore alt ohne Sprach-Keys bleibt erlaubt, Reader fallen auf de zurueck', async () => {
+  ensureApiDb();
+  setSetting('assistant_language', 'en');
+  setSetting('ui_language', 'en');
   const old = await call(
     'POST',
     '/admin/api/backup/restore',
@@ -316,23 +325,82 @@ test('Backup/Restore alt oder ungueltig: Reader fallen auf de zurueck', async ()
   assert.equal(getSetting('ui_language'), undefined);
   assert.equal(getAssistantLanguage(), 'de');
   assert.equal(getUiLanguage(), 'de');
+});
 
-  const invalid = await call(
+test('Backup/Restore setzt gueltige Sprachwerte de/en wiederhergestellt', async () => {
+  ensureApiDb();
+  for (const [backupLang, expected] of [
+    ['en', 'en'],
+    ['de', 'de'],
+  ] as const) {
+    const res = await call(
+      'POST',
+      '/admin/api/backup/restore',
+      {
+        confirm: true,
+        backup: {
+          kind: 'smartpilot-config-backup',
+          formatVersion: 1,
+          settings: { assistant_language: backupLang, ui_language: backupLang },
+        },
+      },
+      ADMIN
+    );
+    assert.equal(res.status, 200, `language=${backupLang}`);
+    assert.equal(getSetting('assistant_language'), expected);
+    assert.equal(getSetting('ui_language'), expected);
+    assert.equal(getAssistantLanguage(), expected);
+    assert.equal(getUiLanguage(), expected);
+  }
+});
+
+test('Backup/Restore lehnt ungueltige Sprachwerte atomar mit 400 invalid_language ab', async () => {
+  ensureApiDb();
+  const invalidValues: unknown[] = ['fr', 'EN', 'DE', ' de', 'de ', '', null, 1];
+  for (const key of LANG_KEYS) {
+    for (const value of invalidValues) {
+      setSetting('assistant_name', 'Vorher');
+      setSetting('debug_logging', '0');
+      setSetting('assistant_language', 'de');
+      setSetting('ui_language', 'de');
+      const before = getSettings();
+      const res = await call(
+        'POST',
+        '/admin/api/backup/restore',
+        {
+          confirm: true,
+          backup: {
+            kind: 'smartpilot-config-backup',
+            formatVersion: 1,
+            settings: { assistant_name: 'Neu', debug_logging: '1', [key]: value },
+          },
+        },
+        ADMIN
+      );
+      assert.equal(res.status, 400, `${key}=${JSON.stringify(value)}`);
+      const j = res.json as { error?: unknown; code?: unknown };
+      assert.equal(typeof j.error, 'string', 'deutsche Fehlermeldung');
+      assert.equal(j.code, 'invalid_language');
+      assert.deepEqual(getSettings(), before, `${key}=${JSON.stringify(value)} darf nichts aendern`);
+    }
+  }
+  // Array-Form aelterer Sicherungen wird genauso geprueft.
+  const beforeArray = getSettings();
+  const arr = await call(
     'POST',
     '/admin/api/backup/restore',
     {
       confirm: true,
       backup: {
         kind: 'smartpilot-config-backup',
-        formatVersion: 1,
-        settings: { assistant_language: 'fr', ui_language: 'EN' },
+        settings: [{ key: 'assistant_name', value: 'Teil' }, { key: 'ui_language', value: 'fr' }],
       },
     },
     ADMIN
   );
-  assert.equal(invalid.status, 200);
-  assert.equal(getAssistantLanguage(), 'de');
-  assert.equal(getUiLanguage(), 'de');
+  assert.equal(arr.status, 400);
+  assert.equal((arr.json as { code?: unknown }).code, 'invalid_language');
+  assert.deepEqual(getSettings(), beforeArray, 'Teilanwendung ausgeschlossen');
 });
 
 test('/api/query lehnt ungueltige language mit 400 ab, ohne Engine/LLM/Tool-Aufruf', async () => {

@@ -67,11 +67,14 @@ auf Englisch anpassen; `seedPrompts` bleibt die deutsche Referenz.
 
 Die EN-UI übersetzt API-Fehler clientseitig: zuerst über einen stabilen
 `code` (9 Codes, u. a. `invalid_language`), dann über verankerte bekannte
-Textmuster. Ein unbekannter Backend-Fehler (oder eine ungematchte Meldung)
-zeigt deshalb eine generische EN-Statusmeldung statt deutschem Rohtext; der
-Originaltext bleibt in `rawText` erhalten (z. B. für Browser-Konsole oder
-direkte API-Antwort). Die Backend-API-Rohtexte bleiben deutsch; neue
-Backend-Fehler ab 0.17.0 tragen einen stabilen `code`.
+Textmuster (inklusive häufiger Wrapper wie `Vorlage: ...`,
+`ruleDefaults: ...`, `Beispiel "...": ...`, `param "...": default ...` und
+`Manifest nicht ladbar (...)`). Ein unbekannter oder mehrfach verschachtelter
+Backend-Fehler (oder eine ungematchte Meldung) zeigt deshalb eine generische
+EN-Statusmeldung statt deutschem Rohtext; der Originaltext bleibt in `rawText`
+erhalten (z. B. für Browser-Konsole oder direkte API-Antwort). Die
+Backend-API-Rohtexte bleiben deutsch; neue Backend-Fehler ab 0.17.0 tragen
+einen stabilen `code`.
 
 ### HTTP 400 `invalid_language` / zulässige Werte
 
@@ -79,10 +82,17 @@ Zulässig sind nur exakt `de` oder `en` (kein `EN`, kein Whitespace, keine
 anderen Sprachen). `PUT /admin/api/settings` prüft `assistant_language` und
 `ui_language` vor allen Schreibvorgängen atomar: ein ungültiger Wert liefert
 HTTP 400 mit `code: "invalid_language"` und speichert keinen Key desselben
-Requests. `POST /api/query` lehnt ein ungültiges `language` ebenfalls mit
-HTTP 400 `invalid_language` **vor** Engine-/LLM-/Tool-Aufrufen ab (keine
-Ausführung). Fehlende oder gespeicherte ungültige Werte in der DB fallen auf
-`de` zurück; `language` am `/api/query` hat Vorrang vor `assistant_language`.
+Requests. `POST /admin/api/backup/restore` validiert die Sprach-Keys aus der
+Sicherung genauso **vor** jeglicher Änderung: ungültige Werte (auch `null`,
+Zahl, leer oder `EN`) → HTTP 400 `invalid_language`, keine Teilanwendung;
+alte Sicherungen ohne die Keys bleiben erlaubt, gültige `de`/`en` werden
+wiederhergestellt. `POST /api/query` lehnt ein ungültiges `language` ebenfalls
+mit HTTP 400 `invalid_language` **vor** Engine-/LLM-/Tool-Aufrufen ab (keine
+Ausführung). `POST /admin/api/settings/restore-defaults` setzt beide auf `de`
+und erhält `seed_profile` sowie `entity_index*`. Fehlende oder gespeicherte
+ungültige Werte in der DB (direkte DB-Manipulation/Altbestand) fallen auf
+`de` zurück; `language` am `/api/query` hat Vorrang vor
+`assistant_language`.
 
 ## KI-Akzeptanztest
 

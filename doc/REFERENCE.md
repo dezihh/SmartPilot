@@ -34,14 +34,18 @@ gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
   HTTP 400 `{"error": "...", "code": "invalid_language"}`, kein Key des
   Requests wird geschrieben. `SEED_SETTINGS` enthält beide (`de`);
   `POST /admin/api/settings/restore-defaults` setzt beide auf `de`
-  (Index-Konfiguration ausgenommen).
+  (Index-Konfiguration `entity_index*` und `seed_profile` ausgenommen).
 - **Bootstrap:** `GET /admin/api/bootstrap` liefert `settings` und
   `settingDefaults` (inklusive beider Sprach-Keys) sowie `seedPrompts`.
 - **Schema/Persistenz:** Schema bleibt **13** (keine Migration). Beim Start
   werden fehlende Sprach-Keys idempotent eingefügt (`assistant_language` mit
   `SEED_ASSISTANT_LANGUAGE`, Default `de`; `ui_language` `de`), vorhandene Werte
-  bleiben unverändert. Backup/Restore exportiert und importiert die Settings
-  generisch, die Sprach-Keys haben kein Sonderformat.
+  bleiben unverändert. Backup/Restore exportiert die Settings wie alle
+  Einstellungen; beim Restore werden `assistant_language`/`ui_language` vor
+  jeglicher Änderung strikt auf exakt `de`/`en` geprüft, ungültige Werte
+  atomar mit HTTP 400 `invalid_language` abgelehnt (keine Teilanwendung).
+  Alte Sicherungen ohne diese Keys bleiben erlaubt (Reader-Fallback `de`);
+  gültige Werte werden wiederhergestellt.
 - **KI-Zuordnung:** `capabilityAssist` und `indexAssistant` folgen
   `ui_language`, `llmCheck` und der Admin-Hybrid-Testlauf folgen
   `assistant_language`; Assist-Spezifikationen sind pro Sprache unveränderlich
@@ -64,10 +68,13 @@ gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
   `web/js/api-error-catalog.js`): DE bleibt bytegleich beim bisherigen
   `<status>: <Rohtext>`-Verhalten. EN nutzt zuerst `data.code` (9 stabile
   Codes, u. a. `invalid_language`), dann verankerte bekannte Textmuster
-  (310 Muster); unbekannte Fehler liefern eine generische EN-Statusmeldung
-  ohne deutschen Rohtext. `err.rawText` bleibt für Diagnose erhalten.
-  Direkt-API-Antworten bleiben deutsch; kein `Accept-Language`. Neue
-  Backend-Fehler ab 0.17.0 tragen einen stabilen `code`.
+  (378 Muster, inklusive häufiger Wrapper wie `Vorlage: ...`,
+  `ruleDefaults: ...`, `Beispiel "...": ...`, `param "...": default ...` und
+  `Manifest nicht ladbar (...)`); unbekannte oder mehrfach verschachtelte
+  Fehler liefern eine generische EN-Statusmeldung ohne deutschen Rohtext.
+  `err.rawText` bleibt für Diagnose erhalten. Direkt-API-Antworten bleiben
+  deutsch; kein `Accept-Language`. Neue Backend-Fehler ab 0.17.0 tragen einen
+  stabilen `code`.
 
 ## Funktionsfelder
 
