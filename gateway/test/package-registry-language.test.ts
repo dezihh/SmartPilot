@@ -222,6 +222,14 @@ test('Registry-Sprache: DE-Install, EN-Reinstall ersetzt Manifest/Titel, Faehigk
   const deInstall = await call('POST', `/admin/api/packages/${TEMPLATE_DE.id}/install`, {});
   assert.equal(deInstall.status, 200, deInstall.text);
   assert.ok(requestedUrls.some((url) => url.endsWith(`/packages/de/${TEMPLATE_DE.id}/manifest.json`)));
+  const deList = await call('GET', '/admin/api/packages');
+  assert.equal(deList.status, 200, deList.text);
+  const deListBody = deList.json as {
+    language: string;
+    installed: { id: string; language?: string | null }[];
+  };
+  assert.equal(deListBody.language, 'de');
+  assert.equal(deListBody.installed.find((p) => p.id === TEMPLATE_DE.id)?.language, 'de');
   const deCfg = await call('GET', `/admin/api/packages/${TEMPLATE_DE.id}/config`);
   assert.equal(deCfg.status, 200, deCfg.text);
   const deCfgBody = deCfg.json as { title: string; manifest: Record<string, unknown> };
@@ -266,11 +274,12 @@ test('Registry-Sprache: DE-Install, EN-Reinstall ersetzt Manifest/Titel, Faehigk
   assert.equal(list.status, 200, list.text);
   const listBody = list.json as {
     language: string;
-    installed: { id: string; kind?: string; title?: string; name?: string }[];
+    installed: { id: string; kind?: string; title?: string; name?: string; language?: string | null }[];
   };
   assert.equal(listBody.language, 'en');
   assert.equal(listBody.installed.find((p) => p.id === TEMPLATE_EN.id)?.title, 'Weather Pilot');
   assert.equal(listBody.installed.find((p) => p.id === TEMPLATE_EN.id)?.name, 'Weather Pilot');
+  assert.equal(listBody.installed.find((p) => p.id === TEMPLATE_EN.id)?.language, 'en');
 
   // Bestehende Faehigkeit bleibt unveraendert (DE-Snapshot).
   const capAfter = getInstalledPackage(capId);
@@ -280,4 +289,48 @@ test('Registry-Sprache: DE-Install, EN-Reinstall ersetzt Manifest/Titel, Faehigk
   assert.equal(String(capAfter.manifest ?? ''), snapshotBefore);
   assert.match(String(capAfter.manifest ?? ''), /Deutsche Beschreibung/);
   assert.equal(String(capAfter.manifest ?? '').includes('English description'), false);
+});
+
+test('Paket-Sprache: Altbestand ohne manifest.language liefert installed[].language=null', async () => {
+  await call('GET', '/admin/api/packages/registry?force=1');
+  const install = await call('POST', `/admin/api/packages/${TEMPLATE_DE.id}/install`, {});
+  assert.equal(install.status, 200, install.text);
+
+  // Altbestand: gueltiges Manifest, aber ohne language-Feld.
+  const { language: _omitted, ...legacy } = TEMPLATE_DE;
+  getDb().prepare('UPDATE packages SET manifest = ? WHERE id = ?').run(JSON.stringify(legacy), TEMPLATE_DE.id);
+
+  const res = await call('GET', '/admin/api/packages');
+  assert.equal(res.status, 200, res.text);
+  const body = res.json as {
+    language: string;
+    installed: { id: string; title?: string; name?: string; language?: string | null }[];
+  };
+  const entry = body.installed.find((p) => p.id === TEMPLATE_DE.id);
+  assert.ok(entry, 'Paket fehlt in installed');
+  assert.equal(body.language, 'de');
+  assert.equal(entry.language, null);
+  assert.equal(entry.name, 'Wetter-Pilot');
+  assert.equal(entry.title, 'Wetter-Pilot');
+});
+
+test('Paket-Sprache: korruptes Manifest liefert language=null und robusten Titel-Fallback', async () => {
+  await call('GET', '/admin/api/packages/registry?force=1');
+  const install = await call('POST', `/admin/api/packages/${TEMPLATE_DE.id}/install`, {});
+  assert.equal(install.status, 200, install.text);
+
+  getDb().prepare("UPDATE packages SET manifest = '{kaputt', title = NULL WHERE id = ?").run(TEMPLATE_DE.id);
+
+  const res = await call('GET', '/admin/api/packages');
+  assert.equal(res.status, 200, res.text);
+  const body = res.json as {
+    language: string;
+    installed: { id: string; title?: string; name?: string; language?: string | null }[];
+  };
+  const entry = body.installed.find((p) => p.id === TEMPLATE_DE.id);
+  assert.ok(entry, 'Paket fehlt in installed');
+  assert.equal(body.language, 'de');
+  assert.equal(entry.language, null);
+  assert.equal(entry.title, TEMPLATE_DE.id);
+  assert.equal(entry.name, TEMPLATE_DE.id);
 });
