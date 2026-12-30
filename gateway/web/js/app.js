@@ -1,4 +1,5 @@
-import { $, api, esc, token, brandTitle } from './lib.js';
+import { $, api, esc, token, brandTitle, readStoredUiLanguage, writeStoredUiLanguage, normalizeUiLanguage, uiLanguageChanged } from './lib.js';
+import { t, setUiLanguage, applyI18n } from './i18n.js';
 import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
 import { loadCapabilities } from './capabilities.js';
 import { loadLogs } from './logs.js';
@@ -17,13 +18,38 @@ function applyBrand() {
   const title = brandTitle(state.bootstrap.settings);
   const el = $('brand');
   if (el) el.textContent = title;
-  document.title = `${title} Admin`;
+  document.title = t('app.documentTitle', { title });
+}
+
+function reloadPage() {
+  if (typeof window !== 'undefined' && window.location && typeof window.location.reload === 'function') {
+    window.location.reload();
+  }
+}
+
+// Serverwert aus /bootstrap ist autoritativ; Fallback der i18n-Schicht ist de.
+function applyUiLanguageFromSettings(settings) {
+  const language = setUiLanguage(normalizeUiLanguage(settings?.ui_language));
+  writeStoredUiLanguage(language);
+  applyI18n(document);
+}
+
+function renderPromptHelp() {
+  const help = $('prompt-help');
+  if (help) help.textContent = t('prompt.help');
+  const btn = $('prompt-help-btn');
+  if (btn) {
+    btn.setAttribute('data-help', t('prompt.help'));
+    btn.setAttribute('aria-label', t('prompt.helpLabel'));
+  }
 }
 
 async function loadBootstrap() {
   try {
     state.bootstrap = await api('/bootstrap');
+    applyUiLanguageFromSettings(state.bootstrap.settings);
     applyBrand();
+    renderPromptHelp();
     renderSettings();
     renderPromptKeys();
     renderActions();
@@ -32,9 +58,9 @@ async function loadBootstrap() {
     renderServers();
     void loadLlmCheck();
     const version = state.bootstrap.version;
-    if (typeof version === 'string' && version) $('app-version').textContent = `Version ${version}`;
+    if (typeof version === 'string' && version) $('app-version').textContent = t('app.version', { version });
   } catch (e) {
-    alert(`Bootstrap fehlgeschlagen: ${e.message}`);
+    alert(t('app.bootstrapFailed', { message: e.message }));
   }
 }
 
@@ -57,8 +83,9 @@ function showTab(name, opts = {}) {
   if (expertGroup && expertGroupOpenState(name, expertGroup.open)) expertGroup.open = true;
   document.querySelectorAll('.sidebar nav a').forEach((a) => a.classList.toggle('active', a.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
-  const titles = { settings: 'Basiseinstellungen', 'settings-advanced': 'Erweiterte Einstellungen', monitor: 'Monitor / Test', actions: 'Vorgänge', functions: 'Funktionen', indexes: 'Index-Quellen', mcp: 'Tool-Registry', maintenance: 'Paketmanagement', capabilities: 'Fähigkeiten', logs: 'Logs' };
-  $('tab-title').textContent = titles[name] ?? '';
+  const titleKeys = { settings: 'app.tab.settings', 'settings-advanced': 'app.tab.settingsAdvanced', monitor: 'app.tab.monitor', actions: 'app.tab.actions', functions: 'app.tab.functions', indexes: 'app.tab.indexes', mcp: 'app.tab.mcp', maintenance: 'app.tab.maintenance', capabilities: 'app.tab.capabilities', logs: 'app.tab.logs' };
+  const titleKey = titleKeys[name];
+  $('tab-title').textContent = titleKey ? t(titleKey) : '';
   showExpertTargetHint('');
   // Manueller Tab-Wechsel setzt den Hash ohne alte Ref, damit sie nicht klebt.
   if (updateHash) replaceHash(`#tab=${name}`);
@@ -75,145 +102,167 @@ function showTab(name, opts = {}) {
 const SETTINGS_FIELDS = [
   {
     key: 'assistant_name',
-    label: 'Assistenten-Name',
+    get label() { return t('settings.field.assistant_name.label'); },
     section: 'basic',
     type: 'text',
-    help: 'So stellt sich der Agent im Gespräch vor (Standard: Dein SmartPilot). Gilt für Sprache und Text; der Anzeigename in der Admin-Oberfläche und auf dem Echo-Display wird separat unter „Anzeigename" gesetzt.',
+    get help() { return t('settings.field.assistant_name.help'); },
+  },
+  {
+    key: 'assistant_language',
+    get label() { return t('settings.field.assistant_language.label'); },
+    section: 'basic',
+    type: 'select',
+    options: [['de', 'Deutsch'], ['en', 'English']],
+    get help() { return t('settings.field.assistant_language.help'); },
+  },
+  {
+    key: 'ui_language',
+    get label() { return t('settings.field.ui_language.label'); },
+    section: 'basic',
+    type: 'select',
+    options: [['de', 'Deutsch'], ['en', 'English']],
+    get help() { return t('settings.field.ui_language.help'); },
   },
   {
     key: 'display_title',
-    label: 'Anzeigename',
+    get label() { return t('settings.field.display_title.label'); },
     section: 'basic',
     type: 'text',
-    help: 'Anzeigename in der Admin-Oberfläche und Überschrift des APL-Displays auf Echo-Show-Geräten. Wirkt ab der nächsten Anfrage, kein Neustart nötig.',
+    get help() { return t('settings.field.display_title.help'); },
   },
   {
     key: 'fuzzy_global',
-    label: 'Ähnlichkeitserkennung',
+    get label() { return t('settings.field.fuzzy_global.label'); },
     section: 'basic',
     type: 'select',
-    options: [['1', 'An'], ['0', 'Aus']],
-    help: 'Ungefähre Formulierungen werden erkannt statt nur exakter Sätze (z. B. „wie ist der Hausstatus" statt „hausstatus abfragen"). „Aus" = Trigger-Phrasen müssen exakt passen. Feiner steuerbar über den Schwellwert im jeweiligen Vorgang.',
+    get options() {
+      return [['1', t('settings.field.fuzzy_global.option.on')], ['0', t('settings.field.fuzzy_global.option.off')]];
+    },
+    get help() { return t('settings.field.fuzzy_global.help'); },
   },
   {
     key: 'session_followup',
-    label: 'Nachfrage offen halten',
+    get label() { return t('settings.field.session_followup.label'); },
     section: 'basic',
     type: 'select',
-    options: [['yes', 'Ja'], ['no', 'Nein'], ['llm', 'LLM entscheidet']],
+    get options() {
+      return [['yes', t('common.yes')], ['no', t('common.no')], ['llm', t('settings.field.session_followup.option.llm')]];
+    },
     aliases: { '0': 'no', beides: 'llm', keyword: 'yes' },
-    help: 'Standard für Fähigkeiten, die nichts Eigenes setzen. „Ja": Nach der Antwort bleibt das Mikro offen und es folgt „Was kann ich noch für Sie tun?". „Nein": keine automatische Nachfrage. „LLM entscheidet": das Modell meldet eine Rückfrage als sinnvoll (z. B. nach Berichten) oder ein Weiter-Wort trifft (Fähigkeit oder Fallback in „Erweiterte Einstellungen"). Jede Fähigkeit kann unter „Fähigkeiten" eine eigene Nachfrage-Einstellung wählen. In einer laufenden Chat-Session bleibt das Mikro ohnehin offen.',
+    get help() { return t('settings.field.session_followup.help'); },
   },
   {
     key: 'memory_turns',
-    label: 'Kontext für Folgefragen (Turns)',
+    get label() { return t('settings.field.memory_turns.label'); },
     section: 'basic',
     type: 'number',
-    help: 'Wie viele vorangegangene Frage-Antwort-Paare das LLM pro Frage zusätzlich sieht — im laufenden Gespräch und beim Wiedereinstieg über alte Log-Einträge (gleiche Zahl). Hoher Wert = bessere Anknüpfung, aber größerer Prompt (Rundenzeit). Leer = Default 4.',
+    get help() { return t('settings.field.memory_turns.help'); },
   },
   {
     key: 'memory_minutes',
-    label: 'Kontext-Rückblick (Minuten)',
+    get label() { return t('settings.field.memory_minutes.label'); },
     section: 'basic',
     type: 'number',
-    help: 'Wie weit beim Wiedereinstieg (neue Session, z. B. nach Pause oder Gateway-Neustart) aus dem Log zurückgelesen wird. Innerhalb der Zeit gilt die Frage-Antwort-Historie als „frühere Unterhaltung", danach nicht mehr. Leer = Default 30.',
+    get help() { return t('settings.field.memory_minutes.help'); },
   },
   {
     key: 'registry_language',
-    label: 'Paket-Registry-Sprache',
+    get label() { return t('settings.field.registry_language.label'); },
     section: 'advanced',
     type: 'text',
-    help: 'Sprachordner in der Paket-Registry (Standard: de). Die Installation sucht Pakete unter packages/<Sprache>/ im SmartPilot-Repo.',
+    get help() { return t('settings.field.registry_language.help'); },
   },
   {
     key: 'llm_max_tokens',
-    label: 'LLM max. Tokens',
+    get label() { return t('settings.field.llm_max_tokens.label'); },
     section: 'advanced',
     type: 'number',
-    help: 'Deckel für die Antwortlänge des LLM in Tokens. Leer = 2000. Reasoner-Modelle brauchen >= 800, sonst leere Antworten. Zu klein schneidet lange Berichte ab.',
+    get help() { return t('settings.field.llm_max_tokens.help'); },
   },
   {
     key: 'llm_reasoning_effort',
-    label: 'LLM Reasoning-Stufe',
+    get label() { return t('settings.field.llm_reasoning_effort.label'); },
     section: 'advanced',
     type: 'text',
-    help: 'Nur für Reasoner-Modelle: low/medium/high. Leer = nicht gesetzt. Bei Normalmodellen ohne Wirkung.',
+    get help() { return t('settings.field.llm_reasoning_effort.help'); },
   },
   {
     key: 'max_tool_iterations',
-    label: 'Agent max. Tool-Runden',
+    get label() { return t('settings.field.max_tool_iterations.label'); },
     section: 'advanced',
     type: 'number',
-    help: 'Wie viele Tool-Runden der Agent pro Frage maximal laufen lässt. Leer = Default (6). Jede Runde kostet LLM-Zeit; die letzte Runde formuliert ohne Tools (kein Budget-Tod).',
+    get help() { return t('settings.field.max_tool_iterations.help'); },
   },
   {
     key: 'tool_deadline_ms',
-    label: 'Agent-Tool-Deadline (ms)',
+    get label() { return t('settings.field.tool_deadline_ms.label'); },
     section: 'advanced',
     type: 'number',
-    help: 'Deadline pro Tool-Runde des Agenten; das Gesamtbudget ist etwa das Doppelte. Leer = Default (12000). Muss in Amazons Antwortfenster (~8 s, HTTPS-Pfad) passen – der Warteton überbrückt die Wartezeit.',
+    get help() { return t('settings.field.tool_deadline_ms.help'); },
   },
   {
     key: 'agent_tool_limit',
-    label: 'Agent max. MCP-Tool-Specs',
+    get label() { return t('settings.field.agent_tool_limit.label'); },
     section: 'advanced',
     type: 'number',
-    help: 'Obergrenze für MCP-Tool-Specs pro Anfrage; die Tools werden alphabetisch sortiert und auf die ersten N gekürzt. Basis-Tools, fn_* und die Tools eines Vorgangs (explizite Tool-Liste) bleiben immer. Leer oder 0 = unbegrenzt. Ein kleiner Deckel spart Prompt-Tokens, kann aber benötigte Tools abschneiden.',
+    get help() { return t('settings.field.agent_tool_limit.help'); },
   },
   {
     key: 'agent_tools',
-    label: 'Agent-Tool-Allowlist',
+    get label() { return t('settings.field.agent_tools.label'); },
     section: 'advanced',
     type: 'tools',
     span: true,
-    help: 'Angehakt = das Tool kommt als Spec in den Agenten-Prompt. Keins angehakt = der Agent läuft ohne Tool-Specs. Die Buttons „Alle anhaken/abwählen" setzen die Auswahl auf einmal; gespeichert wird immer die explizite Liste („keine" bei leerer Auswahl).',
+    get help() { return t('settings.field.agent_tools.help'); },
   },
   {
     key: 'http_headers',
-    label: 'http()-Header pro Host',
+    get label() { return t('settings.field.http_headers.label'); },
     section: 'advanced',
     type: 'secret',
     span: true,
     rows: 3,
-    help: 'JSON-Objekt: Ziel (host oder host:port) → Header. Beispiel: {"192.0.2.10:9000":{"X-API-Key":"ptr_…"}} und {"api.example.org":{"Authorization":"Bearer …"}}. Der Header wird nur an exakt passende Ziele gesendet, nie an ein Redirect-Ziel. Ausnahmeweg für rohe oder dynamische http()-URLs; für feste Systeme bitte eine HTTP-Verbindung anlegen — der Header gilt für alle Templates, die diesen Host aufrufen. Leer lassen = bestehenden Wert behalten; {} = alle Einträge entfernen.',
+    get help() { return t('settings.field.http_headers.help'); },
   },
   {
     key: 'http_private_allow',
-    label: 'http()-LAN-Allowlist',
+    get label() { return t('settings.field.http_private_allow.label'); },
     section: 'advanced',
     type: 'text',
-    help: 'Komma-getrennte exakte Hosts, die dynamische http()-URLs (z. B. mit Container-ID) ins private Netz lassen dürfen. Literale URLs ins LAN sind ohnehin erlaubt. Leer = keine Ausnahme.',
+    get help() { return t('settings.field.http_private_allow.help'); },
   },
   {
     key: 'http_timeout_ms',
-    label: 'http()-Timeout (ms)',
+    get label() { return t('settings.field.http_timeout_ms.label'); },
     section: 'advanced',
     type: 'number',
-    help: 'Timeout für http()-Abrufe in Funktions-Templates. Leer = Default (5000). Kurz halten, damit Vorgänge rechtzeitig antworten; wirkt sofort.',
+    get help() { return t('settings.field.http_timeout_ms.help'); },
   },
   {
     key: 'http_body_cap',
-    label: 'http()-Antwortgrenze (Zeichen)',
+    get label() { return t('settings.field.http_body_cap.label'); },
     section: 'advanced',
     type: 'number',
-    help: 'Maximale Länge einer http()-Antwort, die ins Template/Trace geht. Leer = Default (100000). Schutz gegen riesige Antworten.',
+    get help() { return t('settings.field.http_body_cap.help'); },
   },
   {
     key: 'debug_logging',
-    label: 'Debug-Logging',
+    get label() { return t('settings.field.debug_logging.label'); },
     section: 'advanced',
     type: 'select',
-    options: [['0', 'Aus (Betrieb)'], ['1', 'An (Fehlersuche)']],
-    help: 'Schreibt ausführliche Schritte (Tool-Aufrufe, Router-Entscheidungen) ins Gateway-Log (docker logs). Für den Alltag aus lassen – spart Lautstärke und macht Logs lesbar.',
+    get options() {
+      return [['0', t('settings.field.debug_logging.option.off')], ['1', t('settings.field.debug_logging.option.on')]];
+    },
+    get help() { return t('settings.field.debug_logging.help'); },
   },
   {
     key: 'session_keywords',
-    label: 'Session-Keywords',
+    get label() { return t('settings.field.session_keywords.label'); },
     section: 'advanced',
     type: 'textarea',
     span: true,
     rows: 3,
-    help: 'Komma-getrennte Liste (z. B. zusammenfassung, bericht, news). Fallback für Fähigkeiten, die keine eigenen Weiter-Wörter setzen: Enthält die gerade gestellte Frage eines dieser Wörter, bekommt DIESE Antwort ein Follow-up und das Mikro bleibt danach offen; die nächste Frage entscheidet erneut. Greift im Modus „LLM entscheidet" (global oder Fähigkeit) — der Schalter dafür steht in den Basiseinstellungen im Feld „Nachfrage offen halten".',
+    get help() { return t('settings.field.session_keywords.help'); },
   },
 ];
 
@@ -251,8 +300,8 @@ function updateSettingToolsSummary(key, pickedCount, totalCount) {
   const sum = $(`settings-tools-summary-${key}`);
   if (!sum) return;
   sum.textContent = pickedCount
-    ? `Ausgewählt (${pickedCount} von ${totalCount}) — nur diese Tools bekommt der Agent als Spec.`
-    : 'Keins angehakt = KEINE Tools — der Agent läuft ohne Tool-Specs.';
+    ? t('app.tools.selectedSummary', { picked: pickedCount, total: totalCount })
+    : t('app.tools.noneSelectedSummary');
 }
 
 async function loadSettingToolPickers() {
@@ -347,22 +396,24 @@ for (const btn of document.querySelectorAll('button.help[title]')) {
 }
 
 function buildSettingField(field) {
+  const labelText = field.label;
+  const helpTextValue = field.help;
   const wrap = document.createElement('div');
   wrap.className = 'field';
   if (field.span) wrap.classList.add('span-full');
   const head = document.createElement('div');
   head.className = 'field-head';
   const label = document.createElement('label');
-  label.textContent = field.label;
+  label.textContent = labelText;
   head.append(label);
   const controlValue = state.bootstrap.settings[field.key] ?? '';
-  if (field.help) {
+  if (helpTextValue) {
     const help = document.createElement('button');
     help.type = 'button';
     help.className = 'help';
     help.textContent = '?';
-    help.setAttribute('aria-label', `Hilfe zu ${field.label}`);
-    help.dataset.help = field.help;
+    help.setAttribute('aria-label', t('app.helpFor', { label: labelText }));
+    help.dataset.help = helpTextValue;
     head.append(help);
   }
   let control;
@@ -400,13 +451,13 @@ function buildSettingField(field) {
     // Der Wert kommt maskiert aus der API und wird nie ins Formular geschrieben.
     control.value = '';
     control.placeholder = state.bootstrap.settingSet?.[field.key]
-      ? '(gesetzt — leer lassen = unverändert; {} = entfernen)'
-      : '(JSON, z. B. {"192.0.2.10:9000":{"X-API-Key":"ptr_…"},\n "api.example.org":{"Authorization":"Bearer …"}})';
+      ? t('app.secretSetPlaceholder')
+      : t('app.secretEmptyPlaceholder');
   } else if (field.type === 'textarea') {
     control = document.createElement('textarea');
     control.rows = field.rows ?? 8;
     control.value = controlValue;
-    control.placeholder = placeholder ? `(leer = Default: ${placeholder})` : '';
+    control.placeholder = placeholder ? t('app.emptyDefault', { value: placeholder }) : '';
   } else if (field.type === 'number') {
     control = document.createElement('input');
     control.type = 'number';
@@ -416,14 +467,14 @@ function buildSettingField(field) {
     control = document.createElement('input');
     control.type = 'text';
     control.value = controlValue;
-    control.placeholder = placeholder ? `(leer = Default: ${placeholder})` : '';
+    control.placeholder = placeholder ? t('app.emptyDefault', { value: placeholder }) : '';
   }
   control.dataset.key = field.key;
   wrap.append(head, control);
-  if (field.help) {
+  if (helpTextValue) {
     const helpText = document.createElement('div');
     helpText.className = 'field-help hidden';
-    helpText.textContent = field.help;
+    helpText.textContent = helpTextValue;
     wrap.append(helpText);
   }
   return wrap;
@@ -459,15 +510,35 @@ function renderActions() {
   tbody.innerHTML = '';
   for (const a of state.bootstrap.actions) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td>${esc(a.name)}</td>
-      <td><span class="badge">${esc(a.mode)}</span> <span class="badge">${a.side_effect === 'read' ? 'lesend' : 'schreibend'}${a.confirm ? ' · bestätigt' : ''}</span></td>
-      <td>${esc((a.triggers ?? []).join(', '))}</td>
-      <td>${a.enabled ? '✔' : '✖'}</td>
-      <td class="actions"><button class="btn small" data-test title="Ersten Trigger im Monitor ausführen">Testen</button><button class="btn small">Bearbeiten</button></td>`;
-    const buttons = tr.querySelectorAll('button');
-    buttons[0].onclick = () => testInMonitor((a.triggers ?? [])[0] || a.name);
-    buttons[1].onclick = () => openActionEditor(a.id);
+    const nameCell = document.createElement('td');
+    nameCell.textContent = a.name;
+    const modeCell = document.createElement('td');
+    const modeBadge = document.createElement('span');
+    modeBadge.className = 'badge';
+    modeBadge.textContent = a.mode;
+    const sideBadge = document.createElement('span');
+    sideBadge.className = 'badge';
+    const sideLabel = a.side_effect === 'read' ? t('app.action.sideEffect.read') : t('app.action.sideEffect.write');
+    sideBadge.textContent = `${sideLabel}${a.confirm ? ` · ${t('app.action.confirmed')}` : ''}`;
+    modeCell.append(modeBadge, document.createTextNode(' '), sideBadge);
+    const triggerCell = document.createElement('td');
+    triggerCell.textContent = (a.triggers ?? []).join(', ');
+    const enabledCell = document.createElement('td');
+    enabledCell.textContent = a.enabled ? '✔' : '✖';
+    const actionsCell = document.createElement('td');
+    actionsCell.className = 'actions';
+    const testBtn = document.createElement('button');
+    testBtn.className = 'btn small';
+    testBtn.dataset.test = '';
+    testBtn.title = t('app.action.testFirstTrigger');
+    testBtn.textContent = t('app.test');
+    testBtn.onclick = () => testInMonitor((a.triggers ?? [])[0] || a.name);
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn small';
+    editBtn.textContent = t('app.edit');
+    editBtn.onclick = () => openActionEditor(a.id);
+    actionsCell.append(testBtn, editBtn);
+    tr.append(nameCell, modeCell, triggerCell, enabledCell, actionsCell);
     tbody.append(tr);
   }
 }
@@ -483,8 +554,8 @@ function syncActionToolsInput() {
   const sum = $('action-tools-summary');
   if (sum) {
     sum.textContent = picked.length
-      ? `Ausgewählt (${picked.length}) — diese Tools dürfen die LLM-Modi des Vorgangs nutzen.`
-      : 'Nichts angehakt = KEINE Tool-Specs (Vorgang läuft ohne Tools, z. B. reine Formulierung).';
+      ? t('app.action.toolsSelected', { count: picked.length })
+      : t('app.action.toolsNone');
   }
 }
 
@@ -497,12 +568,12 @@ async function loadToolPicker(selected, listId = 'action-tools-list', syncFn = s
   const allBtn = document.createElement('button');
   allBtn.type = 'button';
   allBtn.className = 'btn small';
-  allBtn.textContent = 'Alle anhaken';
+  allBtn.textContent = t('app.toolPicker.all');
   allBtn.onclick = () => { list.querySelectorAll('input[type=checkbox]').forEach((cb) => { cb.checked = true; }); syncFn(); };
   const noneBtn = document.createElement('button');
   noneBtn.type = 'button';
   noneBtn.className = 'btn small';
-  noneBtn.textContent = 'Alle abwählen';
+  noneBtn.textContent = t('app.toolPicker.none');
   noneBtn.onclick = () => { list.querySelectorAll('input[type=checkbox]').forEach((cb) => { cb.checked = false; }); syncFn(); };
   bar.append(allBtn, noneBtn);
   list.append(bar);
@@ -529,7 +600,7 @@ async function loadToolPicker(selected, listId = 'action-tools-list', syncFn = s
   }
   try {
     const info = await api('/tools');
-    group('Funktionen (als LLM-Tools)', info.functions ?? []);
+    group(t('app.toolPicker.functionsGroup'), info.functions ?? []);
     for (const srv of info.mcp ?? []) group(`${srv.server} (MCP)`, srv.tools ?? []);
   } catch {
     // Tools nicht ladbar: Editor trotzdem nutzbar (dann manuell)
@@ -541,12 +612,23 @@ function renderFunctions() {
   tbody.innerHTML = '';
   for (const f of state.bootstrap.functions ?? []) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><code title="Einbettung in Templates: {{ fn('${esc(f.name)}') }}">${esc(f.name)}</code></td>
-      <td>${esc(f.description)}</td>
-      <td>${f.enabled ? '✔' : '✖'}</td>
-      <td class="actions"><button class="btn small">Bearbeiten</button></td>`;
-    tr.querySelector('button').onclick = () => openFunctionEditor(f.id);
+    const nameCell = document.createElement('td');
+    const code = document.createElement('code');
+    code.title = t('app.function.embedTitle', { name: f.name });
+    code.textContent = f.name;
+    nameCell.append(code);
+    const descriptionCell = document.createElement('td');
+    descriptionCell.textContent = f.description ?? '';
+    const enabledCell = document.createElement('td');
+    enabledCell.textContent = f.enabled ? '✔' : '✖';
+    const actionsCell = document.createElement('td');
+    actionsCell.className = 'actions';
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn small';
+    editBtn.textContent = t('app.edit');
+    editBtn.onclick = () => openFunctionEditor(f.id);
+    actionsCell.append(editBtn);
+    tr.append(nameCell, descriptionCell, enabledCell, actionsCell);
     tbody.append(tr);
   }
 }
@@ -558,7 +640,7 @@ function openFunctionEditor(id) {
   currentFunctionParameters = f?.parameters ?? null;
   $('fn-editor').classList.remove('hidden');
   $('fn-preview-out').classList.add('hidden');
-  $('fn-editor-title').textContent = f ? `Funktion: ${f.name}` : 'Neue Funktion';
+  $('fn-editor-title').textContent = f ? t('app.function.editTitle', { name: f.name }) : t('app.function.newTitle');
   $('fn-id').value = f?.id ?? '';
   $('fn-name').value = f?.name ?? '';
   $('fn-description').value = f?.description ?? '';
@@ -590,13 +672,13 @@ async function saveFunction() {
     await loadBootstrap();
     $('fn-editor').classList.add('hidden');
   } catch (e) {
-    alert(`Speichern fehlgeschlagen: ${e.message}`);
+    alert(t('app.saveFailed', { message: e.message }));
   }
 }
 
 async function deleteFunctionUi() {
   const id = $('fn-id').value;
-  if (!id || !confirm('Funktion löschen?')) return;
+  if (!id || !confirm(t('app.function.confirmDelete'))) return;
   await api(`/functions/${id}`, { method: 'DELETE' });
   await loadBootstrap();
   $('fn-editor').classList.add('hidden');
@@ -610,7 +692,7 @@ async function previewFunction() {
     out.innerHTML = `<div class="preview-warn" role="alert">${esc(parsed.error)}</div>`;
     return;
   }
-  out.textContent = 'Rendere …';
+  out.textContent = t('app.rendering');
   try {
     const d = await api('/functions/preview', {
       method: 'POST',
@@ -618,7 +700,7 @@ async function previewFunction() {
     });
     out.innerHTML = previewHtml(d.rendered, d.trace);
   } catch (e) {
-    out.textContent = `Fehler: ${e.message}`;
+    out.textContent = t('app.errorWithMessage', { message: e.message });
   }
 }
 
@@ -627,7 +709,7 @@ function fillFunctionSelect(selected) {
   sel.innerHTML = '';
   const none = document.createElement('option');
   none.value = '';
-  none.textContent = '— Inline-Template verwenden —';
+  none.textContent = t('app.action.inlineTemplate');
   sel.append(none);
   for (const f of state.bootstrap.functions ?? []) {
     const opt = document.createElement('option');
@@ -698,7 +780,7 @@ async function openExpertTarget(target, opts = {}) {
     // Kein leeres "Neu"-Formular: Uebersicht stehen lassen, Hinweis zeigen,
     // Ref aus der URL entfernen.
     $(editorId).classList.add('hidden');
-    showExpertTargetHint('Der gewählte Eintrag ist nicht mehr vorhanden. Die Übersicht bleibt geöffnet.');
+    showExpertTargetHint(t('app.expertTargetMissing'));
     replaceHash(formatExpertHash({ tab, ref: null }));
     return;
   }
@@ -715,7 +797,7 @@ async function applyInitialHash() {
 function openActionEditor(id) {
   const a = id ? state.bootstrap.actions.find((x) => x.id === id) : null;
   $('action-editor').classList.remove('hidden');
-  $('action-editor-title').textContent = a ? `Vorgang: ${a.name}` : 'Neuer Vorgang';
+  $('action-editor-title').textContent = a ? t('app.action.editTitle', { name: a.name }) : t('app.action.newTitle');
   $('action-id').value = a?.id ?? '';
   $('action-name').value = a?.name ?? '';
   $('action-mode').value = a?.mode ?? 'llm';
@@ -747,7 +829,7 @@ function actionPayload() {
     try {
       toolParams = JSON.parse(rawToolParams);
     } catch {
-      throw new Error('Tool-Parameter: ungültiges JSON');
+      throw new Error(t('app.action.invalidToolParams'));
     }
   }
   return {
@@ -769,7 +851,7 @@ function actionPayload() {
 async function saveAction() {
   const mode = $('action-mode').value;
   if (mode !== 'llm' && !$('action-function').value) {
-    alert(`Im ${mode === 'hybrid' ? 'hybriden' : 'deterministischen'} Modus muss eine Funktion gewählt sein (Funktionen-Tab zum Anlegen).`);
+    alert(t(mode === 'hybrid' ? 'app.action.modeNeedsFunction.hybrid' : 'app.action.modeNeedsFunction.deterministic'));
     return;
   }
   syncActionToolsInput();
@@ -789,7 +871,7 @@ async function saveAction() {
 
 async function deleteActionUi() {
   const id = $('action-id').value;
-  if (!id || !confirm('Vorgang wirklich löschen?')) return;
+  if (!id || !confirm(t('app.action.confirmDelete'))) return;
   await api(`/actions/${id}`, { method: 'DELETE' });
   await loadBootstrap();
   $('action-editor').classList.add('hidden');
@@ -815,7 +897,14 @@ async function saveSettingsSection(section) {
   form.querySelectorAll('input[data-key], select[data-key]').forEach((i) => {
     if (settings[i.dataset.key] === undefined) settings[i.dataset.key] = i.value;
   });
+  const previousUi = state.bootstrap.settings?.ui_language;
+  const nextUi = Object.hasOwn(settings, 'ui_language') ? settings.ui_language : previousUi;
   await api('/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+  if (uiLanguageChanged(previousUi, nextUi)) {
+    writeStoredUiLanguage(nextUi);
+    reloadPage();
+    return;
+  }
   await loadBootstrap();
 }
 
@@ -853,7 +942,12 @@ function renderLlmCheck(status) {
   }
   const run = $('llm-check-run');
   run.disabled = false;
-  run.textContent = 'KI-Akzeptanztest starten';
+  run.textContent = llmCheckStartLabel();
+}
+
+function llmCheckStartLabel() {
+  const label = t('app.llmCheck.start');
+  return label === 'app.llmCheck.start' ? 'KI-Akzeptanztest starten' : label;
 }
 
 async function loadLlmCheck() {
@@ -861,7 +955,7 @@ async function loadLlmCheck() {
   try {
     renderLlmCheck(await api('/llm/check'));
   } catch (e) {
-    showLlmCheckError(`KI-Akzeptanztest-Status konnte nicht geladen werden: ${e.message}`);
+    showLlmCheckError(t('app.llmCheck.loadFailed', { message: e.message }));
   }
 }
 
@@ -870,17 +964,20 @@ async function runLlmCheckUi() {
   if (!run || run.disabled) return;
   showLlmCheckError('');
   run.disabled = true;
-  run.textContent = 'Test läuft …';
+  run.textContent = t('app.llmCheck.running');
   try {
     renderLlmCheck(await api('/llm/check', { method: 'POST', body: JSON.stringify({}) }));
   } catch (e) {
     run.disabled = false;
-    run.textContent = 'KI-Akzeptanztest starten';
-    showLlmCheckError(String(e?.data?.error ?? e?.message ?? 'KI-Akzeptanztest fehlgeschlagen'));
+    run.textContent = llmCheckStartLabel();
+    showLlmCheckError(String(e?.data?.error ?? e?.message ?? t('app.llmCheck.failed')));
   }
 }
 
 async function init() {
+  setUiLanguage(readStoredUiLanguage());
+  applyI18n(document);
+  renderPromptHelp();
   document.querySelectorAll('.sidebar nav a').forEach((a) => (a.onclick = () => showTab(a.dataset.tab)));
   $('llm-check-run').onclick = runLlmCheckUi;
   $('token').value = token();
@@ -898,19 +995,27 @@ async function init() {
     await loadBootstrap();
   };
   $('settings-restore').onclick = async () => {
-    if (!confirm('Alle Einstellungen auf die Defaults der Installation zuruecksetzen? (Index-Konfiguration bleibt unangetastet)')) return;
+    if (!confirm(t('settings.restore.confirm'))) return;
+    const beforeUi = state.bootstrap.settings?.ui_language;
     const res = await api('/settings/restore-defaults', { method: 'POST' });
     state.bootstrap.settings = res.settings;
     state.bootstrap.settingSet = res.settingSet;
+    const afterUi = res.settings?.ui_language;
+    writeStoredUiLanguage(afterUi);
+    if (uiLanguageChanged(beforeUi, afterUi)) {
+      alert(t('settings.restore.done'));
+      reloadPage();
+      return;
+    }
     applyBrand();
     renderSettings();
-    alert('Einstellungen auf Defaults zurueckgesetzt.');
+    alert(t('settings.restore.done'));
   };
   $('prompt-restore').onclick = () => {
     const seed = state.bootstrap.seedPrompts?.[$('prompt-key').value];
     if (!seed) return;
     $('prompt-content').value = seed;
-    alert('Original-Text geladen - noch nicht gespeichert.');
+    alert(t('prompt.restoreLoaded'));
   };
   $('test-send').onclick = sendTest;
   $('test-text').onkeydown = (e) => { if (e.key === 'Enter') sendTest(); };

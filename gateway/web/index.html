@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SmartPilot Admin</title>
+  <title data-i18n="markup.pageTitle">SmartPilot Admin</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,21 +12,21 @@
       <div class="brand" id="brand">SmartPilot</div>
       <nav id="nav">
         <div class="nav-group nav-group-user">
-          <div class="nav-group-title">Anwenderbereich</div>
-          <a data-tab="monitor" class="active">Monitor / Test</a>
-          <a data-tab="capabilities">Fähigkeiten</a>
-          <a data-tab="settings">Basiseinstellungen</a>
-          <a data-tab="maintenance">Paketmanagement</a>
+          <div class="nav-group-title" data-i18n="markup.nav.userArea">Anwenderbereich</div>
+          <a data-tab="monitor" class="active" data-i18n="markup.nav.monitor">Monitor / Test</a>
+          <a data-tab="capabilities" data-i18n="markup.nav.capabilities">Fähigkeiten</a>
+          <a data-tab="settings" data-i18n="markup.nav.basicSettings">Basiseinstellungen</a>
+          <a data-tab="maintenance" data-i18n="markup.nav.packages">Paketmanagement</a>
         </div>
         <div class="nav-group nav-group-expert">
           <details id="nav-expert-group" class="nav-expert-details">
-            <summary class="nav-group-title">Expertenmenü</summary>
-            <a data-tab="settings-advanced">Erweiterte Einstellungen</a>
-            <a data-tab="actions">Vorgänge</a>
-            <a data-tab="functions">Funktionen</a>
-            <a data-tab="indexes">Index-Quellen</a>
-            <a data-tab="mcp">Tool-Registry</a>
-            <a data-tab="logs">Logs</a>
+            <summary class="nav-group-title" data-i18n="markup.nav.expertMenu">Expertenmenü</summary>
+            <a data-tab="settings-advanced" data-i18n="markup.nav.advancedSettings">Erweiterte Einstellungen</a>
+            <a data-tab="actions" data-i18n="markup.nav.actions">Vorgänge</a>
+            <a data-tab="functions" data-i18n="markup.nav.functions">Funktionen</a>
+            <a data-tab="indexes" data-i18n="markup.nav.indexes">Index-Quellen</a>
+            <a data-tab="mcp" data-i18n="markup.nav.tools">Tool-Registry</a>
+            <a data-tab="logs" data-i18n="markup.nav.logs">Logs</a>
           </details>
         </div>
       </nav>
@@ -34,36 +34,36 @@
     </aside>
     <main>
       <header>
-        <h1 id="tab-title">Monitor / Test</h1>
+        <h1 id="tab-title" data-i18n="markup.nav.monitor">Monitor / Test</h1>
         <div class="token-box">
-          <input id="token" type="password" placeholder="Admin-Token">
-          <button id="token-save" class="btn">Speichern</button>
+          <input id="token" type="password" placeholder="Admin-Token" data-i18n-placeholder="markup.header.tokenPlaceholder">
+          <button id="token-save" class="btn" data-i18n="common.save">Speichern</button>
         </div>
       </header>
       <div id="expert-target-hint" class="field-help hidden" role="status"></div>
 
       <section id="tab-settings" class="tab">
         <div class="card">
-          <h2>Basiseinstellungen</h2>
+          <h2 data-i18n="markup.settings.title">Basiseinstellungen</h2>
           <div id="settings-form-basic" class="form-grid"></div>
-          <button id="settings-save-basic" class="btn primary">Einstellungen speichern</button>
+          <button id="settings-save-basic" class="btn primary" data-i18n="markup.settings.save">Einstellungen speichern</button>
         </div>
         <div class="card" id="llm-check-card">
           <div class="field-head">
-            <h2>KI-Akzeptanztest</h2>
+            <h2 data-i18n="markup.settings.llmTestTitle">KI-Akzeptanztest</h2>
             <div class="llm-check-head-side">
-              <strong id="llm-check-label" class="llm-status llm-status-neutral">○ Nicht geprüft</strong>
-              <button type="button" class="help" data-help="Der KI-Akzeptanztest prüft, ob das eingerichtete KI-Modell die künftigen Komfortfunktionen zuverlässig beherrscht, zum Beispiel KI-gestütztes Einrichten und Erstellen. Gilt für Komfortfunktionen – normale Funktionen bleiben ohne Test nutzbar. Wird beim Start automatisch geprüft, manuell jederzeit möglich." aria-label="Hilfe zu KI-Akzeptanztest">?</button>
+              <strong id="llm-check-label" class="llm-status llm-status-neutral" data-i18n="markup.settings.llmStatusIdle">○ Nicht geprüft</strong>
+              <button type="button" class="help" data-help="Der KI-Akzeptanztest prüft, ob das eingerichtete KI-Modell die künftigen Komfortfunktionen zuverlässig beherrscht, zum Beispiel KI-gestütztes Einrichten und Erstellen. Gilt für Komfortfunktionen – normale Funktionen bleiben ohne Test nutzbar. Wird beim Start automatisch geprüft, manuell jederzeit möglich." aria-label="Hilfe zu KI-Akzeptanztest" data-i18n-help="markup.settings.llmHelp" data-i18n-aria-label="markup.settings.llmHelpAria">?</button>
             </div>
           </div>
           <div id="llm-check-hint" class="field-help"></div>
           <div id="llm-check-meta" class="test-meta"></div>
           <details id="llm-check-details" class="llm-check-details hidden">
-            <summary id="llm-check-summary">Aufgaben anzeigen</summary>
+            <summary id="llm-check-summary" data-i18n="markup.settings.llmTasksSummary">Aufgaben anzeigen</summary>
             <ul id="llm-check-results" class="llm-check-results"></ul>
           </details>
           <div class="toolbar llm-check-actions">
-            <button id="llm-check-run" class="btn primary">KI-Akzeptanztest starten</button>
+            <button id="llm-check-run" class="btn primary" data-i18n="markup.settings.llmRun">KI-Akzeptanztest starten</button>
           </div>
           <div id="llm-check-error" class="field-help hidden"></div>
         </div>
@@ -71,45 +71,45 @@
 
       <section id="tab-settings-advanced" class="tab">
         <div class="card">
-          <h2>Erweiterte Einstellungen</h2>
+          <h2 data-i18n="markup.advanced.title">Erweiterte Einstellungen</h2>
           <div id="settings-form-advanced" class="form-grid"></div>
-          <button id="settings-save-advanced" class="btn primary">Einstellungen speichern</button>
-          <button id="settings-restore" class="btn danger">Defaults wiederherstellen</button>
+          <button id="settings-save-advanced" class="btn primary" data-i18n="markup.settings.save">Einstellungen speichern</button>
+          <button id="settings-restore" class="btn danger" data-i18n="markup.advanced.restoreDefaults">Defaults wiederherstellen</button>
         </div>
         <div class="card">
           <div class="field-head">
-            <h2>Agent-Prompt</h2>
-            <button id="prompt-help-btn" type="button" class="help" aria-label="Hilfe zu Agent-Prompt">?</button>
+            <h2 data-i18n="markup.prompt.title">Agent-Prompt</h2>
+            <button id="prompt-help-btn" type="button" class="help" aria-label="Hilfe zu Agent-Prompt" data-i18n-aria-label="markup.prompt.helpAria">?</button>
           </div>
-          <div id="prompt-help" class="field-help hidden">
+          <div id="prompt-help" class="field-help hidden" data-i18n="markup.prompt.help">
             agent_system: Grundverhalten, Identität und Antwortformat des Agenten — wird bei jeder Agent-Antwort verwendet.
             agent_inventory: Nachschlagewerk, welches Tool wofür zuständig ist — wird automatisch an den Systemprompt angehängt.
             Der Platzhalter {assistant_name} wird durch den Assistenten-Namen ersetzt. Änderungen greifen sofort, ohne Neustart.
           </div>
-          <label>Prompt-Schlüssel</label>
+          <label data-i18n="markup.prompt.keyLabel">Prompt-Schlüssel</label>
           <select id="prompt-key"></select>
-          <label>Inhalt</label>
+          <label data-i18n="markup.prompt.contentLabel">Inhalt</label>
           <textarea id="prompt-content" rows="6"></textarea>
-          <button id="prompt-save" class="btn primary">Prompt speichern</button>
-          <button id="prompt-restore" class="btn">Original (Installation)</button>
+          <button id="prompt-save" class="btn primary" data-i18n="markup.prompt.save">Prompt speichern</button>
+          <button id="prompt-restore" class="btn" data-i18n="markup.prompt.restore">Original (Installation)</button>
         </div>
       </section>
 
       <section id="tab-monitor" class="tab active">
         <div class="card">
-          <h2>Query simulieren</h2>
+          <h2 data-i18n="markup.monitor.title">Query simulieren</h2>
           <div class="monitor-input">
-            <input id="test-text" type="text" placeholder="z. B. Wie ist der Hausstatus?">
-            <button id="test-send" class="btn primary">Senden</button>
+            <input id="test-text" type="text" placeholder="z. B. Wie ist der Hausstatus?" data-i18n-placeholder="markup.monitor.inputPlaceholder">
+            <button id="test-send" class="btn primary" data-i18n="markup.monitor.send">Senden</button>
           </div>
           <div class="monitor-options">
-            <label class="check" title="Antwort unverändert mit SSML-/XML-Tags anzeigen"><input id="test-raw" type="checkbox"> Rohdaten (raw)</label>
-            <label class="check" title="Technische Schritte der letzten Anfrage einblenden"><input id="test-trace-toggle" type="checkbox"> Trace anzeigen</label>
+            <label class="check" title="Antwort unverändert mit SSML-/XML-Tags anzeigen" data-i18n-title="markup.monitor.rawTitle"><input id="test-raw" type="checkbox"> <span data-i18n="markup.monitor.rawLabel">Rohdaten (raw)</span></label>
+            <label class="check" title="Technische Schritte der letzten Anfrage einblenden" data-i18n-title="markup.monitor.traceToggleTitle"><input id="test-trace-toggle" type="checkbox"> <span data-i18n="markup.monitor.traceLabel">Trace anzeigen</span></label>
           </div>
           <div id="test-result"></div>
         </div>
         <div class="card hidden" id="test-trace-card">
-          <h2>Trace</h2>
+          <h2 data-i18n="markup.monitor.traceTitle">Trace</h2>
           <ul id="test-trace" class="trace"></ul>
         </div>
       </section>
@@ -117,85 +117,85 @@
       <section id="tab-actions" class="tab">
         <div class="card">
           <div class="toolbar">
-            <h2>Vorgänge</h2>
-            <button id="action-new" class="btn primary">Neu</button>
+            <h2 data-i18n="markup.actions.title">Vorgänge</h2>
+            <button id="action-new" class="btn primary" data-i18n="markup.new">Neu</button>
           </div>
           <table id="actions-table">
-            <thead><tr><th>Name</th><th>Modus</th><th>Trigger</th><th>Aktiv</th><th></th></tr></thead>
+            <thead><tr><th data-i18n="markup.table.name">Name</th><th data-i18n="markup.table.mode">Modus</th><th data-i18n="markup.table.trigger">Trigger</th><th data-i18n="markup.table.active">Aktiv</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
         <div class="card hidden" id="action-editor">
-          <h2 id="action-editor-title">Vorgang bearbeiten</h2>
+          <h2 id="action-editor-title" data-i18n="markup.actions.editTitle">Vorgang bearbeiten</h2>
           <input type="hidden" id="action-id">
           <div class="field">
-            <div class="field-head"><label>Name</label><button type="button" class="help" data-help="Freier Name, dient der Übersicht in der Admin-Oberfläche. Der Nutzer spricht ihn nie." aria-label="Hilfe zu Name">?</button></div>
-            <div class="field-help hidden">Frei wählbarer interner Name. Er taucht weder in Sprachantworten noch in Trigger-Erkennung auf.</div>
+            <div class="field-head"><label data-i18n="markup.field.name">Name</label><button type="button" class="help" data-help="Freier Name, dient der Übersicht in der Admin-Oberfläche. Der Nutzer spricht ihn nie." aria-label="Hilfe zu Name" data-i18n-help="markup.actions.nameHelp" data-i18n-aria-label="markup.actions.nameHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.nameHelpDetail">Frei wählbarer interner Name. Er taucht weder in Sprachantworten noch in Trigger-Erkennung auf.</div>
             <input id="action-name" type="text">
           </div>
           <div class="field">
-            <div class="field-head"><label>Modus</label><button type="button" class="help" data-help="deterministic = nur Template (schnell, kein LLM). llm = Agent mit optionalem eigenen Prompt. hybrid = Template liefert Daten, das LLM formuliert die Antwort." aria-label="Hilfe zu Modus">?</button></div>
-            <div class="field-help hidden">
+            <div class="field-head"><label data-i18n="markup.table.mode">Modus</label><button type="button" class="help" data-help="deterministic = nur Template (schnell, kein LLM). llm = Agent mit optionalem eigenen Prompt. hybrid = Template liefert Daten, das LLM formuliert die Antwort." aria-label="Hilfe zu Modus" data-i18n-help="markup.actions.modeHelp" data-i18n-aria-label="markup.actions.modeHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.modeHelpDetail">
               deterministic: Die gewählte Funktion wird gerendert und ihre Ausgabe direkt als Antwort gesprochen — kein LLM-Aufruf, schnell und kostengünstig.
               llm: Der Agent beantwortet die Anfrage frei, optional mit eigenem System-Prompt und eingeschränkten Tools.
               hybrid: Die Funktion sammelt zuerst die Daten, das LLM formuliert daraus eine sprechbare Antwort.
             </div>
             <select id="action-mode">
-              <option value="deterministic">deterministisch (Template)</option>
-              <option value="llm">nur LLM</option>
-              <option value="hybrid">beides (Template + LLM)</option>
+              <option value="deterministic" data-i18n="markup.actions.modeDeterministic">deterministisch (Template)</option>
+              <option value="llm" data-i18n="markup.actions.modeLlm">nur LLM</option>
+              <option value="hybrid" data-i18n="markup.actions.modeHybrid">beides (Template + LLM)</option>
             </select>
           </div>
           <div class="field">
-            <div class="field-head"><label>Trigger-Phrasen (eine pro Zeile)</label><button type="button" class="help" data-help="Muster-Sätze, die diesen Vorgang auslösen. Eine Phrase je Zeile; erkannt wird auch sinngemäß (Fuzzy)." aria-label="Hilfe zu Trigger-Phrasen">?</button></div>
-            <div class="field-help hidden">Je Zeile eine typische Nutzerfrage, z. B. „Wie ist der Hausstatus?". Der Router erkennt auch Abweichungen (siehe Fuzzy-Schwellwert). Ohne Treffer geht die Anfrage an den allgemeinen Agenten.</div>
+            <div class="field-head"><label data-i18n="markup.actions.triggersLabel">Trigger-Phrasen (eine pro Zeile)</label><button type="button" class="help" data-help="Muster-Sätze, die diesen Vorgang auslösen. Eine Phrase je Zeile; erkannt wird auch sinngemäß (Fuzzy)." aria-label="Hilfe zu Trigger-Phrasen" data-i18n-help="markup.actions.triggersHelp" data-i18n-aria-label="markup.actions.triggersHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.triggersHelpDetail">Je Zeile eine typische Nutzerfrage, z. B. „Wie ist der Hausstatus?". Der Router erkennt auch Abweichungen (siehe Fuzzy-Schwellwert). Ohne Treffer geht die Anfrage an den allgemeinen Agenten.</div>
             <textarea id="action-triggers" rows="4"></textarea>
           </div>
           <div class="field">
-            <div class="field-head"><label>Fuzzy-Schwellwert (0–1)</label><button type="button" class="help" data-help="Wie ähnlich muss die Frage einer Trigger-Phrase sein? Höher = strenger. Leer = globaler Wert." aria-label="Hilfe zu Fuzzy-Schwellwert">?</button></div>
-            <div class="field-help hidden">0–1, höher = strenger (z. B. 0.95 = fast wörtlich). Leer lassen = globaler Schwellwert aus den Basiseinstellungen („Ähnlichkeitserkennung“). Typisch: 0.8–0.9.</div>
+            <div class="field-head"><label data-i18n="markup.actions.thresholdLabel">Fuzzy-Schwellwert (0–1)</label><button type="button" class="help" data-help="Wie ähnlich muss die Frage einer Trigger-Phrase sein? Höher = strenger. Leer = globaler Wert." aria-label="Hilfe zu Fuzzy-Schwellwert" data-i18n-help="markup.actions.thresholdHelp" data-i18n-aria-label="markup.actions.thresholdHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.thresholdHelpDetail">0–1, höher = strenger (z. B. 0.95 = fast wörtlich). Leer lassen = globaler Schwellwert aus den Basiseinstellungen („Ähnlichkeitserkennung“). Typisch: 0.8–0.9.</div>
             <input id="action-threshold" type="text">
           </div>
           <div class="field">
-            <div class="field-head"><label>Eigenes System-Prompt (leer = Agent-Prompt)</label><button type="button" class="help" data-help="Ersetzt den globalen agent_system-Prompt in den LLM-Modi. {assistant_name} wird ersetzt." aria-label="Hilfe zu Eigenes System-Prompt">?</button></div>
-            <div class="field-help hidden">Gilt nur für llm/hybrid. Leer lassen, um den globalen Agent-Prompt zu verwenden. Der Platzhalter {assistant_name} wird durch den Assistenten-Namen ersetzt. Das Tool-Inventory (agent_inventory) wird weiterhin angehängt.</div>
+            <div class="field-head"><label data-i18n="markup.actions.systemPromptLabel">Eigenes System-Prompt (leer = Agent-Prompt)</label><button type="button" class="help" data-help="Ersetzt den globalen agent_system-Prompt in den LLM-Modi. {assistant_name} wird ersetzt." aria-label="Hilfe zu Eigenes System-Prompt" data-i18n-help="markup.actions.systemPromptHelp" data-i18n-aria-label="markup.actions.systemPromptHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.systemPromptHelpDetail">Gilt nur für llm/hybrid. Leer lassen, um den globalen Agent-Prompt zu verwenden. Der Platzhalter {assistant_name} wird durch den Assistenten-Namen ersetzt. Das Tool-Inventory (agent_inventory) wird weiterhin angehängt.</div>
             <textarea id="action-system" rows="4"></textarea>
           </div>
           <div class="field" id="action-function-field">
-            <div class="field-head"><label>Daten aus Funktion</label><button type="button" class="help" data-help="Pflicht im deterministischen/hybriden Modus: wähle eine Funktion aus dem Funktionen-Tab." aria-label="Hilfe zu Daten aus Funktion">?</button></div>
-            <div class="field-help hidden">Im deterministic/hybrid-Modus rendert dieser Vorgang die gewählte Funktion (index.find/state/get, mcp.call, http, shell + Jinja — pflegbar und testbar im Funktionen-Tab). Neue Funktionen dort anlegen, dann hier auswählen. Im reinen LLM-Modus nicht nötig.</div>
+            <div class="field-head"><label data-i18n="markup.actions.functionDataLabel">Daten aus Funktion</label><button type="button" class="help" data-help="Pflicht im deterministischen/hybriden Modus: wähle eine Funktion aus dem Funktionen-Tab." aria-label="Hilfe zu Daten aus Funktion" data-i18n-help="markup.actions.functionDataHelp" data-i18n-aria-label="markup.actions.functionDataHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.functionDataHelpDetail">Im deterministic/hybrid-Modus rendert dieser Vorgang die gewählte Funktion (index.find/state/get, mcp.call, http, shell + Jinja — pflegbar und testbar im Funktionen-Tab). Neue Funktionen dort anlegen, dann hier auswählen. Im reinen LLM-Modus nicht nötig.</div>
             <select id="action-function">
-              <option value="">— Funktion wählen —</option>
+              <option value="" data-i18n="markup.actions.functionPlaceholder">— Funktion wählen —</option>
             </select>
           </div>
           <div class="field">
-            <div class="field-head"><label>Erlaubte Tools</label><button type="button" class="help" data-help="Angehakt = in den LLM-Modi (llm/hybrid) erlaubt. Keins angehakt = keine Tool-Specs (z. B. reine Formulierung). Das Template im deterministic-Modus ruft Tools unabhängig davon über mcp.call auf." aria-label="Hilfe zu Erlaubte Tools">?</button></div>
-            <div class="field-help hidden">Angehakt = in den LLM-Modi (llm/hybrid) erlaubt; das Modell sieht dann ausschließlich diese Tools. Keins angehakt = keine Tool-Specs (Vorgang läuft ohne Tools, z. B. reine Formulierung). Gespeichert wird immer die explizite Liste. Das Template im deterministic-Modus ruft Tools unabhängig davon über mcp.call auf.</div>
+            <div class="field-head"><label data-i18n="markup.actions.allowedToolsLabel">Erlaubte Tools</label><button type="button" class="help" data-help="Angehakt = in den LLM-Modi (llm/hybrid) erlaubt. Keins angehakt = keine Tool-Specs (z. B. reine Formulierung). Das Template im deterministic-Modus ruft Tools unabhängig davon über mcp.call auf." aria-label="Hilfe zu Erlaubte Tools" data-i18n-help="markup.actions.allowedToolsHelp" data-i18n-aria-label="markup.actions.allowedToolsHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.allowedToolsHelpDetail">Angehakt = in den LLM-Modi (llm/hybrid) erlaubt; das Modell sieht dann ausschließlich diese Tools. Keins angehakt = keine Tool-Specs (Vorgang läuft ohne Tools, z. B. reine Formulierung). Gespeichert wird immer die explizite Liste. Das Template im deterministic-Modus ruft Tools unabhängig davon über mcp.call auf.</div>
             <details id="action-tools-picker">
-              <summary>Tools auswählen</summary>
+              <summary data-i18n="markup.actions.toolsPickerSummary">Tools auswählen</summary>
               <div id="action-tools-list"></div>
             </details>
             <div id="action-tools-summary" class="field-help"></div>
             <input type="hidden" id="action-tools">
           </div>
           <div class="field">
-            <div class="field-head"><label>Tool-Parameter (JSON, optional)</label><button type="button" class="help" data-help='Beschränkt pro Tool die erlaubten Parameter, z. B. {"ha_set_todo_item": ["entity_id", "item", "status"]}. Leer = keine Einschränkung; das Gateway weist zusätzliche Argumente zur Laufzeit ab.' aria-label="Hilfe zu Tool-Parameter">?</button></div>
-            <div class="field-help hidden">Nur für die LLM-Modi: Das Modell sieht und nutzt nur die hier erlaubten Felder. Format: JSON-Objekt Tool → Liste der Parameter-Keys. Leer lassen = alle Parameter des Tools erlaubt.</div>
-            <textarea id="action-tool-params" rows="3" placeholder='{"ha_set_todo_item": ["entity_id", "item", "status"]}'></textarea>
+            <div class="field-head"><label data-i18n="markup.actions.toolParamsLabel">Tool-Parameter (JSON, optional)</label><button type="button" class="help" data-help='Beschränkt pro Tool die erlaubten Parameter, z. B. {"ha_set_todo_item": ["entity_id", "item", "status"]}. Leer = keine Einschränkung; das Gateway weist zusätzliche Argumente zur Laufzeit ab.' aria-label="Hilfe zu Tool-Parameter" data-i18n-help="markup.actions.toolParamsHelp" data-i18n-aria-label="markup.actions.toolParamsHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.toolParamsHelpDetail">Nur für die LLM-Modi: Das Modell sieht und nutzt nur die hier erlaubten Felder. Format: JSON-Objekt Tool → Liste der Parameter-Keys. Leer lassen = alle Parameter des Tools erlaubt.</div>
+            <textarea id="action-tool-params" rows="3" placeholder='{"ha_set_todo_item": ["entity_id", "item", "status"]}' data-i18n-placeholder="markup.actions.toolParamsPlaceholder"></textarea>
           </div>
           <div class="field">
-            <div class="field-head"><label>Wirkung</label><button type="button" class="help" data-help="read = nur lesend; write = kann Daten ändern (Standard). Bei schreibenden Vorgängen lässt sich eine Bestätigung erzwingen." aria-label="Hilfe zu Wirkung">?</button></div>
-            <div class="field-help hidden">„Nur lesend“ kennzeichnet Vorgänge ohne Datenänderung (z. B. Statusabfragen). „Schreibend“ ist der Standard und deckt alle Änderungen ab. Nur schreibende Vorgänge können eine Bestätigung verlangen.</div>
+            <div class="field-head"><label data-i18n="markup.actions.sideEffectLabel">Wirkung</label><button type="button" class="help" data-help="read = nur lesend; write = kann Daten ändern (Standard). Bei schreibenden Vorgängen lässt sich eine Bestätigung erzwingen." aria-label="Hilfe zu Wirkung" data-i18n-help="markup.actions.sideEffectHelp" data-i18n-aria-label="markup.actions.sideEffectHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.actions.sideEffectHelpDetail">„Nur lesend“ kennzeichnet Vorgänge ohne Datenänderung (z. B. Statusabfragen). „Schreibend“ ist der Standard und deckt alle Änderungen ab. Nur schreibende Vorgänge können eine Bestätigung verlangen.</div>
             <select id="action-side-effect">
-              <option value="write">schreibend (Standard)</option>
-              <option value="read">nur lesend</option>
+              <option value="write" data-i18n="markup.sideEffect.write">schreibend (Standard)</option>
+              <option value="read" data-i18n="markup.sideEffect.read">nur lesend</option>
             </select>
           </div>
-          <label class="check"><input id="action-confirm" type="checkbox"> Bestätigung vor dem Ausführen (nur schreibend)</label>
-          <label class="check"><input id="action-enabled" type="checkbox" checked> Aktiv</label>
+          <label class="check"><input id="action-confirm" type="checkbox"> <span data-i18n="markup.actions.confirmLabel">Bestätigung vor dem Ausführen (nur schreibend)</span></label>
+          <label class="check"><input id="action-enabled" type="checkbox" checked> <span data-i18n="markup.table.active">Aktiv</span></label>
           <div class="toolbar">
-            <button id="action-save" class="btn primary">Speichern</button>
-            <button id="action-delete" class="btn danger">Löschen</button>
+            <button id="action-save" class="btn primary" data-i18n="common.save">Speichern</button>
+            <button id="action-delete" class="btn danger" data-i18n="common.delete">Löschen</button>
           </div>
         </div>
       </section>
@@ -203,46 +203,46 @@
       <section id="tab-functions" class="tab">
         <div class="card">
           <div class="toolbar">
-            <h2>Funktionen</h2>
-            <button id="fn-new" class="btn primary">Neu</button>
+            <h2 data-i18n="markup.nav.functions">Funktionen</h2>
+            <button id="fn-new" class="btn primary" data-i18n="markup.new">Neu</button>
           </div>
           <p class="field-help mb-sm">
-            Wiederverwendbare Jinja-Bausteine mit Datenabruf (index.find/state/get, mcp.call, http, shell).
-            In Templates aufrufen mit <code>{{ fn('name') }}</code>.
+            <span data-i18n="markup.functions.intro1">Wiederverwendbare Jinja-Bausteine mit Datenabruf (index.find/state/get, mcp.call, http, shell). In Templates aufrufen mit </span><code>{{ fn('name') }}</code><span data-i18n="markup.functions.intro2">.</span>
           </p>
           <table id="functions-table">
-            <thead><tr><th>Name</th><th>Beschreibung</th><th>Aktiv</th><th></th></tr></thead>
+            <thead><tr><th data-i18n="markup.table.name">Name</th><th data-i18n="markup.table.description">Beschreibung</th><th data-i18n="markup.table.active">Aktiv</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
         <div class="card hidden" id="fn-editor">
-          <h2 id="fn-editor-title">Funktion bearbeiten</h2>
+          <h2 id="fn-editor-title" data-i18n="markup.functions.editTitle">Funktion bearbeiten</h2>
           <input type="hidden" id="fn-id">
           <div class="field">
-            <div class="field-head"><label>Name</label><button type="button" class="help" data-help="Kleingeschrieben, a-z 0-9 _ — Aufruf im Template als {{ fn('name') }}." aria-label="Hilfe zu Name">?</button></div>
-            <div class="field-help hidden">Der Aufrufname der Funktion. Kleingeschrieben, 2-40 Zeichen, nur a-z, 0-9 und Unterstrich. Nutzung: {{ fn('name') }} in Vorgangs-Templates oder in anderen Funktionen.</div>
+            <div class="field-head"><label data-i18n="markup.field.name">Name</label><button type="button" class="help" data-help="Kleingeschrieben, a-z 0-9 _ — Aufruf im Template als {{ fn('name') }}." aria-label="Hilfe zu Name" data-i18n-help="markup.functions.nameHelp" data-i18n-aria-label="markup.actions.nameHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.functions.nameHelpDetail">Der Aufrufname der Funktion. Kleingeschrieben, 2-40 Zeichen, nur a-z, 0-9 und Unterstrich. Nutzung: {{ fn('name') }} in Vorgangs-Templates oder in anderen Funktionen.</div>
             <input id="fn-name" type="text">
           </div>
           <div class="field">
-            <div class="field-head"><label>Beschreibung</label><button type="button" class="help" data-help="Freitext für die Übersicht; ab Stufe 2 zusätzlich als Tool-Beschreibung für das LLM." aria-label="Hilfe zu Beschreibung">?</button></div>
-            <div class="field-help hidden">Freitext für die Übersicht. Ab Stufe 2 wird die Beschreibung dem LLM als Tool-Beschreibung der dynamischen Funktion angezeigt.</div>
+            <div class="field-head"><label data-i18n="markup.table.description">Beschreibung</label><button type="button" class="help" data-help="Freitext für die Übersicht; ab Stufe 2 zusätzlich als Tool-Beschreibung für das LLM." aria-label="Hilfe zu Beschreibung" data-i18n-help="markup.functions.descriptionHelp" data-i18n-aria-label="markup.functions.descriptionHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.functions.descriptionHelpDetail">Freitext für die Übersicht. Ab Stufe 2 wird die Beschreibung dem LLM als Tool-Beschreibung der dynamischen Funktion angezeigt.</div>
             <input id="fn-description" type="text">
           </div>
           <div class="field">
-            <div class="field-head"><label>Agent-Inventory-Zeile</label><button type="button" class="help" data-help="Wie nutzt der Agent diese Funktion? Erscheint automatisch im Agent-System-Prompt (Werkzeuge-Katalog) - keine Pflege in agent_inventory noetig. Nur fuern Agent-faehige Funktionen (agent_tools)." aria-label="Hilfe zu Agent-Inventory-Zeile">?</button></div>
-            <div class="field-help hidden">Wann soll der Agent diese Funktion rufen und mit welchem Ergebnis? 1-2 Saetze, evtl. 1 Beispielkommando. Beispiel: 'Nachrichten/Recherche zu jedem Thema: liefert Treffer + URLs'. Leer = Funktion erscheint nicht im Agent-Katalog (Vorgangs-Bausteine brauchen keinen Eintrag).</div>
+            <div class="field-head"><label data-i18n="markup.functions.inventoryLabel">Agent-Inventory-Zeile</label><button type="button" class="help" data-help="Wie nutzt der Agent diese Funktion? Erscheint automatisch im Agent-System-Prompt (Werkzeuge-Katalog) - keine Pflege in agent_inventory noetig. Nur fuern Agent-faehige Funktionen (agent_tools)." aria-label="Hilfe zu Agent-Inventory-Zeile" data-i18n-help="markup.functions.inventoryHelp" data-i18n-aria-label="markup.functions.inventoryHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.functions.inventoryHelpDetail">Wann soll der Agent diese Funktion rufen und mit welchem Ergebnis? 1-2 Saetze, evtl. 1 Beispielkommando. Beispiel: 'Nachrichten/Recherche zu jedem Thema: liefert Treffer + URLs'. Leer = Funktion erscheint nicht im Agent-Katalog (Vorgangs-Bausteine brauchen keinen Eintrag).</div>
             <textarea id="fn-inventory-prompt" rows="2" class="span-full"></textarea>
           </div>
           <div class="field">
-            <div class="field-head"><label>Wirkung auf den Index</label><button type="button" class="help" data-help="Bestimmt, ob der Agent nach dieser Funktion den Index-Cache neu laedt. 'schreibend' bei Funktionen, die Zustaende aendern (z. B. via mcp.call); 'nur lesend' spart das Neuladen bei reinen Abfragen." aria-label="Hilfe zu Wirkung auf den Index">?</button></div>
-            <div class="field-help hidden">Schreibende Funktionen veraendern den Index-Zustand - der Agent verwirft danach seinen Index-Cache und liest frisch. Reine Lesefunktionen auf 'nur lesend' stellen: das vermeidet unnoetiges Neuladen.</div>
+            <div class="field-head"><label data-i18n="markup.functions.sideEffectLabel">Wirkung auf den Index</label><button type="button" class="help" data-help="Bestimmt, ob der Agent nach dieser Funktion den Index-Cache neu laedt. 'schreibend' bei Funktionen, die Zustaende aendern (z. B. via mcp.call); 'nur lesend' spart das Neuladen bei reinen Abfragen." aria-label="Hilfe zu Wirkung auf den Index" data-i18n-help="markup.functions.sideEffectHelp" data-i18n-aria-label="markup.functions.sideEffectHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.functions.sideEffectHelpDetail">Schreibende Funktionen veraendern den Index-Zustand - der Agent verwirft danach seinen Index-Cache und liest frisch. Reine Lesefunktionen auf 'nur lesend' stellen: das vermeidet unnoetiges Neuladen.</div>
             <select id="fn-side-effect">
-              <option value="write">schreibend (Index nach dem Aufruf neu laden)</option>
-              <option value="read">nur lesend (Index-Cache behalten)</option>
+              <option value="write" data-i18n="markup.sideEffect.writeReload">schreibend (Index nach dem Aufruf neu laden)</option>
+              <option value="read" data-i18n="markup.sideEffect.readKeep">nur lesend (Index-Cache behalten)</option>
             </select>
           </div>
           <div class="field">
-            <div class="field-head"><label>Template</label><button type="button" class="help" data-help="Wie Vorgangs-Templates: index.state('id'), index.find('suche'), mcp.call('toolname', {…}), http('url', ttlMs?), shell('befehl') + Jinja. Der gerenderte Text ist das Ergebnis der Funktion." aria-label="Hilfe zu Template">?</button></div>            <div class="field-help hidden">
+            <div class="field-head"><label data-i18n="markup.functions.templateLabel">Template</label><button type="button" class="help" data-help="Wie Vorgangs-Templates: index.state('id'), index.find('suche'), mcp.call('toolname', {…}), http('url', ttlMs?), shell('befehl') + Jinja. Der gerenderte Text ist das Ergebnis der Funktion." aria-label="Hilfe zu Template" data-i18n-help="markup.functions.templateHelp" data-i18n-aria-label="markup.functions.templateHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.functions.templateHelpDetail">
               Gleiches Repertoire wie Vorgangs-Templates:
               {{ index.state('sensor.x') }} → Zustand einer Entität,
               {{ index.find('wohnzimmer licht') }} → Fuzzy-Suche (max. 8 Treffer),
@@ -254,15 +254,17 @@
             <textarea id="fn-template" rows="8"></textarea>
           </div>
           <div class="field">
-            <div class="field-head"><label>Test-Argumente (JSON)</label><button type="button" class="help" data-help="Argumente fuer den Testlauf als JSON-Objekt, z. B. {&quot;query&quot;: &quot;aktuelle Nachrichten&quot;}. Vorbelegt aus dem Parameter-Schema der Funktion, wird nicht gespeichert." aria-label="Hilfe zu Test-Argumenten">?</button></div>
-            <div class="field-help hidden">Argumente fuer den Testlauf als JSON-Objekt. Vorbelegt aus dem Parameter-Schema der Funktion (Pflichtfelder und Defaults); beim Klick auf „Test“ als <code>args</code> an die Vorschau gesendet. Leer oder <code>{}</code> = keine Argumente. Wird nicht gespeichert.</div>
-            <textarea id="fn-test-args" rows="4" spellcheck="false" placeholder='{"query": ""}'></textarea>
+            <div class="field-head"><label data-i18n="markup.functions.testArgsLabel">Test-Argumente (JSON)</label><button type="button" class="help" data-help="Argumente fuer den Testlauf als JSON-Objekt, z. B. {&quot;query&quot;: &quot;aktuelle Nachrichten&quot;}. Vorbelegt aus dem Parameter-Schema der Funktion, wird nicht gespeichert." aria-label="Hilfe zu Test-Argumenten" data-i18n-help="markup.functions.testArgsHelp" data-i18n-aria-label="markup.functions.testArgsHelpAria">?</button></div>
+            <div class="field-help hidden">
+              <span data-i18n="markup.functions.testArgsHelpDetail1">Argumente fuer den Testlauf als JSON-Objekt. Vorbelegt aus dem Parameter-Schema der Funktion (Pflichtfelder und Defaults); beim Klick auf „Test“ als </span><code>args</code><span data-i18n="markup.functions.testArgsHelpDetail2"> an die Vorschau gesendet. Leer oder </span><code>{}</code><span data-i18n="markup.functions.testArgsHelpDetail3"> = keine Argumente. Wird nicht gespeichert.</span>
+            </div>
+            <textarea id="fn-test-args" rows="4" spellcheck="false" placeholder='{"query": ""}' data-i18n-placeholder="markup.functions.testArgsPlaceholder"></textarea>
           </div>
-          <label class="check"><input id="fn-enabled" type="checkbox" checked> Aktiv</label>
+          <label class="check"><input id="fn-enabled" type="checkbox" checked> <span data-i18n="markup.table.active">Aktiv</span></label>
           <div class="toolbar">
-            <button id="fn-preview" class="btn" title="Template live rendern — Ergebnis + Trace-Schritte werden darunter angezeigt">Test</button>
-            <button id="fn-save" class="btn primary">Speichern</button>
-            <button id="fn-delete" class="btn danger">Löschen</button>
+            <button id="fn-preview" class="btn" title="Template live rendern — Ergebnis + Trace-Schritte werden darunter angezeigt" data-i18n-title="markup.functions.previewTitle" data-i18n="markup.functions.testButton">Test</button>
+            <button id="fn-save" class="btn primary" data-i18n="common.save">Speichern</button>
+            <button id="fn-delete" class="btn danger" data-i18n="common.delete">Löschen</button>
           </div>
           <div id="fn-preview-out" class="test-answer hidden"></div>
         </div>
@@ -271,48 +273,46 @@
       <section id="tab-indexes" class="tab">
         <div class="card">
           <div class="toolbar">
-            <h2>Index-Quellen</h2>
-            <button id="idx-new" class="btn primary">Neu</button>
+            <h2 data-i18n="markup.nav.indexes">Index-Quellen</h2>
+            <button id="idx-new" class="btn primary" data-i18n="markup.new">Neu</button>
           </div>
           <p class="field-help mb-sm">
-            Benannte Snapshot-Indexe: Ein MCP-Tool liefert pro TTL-Fenster eine Liste, Suche/Scoring laufen lokal im RAM.
-            Universell einsetzbar (HA-Entitäten, Music-Assistant-Player, künftige Quellen) — Templates greifen mit
-            <code>index.find('suche', 'key')</code> zu, ohne Key gilt der Standard-Index.
+            <span data-i18n="markup.indexes.intro1">Benannte Snapshot-Indexe: Ein MCP-Tool liefert pro TTL-Fenster eine Liste, Suche/Scoring laufen lokal im RAM. Universell einsetzbar (HA-Entitäten, Music-Assistant-Player, künftige Quellen) — Templates greifen mit </span><code>index.find('suche', 'key')</code><span data-i18n="markup.indexes.intro2"> zu, ohne Key gilt der Standard-Index.</span>
           </p>
           <table id="indexes-table">
-            <thead><tr><th>Key</th><th>Tool</th><th>TTL</th><th>Beschreibung</th><th></th></tr></thead>
+            <thead><tr><th data-i18n="markup.indexes.tableKey">Key</th><th data-i18n="markup.indexes.tableTool">Tool</th><th data-i18n="markup.indexes.tableTtl">TTL</th><th data-i18n="markup.table.description">Beschreibung</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
         <div class="card hidden" id="idx-editor">
-          <h2 id="idx-editor-title">Index-Quelle bearbeiten</h2>
+          <h2 id="idx-editor-title" data-i18n="markup.indexes.editTitle">Index-Quelle bearbeiten</h2>
           <div class="field">
-            <div class="field-head"><label>Key</label><button type="button" class="help" data-help="Leer = Standard-Index (Haus). Benannt: a-z 0-9 _, greift via index.find('…', 'key'). Beispiels-Key: ma." aria-label="Hilfe zu Key">?</button></div>
-            <div class="field-help hidden">Leer = der Standard-Index (bislang Haus). Benannte Keys werden im Template als zweites Argument angesprochen: index.find('suche', 'key') — z. B. index.find('lautsprecher küche', 'ma').</div>
-            <input id="idx-key" type="text" placeholder="(Standard)">
+            <div class="field-head"><label data-i18n="markup.indexes.tableKey">Key</label><button type="button" class="help" data-help="Leer = Standard-Index (Haus). Benannt: a-z 0-9 _, greift via index.find('…', 'key'). Beispiels-Key: ma." aria-label="Hilfe zu Key" data-i18n-help="markup.indexes.keyHelp" data-i18n-aria-label="markup.indexes.keyHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.indexes.keyHelpDetail">Leer = der Standard-Index (bislang Haus). Benannte Keys werden im Template als zweites Argument angesprochen: index.find('suche', 'key') — z. B. index.find('lautsprecher küche', 'ma').</div>
+            <input id="idx-key" type="text" placeholder="(Standard)" data-i18n-placeholder="markup.indexes.keyPlaceholder">
           </div>
           <div class="field">
-            <div class="field-head"><label>Beschreibung</label><button type="button" class="help" data-help="Freitext für die Übersicht; landet im Config-JSON als desc (vom Index-Loader ignoriert)." aria-label="Hilfe zu Beschreibung">?</button></div>
-            <div class="field-help hidden">Freitext für die Tabellen-Übersicht. Wird als „desc"-Feld im Config-JSON gespeichert und vom Index-Loader ignoriert.</div>
+            <div class="field-head"><label data-i18n="markup.table.description">Beschreibung</label><button type="button" class="help" data-help="Freitext für die Übersicht; landet im Config-JSON als desc (vom Index-Loader ignoriert)." aria-label="Hilfe zu Beschreibung" data-i18n-help="markup.indexes.descriptionHelp" data-i18n-aria-label="markup.functions.descriptionHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.indexes.descriptionHelpDetail">Freitext für die Tabellen-Übersicht. Wird als „desc"-Feld im Config-JSON gespeichert und vom Index-Loader ignoriert.</div>
             <input id="idx-desc" type="text">
           </div>
           <div class="field">
-            <div class="field-head"><label>Config (JSON)</label><button type="button" class="help" data-help="tool + args (Extraktions-Template oder transform), ttlMs, aliases, domainHints, stopwords. Frei erweiterbar — der Loader liest nur bekannte Felder." aria-label="Hilfe zu Config">?</button></div>
-            <div class="field-help hidden">
+            <div class="field-head"><label data-i18n="markup.indexes.configLabel">Config (JSON)</label><button type="button" class="help" data-help="tool + args (Extraktions-Template oder transform), ttlMs, aliases, domainHints, stopwords. Frei erweiterbar — der Loader liest nur bekannte Felder." aria-label="Hilfe zu Config" data-i18n-help="markup.indexes.configHelp" data-i18n-aria-label="markup.indexes.configHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.indexes.configHelpDetail">
               JSON mit: tool (MCP-Toolname), args (freies Argument-Objekt — beim HA-Tool steckt das Extraktions-Template im Argument), optional transform (nunjucks, JSON → Pipe-Zeilen),
               ttlMs (Cache-Fenster), aliases, domainHints ([{re, domains}]), stopwords. Ein weiteres benanntes System = eine weitere Zeile, kein Code.
             </div>
             <textarea id="idx-config" rows="10"></textarea>
           </div>
           <div class="field">
-            <div class="field-head"><label>Probe-Abfrage</label><button type="button" class="help" data-help="index.find mit dieser Suchphrase rendern — Ergebnis + Trace unter dem Editor." aria-label="Hilfe zu Probe-Abfrage">?</button></div>
-            <div class="field-help hidden">Rendert index.find('<Probe>'[, '<Key>']) live: Ergebnis + Trace-Schritte erscheinen unter dem Editor (steht der Index gerade kalt, dauert der erste Call den TTL-Fetch lang).</div>
-            <input id="idx-probe" type="text" placeholder="z. B. Stehlampe Wohnzimmer">
+            <div class="field-head"><label data-i18n="markup.indexes.probeLabel">Probe-Abfrage</label><button type="button" class="help" data-help="index.find mit dieser Suchphrase rendern — Ergebnis + Trace unter dem Editor." aria-label="Hilfe zu Probe-Abfrage" data-i18n-help="markup.indexes.probeHelp" data-i18n-aria-label="markup.indexes.probeHelpAria">?</button></div>
+            <div class="field-help hidden" data-i18n="markup.indexes.probeHelpDetail">Rendert index.find('&lt;Probe&gt;'[, '&lt;Key&gt;']) live: Ergebnis + Trace-Schritte erscheinen unter dem Editor (steht der Index gerade kalt, dauert der erste Call den TTL-Fetch lang).</div>
+            <input id="idx-probe" type="text" placeholder="z. B. Stehlampe Wohnzimmer" data-i18n-placeholder="markup.indexes.probePlaceholder">
           </div>
           <div class="toolbar">
-            <button id="idx-preview" class="btn" title="index.find mit der Probe-Abfrage live rendern">Ausführen</button>
-            <button id="idx-save" class="btn primary">Speichern</button>
-            <button id="idx-delete" class="btn danger">Löschen</button>
+            <button id="idx-preview" class="btn" title="index.find mit der Probe-Abfrage live rendern" data-i18n-title="markup.indexes.previewTitle" data-i18n="markup.indexes.runButton">Ausführen</button>
+            <button id="idx-save" class="btn primary" data-i18n="common.save">Speichern</button>
+            <button id="idx-delete" class="btn danger" data-i18n="common.delete">Löschen</button>
           </div>
           <div id="idx-preview-out" class="test-answer hidden"></div>
         </div>
@@ -321,57 +321,53 @@
       <section id="tab-mcp" class="tab">
         <div class="card">
           <div class="toolbar">
-            <h2>MCP-Server</h2>
-            <button id="mcp-new" class="btn primary">Neu</button>
+            <h2 data-i18n="markup.mcp.title">MCP-Server</h2>
+            <button id="mcp-new" class="btn primary" data-i18n="markup.new">Neu</button>
           </div>
           <table id="mcp-table">
-            <thead><tr><th>Name</th><th>URL</th><th>Aktiv</th><th></th></tr></thead>
+            <thead><tr><th data-i18n="markup.table.name">Name</th><th data-i18n="markup.table.url">URL</th><th data-i18n="markup.table.active">Aktiv</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
         <div class="card hidden" id="mcp-editor">
-          <h2 id="mcp-editor-title">MCP-Server bearbeiten</h2>
+          <h2 id="mcp-editor-title" data-i18n="markup.mcp.editTitle">MCP-Server bearbeiten</h2>
           <input type="hidden" id="mcp-id">
-          <label>Name</label>
+          <label data-i18n="markup.field.name">Name</label>
           <input id="mcp-name" type="text">
-          <label>Transport</label>
+          <label data-i18n="markup.mcp.transportLabel">Transport</label>
           <select id="mcp-transport">
-            <option value="http">Streamable HTTP</option>
-            <option value="stdio">stdio (lokal gestartet)</option>
+            <option value="http" data-i18n="markup.mcp.transportHttp">Streamable HTTP</option>
+            <option value="stdio" data-i18n="markup.mcp.transportStdio">stdio (lokal gestartet)</option>
           </select>
           <div id="mcp-stdio-hint" class="field-help hidden">
-            stdio startet einen lokalen Prozess <strong>im Gateway-Container</strong> — es gibt
-            keine URL. Trage den Befehl so ein, wie er im Container verfügbar ist
-            (z. B. <code>node_modules/.bin/mcp-searxng</code>), Argumente als Komma-Liste
-            und nötige Umgebungsvariablen als <code>KEY=WERT</code> je Zeile. Der Prozess
-            läuft mit den Rechten des Containers — nur vertrauenswürdige Befehle eintragen.
+            <span data-i18n="markup.mcp.stdioHint1">stdio startet einen lokalen Prozess </span><strong data-i18n="markup.mcp.stdioHintStrong">im Gateway-Container</strong><span data-i18n="markup.mcp.stdioHint2"> — es gibt keine URL. Trage den Befehl so ein, wie er im Container verfügbar ist (z. B. </span><code>node_modules/.bin/mcp-searxng</code><span data-i18n="markup.mcp.stdioHint3">), Argumente als Komma-Liste und nötige Umgebungsvariablen als </span><code>KEY=WERT</code><span data-i18n="markup.mcp.stdioHint4"> je Zeile. Der Prozess läuft mit den Rechten des Containers — nur vertrauenswürdige Befehle eintragen.</span>
           </div>
-          <label id="mcp-url-label">URL (Streamable HTTP)</label>
-          <input id="mcp-url" type="text" placeholder="https://<home-assistant-host>/api/mcp">
-          <label id="mcp-token-label">Bearer-Token (z. B. HA-LLAT, leer = keiner)</label>
+          <label id="mcp-url-label" data-i18n="markup.mcp.urlLabel">URL (Streamable HTTP)</label>
+          <input id="mcp-url" type="text" placeholder="https://<home-assistant-host>/api/mcp" data-i18n-placeholder="markup.mcp.urlPlaceholder">
+          <label id="mcp-token-label" data-i18n="markup.mcp.tokenLabel">Bearer-Token (z. B. HA-LLAT, leer = keiner)</label>
           <input id="mcp-token" type="password">
-          <label id="mcp-headers-label">Zusätzliche HTTP-Header (Name: Wert je Zeile, leer = unverändert)</label>
-          <textarea id="mcp-headers" rows="2" placeholder="X-Portainer-API-Key: ptr_…"></textarea>
-          <label id="mcp-command-label" class="hidden">Befehl (im Container)</label>
-          <input id="mcp-command" type="text" class="hidden" placeholder="node_modules/.bin/mcp-searxng">
-          <label id="mcp-args-label" class="hidden">Argumente (Komma-getrennt)</label>
+          <label id="mcp-headers-label" data-i18n="markup.mcp.headersLabel">Zusätzliche HTTP-Header (Name: Wert je Zeile, leer = unverändert)</label>
+          <textarea id="mcp-headers" rows="2" placeholder="X-Portainer-API-Key: ptr_…" data-i18n-placeholder="markup.mcp.headersPlaceholder"></textarea>
+          <label id="mcp-command-label" class="hidden" data-i18n="markup.mcp.commandLabel">Befehl (im Container)</label>
+          <input id="mcp-command" type="text" class="hidden" placeholder="node_modules/.bin/mcp-searxng" data-i18n-placeholder="markup.mcp.commandPlaceholder">
+          <label id="mcp-args-label" class="hidden" data-i18n="markup.mcp.argsLabel">Argumente (Komma-getrennt)</label>
           <input id="mcp-args" type="text" class="hidden">
-          <label id="mcp-env-label" class="hidden">Umgebungsvariablen (KEY=WERT je Zeile)</label>
-          <textarea id="mcp-env" class="hidden" rows="3" placeholder="SEARXNG_URL=http://<searxng-host>:8003"></textarea>
-          <label id="mcp-npm-spec-label" class="hidden">npm-Paket (optional, wird beim Start provisioniert)</label>
-          <input id="mcp-npm-spec" type="text" class="hidden" placeholder="@scope/paket@1.2.3">
-          <label>Agent-Inventory-Prompt (Systeme-Katalog)</label>
-          <textarea id="mcp-inventory-prompt" rows="3" placeholder="Wann nutzt der Agent dieses System und wie (Kaskaden, Eigenheiten)?"></textarea>
-          <label>Wirkung auf den Index</label>
+          <label id="mcp-env-label" class="hidden" data-i18n="markup.mcp.envLabel">Umgebungsvariablen (KEY=WERT je Zeile)</label>
+          <textarea id="mcp-env" class="hidden" rows="3" placeholder="SEARXNG_URL=http://<searxng-host>:8003" data-i18n-placeholder="markup.mcp.envPlaceholder"></textarea>
+          <label id="mcp-npm-spec-label" class="hidden" data-i18n="markup.mcp.npmSpecLabel">npm-Paket (optional, wird beim Start provisioniert)</label>
+          <input id="mcp-npm-spec" type="text" class="hidden" placeholder="@scope/paket@1.2.3" data-i18n-placeholder="markup.mcp.npmSpecPlaceholder">
+          <label data-i18n="markup.mcp.inventoryPromptLabel">Agent-Inventory-Prompt (Systeme-Katalog)</label>
+          <textarea id="mcp-inventory-prompt" rows="3" placeholder="Wann nutzt der Agent dieses System und wie (Kaskaden, Eigenheiten)?" data-i18n-placeholder="markup.mcp.inventoryPromptPlaceholder"></textarea>
+          <label data-i18n="markup.functions.sideEffectLabel">Wirkung auf den Index</label>
           <select id="mcp-side-effect">
-            <option value="write">schreibend (Index nach dem Aufruf neu laden)</option>
-            <option value="read">nur lesend (Index-Cache behalten)</option>
+            <option value="write" data-i18n="markup.sideEffect.writeReload">schreibend (Index nach dem Aufruf neu laden)</option>
+            <option value="read" data-i18n="markup.sideEffect.readKeep">nur lesend (Index-Cache behalten)</option>
           </select>
-          <label class="check"><input id="mcp-enabled" type="checkbox" checked> Aktiv</label>
+          <label class="check"><input id="mcp-enabled" type="checkbox" checked> <span data-i18n="markup.table.active">Aktiv</span></label>
           <div class="toolbar">
-            <button id="mcp-save" class="btn primary">Speichern</button>
-            <button id="mcp-health" class="btn">Tools abfragen</button>
-            <button id="mcp-delete" class="btn danger">Löschen</button>
+            <button id="mcp-save" class="btn primary" data-i18n="common.save">Speichern</button>
+            <button id="mcp-health" class="btn" data-i18n="markup.mcp.queryTools">Tools abfragen</button>
+            <button id="mcp-delete" class="btn danger" data-i18n="common.delete">Löschen</button>
           </div>
           <div id="mcp-tools" class="tool-list"></div>
         </div>
@@ -379,51 +375,51 @@
 
       <section id="tab-maintenance" class="tab">
         <div class="card">
-          <h2>Installationspakete und Vorlagen</h2>
-          <div class="field-help">Installiere fertige <strong>Treiber</strong> (verbinden SmartPilot mit einem System) und <strong>Vorlagen</strong> (Rezepte für Fähigkeiten) aus der <a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener">Registry</a>. Klicke eine Kachel für Details, Konfiguration und Updates. Fähigkeiten aus Vorlagen verwaltest du auf der Seite „Fähigkeiten“.</div>
+          <h2 data-i18n="markup.packages.title">Installationspakete und Vorlagen</h2>
+          <div class="field-help"><span data-i18n="markup.packages.intro1">Installiere fertige </span><strong data-i18n="markup.packages.introDrivers">Treiber</strong><span data-i18n="markup.packages.intro2"> (verbinden SmartPilot mit einem System) und </span><strong data-i18n="markup.packages.introTemplates">Vorlagen</strong><span data-i18n="markup.packages.intro3"> (Rezepte für Fähigkeiten) aus der </span><a href="https://github.com/dezihh/SmartPilot/tree/main/packages" target="_blank" rel="noopener" data-i18n="markup.packages.introRegistry">Registry</a><span data-i18n="markup.packages.intro4">. Klicke eine Kachel für Details, Konfiguration und Updates. Fähigkeiten aus Vorlagen verwaltest du auf der Seite „Fähigkeiten“.</span></div>
           <div class="toolbar pkg-toolbar">
-            <input id="pkg-search" type="search" placeholder="Pakete und Vorlagen durchsuchen …" aria-label="Pakete und Vorlagen durchsuchen">
+            <input id="pkg-search" type="search" placeholder="Pakete und Vorlagen durchsuchen …" aria-label="Pakete und Vorlagen durchsuchen" data-i18n-placeholder="markup.packages.searchPlaceholder" data-i18n-aria-label="markup.packages.searchAria">
             <div class="pkg-toolbar-actions">
-              <button id="pkg-kind-all" class="chip pkg-filter-chip" type="button" data-pkg-kind="" aria-pressed="true" title="Alle Treiber und Vorlagen anzeigen">Alle</button>
-              <button id="pkg-kind-driver" class="chip pkg-filter-chip" type="button" data-pkg-kind="driver" aria-pressed="false" title="Nur Treiber anzeigen">Treiber</button>
-              <button id="pkg-kind-template" class="chip pkg-filter-chip" type="button" data-pkg-kind="template" aria-pressed="false" title="Nur Vorlagen anzeigen">Vorlagen</button>
-              <button id="pkg-only-updates" class="chip pkg-filter-chip" type="button" aria-pressed="false" title="Nur Pakete mit verfügbarem Update anzeigen">Updates (0)</button>
-              <button id="pkg-refresh" class="btn" type="button" title="Registry neu abfragen und Update-Hinweise aktualisieren" aria-label="Registry prüfen: Registry neu abfragen und Update-Hinweise aktualisieren">Registry prüfen</button>
+              <button id="pkg-kind-all" class="chip pkg-filter-chip" type="button" data-pkg-kind="" aria-pressed="true" title="Alle Treiber und Vorlagen anzeigen" data-i18n-title="markup.packages.filterAllTitle" data-i18n="markup.packages.filterAll">Alle</button>
+              <button id="pkg-kind-driver" class="chip pkg-filter-chip" type="button" data-pkg-kind="driver" aria-pressed="false" title="Nur Treiber anzeigen" data-i18n-title="markup.packages.filterDriversTitle" data-i18n="markup.packages.filterDrivers">Treiber</button>
+              <button id="pkg-kind-template" class="chip pkg-filter-chip" type="button" data-pkg-kind="template" aria-pressed="false" title="Nur Vorlagen anzeigen" data-i18n-title="markup.packages.filterTemplatesTitle" data-i18n="markup.packages.filterTemplates">Vorlagen</button>
+              <button id="pkg-only-updates" class="chip pkg-filter-chip" type="button" aria-pressed="false" title="Nur Pakete mit verfügbarem Update anzeigen" data-i18n-title="markup.packages.filterUpdatesTitle" data-i18n="markup.packages.filterUpdates">Updates (0)</button>
+              <button id="pkg-refresh" class="btn" type="button" title="Registry neu abfragen und Update-Hinweise aktualisieren" aria-label="Registry prüfen: Registry neu abfragen und Update-Hinweise aktualisieren" data-i18n-title="markup.packages.refreshTitle" data-i18n-aria-label="markup.packages.refreshAria" data-i18n="markup.packages.registryRefresh">Registry prüfen</button>
             </div>
           </div>
           <div id="pkg-registry-status" class="field-help" role="status" aria-live="polite"></div>
           <section class="pkg-section" aria-labelledby="pkg-installed-heading">
-            <h3 id="pkg-installed-heading">Installiert</h3>
+            <h3 id="pkg-installed-heading" data-i18n="markup.packages.installedHeading">Installiert</h3>
             <div id="pkg-installed" class="pkg-grid"></div>
           </section>
           <section class="pkg-section" aria-labelledby="pkg-available-heading">
-            <h3 id="pkg-available-heading">Verfügbar</h3>
+            <h3 id="pkg-available-heading" data-i18n="markup.packages.availableHeading">Verfügbar</h3>
             <div id="pkg-available" class="pkg-grid"></div>
           </section>
         </div>
         <dialog id="pkg-dialog" class="pkg-dialog" aria-labelledby="pkg-dialog-title">
           <div class="pkg-dialog-head">
             <h3 id="pkg-dialog-title"></h3>
-            <button id="pkg-dialog-close" class="btn small" type="button">Schließen</button>
+            <button id="pkg-dialog-close" class="btn small" type="button" data-i18n="common.close">Schließen</button>
           </div>
           <div id="pkg-dialog-body" class="pkg-dialog-body"></div>
         </dialog>
         <div class="card">
           <details class="pkg-devtools">
-            <summary>Erweitert &amp; Sicherung</summary>
-            <h3>Offline-Import</h3>
-            <div class="field-help">Manifest-JSON direkt einfügen (ohne Registry-Komfort). Gedacht für Entwicklung und Tests.</div>
+            <summary data-i18n="markup.packages.devtoolsSummary">Erweitert &amp; Sicherung</summary>
+            <h3 data-i18n="markup.packages.offlineImportHeading">Offline-Import</h3>
+            <div class="field-help" data-i18n="markup.packages.offlineImportHelp">Manifest-JSON direkt einfügen (ohne Registry-Komfort). Gedacht für Entwicklung und Tests.</div>
             <textarea id="pkg-import-manifest" rows="6" class="span-full"></textarea>
-            <button id="pkg-import-preview" class="btn">Vorschau</button>
-            <h3>Sicherung und Rücksicherung</h3>
-            <div class="field-help">Logischer Export der Konfiguration (Settings, Prompts, Server, Funktionen, Vorgänge) — ohne Logs.</div>
+            <button id="pkg-import-preview" class="btn" data-i18n="markup.packages.previewButton">Vorschau</button>
+            <h3 data-i18n="markup.packages.backupHeading">Sicherung und Rücksicherung</h3>
+            <div class="field-help" data-i18n="markup.packages.backupHelp">Logischer Export der Konfiguration (Settings, Prompts, Server, Funktionen, Vorgänge) — ohne Logs.</div>
             <div class="toolbar">
-              <button id="backup-download" class="btn">Sicherung herunterladen</button>
-              <label class="check"><input id="backup-with-tokens" type="checkbox"> Server-Auth-Tokens einschließen</label>
+              <button id="backup-download" class="btn" data-i18n="markup.packages.backupDownload">Sicherung herunterladen</button>
+              <label class="check"><input id="backup-with-tokens" type="checkbox"> <span data-i18n="markup.packages.backupTokensLabel">Server-Auth-Tokens einschließen</span></label>
             </div>
-            <label>Sicherung einspielen (JSON)</label>
+            <label data-i18n="markup.packages.restoreFileLabel">Sicherung einspielen (JSON)</label>
             <input id="backup-file" type="file" accept=".json,application/json">
-            <button id="backup-restore" class="btn danger">Rücksicherung ausführen</button>
+            <button id="backup-restore" class="btn danger" data-i18n="markup.packages.restoreButton">Rücksicherung ausführen</button>
           </details>
         </div>
       </section>
@@ -431,14 +427,14 @@
       <section id="tab-capabilities" class="tab">
         <div class="card">
           <div class="toolbar">
-            <h2>Fähigkeiten</h2>
-            <button id="cap-new" class="btn primary">Neue Fähigkeit</button>
+            <h2 data-i18n="markup.nav.capabilities">Fähigkeiten</h2>
+            <button id="cap-new" class="btn primary" data-i18n="markup.capabilities.newButton">Neue Fähigkeit</button>
           </div>
-          <div class="field-help">Eine Fähigkeit ist das, was SmartPilot tatsächlich tut — angelegt aus einer Vorlage der Seite „Paketmanagement“. Vorlagen-Updates ändern bestehende Fähigkeiten nicht.</div>
+          <div class="field-help" data-i18n="markup.capabilities.intro">Eine Fähigkeit ist das, was SmartPilot tatsächlich tut — angelegt aus einer Vorlage der Seite „Paketmanagement“. Vorlagen-Updates ändern bestehende Fähigkeiten nicht.</div>
           <div class="toolbar pkg-toolbar">
-            <input id="cap-search" type="search" placeholder="Fähigkeiten durchsuchen …" aria-label="Fähigkeiten durchsuchen">
+            <input id="cap-search" type="search" placeholder="Fähigkeiten durchsuchen …" aria-label="Fähigkeiten durchsuchen" data-i18n-placeholder="markup.capabilities.searchPlaceholder" data-i18n-aria-label="markup.capabilities.searchAria">
             <div class="pkg-toolbar-actions">
-              <button id="cap-refresh" class="btn">Aktualisieren</button>
+              <button id="cap-refresh" class="btn" data-i18n="markup.refresh">Aktualisieren</button>
             </div>
           </div>
           <div id="cap-status" class="field-help"></div>
@@ -448,12 +444,12 @@
       <section id="tab-logs" class="tab">
         <div class="card">
           <div class="toolbar">
-            <h2>Logs</h2>
-            <button id="logs-refresh" class="btn">Aktualisieren</button>
+            <h2 data-i18n="markup.nav.logs">Logs</h2>
+            <button id="logs-refresh" class="btn" data-i18n="markup.refresh">Aktualisieren</button>
           </div>
           <div id="usage-summary" class="usage-summary"></div>
           <table id="logs-table">
-            <thead><tr><th>Zeit</th><th>Route</th><th>Query</th><th>Antwort</th><th>Dauer</th><th>Tokens</th></tr></thead>
+            <thead><tr><th data-i18n="markup.logs.time">Zeit</th><th data-i18n="markup.logs.route">Route</th><th data-i18n="markup.logs.query">Query</th><th data-i18n="markup.logs.answer">Antwort</th><th data-i18n="markup.logs.duration">Dauer</th><th data-i18n="markup.logs.tokens">Tokens</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -463,14 +459,14 @@
   <dialog id="cap-dialog" class="pkg-dialog" aria-labelledby="cap-dialog-title">
     <div class="pkg-dialog-head">
       <h3 id="cap-dialog-title"></h3>
-      <button id="cap-dialog-close" class="btn small" type="button">Schließen</button>
+      <button id="cap-dialog-close" class="btn small" type="button" data-i18n="common.close">Schließen</button>
     </div>
     <div id="cap-dialog-body" class="pkg-dialog-body"></div>
   </dialog>
   <dialog id="expert-dialog" class="pkg-dialog expert-dialog" aria-labelledby="expert-dialog-title">
     <div class="pkg-dialog-head">
       <h3 id="expert-dialog-title"></h3>
-      <button id="expert-dialog-close" class="btn small" type="button">Schließen</button>
+      <button id="expert-dialog-close" class="btn small" type="button" data-i18n="common.close">Schließen</button>
     </div>
     <div id="expert-dialog-body" class="pkg-dialog-body"></div>
   </dialog>

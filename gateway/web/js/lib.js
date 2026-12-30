@@ -41,6 +41,41 @@ export async function api(path, options = {}) {
 
 export const $ = (id) => document.getElementById(id);
 
+// Sprache der Admin-UI als Komfort-Cache (kein Token, nur exakt de/en).
+export const UI_LANGUAGE_STORAGE_KEY = 'smartpilot.ui_language';
+
+// Nur exakt "en" ergibt "en"; jeder andere Wert faellt auf "de" zurueck.
+export function normalizeUiLanguage(value) {
+  return value === 'en' ? 'en' : 'de';
+}
+
+export function readStoredUiLanguage(storage) {
+  try {
+    const store = storage ?? globalThis.localStorage;
+    if (!store || typeof store.getItem !== 'function') return 'de';
+    return normalizeUiLanguage(store.getItem(UI_LANGUAGE_STORAGE_KEY));
+  } catch {
+    return 'de';
+  }
+}
+
+export function writeStoredUiLanguage(lang, storage) {
+  const normalized = normalizeUiLanguage(lang);
+  try {
+    const store = storage ?? globalThis.localStorage;
+    if (store && typeof store.setItem === 'function') {
+      store.setItem(UI_LANGUAGE_STORAGE_KEY, normalized);
+    }
+  } catch {
+    // localStorage kann blockiert sein; der Cache ist nur Komfort.
+  }
+  return normalized;
+}
+
+export function uiLanguageChanged(previous, next) {
+  return normalizeUiLanguage(previous) !== normalizeUiLanguage(next);
+}
+
 // Marke der Admin-UI: Display-Titel aus den Einstellungen, sonst SmartPilot.
 // Der Display-Titel ist derselbe Name, den das Echo-Show-Display zeigt.
 export const brandTitle = (settings) => String(settings?.display_title ?? '').trim() || 'SmartPilot';
