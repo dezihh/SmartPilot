@@ -1,4 +1,5 @@
 import { $, api, esc } from './lib.js';
+import { t } from './i18n.js';
 import { state } from './state.js';
 
 let reloadBootstrap = async () => {};
@@ -7,6 +8,7 @@ export function setServerContext({ reload }) { reloadBootstrap = reload; }
 export function renderServers() {
   const tbody = $('mcp-table').querySelector('tbody');
   tbody.innerHTML = '';
+  const editLabel = esc(t('expert.action.edit'));
   for (const s of state.bootstrap.servers) {
     const tr = document.createElement('tr');
     const target = s.transport === 'stdio' ? `[stdio] ${s.command ?? ''}` : s.url;
@@ -14,7 +16,7 @@ export function renderServers() {
       <td>${esc(s.name)}</td>
       <td>${esc(target)}</td>
       <td>${s.enabled ? '✔' : '✖'}</td>
-      <td class="actions"><button class="btn small">Bearbeiten</button></td>`;
+      <td class="actions"><button class="btn small">${editLabel}</button></td>`;
     tr.querySelector('button').onclick = () => openServerEditor(s.id);
     tbody.append(tr);
   }
@@ -34,7 +36,7 @@ export function toggleMcpTransportFields(transport) {
 export function openServerEditor(id) {
   const s = id ? state.bootstrap.servers.find((x) => x.id === id) : null;
   $('mcp-editor').classList.remove('hidden');
-  $('mcp-editor-title').textContent = s ? `MCP-Server: ${s.name}` : 'Neuer MCP-Server';
+  $('mcp-editor-title').textContent = s ? t('expert.server.editTitle', { name: s.name }) : t('expert.server.newTitle');
   $('mcp-id').value = s?.id ?? '';
   $('mcp-name').value = s?.name ?? '';
   $('mcp-transport').value = s?.transport ?? 'http';
@@ -90,14 +92,14 @@ export async function saveServer() {
 export async function healthServer() {
   const id = $('mcp-id').value;
   if (!id) {
-    alert('Bitte zuerst speichern.');
+    alert(t('expert.server.saveFirst'));
     return;
   }
-  $('mcp-tools').textContent = 'Abfrage läuft…';
+  $('mcp-tools').textContent = t('expert.server.queryRunning');
   try {
     const res = await api(`/mcp-servers/${id}/health`, { method: 'POST' });
     $('mcp-tools').innerHTML = res.ok
-      ? res.tools.map((t) => `<div>${esc(t)}</div>`).join('')
+      ? res.tools.map((tool) => `<div>${esc(tool)}</div>`).join('')
       : `<div class="error-text">${esc(res.error)}</div>`;
   } catch (e) {
     $('mcp-tools').innerHTML = `<div class="error-text">${esc(e.message)}</div>`;
@@ -106,7 +108,7 @@ export async function healthServer() {
 
 export async function deleteServer() {
   const id = $('mcp-id').value;
-  if (!id || !confirm('MCP-Server wirklich löschen?')) return;
+  if (!id || !confirm(t('expert.server.deleteConfirm'))) return;
   await api(`/mcp-servers/${id}`, { method: 'DELETE' });
   await reloadBootstrap();
   $('mcp-editor').classList.add('hidden');

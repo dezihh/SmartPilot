@@ -120,7 +120,7 @@ test('previewHtml escaped Ergebnis und Trace und zeigt den Warnbanner', () => {
 
 test('Funktions-Editor traegt das Arg-Feld und nutzt die Helfer', () => {
   const html = readFileSync(join(process.cwd(), 'web', 'index.html'), 'utf8');
-  assert.match(html, /<label>Test-Argumente \(JSON\)<\/label>/);
+  assert.match(html, /<label[^>]*>Test-Argumente \(JSON\)<\/label>/);
   assert.match(html, /<textarea id="fn-test-args"/);
   assert.match(html, /data-help="[^"]*Testlauf/);
   const app = readFileSync(join(process.cwd(), 'web', 'js', 'app.js'), 'utf8');

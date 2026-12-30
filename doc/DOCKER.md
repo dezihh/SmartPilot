@@ -105,6 +105,16 @@ Eintrag `open-meteo-wetter` deinstallieren. Alternativ
 **Marker:** Nach dem Seed steht `seed_profile` in den Einstellungen; ein
 zweiter Start legt nichts doppelt an.
 
+**Sprache des Erstseeds:** Standard ist Deutsch. Mit
+`SEED_ASSISTANT_LANGUAGE=en` (Default `de`; nur exakt `en` → `en`) legt der
+Erstseed die englische Beispielvorlage `open-meteo-wetter` an (Manifest
+`open-meteo-weather.manifest.json` im Image; Berlin-Werte unverändert) und
+setzt `assistant_language` auf `en`; `ui_language` startet weiter `de`. Die
+Variable wirkt nur beim Erstseed bzw. beim Anlegen fehlender Sprach-Keys — eine
+bestehende Datenbank behält ihren Wert (Änderung in der Admin-UI unter
+**Basiseinstellungen**). Fehlt die EN-Datei im Image, startet das Gateway ohne
+Seed weiter.
+
 ## 4. Anpassungen ohne Änderung der Compose
 
 Anderer Host-Port, andere Bind-Adresse oder ein abweichendes Image gehören in

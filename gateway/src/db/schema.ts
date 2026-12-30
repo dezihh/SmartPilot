@@ -5,6 +5,7 @@ import { SEED_AGENT_SYSTEM, SEED_AGENT_INVENTORY, SEED_HELP_TRIGGERS, SEED_HELP_
 import { runMigrations, type Migration } from './migrations/runner.js';
 import { backupDatabase } from './migrations/backup.js';
 import { logError } from '../core/logger.js';
+import { languageOrDefault, type Language } from '../language.js';
 import { hashContent, actionContentNew, actionContentV9, serverContentOld, serverContentNew, serverContentV6, type ActionHashRow, type ServerHashRow } from './itemHash.js';
 
 // DB-Handle + Migrationen: getDb() lazily nach initDb(path) - so ist die DB
@@ -24,7 +25,7 @@ export function closeDb(): void {
 // re-exportiert (settings.ts/Admin-UI importieren sie aus schema).
 export { SEED_SETTINGS };
 
-export function initDb(path: string, withReferenceSeed = false): void {
+export function initDb(path: string, withReferenceSeed = false, seedAssistantLanguage?: Language): void {
   if (_db) return;
   mkdirSync(dirname(path), { recursive: true });
   const existed = existsSync(path);
@@ -43,8 +44,24 @@ export function initDb(path: string, withReferenceSeed = false): void {
       }
     }
   });
+  ensureLanguageSettings(
+    db,
+    languageOrDefault(seedAssistantLanguage ?? process.env.SEED_ASSISTANT_LANGUAGE),
+  );
   if (withReferenceSeed) applyReferenceSeed(db);
   _db = db;
+}
+
+// Sprach-Settings idempotent anlegen (auch fuer Bestands-DBs ohne die Keys):
+// vorhandene Werte bleiben unangetastet (INSERT OR IGNORE), nur fehlende
+// Zeilen erhalten den Startwert. assistant_language folgt dem validierten
+// Startwert (de|en), ui_language startet deutsch.
+function ensureLanguageSettings(db: Database.Database, assistantLanguage: Language): void {
+  db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(
+    'assistant_language',
+    assistantLanguage
+  );
+  db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run('ui_language', 'de');
 }
 
 // Referenz-Seed fuer frische Installationen: statische Agent-Prompts + die
@@ -373,6 +390,9 @@ for (const basisName of ['find_entities', 'get_entity']) {
   }
 }
 for (const [key, value] of SEED_SETTINGS) {
+  // Sprach-Settings legt initDb mit dem validierten Startwert an (Env
+  // SEED_ASSISTANT_LANGUAGE bzw. Default de), nicht schon der statische Seed.
+  if (key === 'assistant_language' || key === 'ui_language') continue;
   db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(key, value);
 }
 // News als deterministischer Fastpath entfernt (Konzept: Nachrichten/Fragen -> Agent).

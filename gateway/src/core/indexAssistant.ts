@@ -4,7 +4,13 @@ import { config } from '../config.js';
 import { getMcpContext, type McpContext } from '../mcp/registry.js';
 import { parseIndexResult, scoreEntries, fmtEntry, invalidateIndex } from './entityIndex.js';
 import { setSetting } from '../db.js';
+import { getUiLanguage } from '../db/settings.js';
+import type { Language } from '../language.js';
 import type { SideEffect } from '../types.js';
+
+function pick(language: Language, de: string, en: string): string {
+  return language === 'en' ? en : de;
+}
 
 // Index-Assistent (Phase 2): LLM-gestuetztes Einbinden neuer Index-Quellen.
 // Rollenverteilung: Das LLM ENTWERFT ein Draft (Tool + Argumente + Aliase),
@@ -52,8 +58,9 @@ function isReadOnlyTool(name: string, serverSideEffect: SideEffect | null): bool
   return READ_NAME_RE.test(name);
 }
 
-function toolCatalog(mcp: McpContext): string {
+function toolCatalog(mcp: McpContext, language: Language): string {
   const parts: string[] = [];
+  const none = pick(language, '(keine)', '(none)');
   for (const server of mcp.servers) {
     const lines: string[] = [];
     for (const t of server.tools) {
@@ -65,7 +72,7 @@ function toolCatalog(mcp: McpContext): string {
         .slice(0, 8)
         .map(([k, v]) => `${k}:${v.type ?? '?'}${schema.required?.includes(k) ? '*' : ''}`)
         .join(', ');
-      lines.push(`- ${t.name} | ${String(t.description ?? '').slice(0, 160)} | args: ${props || '(keine)'}`);
+      lines.push(`- ${t.name} | ${String(t.description ?? '').slice(0, 160)} | args: ${props || none}`);
     }
     parts.push(`Server "${server.name}":\n${lines.join('\n')}`);
   }
@@ -75,7 +82,8 @@ function toolCatalog(mcp: McpContext): string {
 export async function validateDraft(
   mcp: McpContext,
   draft: IndexDraft,
-  indexKey = ''
+  indexKey = '',
+  language: Language = getUiLanguage()
 ): Promise<DraftValidation> {
   const errors: string[] = [];
   const fuzzy: { query: string; top: string | null }[] = [];
@@ -83,10 +91,10 @@ export async function validateDraft(
   let entryCount = 0;
 
   if (!draft?.tool || typeof draft.tool !== 'string') {
-    errors.push('Draft ohne gueltiges Feld "tool".');
+    errors.push(pick(language, 'Draft ohne gueltiges Feld "tool".', 'Draft without a valid "tool" field.'));
   }
   if (!draft?.args || typeof draft.args !== 'object' || Array.isArray(draft.args)) {
-    errors.push('Draft ohne gueltiges Feld "args" (Objekt).');
+    errors.push(pick(language, 'Draft ohne gueltiges Feld "args" (Objekt).', 'Draft without a valid "args" field (object).'));
   }
   if (errors.length === 0) {
     let client: McpContext['servers'][number]['client'] | null = null;
@@ -99,19 +107,37 @@ export async function validateDraft(
       }
     }
     if (!client) {
-      errors.push(`Tool ${draft.tool} auf keinem aktivierten MCP-Server gefunden.`);
+      errors.push(
+        pick(
+          language,
+          `Tool ${draft.tool} auf keinem aktivierten MCP-Server gefunden.`,
+          `Tool ${draft.tool} not found on any enabled MCP server.`
+        )
+      );
     } else if (!isReadOnlyTool(draft.tool, serverSideEffect)) {
-      errors.push(`Tool ${draft.tool} ist nicht erkennbar lesend - Probeausfuehrung abgelehnt.`);
+      errors.push(
+        pick(
+          language,
+          `Tool ${draft.tool} ist nicht erkennbar lesend - Probeausfuehrung abgelehnt.`,
+          `Tool ${draft.tool} is not recognizably read-only - trial execution rejected.`
+        )
+      );
     } else {
       try {
         const result = await client.callTool(draft.tool, draft.args ?? {});
         const { entries, error } = parseIndexResult(result, draft.transform);
         if (error) {
-          errors.push(`Index-Tool meldet Fehler: ${error}`);
+          errors.push(pick(language, `Index-Tool meldet Fehler: ${error}`, `Index tool reports error: ${error}`));
         }
         entryCount = entries.length;
         if (entries.length < 5) {
-          errors.push(`Nur ${entries.length} Eintraege geparst (mind. 5 erwartet) - Extraktion passt nicht zum Datenvertrag id|area|state|unit|name|key=value;...`);
+          errors.push(
+            pick(
+              language,
+              `Nur ${entries.length} Eintraege geparst (mind. 5 erwartet) - Extraktion passt nicht zum Datenvertrag id|area|state|unit|name|key=value;...`,
+              `Only ${entries.length} entries parsed (at least 5 expected) - extraction does not match the data contract id|area|state|unit|name|key=value;...`
+            )
+          );
         }
         samples = entries.slice(0, 3).map(fmtEntry);
         for (const q of (draft.sampleQueries ?? []).slice(0, 3)) {
@@ -119,14 +145,20 @@ export async function validateDraft(
           fuzzy.push({ query: q, top: hits[0] ? fmtEntry(hits[0]) : null });
         }
       } catch (e) {
-        errors.push(`Probeausfuehrung fehlgeschlagen: ${String(e).slice(0, 300)}`);
+        errors.push(
+          pick(
+            language,
+            `Probeausfuehrung fehlgeschlagen: ${String(e).slice(0, 300)}`,
+            `Trial execution failed: ${String(e).slice(0, 300)}`
+          )
+        );
       }
     }
   }
   return { ok: errors.length === 0, errors, entryCount, samples, fuzzy };
 }
 
-const ASSISTANT_SYSTEM_PROMPT = `Du konfigurierst den Entity-Index eines universellen MCP-Gateways.
+const ASSISTANT_SYSTEM_PROMPT_DE = `Du konfigurierst den Entity-Index eines universellen MCP-Gateways.
 Aufgabe: Finde auf den angegebenen MCP-Servern das Tool, das eine VOLLSTAENDIGE LISTE aller Eintraege liefert (States/Entities/Medien/...), und entwirf die Argumente, damit das Ergebnis folgendem Datenvertrag entspricht:
 - EINE Zeile pro Eintrag
 - Format: id|area|state|unit|name|key=value;key=value  (Pipe-getrennt, letzte Spalte optional)
@@ -158,6 +190,40 @@ Hinweise:
 - Aliase abbilden Alltagsbegriffe auf Begriffe aus den Entity-Namen (z. B. draussen->aussen). Umlaute im Alias-Schluessel sind erlaubt.
 - Wähle als sampleQueries typische kurze Sprachbefehle, die der Index treffen sollte.`;
 
+const ASSISTANT_SYSTEM_PROMPT_EN = `You configure the entity index of a universal MCP gateway.
+Task: Find on the specified MCP servers the tool that delivers a COMPLETE LIST of all entries (states/entities/media/...), and design the arguments so the result matches the following data contract:
+- ONE line per entry
+- Format: id|area|state|unit|name|key=value;key=value  (pipe-separated, last column optional)
+- "state" is the current state, "area" the room/location (may be empty)
+
+Reply ONLY with a JSON object (no Markdown, no text before/after):
+{
+  "tool": "<exact tool name>",
+  "args": { ... arguments for tools/call ... },
+  "transform": "<optional: nunjucks template that renders JSON into pipe lines>",
+  "ttlMs": 60000,
+  "aliases": { "colloquialWord": "wordUsedInIndex", "...": "..." },
+  "sampleQueries": ["<2-3 English search queries of a voice assistant>"]
+}
+
+Hints:
+- For Jinja-capable servers (Home Assistant), a template tool with
+  "{% for e in states %}{{ e.entity_id }}|{{ area_name(e.entity_id) }}|{{ e.state }}|{{ e.attributes.get('unit_of_measurement','') }}|{{ e.attributes.get('friendly_name', e.entity_id) }}|{% endfor %}"
+  and meaningful attributes as sixth column is suitable. For template tools ALWAYS pass a
+  generous timeout argument (e.g. timeout: 15), otherwise evaluation on large instances aborts with success=false.
+- If the server's tools ONLY deliver structured JSON (array or object,
+  e.g. Music Assistant) and there is no template tool that can produce pipe text,
+  set "transform": a nunjucks template that receives the parsed JSON under the variable data and renders ONE line per entry
+  in the format id|area|state|unit|name|key=value;... Example:
+  "{% for p in data %}{{ p.player_id }}|{{ p.group_name or '' }}|{{ p.state }}|{{ p.volume_level }}|{{ p.name }}|{% endfor %}"
+  No transform if the tool already delivers pipe text.
+- Map aliases of everyday terms to terms from the entity names (e.g. outside->aussen). Umlauts in alias keys are allowed.
+- Choose as sampleQueries typical short English voice commands that the index should match.`;
+
+function assistantSystemPrompt(language: Language): string {
+  return language === 'en' ? ASSISTANT_SYSTEM_PROMPT_EN : ASSISTANT_SYSTEM_PROMPT_DE;
+}
+
 function extractJson(text: string): IndexDraft | null {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
@@ -177,17 +243,34 @@ export interface AssistResult {
   iterations: number;
 }
 
-export async function assistIndex(goal: string, indexKey = ''): Promise<AssistResult> {
+export async function assistIndex(
+  goal: string,
+  indexKey = '',
+  language?: Language
+): Promise<AssistResult> {
+  const lang = language ?? getUiLanguage();
   const mcp = await getMcpContext();
-  const catalog = toolCatalog(mcp);
-  const ziel = `${goal || 'Entity-Index fuer die verbundenen Systeme einrichten.'}${
-    indexKey ? ` (Dieser Index wird unter dem Key "${indexKey}" gespeichert - richte ihn ausschliesslich fuer diese Quelle ein.)` : ''
-  }`;
+  const catalog = toolCatalog(mcp, lang);
+  const defaultGoal = pick(
+    lang,
+    'Entity-Index fuer die verbundenen Systeme einrichten.',
+    'Set up the entity index for the connected systems.'
+  );
+  const indexNote = pick(
+    lang,
+    ` (Dieser Index wird unter dem Key "${indexKey}" gespeichert - richte ihn ausschliesslich fuer diese Quelle ein.)`,
+    ` (This index is stored under the key "${indexKey}" - configure it exclusively for this source.)`
+  );
+  const ziel = `${goal || defaultGoal}${indexKey ? indexNote : ''}`;
   const messages: ChatMessage[] = [
-    { role: 'system', content: ASSISTANT_SYSTEM_PROMPT },
+    { role: 'system', content: assistantSystemPrompt(lang) },
     {
       role: 'user',
-      content: `Verfuegbare MCP-Tools:\n\n${catalog}\n\nZiel des Admins: ${ziel}`,
+      content: pick(
+        lang,
+        `Verfuegbare MCP-Tools:\n\n${catalog}\n\nZiel des Admins: ${ziel}`,
+        `Available MCP tools:\n\n${catalog}\n\nAdmin goal: ${ziel}`
+      ),
     },
   ];
 
@@ -204,17 +287,25 @@ export async function assistIndex(goal: string, indexKey = ''): Promise<AssistRe
       messages.push({ role: 'assistant', content: text.slice(0, 2000) });
       messages.push({
         role: 'user',
-        content: 'Antwort war kein gueltiges JSON-Objekt. Antworte NUR mit dem JSON-Objekt nach Schema.',
+        content: pick(
+          lang,
+          'Antwort war kein gueltiges JSON-Objekt. Antworte NUR mit dem JSON-Objekt nach Schema.',
+          'Response was not a valid JSON object. Reply ONLY with the JSON object according to the schema.'
+        ),
       });
       continue;
     }
     draft = candidate;
-    validation = await validateDraft(mcp, draft, indexKey);
+    validation = await validateDraft(mcp, draft, indexKey, lang);
     if (validation.ok) return { goal, indexKey, draft, validation, iterations: i };
     messages.push({ role: 'assistant', content: JSON.stringify(draft) });
     messages.push({
       role: 'user',
-      content: `Validierung fehlgeschlagen:\n- ${validation.errors.join('\n- ')}\n\nKorrigiere das Draft (anteilige Ausgabe der letzten Probe: ${(validation.samples[0] ?? '(leer)').slice(0, 200)}) und antworte wieder NUR mit dem JSON-Objekt.`,
+      content: pick(
+        lang,
+        `Validierung fehlgeschlagen:\n- ${validation.errors.join('\n- ')}\n\nKorrigiere das Draft (anteilige Ausgabe der letzten Probe: ${(validation.samples[0] ?? '(leer)').slice(0, 200)}) und antworte wieder NUR mit dem JSON-Objekt.`,
+        `Validation failed:\n- ${validation.errors.join('\n- ')}\n\nFix the draft (partial output of the last trial: ${(validation.samples[0] ?? '(empty)').slice(0, 200)}) and reply again ONLY with the JSON object.`
+      ),
     });
   }
   return { goal, indexKey, draft, validation, iterations: MAX_ITERATIONS };
@@ -222,9 +313,13 @@ export async function assistIndex(goal: string, indexKey = ''): Promise<AssistRe
 
 // Nur nach Admin-Bestaetigung aufrufen: validiert erneut und speichert das
 // Draft als entity_index-Setting (mit Index-Key: 'ma' -> "entity_index_ma").
-export async function applyDraft(draft: IndexDraft, indexKey = ''): Promise<DraftValidation> {
+export async function applyDraft(
+  draft: IndexDraft,
+  indexKey = '',
+  language?: Language
+): Promise<DraftValidation> {
   const mcp = await getMcpContext();
-  const validation = await validateDraft(mcp, draft, indexKey);
+  const validation = await validateDraft(mcp, draft, indexKey, language ?? getUiLanguage());
   if (!validation.ok) return validation;
   const setting = {
     tool: draft.tool,

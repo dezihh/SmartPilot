@@ -6,6 +6,8 @@
 import { listFunctions, type ParsedFunction } from '../db/functions.js';
 import { listMcpServers } from '../db/mcpServers.js';
 import { getSetting } from '../db/settings.js';
+import type { Language } from '../language.js';
+import { runtimeMessages, type RuntimeMessages } from './runtimeMessages.js';
 
 export interface HelpEntry {
   name: string;
@@ -30,10 +32,10 @@ function paramSummary(parameters: unknown): string {
     .join('; ');
 }
 
-function functionEntry(f: ParsedFunction): HelpEntry {
+function functionEntry(f: ParsedFunction, msgs: RuntimeMessages): HelpEntry {
   const bits = [(f.description ?? '').trim()].filter(Boolean);
   const params = paramSummary(f.parameters);
-  if (params) bits.push(`Optionale Angaben: ${params}`);
+  if (params) bits.push(msgs.helpOptionalDetails(params));
   return { name: f.name, text: bits.join(' ') };
 }
 
@@ -44,11 +46,15 @@ function allowedFunction(name: string, allow: string[] | null): boolean {
 }
 
 // Katalog der tatsaechlich nutzbaren Faehigkeiten (agent_tools beruecksichtigt).
-export function capabilityCatalog(filter: CatalogFilter = {}): { tools: HelpEntry[]; systems: HelpEntry[] } {
+export function capabilityCatalog(
+  filter: CatalogFilter = {},
+  language: Language = 'de'
+): { tools: HelpEntry[]; systems: HelpEntry[] } {
+  const msgs = runtimeMessages(language);
   const allow = filter.allow ?? null;
   const tools = listFunctions(true)
     .filter((f) => allowedFunction(f.name, allow))
-    .map(functionEntry);
+    .map((f) => functionEntry(f, msgs));
   const servers = filter.servers;
   const systems = listMcpServers(true)
     .filter((s) => servers === undefined || servers === null || servers.includes(s.name))
@@ -80,14 +86,19 @@ function bullet(name: string, text: string, empty = ''): string {
 }
 
 // Katalog als Prompt-Block (groessenbegrenzt). '' wenn nichts eingerichtet ist.
-export function renderHelpCatalog(filter: CatalogFilter = {}): string {
-  const { tools, systems } = capabilityCatalog(filter);
+export function renderHelpCatalog(filter: CatalogFilter = {}, language: Language = 'de'): string {
+  const msgs = runtimeMessages(language);
+  const { tools, systems } = capabilityCatalog(filter, language);
   const sections: string[] = [];
   if (tools.length > 0) {
-    sections.push(`## Werkzeuge\n${tools.map((t) => bullet(t.name, t.text, '(ohne Beschreibung)')).join('\n')}`);
+    sections.push(
+      `${msgs.helpToolsHeading}\n${tools.map((t) => bullet(t.name, t.text, msgs.helpNoDescription)).join('\n')}`
+    );
   }
   if (systems.length > 0) {
-    sections.push(`## Systeme\n${systems.map((s) => bullet(s.name, s.text, '(ohne Beschreibung)')).join('\n')}`);
+    sections.push(
+      `${msgs.helpSystemsHeading}\n${systems.map((s) => bullet(s.name, s.text, msgs.helpNoDescription)).join('\n')}`
+    );
   }
   return joinSections(sections);
 }
@@ -99,22 +110,17 @@ export function renderHelpCatalog(filter: CatalogFilter = {}): string {
 // Formulierung steht auch im Seed-Prompt (db/seeds.ts, SEED_HELP_PROMPT) - dort
 // als LLM-Anweisung, hier als Sprechtext ohne LLM. Keine Zusammenfuehrung, weil
 // der Seed-Prompt nutzereditierbar ist; bei Aenderung beide Stellen pflegen.
-export function renderHelpFallback(filter: CatalogFilter = {}): string {
-  const name = getSetting('assistant_name') ?? 'Dein SmartPilot';
-  const { tools, systems } = capabilityCatalog(filter);
+export function renderHelpFallback(filter: CatalogFilter = {}, language: Language = 'de'): string {
+  const msgs = runtimeMessages(language);
+  const name = getSetting('assistant_name') ?? msgs.defaultAssistantName;
+  const { tools, systems } = capabilityCatalog(filter, language);
   const head: string[] = [];
   if (tools.length === 0 && systems.length === 0) {
-    head.push(
-      'Zurzeit sind noch keine Fähigkeiten eingerichtet. Du kannst im Admin-Bereich unter "Pakete" Erweiterungen hinzufügen.'
-    );
+    head.push(msgs.helpFallbackEmpty);
   } else {
-    head.push('Das kann ich aktuell:');
-    if (tools.length > 0) head.push(`Werkzeuge:\n${tools.map((t) => bullet(t.name, t.text)).join('\n')}`);
-    if (systems.length > 0) head.push(`Systeme:\n${systems.map((s) => bullet(s.name, s.text)).join('\n')}`);
+    head.push(msgs.helpFallbackIntro);
+    if (tools.length > 0) head.push(`${msgs.helpFallbackTools}\n${tools.map((t) => bullet(t.name, t.text)).join('\n')}`);
+    if (systems.length > 0) head.push(`${msgs.helpFallbackSystems}\n${systems.map((s) => bullet(s.name, s.text)).join('\n')}`);
   }
-  return [
-    joinSections(head),
-    `Grundfunktionen habe ich immer: Ich sage dir meinen Namen auf "wie heisst du", beantworte einzelne freie Fragen ohne Kommando (z. B. "frage ${name} warum ist der Himmel blau") und bleibe in einem laufenden Gespräch ("starte chat modus", Ende mit "chat beenden").`,
-    'Was interessiert dich?',
-  ].join('\n\n');
+  return [joinSections(head), msgs.helpFallbackBasics(name), msgs.helpFallbackQuestion].join('\n\n');
 }

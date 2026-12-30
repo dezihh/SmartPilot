@@ -10,19 +10,24 @@ import { httpCacheGet, httpCacheSet } from './httpCache.js';
 import { fetchUrl } from './http.js';
 import { runConnectionRequest } from './httpConnections.js';
 import { decodeShellCommand, runShell } from './shell.js';
+import type { Language } from '../language.js';
+import { runtimeMessages } from './runtimeMessages.js';
 
 
 // Kontext fuer Templates. Zeitstempel kommen aus einer expliziten Zeitzone,
-// damit der UTC-Container nicht um 6 Uhr UTC "Guten Morgen" sagt.
+// damit der UTC-Container nicht um 6 Uhr UTC "Guten Morgen" sagt. Die Locale
+// folgt der Anfrage-Sprache (DE de-DE, EN en-GB).
 export function nowContext(
   timeZone: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  language: Language = 'de'
 ): { hour: number; weekday: string; date: string; time: string } {
+  const locale = language === 'en' ? 'en-GB' : 'de-DE';
   return {
     hour: Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now)),
-    weekday: new Intl.DateTimeFormat('de-DE', { timeZone, weekday: 'long' }).format(now),
-    date: new Intl.DateTimeFormat('de-DE', { timeZone }).format(now),
-    time: new Intl.DateTimeFormat('de-DE', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now),
+    weekday: new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long' }).format(now),
+    date: new Intl.DateTimeFormat(locale, { timeZone }).format(now),
+    time: new Intl.DateTimeFormat(locale, { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now),
   };
 }
 
@@ -84,10 +89,11 @@ async function invokeTool(
   tool: string,
   args: Record<string, unknown>,
   trace: TraceEvent[],
-  step: string
+  step: string,
+  language: Language = 'de'
 ): Promise<string | null> {
   const found = findToolExact(mcp, tool);
-  if (!found) throw new Error(`Tool ${tool} auf keinem MCP-Server gefunden`);
+  if (!found) throw new Error(runtimeMessages(language).toolNotFound(tool));
   const result = await found.server.client.callTool(found.toolName, args);
   trace.push({ ts: Date.now(), step, detail: { tool, server: found.server.name } });
   return extractText(result);
@@ -101,17 +107,18 @@ async function invokeWithFallback(
   args: Record<string, unknown>,
   fallback: string | undefined,
   trace: TraceEvent[],
-  step: string
+  step: string,
+  language: Language = 'de'
 ): Promise<string | null> {
   let text: string | null = null;
   try {
-    text = await invokeTool(mcp, tool, args, trace, step);
+    text = await invokeTool(mcp, tool, args, trace, step, language);
   } catch (e) {
     trace.push({ ts: Date.now(), step: 'template.mcp.error', detail: { tool, error: String(e) } });
   }
   if (isBlankMcpResult(text) && fallback) {
     try {
-      const fb = await invokeTool(mcp, fallback, args, trace, 'template.mcp.fallback');
+      const fb = await invokeTool(mcp, fallback, args, trace, 'template.mcp.fallback', language);
       if (!isBlankMcpResult(fb)) text = fb;
     } catch (e) {
       trace.push({ ts: Date.now(), step: 'template.mcp.error', detail: { tool: fallback, error: String(e) } });
@@ -146,7 +153,8 @@ async function preheat(
   trace: TraceEvent[],
   depth: number,
   active: Set<string>,
-  args: Record<string, unknown> = {}
+  args: Record<string, unknown> = {},
+  language: Language = 'de'
 ): Promise<Record<string, unknown>> {
   const { usesIndex, states, indexKeys, indexAll, calls, mcpCallDyn, httpCalls, httpDyn, httpRequests, shells, fns } =
     extractLiterals(template);
@@ -193,7 +201,7 @@ async function preheat(
   // zuerst mit args/now zu einer URL aufgeloest  und dann normal
   // gecacht/geholt. Ausdruck und Ergebnis-URL stimmen zur Render-Zeit wieder
   // ueberein, weil args innerhalb eines Renders konstant sind.
-  const nowCtx = nowContext(config.timezone);
+  const nowCtx = nowContext(config.timezone, undefined, language);
   const dynUrls = await Promise.all(
     httpDyn.map(async (d) => {
       try {
@@ -275,8 +283,10 @@ async function preheat(
       })
     );
   }
-  const indexFind = (query: string, key = ''): string => findInSnapshot(snapshotFor.get(key) ?? [], query, 8, key);
-  const indexGet = (entityId: string, key = ''): string => getFromSnapshot(snapshotFor.get(key) ?? [], entityId, key);
+  const indexFind = (query: string, key = ''): string =>
+    findInSnapshot(snapshotFor.get(key) ?? [], query, 8, key, language);
+  const indexGet = (entityId: string, key = ''): string =>
+    getFromSnapshot(snapshotFor.get(key) ?? [], entityId, key, language);
 
   for (const name of fns) {
     if (fnMap.has(name)) continue;
@@ -297,7 +307,7 @@ async function preheat(
     }
     try {
       active.add(name);
-      const rendered = await renderPlain(row.template, mcp, trace, depth + 1, active);
+      const rendered = await renderPlain(row.template, mcp, trace, depth + 1, active, {}, language);
       active.delete(name);
       fnMap.set(name, rendered);
       trace.push({ ts: Date.now(), step: 'fn.render', detail: { name, chars: rendered.length } });
@@ -327,7 +337,10 @@ async function preheat(
     const parsedArgs = parseCallArgs(call.args);
     const normKey = `${call.tool}|${parsedArgs ? JSON.stringify(parsedArgs) : ''}`;
     if (callMap.has(normKey)) continue;
-    callMap.set(normKey, await invokeWithFallback(mcp, call.tool, parsedArgs ?? {}, call.fallback, trace, 'template.mcp'));
+    callMap.set(
+      normKey,
+      await invokeWithFallback(mcp, call.tool, parsedArgs ?? {}, call.fallback, trace, 'template.mcp', language)
+    );
   }
 
   // Dynamische mcp.call-Args (Parallele fuer mcp): die
@@ -350,7 +363,10 @@ async function preheat(
     if (!parsedArgs) continue;
     const normKey = `${dyn.tool}|${JSON.stringify(parsedArgs)}`;
     if (callMap.has(normKey)) continue;
-    callMap.set(normKey, await invokeWithFallback(mcp, dyn.tool, parsedArgs, dyn.fallback, trace, 'template.mcp.dyn'));
+    callMap.set(
+      normKey,
+      await invokeWithFallback(mcp, dyn.tool, parsedArgs, dyn.fallback, trace, 'template.mcp.dyn', language)
+    );
   }
 
   for (const { id, key } of states) {
@@ -407,9 +423,10 @@ async function renderPlain(
   trace: TraceEvent[],
   depth: number,
   active: Set<string>,
-  args: Record<string, unknown> = {}
+  args: Record<string, unknown> = {},
+  language: Language = 'de'
 ): Promise<string> {
-  const ctx = await preheat(template, mcp, trace, depth, active, args);
+  const ctx = await preheat(template, mcp, trace, depth, active, args, language);
   return env.renderString(template, ctx).trim();
 }
 
@@ -419,20 +436,22 @@ export async function renderFunction(
   name: string,
   mcp: McpContext,
   trace: TraceEvent[],
-  args: Record<string, unknown> = {}
+  args: Record<string, unknown> = {},
+  language: Language = 'de'
 ): Promise<AssistantResponse> {
   const row = getFunctionByName(name);
-  if (!row) throw new Error(`Funktion ${name} nicht gefunden oder inaktiv`);
-  return renderActionTemplate(row.template, mcp, trace, args);
+  if (!row) throw new Error(runtimeMessages(language).functionNotFound(name));
+  return renderActionTemplate(row.template, mcp, trace, args, language);
 }
 
 export async function renderActionTemplate(
   template: string,
   mcp: McpContext,
   trace: TraceEvent[],
-  args: Record<string, unknown> = {}
+  args: Record<string, unknown> = {},
+  language: Language = 'de'
 ): Promise<AssistantResponse> {
-  const out = await renderPlain(template, mcp, trace, 0, new Set(), args);
+  const out = await renderPlain(template, mcp, trace, 0, new Set(), args, language);
   if (/^<speak[\s>]/i.test(out)) {
     return { speech: out, ssml: true };
   }

@@ -30,13 +30,17 @@ import { SEED_AGENT_SYSTEM, SEED_AGENT_INVENTORY } from '../db/seeds.js';
 import { normalizeActionInput, normalizeFunctionInput } from '../core/normalize.js';
 import { HTTP_BODY_CAP, HTTP_TIMEOUT_MS } from '../core/http.js';
 import { parseHttpHeaders, parsePrivateAllow } from '../core/httpHeaders.js';
-import { MASKED_SETTING } from '../db/settings.js';
+import { MASKED_SETTING, getAssistantLanguage } from '../db/settings.js';
 import { renderActionTemplate } from '../core/template.js';
 import { assistIndex, applyDraft, type IndexDraft } from '../core/indexAssistant.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { llmCheckStatus, runLlmCheck, LlmNotConfiguredError } from '../core/llmCheck.js';
 import { getMcpContext } from '../mcp/registry.js';
+import { isLanguage } from '../language.js';
 export const adminRoutes = Router();
+
+const LANGUAGE_SETTING_KEYS = new Set(['assistant_language', 'ui_language']);
+const LANGUAGE_SETTING_ERROR = 'assistant/ui language muss de oder en sein';
 
 const INDEX_KEY_RE = /^[a-z0-9_-]{1,30}$/;
 const INDEX_KEY_ERROR = 'Ungültiger Key (a-z 0-9 _ -, max. 30)';
@@ -74,8 +78,18 @@ adminRoutes.put('/admin/api/settings', requireAdminAuth, (req, res) => {
     res.status(400).json({ error: 'settings-Objekt erforderlich' });
     return;
   }
+  const entries = Object.entries(body.settings);
+  // Sprach-Settings vor jedem Schreibvorgang pruefen (atomar): ein ungueltiger
+  // Wert darf andere Keys im selben Request nicht speichern. Nur exakt de/en
+  // (kein Trim, keine Gross-/Kleinschreibung).
+  for (const [key, value] of entries) {
+    if (LANGUAGE_SETTING_KEYS.has(key) && !isLanguage(value)) {
+      res.status(400).json({ error: LANGUAGE_SETTING_ERROR, code: 'invalid_language' });
+      return;
+    }
+  }
   try {
-    for (const [key, value] of Object.entries(body.settings)) {
+    for (const [key, value] of entries) {
       // Geheim-Settings: leer bzw. maskiert = bestehenden Wert behalten.
       if (SECRET_SETTING_KEYS.has(key)) {
         if (value === '' || value === MASKED_SETTING) continue;
@@ -193,7 +207,9 @@ adminRoutes.post('/admin/api/functions/preview', requireAdminAuth, async (req, r
         : {};
     const mcp = await getMcpContext();
     const trace: TraceEvent[] = [];
-    const rendered = await renderActionTemplate(template, mcp, trace, args);
+    // Gleiche Sprache wie der echte Lauf (assistant_language), damit
+    // Vorschau und Ausfuehrung dieselben Sprachtexte/Marker erzeugen.
+    const rendered = await renderActionTemplate(template, mcp, trace, args, getAssistantLanguage());
     res.json({ rendered, trace });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });

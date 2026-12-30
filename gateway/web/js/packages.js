@@ -1,4 +1,5 @@
 import { API, $, api, esc, cmpVersion } from './lib.js';
+import { t, tp } from './i18n.js';
 import {
   CONFIG_DANGER_ACK_LABEL,
   buildInstallBody,
@@ -15,8 +16,10 @@ import {
   isDangerAckRejection,
   newDangerItems,
   packageGuideHtml,
+  packageKindLabel,
   packageKindOf,
   paramForm,
+  syncPackageTexts,
   TEMPLATE_DIALOG_HINT,
   TEMPLATE_SHELL_HINT,
   restartHint,
@@ -59,28 +62,44 @@ let registryCheckInFlight = false;
 // Art-Chip: trennt Treiber und Vorlagen, unabhaengig von der Kategorie.
 function kindChip(kind) {
   const k = packageKindOf(kind);
-  const label = k === 'template' ? 'Vorlage' : 'Treiber';
-  return `<span class="chip kind-${esc(k)}">${esc(label)}</span>`;
+  return `<span class="chip kind-${esc(k)}">${esc(packageKindLabel(k))}</span>`;
 }
 
 const KIND_LABELS = {
-  server: 'Server',
-  function: 'Funktion',
-  action: 'Vorgang',
-  index: 'Index',
-  httpConnection: 'HTTP-Verbindung',
-  allowTools: 'Allowlist',
+  get server() { return t('packages.kind.server'); },
+  get function() { return t('packages.kind.function'); },
+  get action() { return t('packages.kind.action'); },
+  get index() { return t('packages.kind.index'); },
+  get httpConnection() { return t('packages.kind.httpConnection'); },
+  get allowTools() { return t('packages.kind.allowTools'); },
 };
 const FIELD_LABELS = {
-  command: 'Kommando', args: 'Argumente', env: 'Umgebungsvariablen', npm_spec: 'Paket (npm)', url: 'URL',
-  auth_token: 'Token', transport: 'Transport', inventory_prompt: 'Inventory-Prompt', side_effect: 'Wirkung auf Index',
-  enabled: 'Aktiv', name: 'Name', description: 'Beschreibung', template: 'Vorlage/Template', parameters: 'Parameter',
-  budget: 'Budget', mode: 'Modus', trigger_phrases: 'Trigger-Phrasen', fuzzy_threshold: 'Fuzzy-Schwelle',
-  system_prompt: 'System-Prompt', function_ref: 'Funktion', function_args: 'Funktions-Args', tools: 'Tools',
+  get command() { return t('packages.field.command'); },
+  get args() { return t('packages.field.args'); },
+  get env() { return t('packages.field.env'); },
+  get npm_spec() { return t('packages.field.npm_spec'); },
+  get url() { return t('packages.field.url'); },
+  get auth_token() { return t('packages.field.auth_token'); },
+  get transport() { return t('packages.field.transport'); },
+  get inventory_prompt() { return t('packages.field.inventory_prompt'); },
+  get side_effect() { return t('packages.field.side_effect'); },
+  get enabled() { return t('packages.field.enabled'); },
+  get name() { return t('packages.field.name'); },
+  get description() { return t('packages.field.description'); },
+  get template() { return t('packages.field.template'); },
+  get parameters() { return t('packages.field.parameters'); },
+  get budget() { return t('packages.field.budget'); },
+  get mode() { return t('packages.field.mode'); },
+  get trigger_phrases() { return t('packages.field.trigger_phrases'); },
+  get fuzzy_threshold() { return t('packages.field.fuzzy_threshold'); },
+  get system_prompt() { return t('packages.field.system_prompt'); },
+  get function_ref() { return t('packages.field.function_ref'); },
+  get function_args() { return t('packages.field.function_args'); },
+  get tools() { return t('packages.field.tools'); },
 };
 function labelField(f) { return FIELD_LABELS[f] ?? f; }
 function fmtVal(v) {
-  if (v === null || v === undefined || v === '') return '(leer)';
+  if (v === null || v === undefined || v === '') return t('packages.value.empty');
   return typeof v === 'object' ? JSON.stringify(v) : String(v);
 }
 // Kurze Werte inline "alt → neu"; lange Werte einklappbar (Template/Prompt).
@@ -90,7 +109,8 @@ export function diffValue(from, to) {
   const long = a.length > 80 || b.length > 80 || a.includes('\n') || b.includes('\n');
   if (!long) return `<code>${esc(a)}</code> → <code>${esc(b)}</code>`;
   const short = (s) => esc(s.length > 80 ? `${s.slice(0, 80)}…` : s);
-  return `<details><summary>${short(a)} → ${short(b)} (${a.length}/${b.length} Zeichen)</summary><pre class="pkg-docs">alt:  ${esc(a)}\n\nneu:  ${esc(b)}</pre></details>`;
+  const chars = t('packages.diff.chars', { a: a.length, b: b.length });
+  return `<details><summary>${short(a)} → ${short(b)} ${esc(chars)}</summary><pre class="pkg-docs">${esc(t('packages.diff.old'))}${esc(a)}\n\n${esc(t('packages.diff.new'))}${esc(b)}</pre></details>`;
 }
 
 // ---- Kachelansicht ----
@@ -104,7 +124,7 @@ function tileLogoHtml(tile) {
 
 export function tileHtml(tile) {
   const badge = tile.updateAvailable
-    ? `<span class="chip update">${esc(`Update v${tile.updateTo} verfügbar`)}</span>`
+    ? `<span class="chip update">${esc(t('packages.tile.updateBadge', { version: tile.updateTo }))}</span>`
     : '';
   const disabled = tile.enabled === false;
   const stateClass = `${tile.state === 'blocked' ? ' pkg-state-blocked' : tile.state === 'unknown' ? ' pkg-state-unknown' : ''}${disabled ? ' pkg-state-disabled' : ''}`;
@@ -152,7 +172,7 @@ function renderPackages() {
   pkgState.view = view;
   const filterBtn = $('pkg-only-updates');
   if (filterBtn) {
-    filterBtn.textContent = `Updates (${view.updateCount})`;
+    filterBtn.textContent = t('packages.registry.updatesFilter', { count: view.updateCount });
     filterBtn.setAttribute('aria-pressed', String(pkgState.onlyUpdates));
   }
   for (const btn of document.querySelectorAll?.('[data-pkg-kind]') ?? []) {
@@ -162,7 +182,7 @@ function renderPackages() {
   const status = $('pkg-registry-status');
   if (status) {
     status.textContent = pkgState.registryNotice || (view.registryError
-      ? `Registry nicht erreichbar: ${view.registryError} — Update-Status unbekannt.`
+      ? t('packages.registry.unreachableStatus', { error: view.registryError })
       : '');
   }
   const opts = { query: pkgState.query, onlyUpdates: pkgState.onlyUpdates, kind: pkgState.kind };
@@ -171,16 +191,18 @@ function renderPackages() {
   renderGrid(
     $('pkg-installed'),
     installed,
-    view.installed.length ? 'Keine installierten Pakete oder Vorlagen für Suche/Filter.' : 'Noch keine Pakete oder Vorlagen installiert.',
+    view.installed.length
+      ? t('packages.list.emptyInstalledFiltered')
+      : t('packages.list.emptyInstalled'),
   );
   renderGrid(
     $('pkg-available'),
     available,
     view.registryError
-      ? 'Registry nicht erreichbar — „Registry prüfen“ versucht es erneut.'
+      ? t('packages.list.emptyAvailableRegistryError')
       : view.available.length
-        ? 'Keine verfügbaren Pakete oder Vorlagen für Suche/Filter.'
-        : 'Keine Pakete oder Vorlagen in der Registry.',
+        ? t('packages.list.emptyAvailableFiltered')
+        : t('packages.list.emptyAvailable'),
   );
 }
 
@@ -199,7 +221,7 @@ export async function loadMaintenance(force = false) {
     const data = await api(`/packages${force ? '?force=1' : ''}`);
     pkgState.installed = Array.isArray(data.installed) ? data.installed : [];
     pkgState.registry = Array.isArray(data.registry) ? data.registry : null;
-    pkgState.registryError = data.registryError ?? (data.registry === null ? 'Registry nicht erreichbar' : null);
+    pkgState.registryError = data.registryError ?? (data.registry === null ? t('packages.reason.registryUnavailable') : null);
     pkgState.language = data.language ?? 'de';
   } catch (e) {
     pkgState.registry = null;
@@ -217,25 +239,27 @@ async function checkRegistry() {
   registryCheckInFlight = true;
   const btn = $('pkg-refresh');
   const status = $('pkg-registry-status');
-  const idleLabel = btn?.textContent || 'Registry prüfen';
+  const idleLabel = btn?.textContent || t('packages.registry.check');
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Prüfe …';
+    btn.textContent = t('packages.registry.checking');
   }
   pkgState.registryNotice = '';
-  if (status) status.textContent = 'Registry wird abgefragt …';
+  if (status) status.textContent = t('packages.registry.querying');
   try {
     const result = await loadMaintenance(true);
     if (result.ok) {
       const n = result.updateCount;
       pkgState.registryNotice = n > 0
-        ? `Registry geprüft: ${n} ${n === 1 ? 'Update' : 'Updates'} verfügbar.`
-        : 'Registry geprüft: alles aktuell.';
+        ? tp('packages.registry.checkedUpdates', n)
+        : t('packages.registry.checkedCurrent');
     } else {
-      pkgState.registryNotice = `Registry prüfen fehlgeschlagen: ${result.error ?? 'unbekannter Fehler'}`;
+      pkgState.registryNotice = t('packages.registry.checkFailed', {
+        error: result.error ?? t('packages.registry.unknownError'),
+      });
     }
   } catch (e) {
-    pkgState.registryNotice = `Registry prüfen fehlgeschlagen: ${e.message}`;
+    pkgState.registryNotice = t('packages.registry.checkFailed', { error: e.message });
   } finally {
     registryCheckInFlight = false;
     if (btn) {
@@ -284,24 +308,24 @@ function splitKey(key) {
 }
 
 function itemsListHtml(items) {
-  if (!items?.length) return '<div class="field-help">Keine Elemente.</div>';
+  if (!items?.length) return `<div class="field-help">${esc(t('packages.list.noElements'))}</div>`;
   return `<ul class="pkg-items-list">${items.map((i) => `<li><span class="kind">${esc(KIND_LABELS[i.kind] ?? i.kind)}</span> ${esc(i.name)}</li>`).join('')}</ul>`;
 }
 
 function metaHtml(m) {
   const parts = [
-    m?.author ? `Autor: ${esc(m.author)}` : '',
-    m?.license ? `Lizenz: ${esc(m.license)}` : '',
-    m?.language ? `Sprache: ${esc(m.language)}` : '',
-    m?.minGatewayVersion ? `min. Gateway ${esc(m.minGatewayVersion)}` : '',
+    m?.author ? esc(t('packages.meta.author', { value: m.author })) : '',
+    m?.license ? esc(t('packages.meta.license', { value: m.license })) : '',
+    m?.language ? esc(t('packages.meta.language', { value: m.language })) : '',
+    m?.minGatewayVersion ? esc(t('packages.meta.minGateway', { value: m.minGatewayVersion })) : '',
   ].filter(Boolean);
   return parts.length ? `<p class="field-help">${parts.join(' · ')}</p>` : '';
 }
 
 function docsHtml(m) {
   const out = [];
-  if (m?.changelog) out.push(`<details><summary>Changelog</summary><pre class="pkg-docs">${esc(m.changelog)}</pre></details>`);
-  if (m?.setupDocs) out.push(`<details><summary>Einrichtung Gegenseite</summary><pre class="pkg-docs">${esc(m.setupDocs)}</pre></details>`);
+  if (m?.changelog) out.push(`<details><summary>${esc(t('packages.docs.changelog'))}</summary><pre class="pkg-docs">${esc(m.changelog)}</pre></details>`);
+  if (m?.setupDocs) out.push(`<details><summary>${esc(t('packages.docs.setup'))}</summary><pre class="pkg-docs">${esc(m.setupDocs)}</pre></details>`);
   return out.join('');
 }
 
@@ -314,9 +338,9 @@ function effectListHtml(title, lines) {
 function capabilityEffectsHtml(source) {
   const groups = capabilityEffectLines(source);
   return [
-    effectListHtml('Achtung — betroffene Fähigkeiten', groups.warn),
-    effectListHtml('Bleibt nutzbar', groups.stays),
-    effectListHtml('Hinweis zu Fähigkeiten', groups.hint),
+    effectListHtml(t('packages.effects.warn'), groups.warn),
+    effectListHtml(t('packages.effects.stays'), groups.stays),
+    effectListHtml(t('packages.effects.hint'), groups.hint),
   ].join('');
 }
 
@@ -347,27 +371,29 @@ function dependentsHtml(info) {
     ? `<h4>${esc(title)}</h4><ul class="pkg-items-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
     : '');
   return [
-    list('Hört auf zu funktionieren', stops),
-    list('Bleibt aktiv (geteilt)', shared),
-    list('Abhängigkeiten im Paket', dependents),
-  ].join('') || '<div class="field-help">Keine abhängigen Elemente gefunden.</div>';
+    list(t('packages.dependents.stops'), stops),
+    list(t('packages.dependents.shared'), shared),
+    list(t('packages.dependents.list'), dependents),
+  ].join('') || `<div class="field-help">${esc(t('packages.dependents.none'))}</div>`;
 }
 
 function readmeLinkHtml(id) {
-  return `<p class="field-help"><a href="https://github.com/dezihh/SmartPilot/blob/main/packages/${esc(pkgState.language ?? 'de')}/${esc(id)}/README.md" target="_blank" rel="noopener">Installations-Doku</a></p>`;
+  return `<p class="field-help"><a href="https://github.com/dezihh/SmartPilot/blob/main/packages/${esc(pkgState.language ?? 'de')}/${esc(id)}/README.md" target="_blank" rel="noopener">${esc(t('packages.link.readme'))}</a></p>`;
 }
 
 function diffFieldDetailsHtml(diff) {
   const withFields = (Array.isArray(diff?.diffs) ? diff.diffs : []).filter((d) => d.fields?.length);
   if (!withFields.length) return '';
   const rows = withFields.map((d) => `<li class="diff-item"><div class="diff-item-head"><span class="kind">${esc(KIND_LABELS[d.kind] ?? d.kind)}</span> <strong>${esc(d.name)}</strong></div><ul class="diff-fields">${d.fields.map((f) => `<li><span class="diff-field-name">${esc(labelField(f.field))}</span> ${diffValue(f.from, f.to)}</li>`).join('')}</ul></li>`).join('');
-  return `<details><summary>Abweichungen anzeigen (${withFields.length})</summary><ul class="diff-list">${rows}</ul></details>`;
+  const summary = t('packages.diff.showDeviations', { count: withFields.length });
+  return `<details><summary>${esc(summary)}</summary><ul class="diff-list">${rows}</ul></details>`;
 }
 
 function renderAvailableDialog(id, preview, offlineManifest) {
   if (pkgState.dialog?.id !== id || pkgState.dialog?.installed) return;
   const body = $('pkg-dialog-body');
   if (!body) return;
+  syncPackageTexts();
   const m = preview.manifest ?? {};
   const tile = (pkgState.view?.available ?? []).find((t) => t.id === id) ?? null;
   const blocked = tile?.state === 'blocked';
@@ -377,13 +403,15 @@ function renderAvailableDialog(id, preview, offlineManifest) {
   const dangerItems = Array.isArray(preview.dangerousItems) ? preview.dangerousItems : [];
   const securityText = preview.dangerous
     ? (isTemplate
-      ? 'enthält shell()-Bausteine — Shell-Befehle im Gateway-Container, sicherheitskritisch'
-      : '⚠️ führt Befehle im Container aus (Bestätigung nötig)')
-    : (preview.infoItems ?? []).length ? 'ruft externe Dienste auf (Info)' : 'nur lesend / unkritisch';
+      ? t('packages.dialog.securityShort.template')
+      : t('packages.dialog.securityShort.driver'))
+    : (preview.infoItems ?? []).length
+      ? t('packages.dialog.securityShort.info')
+      : t('packages.dialog.securityShort.readonly');
   const dangerHtml = preview.dangerous
     ? (isTemplate
-      ? `<div class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}</div>`
-      : `<div class="error-text pkg-danger">⚠️ Gefährliche Aktion — Bestätigung erforderlich:<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`)
+      ? `<div class="field-help">${esc(t('packages.dialog.warnPrefix'))} ${esc(TEMPLATE_SHELL_HINT)}</div>`
+      : `<div class="error-text pkg-danger">${esc(t('packages.dialog.dangerConfirm'))}<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`)
     : '';
   const infoHtml = (preview.infoItems ?? []).length
     ? `<p class="field-help">${preview.infoItems.map((i) => esc(i)).join(' · ')}</p>`
@@ -391,14 +419,14 @@ function renderAvailableDialog(id, preview, offlineManifest) {
   const collisions = Array.isArray(preview.collisions) ? preview.collisions : [];
   const collisionsHtml = collisions.length ? `
     <div class="diff-block pkg-conflicts">
-      <h4>Lokal bereits vorhanden <span class="chip update">${collisions.length}</span></h4>
-      <p class="field-help">Diese Namen existieren lokal und gehören nicht zu diesem Paket. Standard: die lokale Version behalten; „Paket-Version übernehmen“ überschreibt sie.</p>
+      <h4>${esc(t('packages.dialog.collisionsHeading'))} <span class="chip update">${collisions.length}</span></h4>
+      <p class="field-help">${esc(t('packages.dialog.collisionsHelp'))}</p>
       <ul class="diff-list">${collisions.map((key) => {
         const { kind, name } = splitKey(key);
         return `<li class="diff-item"><div class="diff-item-head"><span class="kind">${esc(KIND_LABELS[kind] ?? kind)}</span> <strong>${esc(name)}</strong></div>
-          <select data-decision="${esc(key)}" aria-label="Entscheidung für ${esc(name)}">
-            <option value="keep" selected>Lokale Version behalten</option>
-            <option value="take">Paket-Version übernehmen</option>
+          <select data-decision="${esc(key)}" aria-label="${esc(t('packages.dialog.decisionAria', { name }))}">
+            <option value="keep" selected>${esc(t('packages.dialog.keepLocalVersion'))}</option>
+            <option value="take">${esc(t('packages.dialog.takePackageVersion'))}</option>
           </select></li>`;
       }).join('')}</ul>
     </div>` : '';
@@ -407,28 +435,28 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
     : '';
   const html = `
-    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${kindChip(m.kind ?? tile?.kind)}<span class="pkg-state">${esc(blocked ? tileStatusText(tile) : 'verfügbar')}</span></div>
+    <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(m.version ?? '')}</span>${kindChip(m.kind ?? tile?.kind)}<span class="pkg-state">${esc(blocked ? tileStatusText(tile) : t('packages.state.available'))}</span></div>
     <p>${esc(m.description ?? m.summary ?? '')}</p>
     ${templateHint}
     ${metaHtml(m)}
-    ${m.requires ? `<p class="field-help"><strong>Benötigt:</strong> ${esc(m.requires)}</p>` : ''}
-    <p class="field-help">Sicherheit: ${esc(securityText)}</p>
+    ${m.requires ? `<p class="field-help"><strong>${esc(t('packages.dialog.requires'))}</strong> ${esc(m.requires)}</p>` : ''}
+    <p class="field-help">${esc(t('packages.dialog.security', { text: securityText }))}</p>
     ${blocked ? `<div class="error-text pkg-danger">${esc(tileStatusText(tile))}</div>` : ''}
     ${dangerHtml}${infoHtml}
     ${collisionsHtml}
     ${readmeLinkHtml(id)}
     ${packageGuideHtml(m.kind ?? tile?.kind, m.guide)}
-    ${isTemplate ? rulesLinesHtml(manifestRulesOf(m), 'Regeln der Vorlage (Vorgabe)') : ''}
-    <h4>Enthält</h4>
+    ${isTemplate ? rulesLinesHtml(manifestRulesOf(m), t('packages.rules.templateHeading')) : ''}
+    <h4>${esc(t('packages.dialog.contains'))}</h4>
     ${itemsListHtml(preview.items ?? [])}
     ${docsHtml(m)}
     <div class="pkg-dialog-section">
-      <h4>Parameter</h4>
-      ${params.length ? `<div class="form-grid">${paramForm(m, {})}</div>` : '<p class="field-help">Dieses Paket hat keine konfigurierbaren Parameter.</p>'}
+      <h4>${esc(t('packages.dialog.parameters'))}</h4>
+      ${params.length ? `<div class="form-grid">${paramForm(m, {})}</div>` : `<p class="field-help">${esc(t('packages.dialog.noParams'))}</p>`}
     </div>
-    ${required ? '<label class="pkg-check"><input id="pkg-install-ack" type="checkbox"> Ich habe die Gefahrenhinweise gelesen und bestätige die Installation ausdrücklich.</label>' : ''}
+    ${required ? `<label class="pkg-check"><input id="pkg-install-ack" type="checkbox"> ${esc(t('packages.dialog.installAck'))}</label>` : ''}
     <div class="pkg-dialog-actions">
-      <button id="pkg-install-go" class="btn primary" type="button" ${blocked ? 'disabled' : ''}>Installieren</button>
+      <button id="pkg-install-go" class="btn primary" type="button" ${blocked ? 'disabled' : ''}>${esc(t('packages.dialog.install'))}</button>
     </div>
     <div id="pkg-install-status" class="field-help"></div>`;
   showDialog(m.name ?? tile?.name ?? id, html);
@@ -471,7 +499,7 @@ function openAvailableDialog(id, offlinePreview = null) {
   const tile = (pkgState.view?.available ?? []).find((t) => t.id === id) ?? null;
   const offlineManifest = offlinePreview?.manifest ?? null;
   pkgState.dialog = { id, installed: false };
-  showDialog(offlineManifest?.name ?? tile?.name ?? id, '<div class="field-help">Lade Paketdetails …</div>');
+  showDialog(offlineManifest?.name ?? tile?.name ?? id, `<div class="field-help">${esc(t('packages.dialog.loadingDetails'))}</div>`);
   if (offlinePreview) {
     renderAvailableDialog(id, offlinePreview, offlineManifest);
     return;
@@ -487,18 +515,19 @@ function openAvailableDialog(id, offlinePreview = null) {
 async function loadDiffSection(container, ctx) {
   const { id, tile, cfg, manifestPreview, mode } = ctx;
   if (!container) return;
+  syncPackageTexts();
   if (!manifestPreview) {
-    container.innerHTML = `<h4>${mode === 'update' ? 'Update' : 'Neu installieren'}</h4><div class="error-text">Gefahrenhinweise nicht ladbar (Registry nicht erreichbar) — Aktion derzeit nicht möglich.</div>`;
+    container.innerHTML = `<h4>${esc(mode === 'update' ? t('packages.diff.updateHeading') : t('packages.diff.reinstall'))}</h4><div class="error-text">${esc(t('packages.diff.noDangerNotes'))}</div>`;
     return;
   }
   const m = manifestPreview.manifest ?? {};
   const target = m.version ?? tile.updateTo ?? tile.version;
-  container.innerHTML = `<h4>${mode === 'update' ? `Update auf v${esc(target)}` : 'Neu installieren'}</h4><div class="field-help">Lade Vorschau …</div>`;
+  container.innerHTML = `<h4>${esc(mode === 'update' ? t('packages.diff.updateTo', { target }) : t('packages.diff.reinstall'))}</h4><div class="field-help">${esc(t('packages.diff.loadingPreview'))}</div>`;
   let diff;
   try {
     diff = await api(`/packages/${encodeURIComponent(id)}/diff`, { method: 'POST', body: {} });
   } catch (e) {
-    container.innerHTML = `<h4>${mode === 'update' ? 'Update' : 'Neu installieren'}</h4><div class="error-text">${esc(e.message)}</div>`;
+    container.innerHTML = `<h4>${esc(mode === 'update' ? t('packages.diff.updateHeading') : t('packages.diff.reinstall'))}</h4><div class="error-text">${esc(e.message)}</div>`;
     return;
   }
   if (pkgState.dialog?.id !== id || !pkgState.dialog?.installed) return;
@@ -511,33 +540,38 @@ async function loadDiffSection(container, ctx) {
   const required = dangerAckRequired(manifestPreview, kindRaw);
   const conflictHtml = preview.conflicts.length ? `
     <div class="diff-block pkg-conflicts">
-      <h4>Lokale Änderungen erkannt <span class="chip update">${preview.conflicts.length}</span></h4>
-      <p class="field-help">Standard: deine lokale Version behalten. Wähle „Paket-Version übernehmen“, um sie durch das Paket zu ersetzen.</p>
+      <h4>${esc(t('packages.dialog.localChangesHeading'))} <span class="chip update">${preview.conflicts.length}</span></h4>
+      <p class="field-help">${esc(t('packages.dialog.localChangesHelp'))}</p>
       <ul class="diff-list">${preview.conflicts.map((c) => `<li class="diff-item"><div class="diff-item-head"><span class="kind">${esc(KIND_LABELS[c.kind] ?? c.kind)}</span> <strong>${esc(c.name)}</strong></div>
-        <select data-decision="${esc(c.key)}" aria-label="Entscheidung für ${esc(c.name)}">
-          <option value="keep" selected>Lokale Änderung behalten</option>
-          <option value="take">Paket-Version übernehmen</option>
+        <select data-decision="${esc(c.key)}" aria-label="${esc(t('packages.dialog.decisionAria', { name: c.name }))}">
+          <option value="keep" selected>${esc(t('packages.dialog.keepLocalChange'))}</option>
+          <option value="take">${esc(t('packages.dialog.takePackageVersion'))}</option>
         </select></li>`).join('')}</ul>
     </div>` : '';
   const dangerHtml = isTemplate
-    ? (manifestPreview.dangerous ? `<p class="field-help">⚠️ Hinweis: ${esc(TEMPLATE_SHELL_HINT)}</p>` : '')
+    ? (manifestPreview.dangerous ? `<p class="field-help">${esc(t('packages.dialog.warnPrefix'))} ${esc(TEMPLATE_SHELL_HINT)}</p>` : '')
     : (required || newDangers.length) ? `
     <div class="error-text pkg-danger">⚠️ ${newDangers.length
-    ? `${newDangers.length} neue Gefahr${newDangers.length === 1 ? '' : 'en'} gegenüber der installierten Version`
-    : 'Dieses Paket führt Befehle im Container aus'}:
+    ? tp('packages.diff.newDanger', newDangers.length)
+    : esc(t('packages.diff.runsCommands'))}:
       <ul class="pkg-danger-list">${nextDangers.map((i) => `<li class="${newDangers.includes(String(i)) ? 'pkg-danger-new' : ''}">${esc(i)}</li>`).join('')}</ul>
     </div>` : '';
   const linesHtml = preview.lines.length
     ? `<ul class="pkg-preview-lines">${preview.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
     : `<div class="field-help">${esc(emptyDiffMessage({ mode, installedVersion: tile.version, targetVersion: target }))}</div>`;
   const templateHint = isTemplate && mode === 'update'
-    ? '<p class="field-help">Vorlage aktualisieren ändert nur die Vorlage. Bestehende Fähigkeiten bleiben unverändert; die neue Vorlage wirkt erst bei neu angelegten Fähigkeiten.</p>'
+    ? `<p class="field-help">${esc(t('packages.diff.templateUpdateHint'))}</p>`
     : '';
   const capabilityEffects = capabilityEffectsHtml(diff);
+  const previewHeading = mode === 'update'
+    ? (isTemplate
+      ? t('packages.diff.templateUpdateTo', { target })
+      : t('packages.diff.updatePreviewHeading', { target }))
+    : t('packages.diff.reinstallPreviewHeading');
   container.innerHTML = `
-    <h4>${mode === 'update' ? `${isTemplate ? 'Vorlagen-Update' : 'Update'} auf v${esc(target)} — Vorschau` : 'Neu installieren — Vorschau'}</h4>
+    <h4>${esc(previewHeading)}</h4>
     <div class="diff-block">
-      <h4>Änderungen${mode === 'update' ? `: v${esc(tile.version)} → v${esc(target)}` : ''} <span class="chip update">${preview.lines.length}</span></h4>
+      <h4>${esc(t('packages.diff.changes'))}${mode === 'update' ? `: v${esc(tile.version)} → v${esc(target)}` : ''} <span class="chip update">${preview.lines.length}</span></h4>
       ${templateHint}
       ${linesHtml}
       ${preview.summary ? `<p class="field-help">${esc(preview.summary)}</p>` : ''}
@@ -547,11 +581,13 @@ async function loadDiffSection(container, ctx) {
     ${capabilityEffects ? `<div class="diff-block">${capabilityEffects}</div>` : ''}
     ${conflictHtml}
     ${dangerHtml}
-    ${required ? `<label class="pkg-check"><input id="pkg-diff-ack" type="checkbox"> Ich habe die Gefahrenhinweise gelesen und bestätige die ${mode === 'update' ? 'Aktualisierung' : 'Neuinstallation'} ausdrücklich.</label>` : ''}
+    ${required ? `<label class="pkg-check"><input id="pkg-diff-ack" type="checkbox"> ${esc(t(mode === 'update' ? 'packages.diff.ackUpdate' : 'packages.diff.ackReinstall'))}</label>` : ''}
     <div class="pkg-dialog-actions">
-      <button id="pkg-diff-go" class="btn primary" type="button">${mode === 'update'
-        ? (isTemplate ? `Vorlage auf v${esc(target)} aktualisieren` : `Update auf v${esc(target)} ausführen`)
-        : 'Neu installieren'}</button>
+      <button id="pkg-diff-go" class="btn primary" type="button">${esc(mode === 'update'
+        ? (isTemplate
+          ? t('packages.diff.updateTemplateGo', { target })
+          : t('packages.diff.updateGo', { target }))
+        : t('packages.diff.reinstall'))}</button>
     </div>
     <div id="pkg-diff-status" class="field-help"></div>`;
   const ack = container.querySelector('#pkg-diff-ack');
@@ -567,8 +603,10 @@ async function loadDiffSection(container, ctx) {
     if (!dangerAckSatisfied(required, ack ? ack.checked : false)) return;
     const status = container.querySelector('#pkg-diff-status');
     go.disabled = true;
-    go.textContent = mode === 'update' ? 'Wird aktualisiert …' : 'Wird neu installiert …';
-    if (status) status.textContent = mode === 'update' ? 'Update läuft …' : 'Neuinstallation läuft …';
+    go.textContent = mode === 'update' ? t('packages.diff.busyUpdate') : t('packages.diff.busyReinstall');
+    if (status) {
+      status.textContent = mode === 'update' ? t('packages.diff.runningUpdate') : t('packages.diff.runningReinstall');
+    }
     try {
       const r = await api(`/packages/${encodeURIComponent(id)}/install`, {
         method: 'POST',
@@ -597,6 +635,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   const id = tile.id;
   const body = $('pkg-dialog-body');
   if (!body) return;
+  syncPackageTexts();
   const m = manifestPreview?.manifest ?? {};
   const items = row?.items ?? tile.items ?? [];
   const hasServer = items.some((i) => i.kind === 'server');
@@ -613,45 +652,46 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   const rawParams = cfg?.params ?? m.params ?? [];
   const params = isTemplate ? templateParamList(rawParams) : rawParams;
   const hasParams = params.length > 0;
-  const configHeading = isTemplate ? 'Parameter der Vorlage' : 'Konfiguration';
-  const configHelp = isTemplate
-    ? 'Neue Fähigkeiten übernehmen diese Werte, solange du sie beim Anlegen nicht änderst. Sie gelten nur für die Vorlage, nicht rückwirkend für bestehende Fähigkeiten.'
-    : '';
+  const configHeading = isTemplate ? t('packages.config.templateHeading') : t('packages.config.heading');
+  const configHelp = isTemplate ? t('packages.config.templateHelp') : '';
+  const manifestSuffix = cfg?.manifestSource === 'registry' ? t('packages.config.manifestFromRegistry') : '';
   const configHtml = cfg ? `
     <div class="pkg-dialog-section">
       <h4>${esc(configHeading)}</h4>
       ${configHelp ? `<p class="field-help">${esc(configHelp)}</p>` : ''}
-      <p class="field-help">${esc(id)} · Quelle: ${esc(cfg.source ?? row?.source ?? tile.source ?? '')}${cfg.manifestSource === 'registry' ? ' · Manifest aus der Registry geladen (kein lokales)' : ''}</p>
-      ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : `<p class="field-help">${isTemplate ? 'Diese Vorlage hat keine einstellbaren Werte.' : 'Dieses Paket hat keine konfigurierbaren Parameter.'}</p>`}
+      <p class="field-help">${esc(t('packages.config.sourceLine', { id, source: cfg.source ?? row?.source ?? tile.source ?? '' }))}${esc(manifestSuffix)}</p>
+      ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : `<p class="field-help">${esc(isTemplate ? t('packages.config.templateNoValues') : t('packages.dialog.noParams'))}</p>`}
       <div id="pkg-config-ack-box" class="hidden">
         ${configDangerHtml(cfg)}
-        <div class="error-text pkg-danger">⚠️ Sicherheitsrelevante Änderung erkannt — Bestätigung erforderlich.</div>
+        <div class="error-text pkg-danger">${esc(t('packages.config.dangerDetected'))}</div>
         <label class="pkg-check"><input id="pkg-config-ack" type="checkbox"> ${esc(CONFIG_DANGER_ACK_LABEL)}</label>
       </div>
-      <div class="pkg-dialog-actions">${hasParams ? `<button id="pkg-config-save" class="btn primary" type="button">${isTemplate ? 'Vorlagen-Werte speichern' : 'Konfiguration speichern'}</button>` : ''}</div>
+      <div class="pkg-dialog-actions">${hasParams ? `<button id="pkg-config-save" class="btn primary" type="button">${esc(isTemplate ? t('packages.config.saveTemplate') : t('packages.config.save'))}</button>` : ''}</div>
       <div id="pkg-config-status" class="field-help"></div>
     </div>` : `
     <div class="pkg-dialog-section">
-      <h4>Konfiguration</h4>
-      <div class="error-text">${esc(cfgError ?? 'Konfiguration nicht ladbar.')}</div>
+      <h4>${esc(t('packages.config.heading'))}</h4>
+      <div class="error-text">${esc(cfgError ?? t('packages.config.loadError'))}</div>
     </div>`;
   const testHtml = hasServer
-    ? '<button id="pkg-dialog-test" class="btn" type="button" title="MCP-Verbindung des Pakets prüfen">Testen</button>'
+    ? `<button id="pkg-dialog-test" class="btn" type="button" title="${esc(t('packages.dialog.testTitle'))}">${esc(t('packages.dialog.test'))}</button>`
     : '';
   const testHintHtml = hasServer || isTemplate
     ? ''
-    : '<p class="field-help">Kein MCP-Server im Paket — Funktionen im Tab „Funktionen“ (Vorschau), Vorgänge im „Monitor“ prüfen.</p>';
+    : `<p class="field-help">${esc(t('packages.dialog.noServerHint'))}</p>`;
   const canReinstall = !tile.updateAvailable && tile.state !== 'blocked';
-  const reinstallHtml = canReinstall ? '<button id="pkg-dialog-reinstall" class="btn" type="button">Neu installieren</button>' : '';
+  const reinstallHtml = canReinstall
+    ? `<button id="pkg-dialog-reinstall" class="btn" type="button">${esc(t('packages.diff.reinstall'))}</button>`
+    : '';
   const createCapHtml = isTemplate
-    ? '<button id="pkg-dialog-create-cap" class="btn primary" type="button">Fähigkeit erstellen</button>'
+    ? `<button id="pkg-dialog-create-cap" class="btn primary" type="button">${esc(t('packages.dialog.createCapability'))}</button>`
     : '';
   const templateHint = isTemplate
     ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
     : '';
-  const rulesHtml = isTemplate ? rulesLinesHtml(manifestRulesOf(cfg), 'Regeln der Vorlage (Vorgabe)') : '';
+  const rulesHtml = isTemplate ? rulesLinesHtml(manifestRulesOf(cfg), t('packages.rules.templateHeading')) : '';
   const updateSection = tile.state === 'update'
-    ? `<div id="pkg-update-section" class="pkg-dialog-section"><h4>${isTemplate ? 'Vorlage aktualisieren' : 'Update'}</h4><div class="field-help">Lade Update-Vorschau …</div></div>`
+    ? `<div id="pkg-update-section" class="pkg-dialog-section"><h4>${esc(isTemplate ? t('packages.dialog.updateTemplate') : t('packages.diff.updateHeading'))}</h4><div class="field-help">${esc(t('packages.dialog.loadingUpdatePreview'))}</div></div>`
     : '';
   const html = `
     <div class="pkg-dialog-meta"><span class="pkg-version">v${esc(tile.version)}</span>${kindChip(tile.kind)}<span class="pkg-state${stateClass}">${esc(tileStatusText(tile))}</span>${badge}</div>
@@ -659,18 +699,18 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     ${templateHint}
     ${tile.summary && description !== tile.summary ? `<p class="field-help">${esc(tile.summary)}</p>` : ''}
     ${metaHtml(m)}
-    ${m.requires ? `<p class="field-help"><strong>Benötigt:</strong> ${esc(m.requires)}</p>` : ''}
-    <p class="field-help">${esc(id)} · Quelle: ${esc(row?.source ?? tile.source ?? '')}${row?.installed_at ? ` · installiert ${esc(row.installed_at)}` : ''}</p>
-    ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">Registry: ${esc(tile.registryName)}</p>` : ''}
+    ${m.requires ? `<p class="field-help"><strong>${esc(t('packages.dialog.requires'))}</strong> ${esc(m.requires)}</p>` : ''}
+    <p class="field-help">${esc(t('packages.config.sourceLine', { id, source: row?.source ?? tile.source ?? '' }))}${row?.installed_at ? esc(t('packages.dialog.installedAt', { date: row.installed_at })) : ''}</p>
+    ${tile.registryName && tile.registryName !== tile.name ? `<p class="field-help">${esc(t('packages.dialog.registry', { name: tile.registryName }))}</p>` : ''}
     ${blockedHtml}
     ${readmeLinkHtml(id)}
     ${packageGuideHtml(tile.kind ?? row?.kind, cfg?.guide ?? m.guide)}
     ${rulesHtml}
-    <div class="pkg-dialog-actions">${createCapHtml}${testHtml}${reinstallHtml}<button id="pkg-dialog-expert" class="btn" type="button">Experten-Sicht</button><button id="pkg-dialog-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button><button id="pkg-dialog-remove" class="btn danger" type="button">Entfernen</button></div>
+    <div class="pkg-dialog-actions">${createCapHtml}${testHtml}${reinstallHtml}<button id="pkg-dialog-expert" class="btn" type="button">${esc(t('packages.dialog.expert'))}</button><button id="pkg-dialog-toggle" class="btn" type="button">${esc(enabled ? t('packages.dialog.disable') : t('packages.dialog.enable'))}</button><button id="pkg-dialog-remove" class="btn danger" type="button">${esc(t('packages.dialog.remove'))}</button></div>
     ${testHintHtml}
     <div id="pkg-toggle-section" class="hidden"></div>
     <div id="pkg-remove-section" class="hidden"></div>
-    <h4>Enthält</h4>
+    <h4>${esc(t('packages.dialog.contains'))}</h4>
     ${itemsListHtml(items)}
     ${docsHtml(m)}
     ${configHtml}
@@ -694,7 +734,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   if (toggleBtn) toggleBtn.onclick = async () => {
     const section = body.querySelector('#pkg-toggle-section');
     if (!enabled) {
-      if (!confirm(`Paket "${id}" wieder aktivieren?`)) return;
+      if (!confirm(t('packages.toggle.reactivateConfirm', { id }))) return;
       toggleBtn.disabled = true;
       try {
         await api(`/packages/${encodeURIComponent(id)}/enabled`, { method: 'PATCH', body: { enabled: true } });
@@ -708,24 +748,24 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     }
     if (!section) return;
     section.classList.remove('hidden');
-    section.innerHTML = '<div class="field-help">Lade Abhängigkeiten …</div>';
+    section.innerHTML = `<div class="field-help">${esc(t('packages.toggle.loadingDeps'))}</div>`;
     let info;
     try {
       info = await api(`/packages/${encodeURIComponent(id)}/dependents`);
     } catch (e) {
-      section.innerHTML = `<div class="error-text">Abhängigkeiten nicht ladbar: ${esc(e.message)}</div>`;
+      section.innerHTML = `<div class="error-text">${esc(t('packages.toggle.depsLoadError', { message: e.message }))}</div>`;
       return;
     }
     section.innerHTML = `
       <div class="pkg-dialog-section pkg-toggle-warning">
-        <h4>${isTemplate ? 'Vorlage deaktivieren' : 'Paket deaktivieren'}</h4>
-        <p class="field-help">${isTemplate
-          ? 'Deaktivieren ist weich: Die Vorlage bleibt installiert und lässt sich mit einem Klick wieder aktivieren. Bestehende Fähigkeiten bleiben nutzbar, weil sie ihren gespeicherten Stand verwenden.'
-          : 'Deaktivieren ist weich: Die Konfiguration bleibt erhalten und lässt sich mit einem Klick wieder aktivieren. Solange das Paket deaktiviert ist, stehen seine Tools, Funktionen, Vorgänge und Indizes dem Agenten nicht zur Verfügung; ein deaktivierter Trigger fällt gegebenenfalls an den Agenten durch. Entfernen löscht die Konfiguration dagegen endgültig (Backup-Rückweg).'}</p>
+        <h4>${esc(isTemplate ? t('packages.toggle.disableTemplate') : t('packages.toggle.disablePackage'))}</h4>
+        <p class="field-help">${esc(isTemplate
+          ? t('packages.toggle.disableHelpTemplate')
+          : t('packages.toggle.disableHelpPackage'))}</p>
         ${capabilityEffectsHtml(info)}
         ${dependentsHtml(info)}
-        <label class="pkg-check"><input id="pkg-toggle-ack" type="checkbox"> Ich habe die Hinweise gelesen und will das Paket deaktivieren.</label>
-        <div class="pkg-dialog-actions"><button id="pkg-toggle-go" class="btn danger" type="button" disabled>Deaktivieren bestätigen</button></div>
+        <label class="pkg-check"><input id="pkg-toggle-ack" type="checkbox"> ${esc(t('packages.toggle.ack'))}</label>
+        <div class="pkg-dialog-actions"><button id="pkg-toggle-go" class="btn danger" type="button" disabled>${esc(t('packages.toggle.confirm'))}</button></div>
         <div id="pkg-toggle-status" class="field-help"></div>
       </div>`;
     const ack = section.querySelector('#pkg-toggle-ack');
@@ -739,7 +779,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
       go.disabled = true;
       try {
         await api(`/packages/${encodeURIComponent(id)}/enabled`, { method: 'PATCH', body: { enabled: false } });
-        alert(`Paket "${id}" deaktiviert. Die Konfiguration bleibt erhalten; jederzeit wieder aktivierbar.`);
+        alert(t('packages.toggle.disabledAlert', { id }));
         closeDialog();
         await refreshAfterChange();
       } catch (e) {
@@ -756,23 +796,23 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
     const section = body.querySelector('#pkg-remove-section');
     if (!section) return;
     section.classList.remove('hidden');
-    section.innerHTML = '<div class="field-help">Lade Auswirkungen …</div>';
+    section.innerHTML = `<div class="field-help">${esc(t('packages.remove.loadingEffects'))}</div>`;
     let info;
     try {
       info = await api(`/packages/${encodeURIComponent(id)}/dependents`);
     } catch (e) {
       info = null;
-      section.innerHTML = `<div class="error-text">Auswirkungen nicht ladbar: ${esc(e.message)}</div>`;
+      section.innerHTML = `<div class="error-text">${esc(t('packages.remove.effectsLoadError', { message: e.message }))}</div>`;
       return;
     }
     section.innerHTML = `
       <div class="pkg-dialog-section pkg-toggle-warning">
-        <h4>${isTemplate ? 'Vorlage entfernen' : 'Paket entfernen'}</h4>
-        <p class="field-help">Entfernen ist endgültig (Rückweg: Sicherung). Nur unveränderte Elemente werden gelöscht; lokal geänderte Elemente bleiben erhalten und werden danach gemeldet.${isTemplate ? ' Bestehende Fähigkeiten bleiben nutzbar, weil sie ihren gespeicherten Stand verwenden.' : ''}</p>
+        <h4>${esc(isTemplate ? t('packages.remove.templateHeading') : t('packages.remove.packageHeading'))}</h4>
+        <p class="field-help">${esc(t('packages.remove.help') + (isTemplate ? t('packages.remove.helpTemplateSuffix') : ''))}</p>
         ${capabilityEffectsHtml(info)}
         ${dependentsHtml(info)}
-        <label class="pkg-check"><input id="pkg-remove-ack" type="checkbox"> Ich habe die Hinweise gelesen und will ${isTemplate ? 'die Vorlage' : 'das Paket'} wirklich entfernen.</label>
-        <div class="pkg-dialog-actions"><button id="pkg-remove-go" class="btn danger" type="button" disabled>Entfernen bestätigen</button></div>
+        <label class="pkg-check"><input id="pkg-remove-ack" type="checkbox"> ${esc(t(isTemplate ? 'packages.remove.ackTemplate' : 'packages.remove.ackPackage'))}</label>
+        <div class="pkg-dialog-actions"><button id="pkg-remove-go" class="btn danger" type="button" disabled>${esc(t('packages.remove.confirm'))}</button></div>
         <div id="pkg-remove-status" class="field-help"></div>
       </div>`;
     const ack = section.querySelector('#pkg-remove-ack');
@@ -787,9 +827,13 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
       try {
         const r = await api(`/packages/${encodeURIComponent(id)}/uninstall`, { method: 'POST' });
         const parts = [];
-        if (r.report?.removed?.length) parts.push('Entfernt: ' + r.report.removed.join(', '));
-        if (r.report?.kept?.length) parts.push('Behalten (lokal geändert): ' + r.report.kept.join(', '));
-        alert(parts.join('\n') || 'Entfernt.');
+        if (r.report?.removed?.length) {
+          parts.push(t('packages.remove.removed', { items: r.report.removed.join(', ') }));
+        }
+        if (r.report?.kept?.length) {
+          parts.push(t('packages.remove.kept', { items: r.report.kept.join(', ') }));
+        }
+        alert(parts.join('\n') || t('packages.remove.done'));
         closeDialog();
         await refreshAfterChange();
       } catch (e) {
@@ -820,7 +864,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
         const payload = { params: collectParams(body), ...(ack ? { dangerousAck: true } : {}) };
         const r = await api(`/packages/${encodeURIComponent(id)}/config`, { method: 'PATCH', body: payload });
         const rep = r.report ?? {};
-        let msg = 'Konfiguration gespeichert.';
+        let msg = t('packages.config.saved');
         if (rep.restartRequired) msg += `\n\n⚠️ ${restartHint(rep.restartRequired, rep.npmServers)}`;
         alert(msg);
         closeDialog();
@@ -829,7 +873,7 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
         if (isDangerAckRejection(e)) {
           ackRequired = true;
           applyAckState();
-          if (status) status.textContent = 'Sicherheitsrelevante Änderung — bitte ausdrücklich bestätigen.';
+          if (status) status.textContent = t('packages.config.dangerConfirm');
           return;
         }
         cfgSave.disabled = false;
@@ -856,7 +900,7 @@ async function openInstalledDialog(id) {
   if (!tile) return;
   const row = pkgState.installed.find((p) => p.id === id) ?? null;
   pkgState.dialog = { id, installed: true };
-  showDialog(tile.name, '<div class="field-help">Lade Paketdetails …</div>');
+  showDialog(tile.name, `<div class="field-help">${esc(t('packages.dialog.loadingDetails'))}</div>`);
   let cfg = null;
   let cfgError = null;
   try { cfg = await api(`/packages/${encodeURIComponent(id)}/config`); }
@@ -913,7 +957,7 @@ const backupDownload = $('backup-download');
 if (backupDownload) backupDownload.onclick = async () => {
   const tokens = $('backup-with-tokens').checked ? '1' : '0';
   const res = await fetch(`${API}/backup?tokens=${tokens}`, { headers: { Authorization: `Bearer ${$('token').value.trim()}` } });
-  if (!res.ok) { alert(`Sicherung fehlgeschlagen (HTTP ${res.status})`); return; }
+  if (!res.ok) { alert(t('packages.backup.failed', { status: res.status })); return; }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -923,13 +967,13 @@ if (backupDownload) backupDownload.onclick = async () => {
 const backupRestore = $('backup-restore');
 if (backupRestore) backupRestore.onclick = async () => {
   const file = $('backup-file').files?.[0];
-  if (!file) { alert('Bitte Sicherungsdatei wählen.'); return; }
+  if (!file) { alert(t('packages.backup.chooseFile')); return; }
   let backup;
-  try { backup = JSON.parse(await file.text()); } catch { alert('Keine gültige JSON-Datei.'); return; }
-  if (!confirm('Achtung: Die aktuelle Konfiguration (Settings, Prompts, Server, Funktionen, Vorgänge, Paket-Provenienz) wird KOMPLETT ersetzt. Fortfahren?')) return;
+  try { backup = JSON.parse(await file.text()); } catch { alert(t('packages.backup.invalidJson')); return; }
+  if (!confirm(t('packages.backup.confirmReplace'))) return;
   try {
     await api('/backup/restore', { method: 'POST', body: { backup, confirm: true } });
-    alert('Rücksicherung abgeschlossen.');
+    alert(t('packages.backup.restored'));
     loadMaintenance();
   } catch (e) { alert(e.message); }
 };

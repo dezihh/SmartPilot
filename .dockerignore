@@ -14,3 +14,5 @@ testinstall
 testdeploy
 packages/de/*
 !packages/de/open-meteo-wetter
+packages/en/*
+!packages/en/open-meteo-wetter

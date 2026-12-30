@@ -8,6 +8,8 @@ export const SEED_SETTINGS: [string, string][] = [
   ['debug_logging', '0'],
   ['memory_turns', '4'],
   ['memory_minutes', '30'],
+  ['assistant_language', 'de'],
+  ['ui_language', 'de'],
 ];
 
 // Referenz-Texte fuer FRISCHE Installationen (Stand 22.09.2026, Besprochen):

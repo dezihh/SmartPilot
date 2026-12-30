@@ -6,10 +6,17 @@ import { config } from '../config.js';
 import { processQuery } from '../core/engine.js';
 import { log } from '../core/logger.js';
 import { addLog, getSetting } from '../db.js';
+import { isLanguage, type Language } from '../language.js';
 export const queryRoutes = Router();
 
 export const handleQuery = async (req: Request, res: Response): Promise<void> => {
-  const body = req.body as { sessionId?: string; userId?: string; text?: string; channel?: string };
+  const body = req.body as {
+    sessionId?: string;
+    userId?: string;
+    text?: string;
+    channel?: string;
+    language?: unknown;
+  };
   const channel = body.channel === 'monitor' || body.channel === 'alexa' ? body.channel : 'api';
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text) {
@@ -19,6 +26,16 @@ export const handleQuery = async (req: Request, res: Response): Promise<void> =>
   if (text.length > config.queryMaxChars) {
     res.status(413).json({ error: `text zu lang (max. ${config.queryMaxChars} Zeichen)` });
     return;
+  }
+  // Optionale Antwortsprache: nur exakt de/en, vor Engine/LLM/Tool-Aufrufen
+  // ablehnen. Fehlt das Feld, bleibt das bisherige Verhalten unveraendert.
+  let language: Language | undefined;
+  if (body.language !== undefined) {
+    if (!isLanguage(body.language)) {
+      res.status(400).json({ error: 'language muss de oder en sein', code: 'invalid_language' });
+      return;
+    }
+    language = body.language;
   }
   // Header X-Alexa-Skill-Id ist NICHT vertrauenswuerdig (frei setzbar, wer das
   // API_TOKEN hat) - reine Log-Info, keine Sicherheitsgrenze. Die autoritative
@@ -32,6 +49,7 @@ export const handleQuery = async (req: Request, res: Response): Promise<void> =>
     userId: body.userId,
     text,
     channel,
+    language,
   });
   res.json(result);
 };

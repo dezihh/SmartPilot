@@ -14,7 +14,7 @@ setLogLevel(config.logLevel);
 
 // DB explizit vor dem ersten Zugriff initialisieren (kein Import-Seiteneffekt
 // in db.ts). Tests rufen initDb weiterhin selbst mit Temp-Pfad auf.
-initDb(config.dbPath, true);
+initDb(config.dbPath, true, config.seedAssistantLanguage);
 // Beispieldaten nur bei neuer Datenbank (Marker in settings); Fehler blockieren
 // den Start nicht.
 seedExample();

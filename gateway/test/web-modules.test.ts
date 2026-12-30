@@ -111,7 +111,7 @@ test('Einstellungen: Basis- und Expertenfelder sind getrennt und in getrennten T
   const entries = [...block.matchAll(/key: '([^']+)',[\s\S]*?section: '(basic|advanced)'/g)];
   const basic = entries.filter((m) => m[2] === 'basic').map((m) => m[1]);
   const advanced = entries.filter((m) => m[2] === 'advanced').map((m) => m[1]);
-  assert.deepEqual(basic, ['assistant_name', 'display_title', 'fuzzy_global', 'session_followup', 'memory_turns', 'memory_minutes']);
+  assert.deepEqual(basic, ['assistant_name', 'assistant_language', 'ui_language', 'display_title', 'fuzzy_global', 'session_followup', 'memory_turns', 'memory_minutes']);
   assert.deepEqual(advanced, [
     'registry_language',
     'llm_max_tokens',
@@ -127,9 +127,11 @@ test('Einstellungen: Basis- und Expertenfelder sind getrennt und in getrennten T
     'debug_logging',
     'session_keywords',
   ]);
-  assert.match(block, /key: 'fuzzy_global'[\s\S]*?label: 'Ähnlichkeitserkennung'/);
-  assert.match(block, /key: 'session_followup'[\s\S]*?label: 'Nachfrage offen halten'/);
-  assert.match(block, /options: \[\['yes', 'Ja'\], \['no', 'Nein'\], \['llm', 'LLM entscheidet'\]\]/);
+  assert.match(block, /key: 'fuzzy_global'[\s\S]*?get label\(\) \{ return t\('settings\.field\.fuzzy_global\.label'\); \}/);
+  assert.match(block, /key: 'session_followup'[\s\S]*?get label\(\) \{ return t\('settings\.field\.session_followup\.label'\); \}/);
+  assert.match(block, /key: 'session_followup'[\s\S]*?get options\(\) \{[\s\S]*?t\('common\.yes'\)[\s\S]*?t\('common\.no'\)[\s\S]*?t\('settings\.field\.session_followup\.option\.llm'\)/);
+  assert.match(block, /key: 'assistant_language'[\s\S]*?section: 'basic'[\s\S]*?type: 'select'[\s\S]*?options: \[\['de', 'Deutsch'\], \['en', 'English'\]\]/);
+  assert.match(block, /key: 'ui_language'[\s\S]*?section: 'basic'[\s\S]*?type: 'select'[\s\S]*?options: \[\['de', 'Deutsch'\], \['en', 'English'\]\]/);
   assert.match(html, /<section id="tab-settings" class="tab">/);
   assert.match(html, /<div id="settings-form-basic" class="form-grid">/);
   assert.match(html, /id="settings-save-basic"/);

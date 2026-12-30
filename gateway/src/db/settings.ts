@@ -1,4 +1,5 @@
 import { getDb, SEED_SETTINGS } from './schema.js';
+import { languageOrDefault, type Language } from '../language.js';
 
 // Settings, die ein Geheimnis tragen. Sie werden in Admin-Antworten maskiert
 // und im Backup nur mit tokens=1 exportiert.
@@ -40,6 +41,17 @@ export function getSetting(key: string): string | undefined {
     | { value: string }
     | undefined;
   return row?.value;
+}
+
+// Sprache fuer Assistant-Antworten (assistant_language) und Admin-UI
+// (ui_language). Gespeicherte Werte werden nie roh durchgereicht: alles ausser
+// exakt "en" faellt strikt auf Deutsch zurueck.
+export function getAssistantLanguage(): Language {
+  return languageOrDefault(getSetting('assistant_language'));
+}
+
+export function getUiLanguage(): Language {
+  return languageOrDefault(getSetting('ui_language'));
 }
 
 // Settings-Override mit Fallback: DB-Wert (Web-UI) gewinnt, Code/.env liefert

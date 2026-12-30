@@ -2,6 +2,7 @@
 // Keine DOM-Zugriffe, damit Prefill, JSON-Pruefung und Trace-Darstellung in
 // Node testbar bleiben.
 import { esc } from './lib.js';
+import { t } from './i18n.js';
 
 // Vorbelegung fuer das Argument-Feld aus dem Parameter-Schema der Funktion:
 // Pflichtfelder und Felder mit Default; ohne Schema ein leeres Objekt.
@@ -37,10 +38,10 @@ export function parseArgsJson(text) {
   try {
     parsed = JSON.parse(raw);
   } catch (e) {
-    return { ok: false, error: `Test-Argumente: ungültiges JSON (${e.message})` };
+    return { ok: false, error: t('monitor.functionTest.invalidJson', { message: e.message }) };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: 'Test-Argumente: erwartet wird ein JSON-Objekt, z. B. {"query": "…"}.' };
+    return { ok: false, error: t('monitor.functionTest.expectsObject') };
   }
   return { ok: true, args: parsed };
 }
@@ -68,22 +69,22 @@ export function formatTraceStep(entry) {
 
 // Warnbanner-Text, wenn ein MCP-Aufruf fehlgeschlagen ist; sonst leer.
 export function traceWarning(trace) {
-  const errors = (Array.isArray(trace) ? trace : []).filter((t) => t?.step === 'template.mcp.error');
+  const errors = (Array.isArray(trace) ? trace : []).filter((entry) => entry?.step === 'template.mcp.error');
   if (!errors.length) return '';
-  const details = errors.map((t) => {
-    const d = detailOf(t);
-    const tool = String(d.tool ?? 'Werkzeug');
+  const details = errors.map((entry) => {
+    const d = detailOf(entry);
+    const tool = String(d.tool ?? t('monitor.functionTest.toolFallback'));
     const err = String(d.error ?? '').replace(/\s+/g, ' ').slice(0, 120);
     return err ? `${tool} (${err})` : tool;
   });
-  return `Ein Werkzeug war nicht erreichbar/fehlgeschlagen: ${details.join('; ')}`;
+  return t('monitor.functionTest.toolFailed', { details: details.join('; ') });
 }
 
 export function formatTrace(trace) {
   const steps = (Array.isArray(trace) ? trace : []).map(formatTraceStep);
   return {
     steps,
-    stepsText: steps.length ? steps.join(' → ') : '(keine Datenabrufe)',
+    stepsText: steps.length ? steps.join(' → ') : t('monitor.functionTest.noTrace'),
     warning: traceWarning(trace),
   };
 }
@@ -96,6 +97,6 @@ export function previewHtml(rendered, trace) {
   const warn = warning ? `<div class="preview-warn" role="alert">${esc(warning)}</div>` : '';
   const traceHtml = steps.length
     ? `<ol class="preview-trace">${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`
-    : '<span>(keine Datenabrufe)</span>';
-  return `${warn}<pre class="preview-result">${esc(result)}</pre><div class="preview-trace-line"><strong>Trace:</strong> ${traceHtml}</div>`;
+    : `<span>${esc(t('monitor.functionTest.noTrace'))}</span>`;
+  return `${warn}<pre class="preview-result">${esc(result)}</pre><div class="preview-trace-line"><strong>${esc(t('monitor.functionTest.traceLabel'))}</strong> ${traceHtml}</div>`;
 }

@@ -1,7 +1,9 @@
 // Response-Nachbearbeitung: reine Funktionen (keine Orchestrationskenntnis).
 // Alle Schritte sind einzeln testbar - hier lebt der SSML-/Display-/JSON-Flow.
 import type { AssistantResponse, TraceEvent } from '../types.js';
+import type { Language } from '../language.js';
 import { getSetting } from '../db/settings.js';
+import { runtimeMessages } from './runtimeMessages.js';
 
 export function escapeXml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -52,8 +54,6 @@ export function withDisplay(resp: AssistantResponse): AssistantResponse {
   return { ...resp, display: { ...resp.display, title, text } };
 }
 
-const NO_ANSWER_SPEECH = 'Entschuldigung, dazu habe ich gerade nichts gefunden.';
-
 // Sprachausgabe von Datenresten befreien (Issue #35): Markdown-Links werden
 // zu ihrem Label, URLs, Code-Fences und Fett-Marker fliegen raus. Alexa liest
 // sonst Woertlich Zeichen vor, die nur in der Anzeige Sinn ergeben.
@@ -87,7 +87,12 @@ export function containsToolCallSyntax(text: string): boolean {
   return TOOL_TOKEN_RE.test(text.replace(TOOL_BARS, '|'));
 }
 
-export function parseAgentAnswer(content: string, trace: TraceEvent[]): AssistantResponse {
+export function parseAgentAnswer(
+  content: string,
+  trace: TraceEvent[],
+  language: Language = 'de'
+): AssistantResponse {
+  const noAnswer = runtimeMessages(language).noAnswerSpeech;
   // Erst XML-artige Leaks, dann Provider-Tokens: ab dem ersten Tool-Token ist
   // alles Weitere Tool-Syntax (Invoke/Parameter) und darf nicht gesprochen
   // werden. Text davor bleibt als Antwort erhalten.
@@ -109,18 +114,18 @@ export function parseAgentAnswer(content: string, trace: TraceEvent[]): Assistan
         return { speech, followUp: parsed.needs_clarification === true, keepOpen: parsed.keep_open === true };
       }
       trace.push({ ts: Date.now(), step: 'agent.empty_speech' });
-      return { speech: NO_ANSWER_SPEECH };
+      return { speech: noAnswer };
     } catch {
       // Abgeschnittenes JSON (z. B. lange Suchtreffer): frueher landete der
       // Rohtext in der Sprachausgabe, jetzt bewusst keine Daten vorlesen.
       trace.push({ ts: Date.now(), step: 'agent.json_parse_error' });
-      return { speech: NO_ANSWER_SPEECH };
+      return { speech: noAnswer };
     }
   }
   const speech = sanitizeSpeech(text);
   if (speech.length === 0) {
     trace.push({ ts: Date.now(), step: 'agent.empty_content' });
-    return { speech: NO_ANSWER_SPEECH };
+    return { speech: noAnswer };
   }
   return { speech };
 }

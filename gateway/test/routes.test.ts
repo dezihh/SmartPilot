@@ -483,6 +483,25 @@ test('functions/preview rendert Template mit args', async () => {
   assert.equal((r.json as { rendered: { speech: string } }).rendered.speech, 'Hallo Welt');
 });
 
+test('functions/preview nutzt assistant_language (DE-Default, EN) wie der echte Lauf', async () => {
+  deleteSetting('assistant_language');
+  const template = '{{ now.weekday }}';
+  const de = await call('POST', '/admin/api/functions/preview', { cookie, body: { template } });
+  assert.equal(de.status, 200, de.text);
+  const deDay = (de.json as { rendered: { speech: string } }).rendered.speech;
+  assert.match(deDay, /^(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag)$/);
+  setSetting('assistant_language', 'en');
+  try {
+    const en = await call('POST', '/admin/api/functions/preview', { cookie, body: { template } });
+    assert.equal(en.status, 200, en.text);
+    const enDay = (en.json as { rendered: { speech: string } }).rendered.speech;
+    assert.match(enDay, /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/);
+    assert.notEqual(enDay, deDay);
+  } finally {
+    deleteSetting('assistant_language');
+  }
+});
+
 test('packages: registry und manifest (Fetch gestubbt)', async () => {
   stubRegistry();
   const reg = await call('GET', '/admin/api/packages/registry?force=1', { cookie });

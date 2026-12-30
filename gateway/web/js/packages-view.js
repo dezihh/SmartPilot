@@ -2,23 +2,28 @@
 // Keine DOM-Zugriffe: alle Funktionen leiten aus den API-Antworten einen
 // testbaren Zustand ab. Die UI setzt spaeter nur noch Markup darauf auf.
 import { cmpVersion, esc } from './lib.js';
+import { getUiLanguage, t } from './i18n.js';
 
+// Zustandslabels als Getter: der Sprachwechsel wirkt ohne Neuimport.
 export const STATE_LABELS = {
-  update: 'Update verfügbar',
-  blocked: 'gesperrt',
-  current: 'aktuell',
-  local: 'lokal',
-  unknown: 'unbekannt',
-  available: 'verfügbar',
+  get update() { return t('packages.state.update'); },
+  get blocked() { return t('packages.state.blocked'); },
+  get current() { return t('packages.state.current'); },
+  get local() { return t('packages.state.local'); },
+  get unknown() { return t('packages.state.unknown'); },
+  get available() { return t('packages.state.available'); },
 };
 
 // Statuszeile einer Kachel als Klartext (nie nur Farbe). Ohne erreichbare
 // Registry heisst der Zustand ausdruecklich "unbekannt", nie "aktuell".
 export function tileStatusText(tile) {
   if (!tile) return '';
-  if (tile.enabled === false) return 'Deaktiviert';
-  if (tile.state === 'unknown') return 'Update-Status unbekannt';
-  if (tile.state === 'blocked') return `Gesperrt: ${tile.blockedReason ?? tile.reason ?? 'Voraussetzung fehlt'}`;
+  if (tile.enabled === false) return t('packages.tile.disabled');
+  if (tile.state === 'unknown') return t('packages.tile.updateStatusUnknown');
+  if (tile.state === 'blocked') {
+    const reason = tile.blockedReason ?? tile.reason ?? t('packages.tile.missingRequirement');
+    return t('packages.tile.blockedWithReason', { reason });
+  }
   return tile.stateLabel ?? tile.state ?? '';
 }
 
@@ -45,7 +50,7 @@ function logoOrNull(value) {
 export function derivePackageState(installedPkg, registryEntry, opts = {}) {
   const registryUnavailable = opts.registryAvailable === false || Boolean(opts.registryError) || opts.registry === null;
   if (registryUnavailable) {
-    return { state: 'unknown', reason: 'Registry nicht erreichbar' };
+    return { state: 'unknown', reason: t('packages.reason.registryUnavailable') };
   }
   if (!registryEntry) {
     return { state: 'local', reason: null };
@@ -58,7 +63,7 @@ export function derivePackageState(installedPkg, registryEntry, opts = {}) {
     if (min && gatewayVersion && cmpVersion(gatewayVersion, min) < 0) {
       return {
         state: 'blocked',
-        reason: `Paket benötigt Gateway >= ${min} (installiert: ${gatewayVersion})`,
+        reason: t('packages.reason.needsGateway', { min, gateway: gatewayVersion }),
       };
     }
     return { state: 'update', update: { from: installedVersion, to: registryVersion } };
@@ -70,12 +75,15 @@ export function derivePackageState(installedPkg, registryEntry, opts = {}) {
 function blockedReasonFor(entry, gatewayVersion) {
   const min = entry?.minGatewayVersion;
   if (min && gatewayVersion && cmpVersion(gatewayVersion, min) < 0) {
-    return `Paket benötigt Gateway >= ${min} (installiert: ${gatewayVersion})`;
+    return t('packages.reason.needsGateway', { min, gateway: gatewayVersion });
   }
   return null;
 }
 
-export const PACKAGE_KIND_LABELS = { driver: 'Treiber', template: 'Vorlage' };
+export const PACKAGE_KIND_LABELS = {
+  get driver() { return t('packages.kind.driver'); },
+  get template() { return t('packages.kind.template'); },
+};
 
 // Art eines Pakets: Treiber oder Vorlage (Faehigkeiten sind keine Paket-Kacheln).
 export function packageKindOf(raw) {
@@ -112,7 +120,9 @@ function installedTile(pkg, entry, decision) {
     stateLabel: STATE_LABELS[decision.state] ?? decision.state,
     updateAvailable,
     updateTo: updateAvailable ? registryVersion : null,
-    updateLabel: updateAvailable ? `Update verfügbar: v${version} → v${registryVersion}` : '',
+    updateLabel: updateAvailable
+      ? t('packages.tile.updateLabel', { from: version, to: registryVersion })
+      : '',
     blockedReason: decision.state === 'blocked' ? decision.reason : null,
     reason: decision.reason ?? null,
     registryName: entry?.name ?? null,
@@ -188,7 +198,7 @@ export function filterPackageTiles(tiles, { query = '', onlyUpdates = false, kin
     if (onlyUpdates && !tile?.updateAvailable) return false;
     if (kindFilter && packageKindOf(tile?.kind) !== kindFilter) return false;
     if (!needle) return true;
-    return [tile?.name, tile?.summary, tile?.id, tile?.version, tile?.category, tile?.kindLabel, tile?.enabled === false ? 'deaktiviert' : '']
+    return [tile?.name, tile?.summary, tile?.id, tile?.version, tile?.category, tile?.kindLabel, tile?.enabled === false ? t('packages.search.disabled') : '']
       .some((v) => String(v ?? '').toLowerCase().includes(needle));
   });
 }
@@ -209,8 +219,31 @@ export function isMultilineParam(param) {
   return param.multiline === true && (param.type ?? 'text') === 'text';
 }
 
-export const HYBRID_SENDER_HINT =
-  'Befehlsausgabe und Anfrage gehen an den LLM-Anbieter. Keine Secrets in Befehl, Ausgabe oder Prompt.';
+// Exportierte Textkonstanten fuer Fremdmodule (capabilities.js, packages.js)
+// werden in syncPackageTexts() an die aktive UI-Sprache angepasst; intern
+// liefern die Helfer die Texte direkt ueber t().
+export let HYBRID_SENDER_HINT = '';
+
+let syncedLanguage = null;
+export function syncPackageTexts() {
+  const language = getUiLanguage();
+  if (language === syncedLanguage) return;
+  syncedLanguage = language;
+  HYBRID_SENDER_HINT = t('packages.param.hybridSenderHint');
+  ASSIST_PRIVACY_HINT = t('packages.assist.privacyHint');
+  ASSIST_DISABLED_HINT = t('packages.assist.disabledHint');
+  ASSIST_UNVERIFIED_LABEL = t('packages.assist.unverified');
+  ASSIST_WISH_EMPTY_ERROR = t('packages.assist.wishEmpty');
+  ASSIST_WISH_TOO_LONG_ERROR = t('packages.assist.wishTooLong', { max: ASSIST_WISH_MAX_LENGTH });
+  TEMPLATE_DIALOG_HINT = t('packages.hint.templateDialog');
+  TEMPLATE_SHELL_HINT = t('packages.hint.templateShell');
+  LEGACY_CAPABILITY_HINT = t('packages.hint.legacyCapability');
+  CONFIG_DANGER_ACK_LABEL = t('packages.config.dangerAckLabel');
+  FOLLOWUP_HELP = t('packages.rules.followUpHelp');
+  FOLLOWUP_KEYWORDS_HELP = t('packages.rules.followUpKeywordsHelp');
+  MODES_HELP = t('packages.rules.modesHelp');
+  MODE_FIXED_HINT = t('packages.rules.modeFixedHint');
+}
 
 // Lange freie Textfelder (z. B. Beschreibung) als mehrzeiliges Feld, damit der
 // Wert auch im Grid vollstaendig lesbar ist. Kein eigener Param-Typ.
@@ -241,7 +274,7 @@ export function paramForm(manifest, current = {}, opts = {}) {
     const placeholder = p.placeholder ?? p.default ?? (isUrl ? 'https://…' : '');
     const required = p.required && !(type === 'password' && isSet) ? ' *' : '';
     const help = p.help
-      ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="Hilfe zu ${esc(p.label)}">?</button>`
+      ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="${esc(t('packages.param.helpAria', { label: p.label }))}">?</button>`
       : '';
     const head = `<div class="field-head"><label for="param-${esc(p.key)}">${esc(p.label)}${required}</label>${help}</div>`;
     const modeAttrs = p.showWhenMode === 'hybrid'
@@ -249,16 +282,16 @@ export function paramForm(manifest, current = {}, opts = {}) {
       : '';
     const fieldAttrs = p.showWhenMode === 'hybrid' ? ' data-show-when-mode-field="hybrid"' : '';
     const modeHint = p.showWhenMode === 'hybrid'
-      ? `<div class="field-help cap-hybrid-hint">${esc(HYBRID_SENDER_HINT)}</div>`
+      ? `<div class="field-help cap-hybrid-hint">${esc(t('packages.param.hybridSenderHint'))}</div>`
       : '';
     if (type === 'password') {
-      const ph = isSet ? '(gesetzt – leer lassen zum Behalten)' : placeholder;
+      const ph = isSet ? t('packages.param.secretSet') : placeholder;
       return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="password" placeholder="${esc(ph)}" value=""></div>`;
     }
     const val = isSet ? current[p.key] : (p.default ?? '');
     if (isCommand) {
       const note = assistCommandNote
-        ? `<div id="cap-assist-command-note" class="field-help cap-assist-command-note" hidden>${esc(ASSIST_UNVERIFIED_LABEL)}</div>`
+        ? `<div id="cap-assist-command-note" class="field-help cap-assist-command-note" hidden>${esc(t('packages.assist.unverified'))}</div>`
         : '';
       return `<div class="field span-full"${fieldAttrs}>${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="3" class="mono" placeholder="${esc(placeholder)}" data-single-line${modeAttrs}>${esc(val)}</textarea>${note}${modeHint}</div>`;
     }
@@ -269,7 +302,7 @@ export function paramForm(manifest, current = {}, opts = {}) {
       return `<div class="field span-full"${fieldAttrs}>${head}<textarea id="param-${esc(p.key)}" data-param="${esc(p.key)}" rows="2" class="plain" placeholder="${esc(placeholder)}" data-single-line${modeAttrs}>${esc(val)}</textarea>${modeHint}</div>`;
     }
     const lan = isUrl
-      ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> Ziel liegt im lokalen Netz</label>`
+      ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> ${esc(t('packages.param.lanTarget'))}</label>`
       : '';
     return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}"${modeAttrs}>${lan}${modeHint}</div>`;
   }).join('');
@@ -291,7 +324,7 @@ export function templateHeadHtml(cfg, opts = {}) {
   const name = String(opts?.name ?? '').trim();
   const version = String(opts?.version ?? '').trim();
   const meta = name
-    ? `<p class="field-help cap-template-meta">Vorlage: <strong>${esc(name)}</strong>${version ? ` · v${esc(version)}` : ''}</p>`
+    ? `<p class="field-help cap-template-meta">${esc(t('packages.template.label'))} <strong>${esc(name)}</strong>${version ? ` · v${esc(version)}` : ''}</p>`
     : '';
   const desc = templateDescriptionHtml(cfg);
   if (!meta && !desc) return '';
@@ -301,18 +334,16 @@ export function templateHeadHtml(cfg, opts = {}) {
 // ---- KI-Ausfuellhilfe (nur Vorschlag, nichts wird gespeichert) ----
 
 export const ASSIST_WISH_MAX_LENGTH = 500;
-export const ASSIST_PRIVACY_HINT =
-  'Wunsch und aktuelle Formularwerte der unten genannten Felder gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.';
-export const ASSIST_DISABLED_HINT =
-  'KI-Ausfüllhilfe nicht verfügbar: Der KI-Akzeptanztest ist nicht bestanden. Bitte zuerst in den Einstellungen den KI-Akzeptanztest ausführen.';
-export const ASSIST_UNVERIFIED_LABEL = 'KI-Vorschlag, ungeprüft – bitte lesen';
-export const ASSIST_WISH_EMPTY_ERROR = 'Bitte einen Wunsch eingeben.';
-export const ASSIST_WISH_TOO_LONG_ERROR = `Der Wunsch darf höchstens ${ASSIST_WISH_MAX_LENGTH} Zeichen lang sein.`;
+export let ASSIST_PRIVACY_HINT = '';
+export let ASSIST_DISABLED_HINT = '';
+export let ASSIST_UNVERIFIED_LABEL = '';
+export let ASSIST_WISH_EMPTY_ERROR = '';
+export let ASSIST_WISH_TOO_LONG_ERROR = '';
 const ASSIST_DEFAULT_FIELDS = [
-  { key: 'title', label: 'Titel' },
-  { key: 'description', label: 'Beschreibung' },
-  { key: 'command', label: 'Befehl' },
-  { key: 'triggers', label: 'Auslöser' },
+  { key: 'title', labelKey: 'packages.assist.field.title' },
+  { key: 'description', labelKey: 'packages.assist.field.description' },
+  { key: 'command', labelKey: 'packages.assist.field.command' },
+  { key: 'triggers', labelKey: 'packages.assist.field.triggers' },
 ];
 const ASSIST_FIELD_IDS = {
   title: 'cap-assist-title',
@@ -337,7 +368,7 @@ function normalizeAssistFields(input) {
 }
 
 function defaultAssistFields() {
-  return ASSIST_DEFAULT_FIELDS.map((field) => ({ ...field }));
+  return ASSIST_DEFAULT_FIELDS.map((field) => ({ key: field.key, label: t(field.labelKey) }));
 }
 
 function resolveAssistFields(source) {
@@ -375,13 +406,13 @@ export function assistSectionHtml(cfg, opts = {}) {
   const hidden = opts?.hidden === true ? ' hidden' : '';
   return `<div id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist"${hidden}>
     <div class="field">
-      <div class="field-head"><label for="cap-assist-wish">Was soll die Fähigkeit tun?</label></div>
-      <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="z. B. Zeige den freien Speicherplatz auf /"></textarea>
-      <div class="field-help">${esc(ASSIST_PRIVACY_HINT)}</div>
+      <div class="field-head"><label for="cap-assist-wish">${esc(t('packages.assist.wishLabel'))}</label></div>
+      <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="${esc(t('packages.assist.wishPlaceholder'))}"></textarea>
+      <div class="field-help">${esc(t('packages.assist.privacyHint'))}</div>
     </div>
-    ${blocked ? `<p id="cap-assist-blocked" class="field-help">${esc(ASSIST_DISABLED_HINT)}</p>` : ''}
+    ${blocked ? `<p id="cap-assist-blocked" class="field-help">${esc(t('packages.assist.disabledHint'))}</p>` : ''}
     <div class="pkg-dialog-actions">
-      <button id="cap-assist-go" class="btn" type="button"${blocked ? ' disabled' : ''}>Vorschlag erzeugen</button>
+      <button id="cap-assist-go" class="btn" type="button"${blocked ? ' disabled' : ''}>${esc(t('packages.assist.generate'))}</button>
     </div>
     <div id="cap-assist-status" class="field-help"></div>
     <div id="cap-assist-result"></div>
@@ -440,10 +471,10 @@ export function assistCardNotesHtml(opts = {}) {
     .filter(Boolean);
   const parts = [];
   if (labels.length) {
-    parts.push(`<p class="field-help cap-assist-replace">Beim Übernehmen werden ersetzt: ${esc(labels.join(', '))}.</p>`);
+    parts.push(`<p class="field-help cap-assist-replace">${esc(t('packages.assist.replacedNote', { labels: labels.join(', ') }))}</p>`);
   }
   if (opts?.resetExample === true) {
-    parts.push('<p class="field-help cap-assist-example-reset">Beim Übernehmen wird das Beispiel auf „leer“ gesetzt und die Regeln werden auf den Vorlagen-Standard zurückgesetzt.</p>');
+    parts.push(`<p class="field-help cap-assist-example-reset">${esc(t('packages.assist.exampleResetNote'))}</p>`);
   }
   return parts.join('');
 }
@@ -453,7 +484,7 @@ export function assistSuggestionHtml(response, opts = {}) {
   if (!response || typeof response !== 'object') return '';
   const suggestion = response.suggestion;
   if (suggestion === null || suggestion === undefined) {
-    const message = String(response.message ?? '').trim() || 'Die KI hat keinen Vorschlag geliefert.';
+    const message = String(response.message ?? '').trim() || t('packages.assist.noSuggestion');
     return `<div class="cap-assist-message" id="cap-assist-message"><p class="field-help">${esc(message)}</p></div>`;
   }
   if (typeof suggestion !== 'object') return '';
@@ -468,7 +499,7 @@ export function assistSuggestionHtml(response, opts = {}) {
     fields: specs,
   });
   const warningHtml = warnings.length
-    ? `<div class="cap-assist-warnings" id="cap-assist-warnings"><strong>Warnungen:</strong><ul class="pkg-danger-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
+    ? `<div class="cap-assist-warnings" id="cap-assist-warnings"><strong>${esc(t('packages.assist.warnings'))}</strong><ul class="pkg-danger-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
     : '';
   const fieldHtml = specs.map(({ key, label }) => {
     if (!Object.hasOwn(suggestion, key)) return '';
@@ -480,19 +511,19 @@ export function assistSuggestionHtml(response, opts = {}) {
     if (key === 'command') {
       return `<div class="cap-assist-field"><strong>${esc(label)}:</strong><pre class="cap-assist-command mono" id="${esc(id)}">${esc(value)}</pre></div>`;
     }
-    const shown = key === 'attribution' && value === '' ? '(leer – wird ausgeblendet)' : value;
+    const shown = key === 'attribution' && value === '' ? t('packages.assist.emptyHidden') : value;
     return `<p class="cap-assist-field"><strong>${esc(label)}:</strong> <span id="${esc(id)}">${esc(shown)}</span></p>`;
   }).join('\n    ');
   return `<div class="cap-assist-card" id="cap-assist-card">
-    <h4>KI-Vorschlag</h4>
-    <p class="field-help cap-assist-pending" id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben.</p>
+    <h4>${esc(t('packages.assist.cardTitle'))}</h4>
+    <p class="field-help cap-assist-pending" id="cap-assist-pending">${esc(t('packages.assist.pending'))}</p>
     ${fieldHtml}
-    <p class="cap-assist-field" id="cap-assist-explanation"><strong>Erklärung:</strong> <span>${esc(explanation)}</span></p>
+    <p class="cap-assist-field" id="cap-assist-explanation"><strong>${esc(t('packages.assist.explanation'))}</strong> <span>${esc(explanation)}</span></p>
     ${warningHtml}
     <div id="cap-assist-notes">${notes}</div>
     <div class="pkg-dialog-actions">
-      <button id="cap-assist-apply" class="btn primary" type="button">In Felder übernehmen</button>
-      <button id="cap-assist-discard" class="btn" type="button">Verwerfen</button>
+      <button id="cap-assist-apply" class="btn primary" type="button">${esc(t('packages.assist.apply'))}</button>
+      <button id="cap-assist-discard" class="btn" type="button">${esc(t('packages.assist.discard'))}</button>
     </div>
   </div>`;
 }
@@ -542,24 +573,24 @@ export function commandRiskHtml({ commands = [], reasons = [], changes = [], url
   const body = parts.length
     ? parts.join('')
     : `<p class="field-help">${hasCommand
-      ? 'Dieser Shell-Befehl wird im Gateway-Container ausgeführt.'
-      : 'Diese Aktion erfordert eine Bestätigung.'}</p>`;
+      ? esc(t('packages.risk.shellExecuted'))
+      : esc(t('packages.risk.confirmAction'))}</p>`;
   if (hasCommand) {
-    return `<div class="error-text pkg-danger">⚠️ Shell-Befehl im Gateway-Container (keine Sandbox):
+    return `<div class="error-text pkg-danger">${esc(t('packages.risk.shellTitle'))}
     ${body}
-    <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> Ich habe den Befehl vollständig gelesen und verstehe, dass er im Gateway-Container ausgeführt wird.</label>
+    <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> ${esc(t('packages.risk.shellAck'))}</label>
   </div>`;
   }
-  return `<div class="error-text pkg-danger">⚠️ Bestätigung erforderlich:
+  return `<div class="error-text pkg-danger">${esc(t('packages.risk.confirmTitle'))}
     ${body}
-    <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> Ich habe die Hinweise gelesen und bestätige die Aktion.</label>
+    <label class="pkg-check"><input id="${esc(ackId)}" type="checkbox"> ${esc(t('packages.risk.confirmAck'))}</label>
   </div>`;
 }
 
 // Beschriftung eines Testlauf-Knopfs; bei mehreren Befehlen mit Funktionsname.
 export function testRunButtonLabel(count, name, hybrid = false) {
   const n = Number(count);
-  const base = hybrid ? 'Befehl testweise ausführen + Hybrid-Antwort' : 'Befehl testweise ausführen';
+  const base = hybrid ? t('packages.testRun.buttonHybrid') : t('packages.testRun.button');
   return n > 1 ? `${base} (${String(name ?? '')})` : base;
 }
 
@@ -583,20 +614,20 @@ export function testRunSectionHtml(model, opts = {}) {
     })
     .join(' ');
   const hybridNote = isHybrid
-    ? '<p class="field-help" id="cap-testrun-hybrid-hint">Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren.</p>'
+    ? `<p class="field-help" id="cap-testrun-hybrid-hint">${esc(t('packages.testRun.hybridHint'))}</p>`
     : '';
   const questionBox = isHybrid
     ? `<div class="cap-testrun-question-box">
-      <label for="cap-testrun-question">Testfrage für die Hybrid-Formulierung</label>
+      <label for="cap-testrun-question">${esc(t('packages.testRun.questionLabel'))}</label>
       <input type="text" id="cap-testrun-question" data-testrun-question="1" maxlength="500" value="" placeholder="${esc(trigger)}">
-      <p class="field-help">Leer = erster Auslöser. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets in Ausgabe oder Testfrage.</p>
+      <p class="field-help">${esc(t('packages.testRun.questionHelp'))}</p>
     </div>`
     : '';
   const hint = enabled
-    ? '<p id="cap-testrun-hint" class="field-help" hidden>Erst die Bestätigung oben setzen.</p>'
-    : '<p id="cap-testrun-hint" class="field-help">Erst die Bestätigung oben setzen.</p>';
-  return `<h4>Testlauf</h4>
-    <p class="field-help">Führt den Befehl jetzt wirklich im Gateway-Container aus. Änderungen, die er vornimmt, bleiben bestehen. Angelegt wird nichts.</p>
+    ? `<p id="cap-testrun-hint" class="field-help" hidden>${esc(t('packages.testRun.ackFirst'))}</p>`
+    : `<p id="cap-testrun-hint" class="field-help">${esc(t('packages.testRun.ackFirst'))}</p>`;
+  return `<h4>${esc(t('packages.testRun.heading'))}</h4>
+    <p class="field-help">${esc(t('packages.testRun.intro'))}</p>
     ${hybridNote}
     ${questionBox}
     <div class="pkg-dialog-actions">${buttons}</div>
@@ -611,29 +642,29 @@ export function testRunResultHtml(result) {
   if (!result || typeof result !== 'object') return '';
   const error = String(result.error ?? '');
   if (result.httpError === true) {
-    return `<pre class="preview-result error-text">${esc(error || 'Testlauf fehlgeschlagen.')}</pre>`;
+    return `<pre class="preview-result error-text">${esc(error || t('packages.testRun.failed'))}</pre>`;
   }
   const command = String(result.command ?? '');
-  const parts = [`<p>Das hier wurde ausgeführt:</p><pre class="preview-result">${esc(command)}</pre>`];
+  const parts = [`<p>${esc(t('packages.testRun.executed'))}</p><pre class="preview-result">${esc(command)}</pre>`];
   if (result.ok === true) {
     const output = String(result.output ?? '');
-    parts.push(`<p>Ergebnis:</p><pre class="preview-result">${esc(output || '(keine Ausgabe)')}</pre>`);
+    parts.push(`<p>${esc(t('packages.testRun.result'))}</p><pre class="preview-result">${esc(output || t('packages.testRun.noOutput'))}</pre>`);
   } else {
-    parts.push(`<pre class="preview-result error-text">Fehlgeschlagen: ${esc(error || 'Befehl fehlgeschlagen')}</pre>`);
+    parts.push(`<pre class="preview-result error-text">${esc(t('packages.testRun.failedWithError', { error: error || t('packages.testRun.commandFailed') }))}</pre>`);
   }
   const hybrid = result.hybrid && typeof result.hybrid === 'object' ? result.hybrid : null;
   if (hybrid && (hybrid.attempted === true || hybrid.ok === true)) {
-    const hparts = ['<h4>So antwortet der Assistent (Hybrid):</h4>'];
+    const hparts = [`<h4>${esc(t('packages.testRun.assistantHeading'))}</h4>`];
     const testQuestion = String(hybrid.testQuestion ?? '').trim();
-    if (testQuestion) hparts.push(`<p class="field-help">Testfrage: ${esc(testQuestion)}</p>`);
+    if (testQuestion) hparts.push(`<p class="field-help">${esc(t('packages.testRun.questionPrefix'))} ${esc(testQuestion)}</p>`);
     if (hybrid.ok === true) {
       if (hybrid.fallback === true) {
-        hparts.push('<p class="field-help cap-hybrid-fallback">LLM nicht erreichbar – unveränderte Ausgabe</p>');
+        hparts.push(`<p class="field-help cap-hybrid-fallback">${esc(t('packages.testRun.llmFallback'))}</p>`);
       }
       const answer = String(hybrid.answer ?? '');
-      hparts.push(`<pre class="preview-result">${esc(answer || '(keine Antwort)')}</pre>`);
+      hparts.push(`<pre class="preview-result">${esc(answer || t('packages.testRun.noAnswer'))}</pre>`);
     } else {
-      hparts.push('<pre class="preview-result error-text">Hybrid-Formulierung fehlgeschlagen.</pre>');
+      hparts.push(`<pre class="preview-result error-text">${esc(t('packages.testRun.hybridFailed'))}</pre>`);
     }
     parts.push(hparts.join(''));
   }
@@ -667,14 +698,14 @@ export function guideHtml(guide, opts = {}) {
     blocks.push(`<p${cls}>${esc(line)}</p>`);
   }
   flushList();
-  return `<details class="pkg-guide"${open}><summary>Leitlinien / Hinweise</summary><div class="pkg-guide-body">${blocks.join('')}</div></details>`;
+  return `<details class="pkg-guide"${open}><summary>${esc(t('packages.guide.heading'))}</summary><div class="pkg-guide-body">${blocks.join('')}</div></details>`;
 }
 
 // Hinweis fuer Vorlagen in den Paketdialogen (verfuegbar und installiert).
-export const TEMPLATE_DIALOG_HINT = 'Eine Vorlage ist nur das Rezept und legt noch keine Funktion an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus. Die Leitlinien der Vorlage gelten für diese Fähigkeit.';
+export let TEMPLATE_DIALOG_HINT = '';
 
 // Unverbindlicher Hinweis bei gefaehrlichen Vorlagen: kein Install-Ack.
-export const TEMPLATE_SHELL_HINT = 'Sicherheitshinweis: Shell-Befehle laufen im Gateway-Container und sind grundsätzlich sicherheitskritisch.';
+export let TEMPLATE_SHELL_HINT = '';
 
 // Leitlinien in den Paketdialogen: nur fuer Treiber-Pakete. Bei Vorlagen
 // gehoeren sie zur daraus angelegten Faehigkeit und werden im
@@ -686,32 +717,32 @@ export function packageGuideHtml(kind, guide) {
 
 // Hinweis im Faehigkeiten-Dialog fuer Alt-Faehigkeiten ohne lesbares Manifest:
 // Parameter sind dort nicht aenderbar, weil die gespeicherte Vorlage fehlt.
-export const LEGACY_CAPABILITY_HINT = 'Alt-Fähigkeit ohne gespeicherte Konfiguration. Parameter sind hier nicht änderbar; Inhalte kannst du in der Experten-Sicht bearbeiten. Beim Entfernen ist eine Neuanlage nur möglich, wenn eine passende Vorlage existiert.';
+export let LEGACY_CAPABILITY_HINT = '';
 
 // Abschnitt „Fragen der Vorlage“ im Faehigkeiten-Dialog: bei Legacy nur der
 // Hinweis, sonst die Parameterfelder der Vorlage (oder der Leer-Hinweis).
 export function capabilityQuestionsHtml(cfg) {
-  const heading = '<h4>Fragen der Vorlage</h4>';
+  const heading = `<h4>${esc(t('packages.questions.heading'))}</h4>`;
   if (cfg?.legacy) {
-    return `${heading}\n    <p class="field-help">${esc(LEGACY_CAPABILITY_HINT)}</p>`;
+    return `${heading}\n    <p class="field-help">${esc(t('packages.hint.legacyCapability'))}</p>`;
   }
   const params = cfg?.params ?? [];
   return `${heading}\n    ${params.length
     ? `<div class="form-grid">${paramForm({ params }, cfg?.values ?? {}, { allowPrivate: cfg?.allowPrivate ?? [] })}</div>`
-    : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}`;
+    : `<p class="field-help">${esc(t('packages.questions.none'))}</p>`}`;
 }
 
 const DEPENDENT_KIND_LABELS = {
-  server: 'Server',
-  function: 'Funktion',
-  action: 'Vorgang',
-  index: 'Index',
-  httpConnection: 'HTTP-Verbindung',
-  allowTools: 'Allowlist',
+  get server() { return t('packages.kind.server'); },
+  get function() { return t('packages.kind.function'); },
+  get action() { return t('packages.kind.action'); },
+  get index() { return t('packages.kind.index'); },
+  get httpConnection() { return t('packages.kind.httpConnection'); },
+  get allowTools() { return t('packages.kind.allowTools'); },
 };
 
 function dependentKind(kind) {
-  return DEPENDENT_KIND_LABELS[kind] ?? String(kind ?? 'Element');
+  return DEPENDENT_KIND_LABELS[kind] ?? String(kind ?? t('packages.kind.element'));
 }
 
 // Klartext-Zeilen fuer die Warnung vor dem Deaktivieren: was gesperrt wird,
@@ -722,13 +753,19 @@ export function dependentLines(info) {
   const shared = (Array.isArray(info?.shared) ? info.shared : [])
     .map((s) => {
       const others = (Array.isArray(s?.packages) ? s.packages : []).map(String).filter(Boolean);
-      const suffix = others.length ? ` - bleibt aktiv, weil ${others.join(', ')} es ebenfalls besitzt` : ' - bleibt aktiv';
+      const suffix = others.length
+        ? t('packages.dep.staysActiveBecause', { others: others.join(', ') })
+        : t('packages.dep.staysActive');
       return `${dependentKind(s?.kind)} ${s?.name ?? ''}${suffix}`.trim();
     });
   const dependents = (Array.isArray(info?.dependents) ? info.dependents : [])
     .map((d) => {
-      const via = d?.via === 'mcp.call' ? 'mcp.call' : 'Funktion';
-      return `Vorgang ${d?.action ?? ''} nutzt ${d?.target ?? ''} (${via})`.trim();
+      const via = d?.via === 'mcp.call' ? 'mcp.call' : t('packages.kind.function');
+      return t('packages.dep.via', {
+        action: d?.action ?? '',
+        target: d?.target ?? '',
+        via,
+      }).trim();
     });
   return { stops, shared, dependents };
 }
@@ -767,13 +804,13 @@ export function configDangerHtml(cfg) {
     .map((item) => String(item).trim())
     .filter(Boolean);
   if (!items.length) {
-    return '<div class="error-text pkg-danger">⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.</div>';
+    return `<div class="error-text pkg-danger">${esc(t('packages.config.dangerIntro'))}</div>`;
   }
-  return `<div class="error-text pkg-danger">⚠️ Sicherheitsrelevante Einstellungen:<ul class="pkg-danger-list">${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`
-    + '<p class="field-help">Beim Ändern dieser Felder (z. B. Befehl oder Umgebung) kann eine Bestätigung erforderlich sein.</p>';
+  return `<div class="error-text pkg-danger">${esc(t('packages.config.dangerHeading'))}<ul class="pkg-danger-list">${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`
+    + `<p class="field-help">${esc(t('packages.config.dangerHelp'))}</p>`;
 }
 
-export const CONFIG_DANGER_ACK_LABEL = 'Ich bestätige diese Änderung ausdrücklich';
+export let CONFIG_DANGER_ACK_LABEL = '';
 
 // Erkennt die Ablehnung der Konfig-Route wegen fehlender Gefahren-Bestätigung
 // (stabiler Code `dangerous_ack` oder Hinweis in der Fehlermeldung).
@@ -805,9 +842,9 @@ export function localDeviationCount(preview) {
 export function updateNotice(version, preview) {
   const v = String(version ?? '').trim() || '?';
   const n = localDeviationCount(preview);
-  const base = `v${v} installiert`;
-  if (!n) return base;
-  return `${base}, ${n} ${n === 1 ? 'Element' : 'Elemente'} lokal abweichend`;
+  if (!n) return t('packages.update.installed', { version: v });
+  const baseKey = n === 1 ? 'packages.update.notice.one' : 'packages.update.notice.other';
+  return t(baseKey, { version: v, count: n });
 }
 
 // Request-Body fuer Install/Update/Reinstall. dangerousAck wird nur gesetzt,
@@ -837,22 +874,22 @@ export function restartHint(required, npmServers) {
   if (!required) return '';
   const names = (Array.isArray(npmServers) ? npmServers : []).filter((n) => typeof n === 'string' && n);
   if (names.length) {
-    return `Container-Neustart erforderlich: npm-Paket ${names.join(', ')} wird erst beim nächsten Start provisioniert (z. B. ./compose.sh restart).`;
+    return t('packages.restart.requiredNamed', { names: names.join(', ') });
   }
-  return 'Container-Neustart erforderlich, damit das npm-Paket provisioniert wird (z. B. ./compose.sh restart).';
+  return t('packages.restart.required');
 }
 
 const KIND_LABELS = {
-  server: 'Server',
-  function: 'Funktion',
-  action: 'Vorgang',
-  index: 'Index',
-  httpConnection: 'HTTP-Verbindung',
-  allowTools: 'Allowlist',
+  get server() { return t('packages.kind.server'); },
+  get function() { return t('packages.kind.function'); },
+  get action() { return t('packages.kind.action'); },
+  get index() { return t('packages.kind.index'); },
+  get httpConnection() { return t('packages.kind.httpConnection'); },
+  get allowTools() { return t('packages.kind.allowTools'); },
 };
 
 function kindLabel(kind) {
-  return KIND_LABELS[kind] ?? String(kind ?? 'Element');
+  return KIND_LABELS[kind] ?? String(kind ?? t('packages.kind.element'));
 }
 
 function splitKey(key) {
@@ -873,14 +910,17 @@ function emptyCounts() {
 
 function summarizeCounts(counts) {
   const parts = [];
-  if (counts.added) parts.push(`${counts.added} neu`);
-  if (counts.changed) parts.push(`${counts.changed} geändert`);
-  if (counts.removed) parts.push(`${counts.removed} entfernt`);
-  if (counts.restored) parts.push(`${counts.restored} wiederhergestellt`);
-  if (counts.keptLocal) parts.push(`${counts.keptLocal} lokal behalten`);
-  if (counts.keptShared) parts.push(`${counts.keptShared} von anderen Paketen genutzt`);
-  if (counts.kept) parts.push(`${counts.kept} behalten`);
-  if (counts.conflicts) parts.push(`${counts.conflicts} ${counts.conflicts === 1 ? 'Konflikt' : 'Konflikte'}`);
+  if (counts.added) parts.push(t('packages.summary.added', { count: counts.added }));
+  if (counts.changed) parts.push(t('packages.summary.changed', { count: counts.changed }));
+  if (counts.removed) parts.push(t('packages.summary.removed', { count: counts.removed }));
+  if (counts.restored) parts.push(t('packages.summary.restored', { count: counts.restored }));
+  if (counts.keptLocal) parts.push(t('packages.summary.keptLocal', { count: counts.keptLocal }));
+  if (counts.keptShared) parts.push(t('packages.summary.keptShared', { count: counts.keptShared }));
+  if (counts.kept) parts.push(t('packages.summary.kept', { count: counts.kept }));
+  if (counts.conflicts) {
+    const key = counts.conflicts === 1 ? 'packages.summary.conflicts.one' : 'packages.summary.conflicts.other';
+    parts.push(t(key, { count: counts.conflicts }));
+  }
   return parts.join(' · ');
 }
 
@@ -918,33 +958,33 @@ export function diffPreview(diff) {
       case 'new':
       case 'added':
         counts.added++;
-        lines.push(`Neu: ${label}`);
+        lines.push(t('packages.line.new', { label }));
         break;
       case 'changed':
         counts.changed++;
-        lines.push(`Geändert: ${label}`);
+        lines.push(t('packages.line.changed', { label }));
         break;
       case 'removed':
         counts.removed++;
-        lines.push(`Entfernt: ${label}`);
+        lines.push(t('packages.line.removed', { label }));
         break;
       case 'restored':
         counts.restored++;
-        lines.push(`Wiederhergestellt: ${label}`);
+        lines.push(t('packages.line.restored', { label }));
         break;
       case 'conflict': {
         const key = String(item?.key ?? `${item?.kind ?? ''}:${item?.name ?? ''}`);
         conflictKeys.push(key);
-        lines.push(`Konflikt (lokal): ${label} — Standard: lokale Änderung behalten`);
+        lines.push(t('packages.line.conflict', { label }));
         break;
       }
       case 'keptLocal':
         counts.keptLocal++;
-        lines.push(`Lokal behalten: ${label}`);
+        lines.push(t('packages.line.keptLocal', { label }));
         break;
       case 'keptShared':
         counts.keptShared++;
-        lines.push(`Von anderen Paketen genutzt, behalten: ${label}`);
+        lines.push(t('packages.line.keptShared', { label }));
         break;
       case 'unchanged':
         counts.unchanged++;
@@ -962,19 +1002,19 @@ export function installPreview(input) {
   const report = input?.report && typeof input.report === 'object' ? input.report : (input ?? {});
   const counts = emptyCounts();
   const lines = [];
-  const add = (keys, bucket, prefix) => {
+  const add = (keys, bucket, lineKey) => {
     for (const key of Array.isArray(keys) ? keys : []) {
       counts[bucket]++;
-      lines.push(`${prefix}: ${formatKey(key)}`);
+      lines.push(t(lineKey, { label: formatKey(key) }));
     }
   };
-  add(report.created, 'added', 'Neu');
-  add(report.updated, 'changed', 'Geändert');
-  add(report.removed, 'removed', 'Entfernt');
-  add(report.restored, 'restored', 'Wiederhergestellt');
-  add(report.keptLocal, 'keptLocal', 'Lokal behalten');
-  add(report.keptShared, 'keptShared', 'Von anderen Paketen genutzt, behalten');
-  add(report.kept, 'kept', 'Lokal behalten');
+  add(report.created, 'added', 'packages.line.new');
+  add(report.updated, 'changed', 'packages.line.changed');
+  add(report.removed, 'removed', 'packages.line.removed');
+  add(report.restored, 'restored', 'packages.line.restored');
+  add(report.keptLocal, 'keptLocal', 'packages.line.keptLocal');
+  add(report.keptShared, 'keptShared', 'packages.line.keptShared');
+  add(report.kept, 'kept', 'packages.line.keptLocal');
   if (Array.isArray(report.unchanged)) counts.unchanged += report.unchanged.length;
   const conflictKeys = (Array.isArray(report.conflicts) ? report.conflicts : []).map(String);
   return buildPreview(lines, counts, conflictKeys, report);
@@ -992,30 +1032,34 @@ export function emptyDiffMessage({ mode, installedVersion, targetVersion } = {})
   const from = String(installedVersion ?? '');
   const to = String(targetVersion ?? '');
   if (mode === 'update' && from && to && from !== to) {
-    return `Keine inhaltlichen Änderungen zwischen v${from} und v${to} – nur Version/Metadaten.`;
+    return t('packages.diff.emptyBetween', { from, to });
   }
-  return 'Keine inhaltlichen Änderungen — bereits auf Registry-Stand.';
+  return t('packages.diff.empty');
 }
 
 // ---- Regeln (Anwender-Sicht: Schalter innerhalb des Vorlagen-Rahmens) ----
 
 export const RULE_MODES = ['deterministic', 'llm', 'hybrid'];
-export const MODE_LABELS = { deterministic: 'Deterministisch', llm: 'KI', hybrid: 'Hybrid-LLM-Unterstützung' };
+export const MODE_LABELS = {
+  get deterministic() { return t('packages.rules.mode.deterministic'); },
+  get llm() { return t('packages.rules.mode.llm'); },
+  get hybrid() { return t('packages.rules.mode.hybrid'); },
+};
 export const FOLLOWUP_MODES = ['inherit', 'yes', 'no', 'llm'];
 export const FOLLOWUP_LABELS = {
-  inherit: 'Standard (global)',
-  yes: 'Ja',
-  no: 'Nein',
-  llm: 'Modell entscheidet',
+  get inherit() { return t('packages.rules.followUp.inherit'); },
+  get yes() { return t('common.yes'); },
+  get no() { return t('common.no'); },
+  get llm() { return t('packages.rules.followUp.llm'); },
 };
-export const FOLLOWUP_OPTIONS = FOLLOWUP_MODES.map((value) => ({ value, label: FOLLOWUP_LABELS[value] ?? value }));
-export const FOLLOWUP_HELP =
-  'Ob SmartPilot nach dieser Antwort nachfragt. „Standard (global)“ nutzt die Einstellung in den Basiseinstellungen; „Ja“ hält immer offen, „Nein“ nie, „Modell entscheidet“ öffnet bei der Rückfrage des Modells oder bei einem Weiter-Wort.';
-export const FOLLOWUP_KEYWORDS_HELP =
-  'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.';
-export const MODES_HELP =
-  'Deterministisch: Antwort ist die Ausgabe der Funktion bzw. des Befehls, schnell, ohne LLM (bei erkanntem Auslöser). Hybrid (hybrid): LLM formuliert aus der Ausgabe – mit dem Hybrid-Prompt (bei erkanntem Auslöser). Freie Fragen beantwortet der Assistent. Die Funktion bleibt für den Assistenten als Werkzeug verfügbar. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und die Antwortart (deterministisch oder hybrid). Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen; die Vorlage legt den Modus je Vorgang fest.';
-export const MODE_FIXED_HINT = 'Die Arbeitsweise legt die Vorlage je Vorgang fest.';
+export const FOLLOWUP_OPTIONS = FOLLOWUP_MODES.map((value) => ({
+  value,
+  get label() { return Object.hasOwn(FOLLOWUP_LABELS, value) ? FOLLOWUP_LABELS[value] : value; },
+}));
+export let FOLLOWUP_HELP = '';
+export let FOLLOWUP_KEYWORDS_HELP = '';
+export let MODES_HELP = '';
+export let MODE_FIXED_HINT = '';
 export function manifestHasRuleActions(manifest) {
   const actions = Array.isArray(manifest?.actions) ? manifest.actions : [];
   return actions.some((a) => a?.mode_from_rules === true);
@@ -1037,14 +1081,44 @@ export const DEFAULT_RULES = {
   followUpKeywords: [],
 };
 
+// Schalter-Definitionen mit Gettern, damit der Sprachwechsel live wirkt.
 export const RULE_DEFS = [
-  { key: 'write', label: 'Darf auch schalten', help: 'Aus = nur lesen. Ein = darf Geräte schalten und etwas ändern.' },
-  { key: 'confirm', label: 'Vorher nachfragen', help: 'Bei Vorlagen mit mode_from_rules-Aktion steuert diese Einstellung, ob der erzeugte Vorgang vor der Ausführung nachfragt (bei erkanntem Auslöser). Freie Fragen des Assistenten fragen nicht nach. Vorlagen-Beispiele setzen die Rückfrage aus (confirm:false), eigene Befehle erben die Vorgabe der Vorlage (standardmäßig an).' },
-  { key: 'ssml', label: 'Sprachausgabe mit Betonung', help: 'Antworten dürfen mit Sprechpausen und Betonung gestaltet werden.' },
-  { key: 'askWhenUnsure', label: 'Bei Unsicherheit nachfragen', help: 'Wenn etwas unklar ist, fragt SmartPilot lieber nach, statt zu raten.' },
-  { key: 'index', label: 'Geräteliste benutzen', help: 'Darf die lokale Geräteliste zum Suchen von Geräten nutzen.' },
-  { key: 'internet', label: 'Internet benutzen', help: 'Darf Daten aus dem Internet abrufen.' },
-  { key: 'shell', label: 'Kommando/Shell erlauben', help: 'Nur die von der Vorlage erlaubten Befehle; Einschalten nur mit Bestätigung.', risky: true },
+  {
+    key: 'write',
+    get label() { return t('packages.rules.write.label'); },
+    get help() { return t('packages.rules.write.help'); },
+  },
+  {
+    key: 'confirm',
+    get label() { return t('packages.rules.confirm.label'); },
+    get help() { return t('packages.rules.confirm.help'); },
+  },
+  {
+    key: 'ssml',
+    get label() { return t('packages.rules.ssml.label'); },
+    get help() { return t('packages.rules.ssml.help'); },
+  },
+  {
+    key: 'askWhenUnsure',
+    get label() { return t('packages.rules.askWhenUnsure.label'); },
+    get help() { return t('packages.rules.askWhenUnsure.help'); },
+  },
+  {
+    key: 'index',
+    get label() { return t('packages.rules.index.label'); },
+    get help() { return t('packages.rules.index.help'); },
+  },
+  {
+    key: 'internet',
+    get label() { return t('packages.rules.internet.label'); },
+    get help() { return t('packages.rules.internet.help'); },
+  },
+  {
+    key: 'shell',
+    get label() { return t('packages.rules.shell.label'); },
+    get help() { return t('packages.rules.shell.help'); },
+    risky: true,
+  },
 ];
 
 function rulesObject(raw) {
@@ -1121,6 +1195,9 @@ export function followUpLabel(rulesRaw) {
 // Grund. Nachfragen (`confirm`) ist frei waehlbar: die Vorlage liefert nur die
 // Voreinstellung.
 export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
+  // Fremdmodule (capabilities.js) lesen die exportierten Textkonstanten nach
+  // diesem Aufruf; daher hier an die aktive Sprache angleichen.
+  syncPackageTexts();
   const template = normalizeRuleInput(templateRaw);
   const defaults = normalizeRuleInput(defaultsRaw, template);
   const current = normalizeRuleInput(currentRaw, defaults);
@@ -1144,7 +1221,7 @@ export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
       risky: def.risky === true,
       checked: allowed && current[def.key] === true,
       locked: !allowed,
-      lockReason: allowed ? null : 'Die Vorlage erlaubt das nicht.',
+      lockReason: allowed ? null : t('packages.rules.lockedByTemplate'),
     };
   });
   const deterministicLed = template.modes.includes('deterministic');
@@ -1160,7 +1237,7 @@ export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
         label: MODE_LABELS[mode] ?? mode,
         checked: true,
         locked: true,
-        lockReason: 'Standard, immer aktiv',
+        lockReason: t('packages.rules.alwaysActive'),
       };
     }
     const onlyMode = allowed && template.modes.length === 1;
@@ -1174,8 +1251,8 @@ export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
       checked,
       locked,
       lockReason: !allowed
-        ? 'Die Vorlage erlaubt diese Arbeitsweise nicht.'
-        : onlyMode ? 'Die Vorlage erlaubt nur diese Arbeitsweise.' : null,
+        ? t('packages.rules.modeNotAllowed')
+        : onlyMode ? t('packages.rules.onlyMode') : null,
     };
   });
   const followUp = {
@@ -1228,41 +1305,50 @@ export function rulesSelectionError(templateRaw, selectionRaw) {
   const template = normalizeRuleInput(templateRaw);
   const sel = rulesObject(selectionRaw);
   if (template.modes.includes('deterministic')) return null;
-  if (Array.isArray(sel.modes) && sel.modes.length === 0) return 'Bitte mindestens eine Arbeitsweise wählen.';
+  if (Array.isArray(sel.modes) && sel.modes.length === 0) return t('packages.rules.selectAtLeastOne');
   const picked = (Array.isArray(sel.modes) ? sel.modes : template.modes).filter((m) => template.modes.includes(m));
-  if (!picked.length) return 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.';
+  if (!picked.length) return t('packages.rules.selectAllowed');
   return null;
 }
 
 // Regeln einer Faehigkeit als Klartext-Zeilen (nie nur Schalter-Zustand).
 export function ruleSummary(rulesRaw) {
   const r = normalizeRuleInput(rulesRaw);
-  const out = [r.write ? 'Darf auch schalten' : 'Nur lesen'];
-  if (r.askWhenUnsure) out.push('Bei Unsicherheit nachfragen');
-  if (r.index) out.push('Nutzt Geräteliste (Angabe der Vorlage)');
-  if (r.internet) out.push('Nutzt Internet (Angabe der Vorlage)');
-  if (r.shell) out.push('Kommando/Shell erlauben');
-  out.push(`Arbeitsweise: ${r.modes.map((m) => MODE_LABELS[m] ?? m).join(' / ')}`);
-  out.push(`Nachfrage offen halten: ${FOLLOWUP_LABELS[r.followUp] ?? r.followUp}`);
-  if (r.followUpKeywords.length) out.push(`Weiter-Wörter: ${r.followUpKeywords.join(', ')}`);
+  const out = [r.write ? t('packages.rules.write.label') : t('packages.rules.readOnly')];
+  if (r.askWhenUnsure) out.push(t('packages.rules.askWhenUnsure.label'));
+  if (r.index) out.push(t('packages.rules.summary.usesDevices'));
+  if (r.internet) out.push(t('packages.rules.summary.usesInternet'));
+  if (r.shell) out.push(t('packages.rules.shell.label'));
+  out.push(t('packages.rules.summary.modes', { modes: r.modes.map((m) => MODE_LABELS[m] ?? m).join(' / ') }));
+  out.push(t('packages.rules.summary.followUp', { label: FOLLOWUP_LABELS[r.followUp] ?? r.followUp }));
+  if (r.followUpKeywords.length) {
+    out.push(t('packages.rules.summary.keywords', { words: r.followUpKeywords.join(', ') }));
+  }
   return out;
 }
 
 // ---- Faehigkeiten (Ansicht, Namenspruefung, Vorschau) ----
 
-const NAME_KIND_LABELS = { capability: 'Fähigkeit', action: 'Vorgang', function: 'Funktion', trigger: 'Auslöser' };
+const NAME_KIND_LABELS = {
+  get capability() { return t('packages.name.capability'); },
+  get action() { return t('packages.kind.action'); },
+  get function() { return t('packages.kind.function'); },
+  get trigger() { return t('packages.name.trigger'); },
+};
 
 export function describeNameMatch(match) {
-  const kind = NAME_KIND_LABELS[match?.kind] ?? 'Eintrag';
-  const existing = NAME_KIND_LABELS[match?.existingKind] ?? 'Eintrag';
-  const value = `„${match?.value ?? ''}“`;
-  const other = `„${match?.existingValue ?? ''}“`;
+  const kind = NAME_KIND_LABELS[match?.kind] ?? t('packages.name.entry');
+  const existing = NAME_KIND_LABELS[match?.existingKind] ?? t('packages.name.entry');
+  const value = t('packages.quote', { value: match?.value ?? '' });
+  const other = t('packages.quote', { value: match?.existingValue ?? '' });
   const score = match?.score;
   if (score !== undefined && score !== null && Number.isFinite(Number(score))) {
-    const text = Number(score).toFixed(2).replace('.', ',');
-    return `${kind} ${value} ist sehr ähnlich wie ${existing} ${other} (Ähnlichkeit ${text})`;
+    const text = getUiLanguage() === 'en'
+      ? Number(score).toFixed(2)
+      : Number(score).toFixed(2).replace('.', ',');
+    return t('packages.similar.scored', { kind, value, existing, other, score: text });
   }
-  return `${kind} ${value} ist schon vergeben (${existing} ${other})`;
+  return t('packages.similar.taken', { kind, value, existing, other });
 }
 
 export function similarHints(similar) {
@@ -1280,10 +1366,10 @@ export function deriveCapabilityTiles(input = {}) {
     const rawAttention = cap.attention;
     const attention = rawAttention === true || rawAttention === 1 || rawAttention === '1';
     const templateInstalled = cap.template_installed !== false;
-    const templateTitle = cap.template_title ?? cap.template_id ?? 'ohne Vorlage';
+    const templateTitle = cap.template_title ?? cap.template_id ?? t('packages.cap.templateNone');
     const hints = [];
-    if (cap.template_id && !templateInstalled) hints.push('Vorlage ist nicht mehr installiert — die Fähigkeit bleibt nutzbar.');
-    if (cap.template_update_available === true) hints.push('Die Vorlage ist neuer als diese Fähigkeit — die Fähigkeit bleibt unverändert.');
+    if (cap.template_id && !templateInstalled) hints.push(t('packages.cap.hintTemplateMissing'));
+    if (cap.template_update_available === true) hints.push(t('packages.cap.hintTemplateNewer'));
     return {
       id: cap.id,
       title,
@@ -1291,12 +1377,12 @@ export function deriveCapabilityTiles(input = {}) {
       templateId: cap.template_id ?? null,
       templateTitle,
       enabled,
-      statusText: enabled ? 'Aktiv' : 'Deaktiviert',
+      statusText: enabled ? t('packages.cap.active') : t('packages.cap.disabled'),
       attention,
-      attentionLabel: attention ? 'bitte prüfen' : '',
+      attentionLabel: attention ? t('packages.cap.attention') : '',
       deviation: cap.template_update_available === true
-        ? 'Vorlage ist neuer'
-        : cap.template_id && !templateInstalled ? 'Vorlage fehlt' : null,
+        ? t('packages.cap.templateNewer')
+        : cap.template_id && !templateInstalled ? t('packages.cap.templateMissing') : null,
       hints,
       rules: cap.rules ?? null,
       followUpLabel: cap.rules ? followUpLabel(cap.rules) : null,
@@ -1373,29 +1459,36 @@ export function capabilityPreviewModel(preview) {
   };
 }
 
-const PREVIEW_MODE_LABELS = { deterministic: 'deterministisch', hybrid: 'hybrid', llm: 'KI' };
+const PREVIEW_MODE_LABELS = {
+  get deterministic() { return t('packages.rules.modePreview.deterministic'); },
+  get hybrid() { return t('packages.rules.modePreview.hybrid'); },
+  get llm() { return t('packages.rules.modePreview.llm'); },
+};
 
 // Klartext-Zeilen „Das entsteht“ aus dem Vorschau-Modell.
 export function previewCreateLines(model) {
   const lines = [];
-  for (const name of model?.functions ?? []) lines.push(`Funktion „${name}“`);
+  const quote = (value) => t('packages.quote', { value });
+  for (const name of model?.functions ?? []) lines.push(t('packages.preview.function', { name: quote(name) }));
   for (const a of model?.actions ?? []) {
     const mode = PREVIEW_MODE_LABELS[a.mode] ?? a.mode ?? a.modeLabel ?? '';
     const triggers = (a.triggers ?? []).length
-      ? ` — Auslöser: ${a.triggers.map((t) => `„${t}“`).join(', ')}`
+      ? t('packages.preview.actionTriggers', { triggers: a.triggers.map(quote).join(', ') })
       : '';
-    lines.push(`Vorgang „${a.name}“ (Modus: ${mode})${triggers}`);
+    lines.push(`${t('packages.preview.action', { name: quote(a.name), mode })}${triggers}`);
   }
   const connections = Array.isArray(model?.connections) ? model.connections : [];
   if (connections.length) {
     for (const c of connections) {
-      const lan = c.allowPrivate ? ' · LAN' : '';
-      lines.push(`Verbindung „${c.name}“: ${c.baseUrl}${lan}`.trim());
+      const lan = c.allowPrivate ? t('packages.preview.lan') : '';
+      lines.push(t('packages.preview.connection', { name: quote(c.name), url: c.baseUrl, lan }).trim());
     }
   } else {
-    for (const name of model?.httpConnections ?? []) lines.push(`Verbindung „${name}“`);
+    for (const name of model?.httpConnections ?? []) {
+      lines.push(t('packages.preview.connectionNoUrl', { name: quote(name) }));
+    }
   }
-  for (const key of model?.indexes ?? []) lines.push(`Nachschlageliste „${key}“`);
+  for (const key of model?.indexes ?? []) lines.push(t('packages.preview.index', { name: quote(key) }));
   return lines;
 }
 
@@ -1553,9 +1646,13 @@ export function capabilityEffectLines(source) {
     }
     const reason = typeof cap?.reason === 'string' ? cap.reason.trim() : '';
     if (reason && !detail.includes(reason)) detail.push(reason);
-    const line = detail.length ? `„${title}“: ${detail.join(' · ')}` : `„${title}“`;
+    const line = detail.length
+      ? t('packages.effect.withDetail', { title, detail: detail.join(' · ') })
+      : t('packages.effect.plain', { title });
     const bucket = cap?.category === 'stays_usable' ? 'stays' : cap?.category === 'hint' ? 'hint' : 'warn';
     out[bucket].push(line);
   }
   return out;
 }
+
+syncPackageTexts();

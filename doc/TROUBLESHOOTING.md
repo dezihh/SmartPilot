@@ -25,6 +25,65 @@ Das ist beabsichtigt: Ein Parameter fließt in `shell()`, `command`, `args`
 oder `env`, und sein Wert hat sich geändert. Erst nach ausdrücklicher
 Bestätigung wird gespeichert.
 
+## Sprache
+
+### UI EN, Fähigkeitsantwort DE
+
+Die UI-Sprache (`ui_language`) übersetzt nicht die installierten Fähigkeiten:
+Titel, Auslöser, Templates/Beschreibungen in Paketen und Fähigkeit-Snapshots
+bleiben in der Sprache, in der sie installiert bzw. angelegt wurden. Für
+Englisch `registry_language=en` setzen, die EN-Vorlage aus `packages/en`
+installieren und eine **neue** Fähigkeit aus der englischen Vorlage anlegen
+(bestehende Fähigkeiten bleiben Snapshots; Reinstall der Vorlage ändert sie
+nicht). Eigene Prompts/Trigger von Hand anpassen; eine automatische
+Trigger-Übersetzung gibt es nicht.
+
+### LLM-Check nach Sprachwechsel stale
+
+Beabsichtigt: Der Fingerprint des KI-Akzeptanztests enthält Modellname,
+Endpoint, Prüfversion und die aktive Antwortsprache (`assistant_language`).
+Ein Wechsel `de`↔`en` macht das gespeicherte Ergebnis deshalb `stale` (DE bleibt
+bitgleich, EN hat einen eigenen Hash); Alt-Ergebnisse ohne `language` gelten
+als `de`. Einfach **KI-Akzeptanztest starten**.
+
+### Alexa EN mit deutscher Stimme/Rahmen
+
+Alexa bleibt bis Schritt 4 auf **`de-DE`** (Interaktionsmodell, Lambda-Texte
+`STRINGS`, Stimme). Bei `assistant_language=en` liefert das Gateway zwar den
+englischen Kern, die Lambda rahmt ihn aber weiter deutsch ein — beabsichtigter
+Übergang. In 0.17.0 wird keine Locale an die Lambda weitergegeben; englische
+Antworten über Monitor/API prüfen, nicht über Alexa.
+
+### Eigenes Prompt mit harten DE-Formatregeln
+
+Nutzereditierte Prompts und Beschreibungen werden nicht umgeschrieben. Im
+EN-Modus hängt das Gateway eine englische Laufzeitinstruktion idempotent ans
+Promptende an; harte eigene Regeln im Prompt (z. B. Dezimalkomma, deutsche
+Begriffe/Feldnamen, feste Formatvorlagen) werden dadurch nicht automatisch
+ersetzt. Betroffene Prompts (System-/Inventory-/Hybrid-Prompts der Aktionen)
+auf Englisch anpassen; `seedPrompts` bleibt die deutsche Referenz.
+
+### EN-UI zeigt generische EN-Fehlermeldung
+
+Die EN-UI übersetzt API-Fehler clientseitig: zuerst über einen stabilen
+`code` (9 Codes, u. a. `invalid_language`), dann über verankerte bekannte
+Textmuster. Ein unbekannter Backend-Fehler (oder eine ungematchte Meldung)
+zeigt deshalb eine generische EN-Statusmeldung statt deutschem Rohtext; der
+Originaltext bleibt in `rawText` erhalten (z. B. für Browser-Konsole oder
+direkte API-Antwort). Die Backend-API-Rohtexte bleiben deutsch; neue
+Backend-Fehler ab 0.17.0 tragen einen stabilen `code`.
+
+### HTTP 400 `invalid_language` / zulässige Werte
+
+Zulässig sind nur exakt `de` oder `en` (kein `EN`, kein Whitespace, keine
+anderen Sprachen). `PUT /admin/api/settings` prüft `assistant_language` und
+`ui_language` vor allen Schreibvorgängen atomar: ein ungültiger Wert liefert
+HTTP 400 mit `code: "invalid_language"` und speichert keinen Key desselben
+Requests. `POST /api/query` lehnt ein ungültiges `language` ebenfalls mit
+HTTP 400 `invalid_language` **vor** Engine-/LLM-/Tool-Aufrufen ab (keine
+Ausführung). Fehlende oder gespeicherte ungültige Werte in der DB fallen auf
+`de` zurück; `language` am `/api/query` hat Vorrang vor `assistant_language`.
+
 ## KI-Akzeptanztest
 
 ### Status ist unklar oder „veraltet“
@@ -32,9 +91,10 @@ Bestätigung wird gespeichert.
 Die Karte **KI-Akzeptanztest** (Tab **Basiseinstellungen**) zeigt einen von fünf
 Zuständen: `missing` („Kein Modell konfiguriert“ — `LLM_MODEL`/`LLM_BASE_URL`
 fehlen), `unchecked` (noch nicht geprüft), `passed`, `failed` oder `stale`
-(„Veraltet“). „Veraltet“ bedeutet: Modellname, Endpoint oder Prüfversion
-(Fingerprint) haben sich seit dem letzten Lauf geändert — ein Zeitablauf
-existiert nicht. Dann einfach **KI-Akzeptanztest starten**.
+(„Veraltet“). „Veraltet“ bedeutet: Modellname, Endpoint, Prüfversion oder die
+Antwortsprache (Fingerprint) haben sich seit dem letzten Lauf geändert — ein
+Zeitablauf existiert nicht. Ein Sprachwechsel `de`↔`en` macht das Ergebnis
+beabsichtigt `stale`; dann einfach **KI-Akzeptanztest starten**.
 
 Im produktiven Betrieb (`NODE_ENV=production`) startet der Test beim Start
 automatisch im Hintergrund; in dev/test nur auf Knopfdruck oder mit
@@ -183,19 +243,26 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
   Manifest, Titel, Regeln; Treiber: Items). Lokal geänderte Items werden pro
   Element gemeldet; `keep` behält die lokale Änderung, `take` übernimmt die
   Paket-Version — ohne `take` bleibt die lokale Änderung erhalten.
-- **Frischer Erststart bleibt deutsch:** Der Seed liegt im Gateway-Image und
-  ist unabhängig von `registry_language` (nur solange keine Datenbank
-  existiert). Für einen englischen Start eine EN-Vorlage installieren und die
-  Fähigkeit daraus anlegen.
+- **Frischer Erststart bleibt standardmäßig deutsch:** Der Seed liegt im
+  Gateway-Image und ist unabhängig von `registry_language` (nur solange keine
+  Datenbank existiert). `SEED_ASSISTANT_LANGUAGE=en` wählt die englische
+  Beispielvorlage (Manifest `open-meteo-weather.manifest.json`) und setzt
+  `assistant_language` für eine frische Datenbank auf `en`; bestehende
+  Datenbanken behalten ihren Wert. Für einen englischen Start sonst eine
+  EN-Vorlage installieren und die Fähigkeit daraus anlegen.
 - **Rückwechsel stellt alte Fähigkeitstexte nicht wieder her:** Bestehende
   Fähigkeiten sind Snapshots und behalten ihre gespeicherten Titel, Auslöser
   und Templates. Gewünschte Texte von Hand anpassen oder eine neue Fähigkeit
-  aus der passenden Vorlage anlegen.
-- **KI-Ausfüllhilfe bleibt deutsch:** In 0.16.0 sind Admin-UI, Engine,
-  System-Prompts, KI-Ausfüllhilfe und Alexa weiter deutsch; nur der
-  Paket-Kanal ist englisch. EN-Auslöser sind englische Wortfolgen (z. B.
-  trifft `weather today` „what's the weather today“ nicht); das „and“-Verhalten
-  des Routers ist eine Schritt-3-Grenze.
+  aus der passenden Vorlage anlegen. Trigger werden nicht automatisch
+  übersetzt.
+- **Admin-UI/Engine/KI ab 0.17.0 DE/EN:** `ui_language` steuert Admin-UI,
+  KI-Ausfüllhilfe und Index-Assistent, `assistant_language` die Engine-Antworten
+  und den KI-Akzeptanztest; `registry_language` bleibt der separate
+  Paketkanal. System-Prompts/Seeds bleiben deutsch als Referenz (EN-Instruktion
+  am Promptende), Alexa bleibt bis Schritt 4 `de-DE`. EN-Auslöser sind
+  englische Wortfolgen (z. B. trifft `weather today` „what's the weather
+  today“ nicht); die englische Engine unterstützt sprachabhängige
+  Konjunktionen, konfigurierte Trigger bleiben aber unverändert.
 
 ### Installation wird abgelehnt
 

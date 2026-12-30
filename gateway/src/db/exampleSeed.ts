@@ -12,6 +12,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config, DEFAULT_SEED_PROFILE } from '../config.js';
+import { languageOrDefault } from '../language.js';
 import { parseManifest } from '../core/packages.js';
 import { log, logError } from '../core/logger.js';
 import { installPackage } from './packages.js';
@@ -20,7 +21,8 @@ import { getSetting, setSetting } from './settings.js';
 // Der Marker verhindert ein zweites Seeden (auch nach einem Absturz mitten
 // im Vorgang bleibt nichts doppelt: die Paketinstallation ist ein Upsert).
 const SEED_MARKER = 'seed_profile';
-const WEATHER_MANIFEST = 'open-meteo-wetter.manifest.json';
+const WEATHER_MANIFEST_DE = 'open-meteo-wetter.manifest.json';
+const WEATHER_MANIFEST_EN = 'open-meteo-weather.manifest.json';
 const DISABLED = new Set(['none', 'off', '0', 'false']);
 
 // Beispielstandort: Berlin. Aenderbar in den Grundeinstellungen des Pakets.
@@ -50,7 +52,11 @@ export function seedExample(): void {
   }
   if (getSetting(SEED_MARKER)) return;
 
-  const file = join(seedDir(), WEATHER_MANIFEST);
+  // Startsprache (SEED_ASSISTANT_LANGUAGE, Default de; nur exakt en -> EN)
+  // waehlt das passende Wetter-Manifest; der DE-Pfad bleibt unveraendert.
+  const language = languageOrDefault(config.seedAssistantLanguage);
+  const manifestName = language === 'en' ? WEATHER_MANIFEST_EN : WEATHER_MANIFEST_DE;
+  const file = join(seedDir(), manifestName);
   if (!existsSync(file)) {
     log.info('seed: keine Beispieldaten im Image, uebersprungen', { file });
     return;

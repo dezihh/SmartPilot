@@ -1,3 +1,5 @@
+import type { Language } from './language.js';
+
 export type ActionMode = 'deterministic' | 'llm' | 'hybrid';
 
 // Ob ein Tool/Server/funktion den Aussenwelt-Zustand veraendern kann. 'write'
@@ -13,6 +15,8 @@ export interface VoiceQuery {
   userId?: string;
   text: string;
   channel?: QueryChannel;
+  /** Gewuenschte Antwortsprache der Anfrage (de|en); fehlt = Standardverhalten. */
+  language?: Language;
 }
 
 export interface DisplayPayload {

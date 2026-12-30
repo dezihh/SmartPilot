@@ -1,4 +1,6 @@
 // Gemeinsame Frontend-Helfer fuer app.js und die Bereichsmodule.
+import { getUiLanguage } from './i18n.js';
+import { formatApiError } from './api-errors.js';
 
 // API-Basis relativ zum Modul: funktioniert auch unter einem Pfad-Prefix
 // (BASE_PATH), z. B. /smartpilot/admin/.
@@ -23,21 +25,56 @@ export async function api(path, options = {}) {
   });
   if (!res.ok) {
     const text = await res.text();
-    const err = new Error(`${res.status}: ${text.slice(0, 200)}`);
     // Status und geparsten Fehler-Body mitgeben, damit die UI z. B. die
-    // Aehnlichkeitsliste (needsConfirmation) anzeigen kann.
-    err.status = res.status;
+    // Aehnlichkeitsliste (needsConfirmation) anzeigen kann. Meldung/Sprache
+    // kapselt formatApiError (DE bisher bytegleich, EN ohne DE-Rohtext).
+    let data = null;
     try {
-      err.data = JSON.parse(text);
+      data = JSON.parse(text);
     } catch {
-      err.data = null;
+      data = null;
     }
-    throw err;
+    throw formatApiError({ status: res.status, rawText: text, data, language: getUiLanguage() });
   }
   return res.json();
 }
 
 export const $ = (id) => document.getElementById(id);
+
+// Sprache der Admin-UI als Komfort-Cache (kein Token, nur exakt de/en).
+export const UI_LANGUAGE_STORAGE_KEY = 'smartpilot.ui_language';
+
+// Nur exakt "en" ergibt "en"; jeder andere Wert faellt auf "de" zurueck.
+export function normalizeUiLanguage(value) {
+  return value === 'en' ? 'en' : 'de';
+}
+
+export function readStoredUiLanguage(storage) {
+  try {
+    const store = storage ?? globalThis.localStorage;
+    if (!store || typeof store.getItem !== 'function') return 'de';
+    return normalizeUiLanguage(store.getItem(UI_LANGUAGE_STORAGE_KEY));
+  } catch {
+    return 'de';
+  }
+}
+
+export function writeStoredUiLanguage(lang, storage) {
+  const normalized = normalizeUiLanguage(lang);
+  try {
+    const store = storage ?? globalThis.localStorage;
+    if (store && typeof store.setItem === 'function') {
+      store.setItem(UI_LANGUAGE_STORAGE_KEY, normalized);
+    }
+  } catch {
+    // localStorage kann blockiert sein; der Cache ist nur Komfort.
+  }
+  return normalized;
+}
+
+export function uiLanguageChanged(previous, next) {
+  return normalizeUiLanguage(previous) !== normalizeUiLanguage(next);
+}
 
 // Marke der Admin-UI: Display-Titel aus den Einstellungen, sonst SmartPilot.
 // Der Display-Titel ist derselbe Name, den das Echo-Show-Display zeigt.

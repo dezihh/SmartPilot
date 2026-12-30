@@ -47,7 +47,7 @@ test('Seitenleiste: Anwenderbereich und Expertenmenue decken alle Tabs ab', () =
   assert.doesNotMatch(html, /Grundeinstellungen/);
   const firstTab = html.match(/data-tab="([^"]+)"/);
   assert.equal(firstTab?.[1], 'monitor', 'Monitor / Test steht ganz oben');
-  assert.match(html, /<a data-tab="monitor" class="active">/, 'Standard-Tab ist Monitor / Test');
+  assert.match(html, /<a data-tab="monitor" class="active"[^>]*>/, 'Standard-Tab ist Monitor / Test');
   assert.match(html, /<section id="tab-monitor" class="tab active">/);
 });
 
@@ -55,7 +55,7 @@ test('Expertenmenue: Default zu, Aufklappen bei aktivem Experten-Tab', () => {
   const html = readFileSync(join(process.cwd(), 'web', 'index.html'), 'utf8');
   assert.match(html, /<details id="nav-expert-group" class="nav-expert-details">/);
   assert.doesNotMatch(html, /<details[^>]*id="nav-expert-group"[^>]*\bopen\b/);
-  assert.match(html, /<summary class="nav-group-title">Expertenmenü<\/summary>/);
+  assert.match(html, /<summary class="nav-group-title"[^>]*>Expertenmenü<\/summary>/);
 
   assert.equal(expertGroupOpenState('monitor'), false);
   assert.equal(expertGroupOpenState('capabilities', false), false);

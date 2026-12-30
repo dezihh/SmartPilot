@@ -180,7 +180,9 @@ den Anzeigenamen (Manifest) und gibt die Namen für die Lambda-Umgebung aus
 `deploy-alexa.yml` und `deploy-aws-lambda.yml` nutzen dieses Skript. Eine weitere
 Sprache ist ein zusätzlicher `locales`-Eintrag plus eine Modell-Datei
 `interactionModels/custom/<locale>.json`; die festen Sprechtexte der Lambda sind
-derzeit nur für `de-DE` hinterlegt.
+derzeit nur für `de-DE` hinterlegt. Die Gateway-Antwortsprache
+(`assistant_language`) ist davon getrennt; in 0.17.0 bleibt Alexa `de-DE` und
+die Lambda ruft `/api/query` noch ohne `language` auf (Schritt 4).
 
 ## Skill-ID-Handling
 

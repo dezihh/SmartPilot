@@ -1,10 +1,9 @@
 // Faehigkeiten-Seite (Anwender-Sicht): anlegen aus einer installierten Vorlage,
 // bearbeiten, deaktivieren/aktivieren, "erledigt" bestaetigen und entfernen.
 import { $, api, esc } from './lib.js';
+import { hasKey, t } from './i18n.js';
 import {
-  ASSIST_WISH_EMPTY_ERROR,
   ASSIST_WISH_MAX_LENGTH,
-  ASSIST_WISH_TOO_LONG_ERROR,
   DEFAULT_RULES,
   FOLLOWUP_HELP,
   FOLLOWUP_KEYWORDS_HELP,
@@ -53,6 +52,17 @@ import { openExpert } from './expert.js';
 
 const CAP_DIALOG = { dialog: 'cap-dialog', title: 'cap-dialog-title', body: 'cap-dialog-body' };
 
+// Zentrale Assist-Feldbeschriftung: bekannte Schluessel kommen aus dem
+// Woerterbuch, unbekannte fallen auf das Serverlabel (bzw. den Schluessel)
+// zurueck. Wird auch von packages-view.js genutzt.
+export function assistFieldLabel(key, serverLabel = '') {
+  const rawKey = typeof key === 'string' ? key.trim() : '';
+  const i18nKey = rawKey ? `assist.field.${rawKey}` : '';
+  if (i18nKey && hasKey(i18nKey)) return t(i18nKey);
+  const fallback = typeof serverLabel === 'string' ? serverLabel.trim() : '';
+  return fallback || rawKey;
+}
+
 let capState = {
   capabilities: [],
   templates: [],
@@ -100,9 +110,9 @@ function capabilityTileHtml(tile) {
     <span class="pkg-logo pkg-logo-fallback" aria-hidden="true">${esc(tile.initial)}</span>
     <span class="pkg-tile-body">
       <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(tile.title)}</strong>${attention}${deviation}</span>
-      <span class="pkg-tile-summary">Vorlage: ${esc(tile.templateTitle)}</span>
+      <span class="pkg-tile-summary">${esc(t('capabilities.tile.template', { title: tile.templateTitle }))}</span>
       <span class="pkg-tile-meta"><span class="pkg-state${tile.enabled ? '' : ' pkg-state-disabled'}">${esc(tile.statusText)}</span></span>
-      ${tile.followUpLabel ? `<span class="cap-tile-hint">Nachfrage: ${esc(tile.followUpLabel)}</span>` : ''}
+      ${tile.followUpLabel ? `<span class="cap-tile-hint">${esc(t('capabilities.tile.followUp', { label: tile.followUpLabel }))}</span>` : ''}
       ${hintLines}
     </span>
   </button>`;
@@ -113,19 +123,19 @@ function renderCapabilities() {
   const grid = $('cap-grid');
   const status = $('cap-status');
   if (!grid) return;
-  if (status) status.textContent = capState.error ? `Fähigkeiten nicht ladbar: ${capState.error}` : '';
+  if (status) status.textContent = capState.error ? t('capabilities.loadError', { message: capState.error }) : '';
   const tiles = deriveCapabilityTiles({ capabilities: capState.capabilities });
   const shown = filterCapabilities(tiles, { query: capState.query });
   if (!tiles.length) {
-    const base = 'Noch keine Fähigkeiten angelegt. Eine Fähigkeit entsteht aus einer Vorlage — lade eine Vorlage auf der Seite „Paketmanagement“ und erstelle hier daraus eine Fähigkeit.';
+    const base = t('capabilities.empty');
     const extra = capState.templates.length === 0
-      ? ' Es ist noch keine Vorlage installiert.'
+      ? t('capabilities.emptyNoTemplate')
       : '';
     grid.innerHTML = `<div class="pkg-empty">${esc(base + extra)}</div>`;
     return;
   }
   if (!shown.length) {
-    grid.innerHTML = '<div class="pkg-empty">Keine Fähigkeiten für die Suche gefunden.</div>';
+    grid.innerHTML = `<div class="pkg-empty">${esc(t('capabilities.searchEmpty'))}</div>`;
     return;
   }
   grid.innerHTML = shown.map(capabilityTileHtml).join('');
@@ -146,16 +156,13 @@ function toPackagesTab() {
 // damit gespeicherte/template-Werte nicht verloren gehen.
 const HIDDEN_RULE_KEYS = new Set(['ssml', 'index', 'internet', 'shell']);
 
-const RULES_INTRO =
-  'Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; wo die Vorlage Arbeitsweisen zur Auswahl stellt, ist „Deterministisch“ immer aktiv und weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang (deterministisch oder hybrid) und „Vorher nachfragen“ die Rückfrage bei erkanntem Auslöser; freie Fragen des Assistenten fragen nicht nach. Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Arbeitsweise ein zulässiger Rahmen und die Vorlage legt den Modus je Vorgang fest; die übrigen Regelschalter (z. B. „Darf auch schalten“, Betonung) bleiben Metadaten. Kommando/Shell ist kein Schalter in dieser Liste; erlaubt die Vorlage Shell, bestätigst du das Risiko unten mit dem Haken.';
-
 function switchControlHtml(control) {
   const checkedAttr = control.checked ? ' checked' : '';
   if (HIDDEN_RULE_KEYS.has(control.key)) {
     return `<input type="checkbox" data-rule="${esc(control.key)}" class="hidden"${checkedAttr}>`;
   }
   const lockedAttr = control.locked ? ' disabled' : '';
-  const lock = control.lockReason ? ` (gesperrt: ${control.lockReason})` : '';
+  const lock = control.lockReason ? t('capabilities.rules.locked', { reason: control.lockReason }) : '';
   return `<div class="cap-rule">
     <label class="pkg-check"><input type="checkbox" data-rule="${esc(control.key)}"${checkedAttr}${lockedAttr}> ${esc(control.label)}</label>
     <span class="field-help">${esc(`${control.help}${lock}`)}</span>
@@ -176,8 +183,8 @@ function rulesFormHtml(templateRules, currentRules, opts = {}) {
   const shellOn = controls.switches.some((s) => s.key === 'shell' && s.checked);
   const shellWarn = shellAllowed
     ? `<div id="cap-shell-warning" class="error-text pkg-danger${shellOn ? '' : ' hidden'}">
-        ⚠️ Kommando/Shell ist eingeschaltet: SmartPilot darf die von der Vorlage erlaubten Befehle im Container ausführen — das kann Daten verändern. Einschalten nur mit Bestätigung.
-        <label class="pkg-check"><input id="cap-shell-ack" type="checkbox"> Ich habe das Risiko verstanden und erlaube Kommando/Shell.</label>
+        ${esc(t('capabilities.rules.shellWarning'))}
+        <label class="pkg-check"><input id="cap-shell-ack" type="checkbox"> ${esc(t('capabilities.rules.shellAck'))}</label>
       </div>`
     : '';
   const allowedModes = new Set(controls.template.modes);
@@ -197,26 +204,26 @@ function rulesFormHtml(templateRules, currentRules, opts = {}) {
     </div>
     ${shellWarn}
     <div class="field-head">
-      <h4>Arbeitsweise</h4>
-      <button type="button" class="help" data-help="${esc(MODES_HELP)}" aria-label="Hilfe zu Arbeitsweise">?</button>
+      <h4>${esc(t('capabilities.rules.modeHeading'))}</h4>
+      <button type="button" class="help" data-help="${esc(MODES_HELP)}" aria-label="${esc(t('capabilities.rules.modeHelpAria'))}">?</button>
     </div>
     ${modeFields}
-    <h4>Nachfrage offen halten</h4>
+    <h4>${esc(t('capabilities.rules.followUpHeading'))}</h4>
     <div class="field">
       <div class="field-head">
-        <label for="cap-followup">Nachfrage offen halten</label>
-        <button type="button" class="help" data-help="${esc(FOLLOWUP_HELP)}" aria-label="Hilfe zu Nachfrage offen halten">?</button>
+        <label for="cap-followup">${esc(t('capabilities.rules.followUpHeading'))}</label>
+        <button type="button" class="help" data-help="${esc(FOLLOWUP_HELP)}" aria-label="${esc(t('capabilities.rules.followUpHelpAria'))}">?</button>
       </div>
       <select id="cap-followup" data-rule-followup>${followUpOptions}</select>
-      <div class="field-help">Standard = globaler Schalter aus den Basiseinstellungen; jede Option ist frei wählbar, die Vorlage liefert nur die Voreinstellung.</div>
+      <div class="field-help">${esc(t('capabilities.rules.followUpHelp'))}</div>
     </div>
     <div class="field">
       <div class="field-head">
-        <label for="cap-followup-keywords">Weiter-Wörter</label>
-        <button type="button" class="help" data-help="${esc(FOLLOWUP_KEYWORDS_HELP)}" aria-label="Hilfe zu Weiter-Wörter">?</button>
+        <label for="cap-followup-keywords">${esc(t('capabilities.rules.followUpKeywords'))}</label>
+        <button type="button" class="help" data-help="${esc(FOLLOWUP_KEYWORDS_HELP)}" aria-label="${esc(t('capabilities.rules.followUpKeywordsAria'))}">?</button>
       </div>
-      <input id="cap-followup-keywords" data-rule-followup-keywords type="text" value="${esc(controls.current.followUpKeywords.join(', '))}" placeholder="z. B. liste, noch mehr, weitere">
-      <div class="field-help">Komma-getrennt; leere Liste = globale Session-Keywords als Fallback.</div>
+      <input id="cap-followup-keywords" data-rule-followup-keywords type="text" value="${esc(controls.current.followUpKeywords.join(', '))}" placeholder="${esc(t('capabilities.rules.followUpKeywordsPlaceholder'))}">
+      <div class="field-help">${esc(t('capabilities.rules.followUpKeywordsHelp'))}</div>
     </div>`;
 }
 
@@ -377,14 +384,17 @@ export function openCapabilityCreate(templateId = null) {
 }
 
 function renderTemplateChooser() {
-  showCapDialog('Neue Fähigkeit — Vorlage wählen', '<div class="field-help">Lade Vorlagen …</div>');
+  showCapDialog(
+    t('capabilities.dialog.chooseTemplate'),
+    `<div class="field-help">${esc(t('capabilities.loadingTemplates'))}</div>`,
+  );
   const templates = capState.templates;
   if (!templates.length) {
     showCapDialog(
-      'Neue Fähigkeit',
-      `<p class="field-help">Vorlage zuerst auf der Pakete-Seite laden.</p>
-       <p class="field-help">Es ist noch keine Vorlage installiert. Lade eine Vorlage auf der Seite „Paketmanagement“ und komm danach hierher zurück.</p>
-       <div class="pkg-dialog-actions"><button id="cap-go-packages" class="btn primary" type="button">Zu den Paketen</button></div>`,
+      t('capabilities.dialog.newCapability'),
+      `<p class="field-help">${esc(t('capabilities.chooser.loadFirst'))}</p>
+       <p class="field-help">${esc(t('capabilities.chooser.noneInstalled'))}</p>
+       <div class="pkg-dialog-actions"><button id="cap-go-packages" class="btn primary" type="button">${esc(t('capabilities.chooser.toPackages'))}</button></div>`,
     );
     const go = $('cap-dialog-body')?.querySelector('#cap-go-packages');
     if (go) go.onclick = toPackagesTab;
@@ -397,14 +407,14 @@ function renderTemplateChooser() {
     return `<button type="button" class="pkg-tile" data-cap-template="${esc(tpl.id)}">
       <span class="pkg-logo pkg-logo-fallback" aria-hidden="true">${esc(initial)}</span>
       <span class="pkg-tile-body">
-        <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(name)}</strong> <span class="pkg-version">v${esc(tpl.version ?? '')}</span><span class="chip kind-template">Vorlage</span></span>
+        <span class="pkg-tile-head"><strong class="pkg-tile-name">${esc(name)}</strong> <span class="pkg-version">v${esc(tpl.version ?? '')}</span><span class="chip kind-template">${esc(t('capabilities.kind.template'))}</span></span>
         ${summary ? `<span class="pkg-tile-summary">${esc(summary)}</span>` : ''}
       </span>
     </button>`;
   }).join('');
   showCapDialog(
-    'Neue Fähigkeit — Vorlage wählen',
-    `<p class="field-help">Wähle eine installierte Vorlage. Fehlt eine Vorlage: zuerst auf der Seite „Paketmanagement“ laden.</p>
+    t('capabilities.dialog.chooseTemplate'),
+    `<p class="field-help">${esc(t('capabilities.chooser.chooseHint'))}</p>
      <div class="pkg-grid">${tiles}</div>`,
   );
   const body = $('cap-dialog-body');
@@ -425,12 +435,18 @@ function chooseCreateTemplate(templateId) {
 
 async function openCreateForTemplate(templateId) {
   if (capState.dialog?.mode !== 'create' || capState.dialog?.templateId !== templateId) return;
-  showCapDialog('Neue Fähigkeit', '<div class="field-help">Lade Vorlage …</div>');
+  showCapDialog(
+    t('capabilities.dialog.newCapability'),
+    `<div class="field-help">${esc(t('capabilities.loadingTemplate'))}</div>`,
+  );
   let cfg;
   try {
     cfg = await api(`/packages/${encodeURIComponent(templateId)}/config`);
   } catch (e) {
-    showCapDialog('Neue Fähigkeit', `<div class="error-text">${esc(e.message)}</div>`);
+    showCapDialog(
+      t('capabilities.dialog.newCapability'),
+      `<div class="error-text">${esc(e.message)}</div>`,
+    );
     return;
   }
   if (capState.dialog?.mode !== 'create' || capState.dialog?.templateId !== templateId) return;
@@ -456,9 +472,9 @@ async function openCreateForTemplate(templateId) {
   const exampleBlock = hasExamples
     ? `<div class="cap-prefill-block" id="cap-example-block" data-fill-panel="example"${panelHidden('example')}>
         <div class="field">
-          <div class="field-head"><label for="cap-example">Beispiel wählen</label></div>
+          <div class="field-head"><label for="cap-example">${esc(t('capabilities.fill.chooseExample'))}</label></div>
           <select id="cap-example" data-example-select>
-            <option value="">— leer —</option>
+            <option value="">${esc(t('capabilities.fill.emptyOption'))}</option>
             ${examples.map((ex) => `<option value="${esc(ex.id)}">${esc(ex.label ?? ex.id)}</option>`).join('')}
           </select>
           <div class="field-help" id="cap-example-desc"></div>
@@ -467,16 +483,16 @@ async function openCreateForTemplate(templateId) {
     : '';
   const assistBlock = assistSectionHtml(cfg, { hidden: fillModeDefault !== 'assist' });
   const selfBlock = `<div class="cap-prefill-block" id="cap-fill-self" data-fill-panel="self"${panelHidden('self')}>
-      <p class="field-help">Fülle Titel, Beschreibung und Befehl unten selbst aus.</p>
+      <p class="field-help">${esc(t('capabilities.fill.selfHint'))}</p>
     </div>`;
   const prefillSection = hasExamples || hasAssist
     ? `<div id="cap-prefill" class="pkg-dialog-section cap-prefill">
-        <h4>Vorlage ausfüllen</h4>
-        <p class="field-help">Wähle, wie du das Formular vorbefüllen möchtest – alles bleibt danach änderbar.</p>
-        <div class="cap-fill-modes" role="radiogroup" aria-label="Vorlage ausfüllen">
-          ${radioOption('example', 'Beispiel der Vorlage', hasExamples)}
-          ${radioOption('assist', 'Mit der KI vorschlagen', hasAssist)}
-          ${radioOption('self', 'Selbst entwerfen', true)}
+        <h4>${esc(t('capabilities.fill.heading'))}</h4>
+        <p class="field-help">${esc(t('capabilities.fill.help'))}</p>
+        <div class="cap-fill-modes" role="radiogroup" aria-label="${esc(t('capabilities.fill.heading'))}">
+          ${radioOption('example', t('capabilities.fill.radioExample'), hasExamples)}
+          ${radioOption('assist', t('capabilities.fill.radioAssist'), hasAssist)}
+          ${radioOption('self', t('capabilities.fill.radioSelf'), true)}
         </div>
         ${exampleBlock}
         ${assistBlock}
@@ -484,7 +500,7 @@ async function openCreateForTemplate(templateId) {
       </div>`
     : '';
   const functionSection = hasFunctionChoice
-    ? `<h4>Funktionen</h4>
+    ? `<h4>${esc(t('capabilities.heading.functions'))}</h4>
       <div id="cap-functions" class="cap-rules">
         ${functions.map((fn) => `<div class="cap-rule">
           <label class="pkg-check"><input type="checkbox" data-fn-check="${esc(fn.name)}" checked> ${esc(fn.name)}</label>
@@ -496,26 +512,26 @@ async function openCreateForTemplate(templateId) {
     ${templateHeadHtml(cfg, { name: templateName, version: templateVersion })}
     ${prefillSection}
     <div class="field">
-      <div class="field-head"><label for="cap-title">Titel</label></div>
-      <input id="cap-title" type="text" value="" placeholder="z. B. Wetter Berlin">
-      <div class="field-help">So heißt die Fähigkeit in der Übersicht. Der Titel wird einmal in einen festen Namen umgewandelt, der beim späteren Umbenennen bleibt.</div>
+      <div class="field-head"><label for="cap-title">${esc(t('capabilities.field.title'))}</label></div>
+      <input id="cap-title" type="text" value="" placeholder="${esc(t('capabilities.title.placeholder'))}">
+      <div class="field-help">${esc(t('capabilities.title.help'))}</div>
     </div>
     ${functionSection}
-    <h4>Fragen der Vorlage</h4>
+    <h4>${esc(t('capabilities.heading.questions'))}</h4>
     ${params.length
       ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {}, { allowPrivate: [], assistCommandNote: assistSupported(cfg) })}</div>`
-      : '<p class="field-help">Diese Vorlage stellt keine Fragen.</p>'}
+      : `<p class="field-help">${esc(t('capabilities.create.noQuestions'))}</p>`}
     ${guideHtml(cfg.guide)}
-    <h4>Regeln</h4>
-    <p class="field-help">${esc(RULES_INTRO)}</p>
+    <h4>${esc(t('capabilities.heading.rules'))}</h4>
+    <p class="field-help">${esc(t('capabilities.rules.intro'))}</p>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, undefined, { hasRuleActions, ruleDefaults })}</div>
     <div id="cap-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
-      <button id="cap-preview-go" class="btn" type="button">Vorschau</button>
-      <button id="cap-create-go" class="btn primary" type="button">Fähigkeit anlegen</button>
+      <button id="cap-preview-go" class="btn" type="button">${esc(t('capabilities.action.preview'))}</button>
+      <button id="cap-create-go" class="btn primary" type="button">${esc(t('capabilities.action.create'))}</button>
     </div>
     <div id="cap-create-status" class="field-help"></div>`;
-  showCapDialog(`Neue Fähigkeit aus „${templateName}“`, html);
+  showCapDialog(t('capabilities.dialog.createFrom', { name: templateName }), html);
   bindShellToggle(body);
   const assist = bindAssist(body, { templateId, cfg, params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions });
   bindCreateForm(body, { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, fallbackValues: cfg.values ?? {} });
@@ -604,7 +620,11 @@ function inAssistTarget(target) {
 // kein Ack, kein POST /capabilities.
 function bindAssist(body, ctx) {
   const { templateId, cfg, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions } = ctx;
-  const fields = assistFields(cfg);
+  const serverFields = Array.isArray(cfg?.assist?.fields) && cfg.assist.fields.length > 0;
+  const fields = assistFields(cfg).map((field) => ({
+    ...field,
+    label: serverFields ? assistFieldLabel(field.key, field.label) : field.label,
+  }));
   const fieldKeys = fields.map((field) => field.key);
   const collect = () => collectAssistFields(body, fieldKeys);
   const dialog = capState.dialog;
@@ -687,7 +707,7 @@ function bindAssist(body, ctx) {
     dialogNow.assistCommandUnverified = Boolean(note);
     setCommandNote(Boolean(note));
     if (resultEl) resultEl.innerHTML = '';
-    setStatus('Vorschlag übernommen.');
+    setStatus(t('capabilities.assist.applied'));
   };
 
   const discardSuggestion = () => {
@@ -703,11 +723,11 @@ function bindAssist(body, ctx) {
     if (blocked || !capState.dialog || capState.dialog !== dialog || dialog.assistBusy) return;
     const wish = String(wishInput?.value ?? '').trim();
     if (!wish) {
-      setStatus(ASSIST_WISH_EMPTY_ERROR, true);
+      setStatus(t('capabilities.assist.wishEmpty'), true);
       return;
     }
     if (wish.length > ASSIST_WISH_MAX_LENGTH) {
-      setStatus(ASSIST_WISH_TOO_LONG_ERROR, true);
+      setStatus(t('capabilities.assist.wishTooLong', { max: ASSIST_WISH_MAX_LENGTH }), true);
       return;
     }
     const current = dialog.assistSuggestion
@@ -719,9 +739,9 @@ function bindAssist(body, ctx) {
     dialogRef.assistBusy = true;
     if (goBtn) {
       goBtn.disabled = true;
-      goBtn.textContent = 'Wird erzeugt …';
+      goBtn.textContent = t('capabilities.assist.generatingShort');
     }
-    setStatus('Wird erzeugt … (bis zu 60 s)');
+    setStatus(t('capabilities.assist.generating'));
     try {
       const response = await api('/capabilities/assist', { method: 'POST', body: requestBody });
       if (capState.dialog !== dialogRef || dialogRef.templateId !== templateId) return;
@@ -745,13 +765,15 @@ function bindAssist(body, ctx) {
       if (capState.dialog !== dialogRef || dialogRef.templateId !== templateId) return;
       if ((dialogRef.assistModeEpoch ?? 0) !== epoch) return;
       dialogRef.assistUsed = true;
-      const message = String(e?.data?.error ?? e?.message ?? '').trim() || 'Vorschlag konnte nicht erzeugt werden.';
+      const message = String(e?.data?.error ?? e?.message ?? '').trim() || t('capabilities.assist.failed');
       setStatus(message, true);
     } finally {
       dialogRef.assistBusy = false;
       if (capState.dialog === dialogRef && dialogRef.templateId === templateId && goBtn) {
         goBtn.disabled = blocked;
-        goBtn.textContent = dialogRef.assistUsed ? 'Neu vorschlagen' : 'Vorschlag erzeugen';
+        goBtn.textContent = dialogRef.assistUsed
+          ? t('capabilities.assist.regenerate')
+          : t('capabilities.assist.generate');
       }
     }
   };
@@ -815,14 +837,14 @@ function bindCreateForm(body, ctx) {
       const desc = body.querySelector('#cap-example-desc');
       if (!desc) return;
       desc.textContent = ex
-        ? [ex.description, 'Beispiel – vor dem Anlegen prüfen'].filter(Boolean).join(' · ')
+        ? [ex.description, t('capabilities.example.note')].filter(Boolean).join(' · ')
         : '';
     };
     select.addEventListener('change', () => {
       const prev = capState.dialog?.exampleId ?? '';
       const nextId = select.value ?? '';
       if (nextId === prev) return;
-      if (capState.dialog?.dirty && !confirm('Eigene Änderungen verwerfen und das Beispiel wechseln?')) {
+      if (capState.dialog?.dirty && !confirm(t('capabilities.confirm.discardExample'))) {
         select.value = prev;
         return;
       }
@@ -883,29 +905,29 @@ function renderPreviewPreview(el, model) {
   const parts = [];
   const errors = [...(model.errors ?? [])];
   if (errors.length) {
-    parts.push(`<h4>Bitte prüfen</h4><ul class="pkg-items-list">${errors.map((e) => `<li class="error-text">${esc(e)}</li>`).join('')}</ul>`);
+    parts.push(`<h4>${esc(t('capabilities.preview.check'))}</h4><ul class="pkg-items-list">${errors.map((e) => `<li class="error-text">${esc(e)}</li>`).join('')}</ul>`);
   } else {
     const lines = previewCreateLines(model);
-    parts.push(`<h4>Das entsteht</h4>${lines.length
+    parts.push(`<h4>${esc(t('capabilities.preview.result'))}</h4>${lines.length
       ? `<ul class="pkg-items-list">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
-      : '<p class="field-help">Es entstehen keine Funktionen oder Vorgänge.</p>'}`);
+      : `<p class="field-help">${esc(t('capabilities.preview.noOutput'))}</p>`}`);
   }
   if ((model.similar ?? []).length) {
-    parts.push(`<h4 class="pkg-danger">Ähnliche Einträge</h4><ul class="pkg-items-list">${model.similar.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
+    parts.push(`<h4 class="pkg-danger">${esc(t('capabilities.preview.similar'))}</h4><ul class="pkg-items-list">${model.similar.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
   const commands = model.commands ?? [];
   if (model.dangerous || commands.length) {
     parts.push(commandRiskHtml({ commands, reasons: model.dangerousItems, ackId: 'cap-danger-ack' }));
   } else if ((model.dangerousItems ?? []).length) {
-    parts.push(`<h4>Hinweis</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
+    parts.push(`<h4>${esc(t('capabilities.preview.note'))}</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
   parts.push(testRunSectionHtml(model));
   if ((model.infoItems ?? []).length) {
     parts.push(`<p class="field-help">${model.infoItems.map((s) => esc(s)).join(' · ')}</p>`);
   }
-  parts.push(`<label class="pkg-check${model.needsConfirm && model.ok ? '' : ' hidden'}"><input id="cap-similar-ack" type="checkbox"> Namen sind sich ähnlich — ich möchte trotzdem anlegen.</label>`);
+  parts.push(`<label class="pkg-check${model.needsConfirm && model.ok ? '' : ' hidden'}"><input id="cap-similar-ack" type="checkbox"> ${esc(t('capabilities.preview.similarAck'))}</label>`);
   if (model.needsConfirm && !model.ok) {
-    parts.push('<p class="pkg-check field-help">Bestätigungshaken nicht nötig: Die Anlage ist so nicht möglich.</p>');
+    parts.push(`<p class="pkg-check field-help">${esc(t('capabilities.preview.similarAckNotNeeded'))}</p>`);
   }
   el.innerHTML = parts.join('');
 }
@@ -915,9 +937,9 @@ function collectCreateForm(body, templateId, templateRules, ctx = {}) {
   const rulesError = rulesSelectionError(templateRules, raw);
   if (rulesError) return { error: rulesError };
   const rules = clampRulesToTemplate(templateRules, raw, ctx.ruleDefaults);
-  if (!shellAckSatisfied(body, rules)) return { error: 'Bitte das Risiko für Kommando/Shell bestätigen.' };
+  if (!shellAckSatisfied(body, rules)) return { error: t('capabilities.error.shellAck') };
   const title = String(body.querySelector('#cap-title')?.value ?? '');
-  if (!title.trim()) return { error: 'Bitte einen Titel angeben.' };
+  if (!title.trim()) return { error: t('capabilities.error.title') };
   const ack = body.querySelector('#cap-similar-ack');
   const functions = ctx.hasFunctionChoice ? collectFunctions(body) : undefined;
   const payload = buildCapabilityCreateBody({
@@ -979,7 +1001,7 @@ function bindTestRun(root, model, payload) {
       const resultEl = root.querySelector('#cap-testrun-result');
       btn.disabled = true;
       btn.dataset.running = '1';
-      btn.textContent = 'Wird ausgeführt …';
+      btn.textContent = t('capabilities.testrun.running');
       try {
         const questionInput = root.querySelector('#cap-testrun-question');
         const testQuestion = questionInput ? String(questionInput.value ?? '').trim() : '';
@@ -993,7 +1015,9 @@ function bindTestRun(root, model, payload) {
       } catch (e) {
         const status = e?.status;
         const detail = String(e?.data?.error ?? e?.message ?? '').trim();
-        const message = status === 409 ? 'Bitte Vorschau erneut ausführen.' : detail || 'Testlauf fehlgeschlagen.';
+        const message = status === 409
+          ? t('capabilities.testrun.rerun')
+          : detail || t('capabilities.testrun.failed');
         if (resultEl) {
           resultEl.innerHTML = testRunResultHtml({ httpError: true, command: entry.command, error: message });
         }
@@ -1051,28 +1075,28 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
       if (capState.dialog) capState.dialog.previewModel = model;
     }
     if (!model.ok) {
-      if (status) status.textContent = 'Bitte die Hinweise unter „Bitte prüfen“ beachten.';
+      if (status) status.textContent = t('capabilities.create.noticeCheck');
       return;
     }
     if (!doCreate) return;
     const ack = previewEl?.querySelector('#cap-similar-ack');
     if (!confirmSimilarSatisfied(model.needsConfirm, ack ? ack.checked === true : false)) {
-      if (status) status.textContent = 'Es gibt ähnliche Einträge — bitte den Bestätigungshaken setzen und erneut anlegen.';
+      if (status) status.textContent = t('capabilities.create.similarHint');
       return;
     }
     if (model.dangerous) {
       const dangerAck = previewEl?.querySelector('#cap-danger-ack');
       if (!(dangerAck && dangerAck.checked === true)) {
         const warn = (model.commands ?? []).length
-          ? 'Bitte die Warnung zum Shell-Befehl lesen und bestätigen.'
-          : 'Bitte die Warnung lesen und bestätigen.';
+          ? t('capabilities.create.shellWarning')
+          : t('capabilities.create.warning');
         if (status) status.textContent = warn;
         return;
       }
     }
     const createBody = model.dangerous ? { ...payload, dangerousAck: true } : payload;
     const res = await api('/capabilities', { method: 'POST', body: createBody });
-    alert(`Fähigkeit „${res?.title ?? payload.title}“ angelegt.`);
+    alert(t('capabilities.create.alertCreated', { title: res?.title ?? payload.title }));
     closeCapDialog();
     await loadCapabilities();
   } catch (e) {
@@ -1096,7 +1120,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
           dangerousItems: data?.dangerousItems ?? [],
         }));
       }
-      if (status) status.textContent = data?.error ?? 'Bestätigung erforderlich (dangerous_ack).';
+      if (status) status.textContent = data?.error ?? t('capabilities.create.dangerAckError');
       return;
     }
     if (data && (data.similar || data.exact)) {
@@ -1126,7 +1150,10 @@ async function openCapabilityDialog(id) {
   if (!cap) return;
   const editDialog = { mode: 'edit', id };
   capState.dialog = editDialog;
-  showCapDialog(cap.title ?? id, '<div class="field-help">Lade Fähigkeit …</div>');
+  showCapDialog(
+    cap.title ?? id,
+    `<div class="field-help">${esc(t('capabilities.edit.loading'))}</div>`,
+  );
   let cfg;
   try {
     cfg = await api(`/packages/${encodeURIComponent(id)}/config`);
@@ -1143,37 +1170,37 @@ async function openCapabilityDialog(id) {
   const templateRules = manifestRulesOfConfig(cfg);
   const hasRuleActions = configHasRuleActions(cfg);
   const currentRules = cap.rules ?? DEFAULT_RULES;
-  const templateTitle = cap.template_title ?? cfg.template_id ?? 'ohne Vorlage';
+  const templateTitle = cap.template_title ?? cfg.template_id ?? t('capabilities.edit.noTemplate');
   const attentionHtml = attention
-    ? `<div class="error-text pkg-danger">Diese Fähigkeit bitte prüfen: Ein verwendeter Treiber wurde geändert oder deaktiviert.
-        <div class="pkg-dialog-actions"><button id="cap-ack" class="btn small" type="button">Erledigt</button></div>
+    ? `<div class="error-text pkg-danger">${esc(t('capabilities.edit.attention'))}
+        <div class="pkg-dialog-actions"><button id="cap-ack" class="btn small" type="button">${esc(t('capabilities.edit.done'))}</button></div>
       </div>`
     : '';
   const html = `
     <div class="pkg-dialog-meta">
-      <span class="pkg-state">${enabled ? 'Aktiv' : 'Deaktiviert'}</span>
-      <span class="chip kind-template">Vorlage: ${esc(templateTitle)}</span>
+      <span class="pkg-state">${esc(t(enabled ? 'capabilities.edit.active' : 'capabilities.edit.disabled'))}</span>
+      <span class="chip kind-template">${esc(t('capabilities.tile.template', { title: templateTitle }))}</span>
     </div>
     ${templateHeadHtml(cfg)}
     ${attentionHtml}
     <div class="field">
-      <div class="field-head"><label for="cap-edit-title">Titel</label></div>
+      <div class="field-head"><label for="cap-edit-title">${esc(t('capabilities.field.title'))}</label></div>
       <input id="cap-edit-title" type="text" value="${esc(cap.title ?? cfg.title ?? id)}">
-      <div class="field-help">Umbenennen ändert nur den sichtbaren Titel; der feste Name bleibt unverändert.</div>
+      <div class="field-help">${esc(t('capabilities.edit.renameHelp'))}</div>
     </div>
     ${capabilityQuestionsHtml(cfg)}
     <div id="cap-command-warning"></div>
     ${guideHtml(cfg.guide)}
-    <h4>Regeln</h4>
-    <p class="field-help">${esc(RULES_INTRO)}</p>
-    <div class="cap-rules-now"><span class="field-help">Aktuell:</span>${rulesViewHtml(currentRules)}</div>
+    <h4>${esc(t('capabilities.heading.rules'))}</h4>
+    <p class="field-help">${esc(t('capabilities.rules.intro'))}</p>
+    <div class="cap-rules-now"><span class="field-help">${esc(t('capabilities.edit.current'))}</span>${rulesViewHtml(currentRules)}</div>
     <div id="cap-rules-form">${rulesFormHtml(templateRules, currentRules, { hasRuleActions })}</div>
     <div id="cap-edit-preview" class="pkg-dialog-section"></div>
     <div class="pkg-dialog-actions">
-      <button id="cap-edit-save" class="btn primary" type="button">Speichern</button>
-      <button id="cap-edit-expert" class="btn" type="button">Experten-Sicht</button>
-      <button id="cap-edit-toggle" class="btn" type="button">${enabled ? 'Deaktivieren' : 'Aktivieren'}</button>
-      <button id="cap-edit-remove" class="btn danger" type="button">Entfernen</button>
+      <button id="cap-edit-save" class="btn primary" type="button">${esc(t('common.save'))}</button>
+      <button id="cap-edit-expert" class="btn" type="button">${esc(t('capabilities.edit.expert'))}</button>
+      <button id="cap-edit-toggle" class="btn" type="button">${esc(t(enabled ? 'capabilities.edit.disable' : 'capabilities.edit.enable'))}</button>
+      <button id="cap-edit-remove" class="btn danger" type="button">${esc(t('capabilities.edit.remove'))}</button>
     </div>
     <div id="cap-edit-status" class="field-help"></div>`;
   showCapDialog(cap.title ?? id, html);
@@ -1315,11 +1342,11 @@ async function openCapabilityDialog(id) {
     if (rulesError) { if (status) status.textContent = rulesError; return; }
     const rules = clampRulesToTemplate(templateRules, raw);
     if (!shellAckSatisfied(body, rules)) {
-      if (status) status.textContent = 'Bitte das Risiko für Kommando/Shell bestätigen.';
+      if (status) status.textContent = t('capabilities.error.shellAck');
       return;
     }
     const title = String(body.querySelector('#cap-edit-title')?.value ?? '');
-    if (!title.trim()) { if (status) status.textContent = 'Bitte einen Titel angeben.'; return; }
+    if (!title.trim()) { if (status) status.textContent = t('capabilities.error.title'); return; }
     const ack = body.querySelector('#cap-similar-ack');
     const saveBtn = body.querySelector('#cap-edit-save');
     if (saveBtn) saveBtn.disabled = true;
@@ -1335,7 +1362,7 @@ async function openCapabilityDialog(id) {
         allowPrivate: collectAllowPrivate(body),
       });
       await api(`/capabilities/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
-      alert('Fähigkeit gespeichert.');
+      alert(t('capabilities.edit.saved'));
       closeCapDialog();
       await loadCapabilities();
     } catch (e) {
@@ -1358,14 +1385,14 @@ async function openCapabilityDialog(id) {
           reasons: Array.isArray(data?.dangerousItems) ? data.dangerousItems : [],
           connections: Array.isArray(data?.connections) ? data.connections : [],
         });
-        if (status) status.textContent = 'Die Änderung muss bestätigt werden — bitte die Warnung alt → neu bestätigen und erneut speichern.';
+        if (status) status.textContent = t('capabilities.edit.dangerConfirm');
         return;
       }
       const previewEl = body.querySelector('#cap-edit-preview');
       if (previewEl && data && data.similar?.length) {
-        previewEl.innerHTML = `<h4 class="pkg-danger">Ähnliche Einträge</h4>
+        previewEl.innerHTML = `<h4 class="pkg-danger">${esc(t('capabilities.preview.similar'))}</h4>
           <ul class="pkg-items-list">${similarHints(data.similar).map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
-          <label class="pkg-check"><input id="cap-similar-ack" type="checkbox"> Namen sind sich ähnlich — ich möchte trotzdem so nennen.</label>`;
+          <label class="pkg-check"><input id="cap-similar-ack" type="checkbox"> ${esc(t('capabilities.edit.similarAck'))}</label>`;
       }
       if (status) status.textContent = data?.error ?? e.message;
     } finally {
@@ -1376,10 +1403,10 @@ async function openCapabilityDialog(id) {
   body.querySelector('#cap-edit-toggle')?.addEventListener('click', async () => {
     const status = body.querySelector('#cap-edit-status');
     const next = !enabled;
-    if (!next && !confirm(`Fähigkeit „${cap.title ?? id}“ deaktivieren? Sie bleibt gespeichert und wird vom Assistenten nicht mehr benutzt; Aktivieren ist ein Klick.`)) return;
+    if (!next && !confirm(t('capabilities.edit.disableConfirm', { title: cap.title ?? id }))) return;
     try {
       await api(`/packages/${encodeURIComponent(id)}/enabled`, { method: 'PATCH', body: { enabled: next } });
-      alert(next ? 'Fähigkeit wieder aktiviert.' : 'Fähigkeit deaktiviert. Sie bleibt gespeichert.');
+      alert(t(next ? 'capabilities.edit.enabledAlert' : 'capabilities.edit.disabledAlert'));
       closeCapDialog();
       await loadCapabilities();
     } catch (e) {
@@ -1389,14 +1416,18 @@ async function openCapabilityDialog(id) {
 
   body.querySelector('#cap-edit-remove')?.addEventListener('click', async () => {
     const status = body.querySelector('#cap-edit-status');
-    const message = `Fähigkeit „${cap.title ?? id}“ endgültig entfernen?\n\nDie Vorlage bleibt installiert. Die Fähigkeit wird samt ihren Elementen gelöscht; der Rückweg ist die Sicherung. Lokal geänderte Elemente bleiben erhalten und werden danach gemeldet.`;
+    const message = t('capabilities.edit.removeConfirm', { title: cap.title ?? id });
     if (!confirm(message)) return;
     try {
       const r = await api(`/packages/${encodeURIComponent(id)}/uninstall`, { method: 'POST' });
       const parts = [];
-      if (r.report?.removed?.length) parts.push('Entfernt: ' + r.report.removed.join(', '));
-      if (r.report?.kept?.length) parts.push('Lokal geändert, deshalb behalten: ' + r.report.kept.join(', '));
-      alert(parts.join('\n') || 'Fähigkeit entfernt.');
+      if (r.report?.removed?.length) {
+        parts.push(t('capabilities.edit.removed', { items: r.report.removed.join(', ') }));
+      }
+      if (r.report?.kept?.length) {
+        parts.push(t('capabilities.edit.kept', { items: r.report.kept.join(', ') }));
+      }
+      alert(parts.join('\n') || t('capabilities.edit.removedCapability'));
       closeCapDialog();
       await loadCapabilities();
     } catch (e) {

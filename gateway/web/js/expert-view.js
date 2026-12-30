@@ -1,12 +1,17 @@
 // Reine Helfer fuer Seitenleisten-Gruppen und die Experten-Sicht (Text-/Code-
 // Ebene). Keine DOM-Zugriffe: alles ist aus API-Antworten ableitbar und in
 // Node testbar.
+import { t } from './i18n.js';
 
 export const SIDEBAR_GROUPS = [
-  { id: 'user', title: 'Anwenderbereich', tabs: ['monitor', 'capabilities', 'settings', 'maintenance'] },
+  {
+    id: 'user',
+    get title() { return t('expert.sidebar.userArea'); },
+    tabs: ['monitor', 'capabilities', 'settings', 'maintenance'],
+  },
   {
     id: 'expert',
-    title: 'Expertenmenü',
+    get title() { return t('expert.sidebar.expertMenu'); },
     tabs: ['settings-advanced', 'actions', 'functions', 'indexes', 'mcp', 'logs'],
   },
 ];
@@ -71,23 +76,29 @@ export function expertTargetExists(target, data = {}) {
   return false;
 }
 
-export const EXPERT_KIND_LABELS = { driver: 'Treiber', template: 'Vorlage', capability: 'Fähigkeit' };
+export const EXPERT_KIND_LABELS = {
+  get driver() { return t('expert.kind.driver'); },
+  get template() { return t('expert.kind.template'); },
+  get capability() { return t('expert.kind.capability'); },
+};
 
 export function expertKindLabel(kind) {
-  return EXPERT_KIND_LABELS[kind] ?? 'Paket';
+  return Object.hasOwn(EXPERT_KIND_LABELS, kind) ? EXPERT_KIND_LABELS[kind] : t('expert.kind.package');
 }
 
 export const EXPERT_ITEM_LABELS = {
-  function: 'Funktion',
-  action: 'Vorgang',
-  httpConnection: 'HTTP-Verbindung',
-  index: 'Index-Quelle',
-  server: 'MCP-Server',
-  allowTools: 'Allowlist',
+  get function() { return t('expert.item.function'); },
+  get action() { return t('expert.item.action'); },
+  get httpConnection() { return t('expert.item.httpConnection'); },
+  get index() { return t('expert.item.index'); },
+  get server() { return t('expert.item.server'); },
+  get allowTools() { return t('expert.item.allowTools'); },
 };
 
 export function expertItemLabel(kind) {
-  return EXPERT_ITEM_LABELS[kind] ?? String(kind ?? 'Element');
+  return Object.hasOwn(EXPERT_ITEM_LABELS, kind)
+    ? EXPERT_ITEM_LABELS[kind]
+    : String(kind ?? t('expert.item.element'));
 }
 
 // Manifest-JSON pretty-printed (2 Leerzeichen), robust gegen Strings/Defekte.
@@ -116,13 +127,13 @@ export function expertContextLines(info = {}) {
     const text = String(value ?? '').trim();
     if (text) lines.push([label, text]);
   };
-  if (info.kind) add('Art', expertKindLabel(info.kind));
-  add('ID', info.id);
-  add('Titel', info.title);
-  add('Version', info.version);
+  if (info.kind) add(t('expert.context.kind'), expertKindLabel(info.kind));
+  add(t('expert.context.id'), info.id);
+  add(t('expert.context.title'), info.title);
+  add(t('expert.context.version'), info.version);
   if (info.templateId) {
-    add('Vorlage', info.templateId);
-    add('Vorlagenversion', info.templateVersion ?? '');
+    add(t('expert.context.template'), info.templateId);
+    add(t('expert.context.templateVersion'), info.templateVersion ?? '');
   }
   return lines;
 }
@@ -166,15 +177,15 @@ function functionEntries(manifest, live, kind, id) {
     const name = substituteCap(def?.name, kind, id);
     const row = byName(live.functions, name);
     const blocks = [];
-    blocks.push({ heading: 'Nunjucks-Template', text: String(row?.template ?? def?.template ?? '') });
+    blocks.push({ heading: t('expert.heading.nunjucksTemplate'), text: String(row?.template ?? def?.template ?? '') });
     const description = row?.description ?? def?.description;
-    if (description) blocks.push({ heading: 'Beschreibung', text: String(description) });
+    if (description) blocks.push({ heading: t('expert.heading.description'), text: String(description) });
     const inventory = row?.inventory_prompt ?? def?.inventory_prompt;
-    if (inventory) blocks.push({ heading: 'Agent-Inventory-Zeile', text: String(inventory) });
+    if (inventory) blocks.push({ heading: t('expert.heading.inventoryLine'), text: String(inventory) });
     const sideEffect = row?.side_effect ?? def?.sideEffect;
-    if (sideEffect) blocks.push({ heading: 'Wirkung auf Index', text: String(sideEffect) });
+    if (sideEffect) blocks.push({ heading: t('expert.heading.indexEffect'), text: String(sideEffect) });
     const parameters = row?.parameters ?? def?.parameters;
-    if (parameters !== undefined && parameters !== null) blocks.push(jsonBlock('Parameter (JSON)', parameters));
+    if (parameters !== undefined && parameters !== null) blocks.push(jsonBlock(t('expert.heading.parametersJson'), parameters));
     entries.push({
       name,
       blocks,
@@ -190,20 +201,21 @@ function actionEntries(manifest, live, kind, id) {
     const name = substituteCap(def?.name, kind, id);
     const row = byName(live.actions, name);
     const triggers = Array.isArray(row?.triggers) ? row.triggers : Array.isArray(def?.trigger_phrases) ? def.trigger_phrases : [];
+    const none = t('expert.none');
     const blocks = [
-      { heading: 'Modus', text: String(row?.mode ?? def?.mode ?? '') },
-      { heading: 'Trigger-Phrasen', text: triggers.length ? triggers.join('\n') : '(keine)' },
-      { heading: 'Funktion (function_ref)', text: String(row?.function_ref ?? def?.function_ref ?? '(keine)') },
+      { heading: t('expert.heading.mode'), text: String(row?.mode ?? def?.mode ?? '') },
+      { heading: t('expert.heading.triggerPhrases'), text: triggers.length ? triggers.join('\n') : none },
+      { heading: t('expert.heading.functionRef'), text: String(row?.function_ref ?? def?.function_ref ?? none) },
     ];
     const systemPrompt = row?.system_prompt ?? def?.system_prompt;
-    if (systemPrompt) blocks.push({ heading: 'System-Prompt', text: String(systemPrompt) });
+    if (systemPrompt) blocks.push({ heading: t('expert.heading.systemPrompt'), text: String(systemPrompt) });
     const template = row?.template ?? def?.template;
-    if (template) blocks.push({ heading: 'Inline-Template', text: String(template) });
+    if (template) blocks.push({ heading: t('expert.heading.inlineTemplate'), text: String(template) });
     const tools = Array.isArray(row?.toolList) ? row.toolList : Array.isArray(def?.tools) ? def.tools : [];
-    if (tools.length) blocks.push({ heading: 'Erlaubte Tools', text: tools.join('\n') });
+    if (tools.length) blocks.push({ heading: t('expert.heading.allowedTools'), text: tools.join('\n') });
     const toolParams = row?.toolParams ?? def?.tool_params;
     if (toolParams && typeof toolParams === 'object' && Object.keys(toolParams).length) {
-      blocks.push(jsonBlock('Tool-Parameter (JSON)', toolParams));
+      blocks.push(jsonBlock(t('expert.heading.toolParametersJson'), toolParams));
     }
     entries.push({
       name,
@@ -219,14 +231,14 @@ function httpConnectionEntries(manifest, live, kind, id) {
   for (const def of Array.isArray(manifest.httpConnections) ? manifest.httpConnections : []) {
     const name = substituteCap(def?.name, kind, id);
     const row = byName(live.httpConnections, name);
-    const blocks = [{ heading: 'Basis-URL', text: String(row?.base_url ?? def?.baseUrl ?? '') }];
+    const blocks = [{ heading: t('expert.heading.baseUrl'), text: String(row?.base_url ?? def?.baseUrl ?? '') }];
     const description = row?.description ?? def?.description;
-    if (description) blocks.push({ heading: 'Beschreibung', text: String(description) });
+    if (description) blocks.push({ heading: t('expert.heading.description'), text: String(description) });
     const allowPrivate = row ? row.allow_private === 1 || row.allow_private === true : def?.allowPrivate === true;
-    blocks.push({ heading: 'LAN-Freigabe', text: allowPrivate ? 'ja' : 'nein' });
+    blocks.push({ heading: t('expert.heading.lanAccess'), text: allowPrivate ? t('expert.bool.yes') : t('expert.bool.no') });
     const headers = def?.headers;
     if (headers && typeof headers === 'object' && Object.keys(headers).length) {
-      blocks.push(jsonBlock('Header (maskiert)', headers));
+      blocks.push(jsonBlock(t('expert.heading.headersMasked'), headers));
     }
     entries.push({ name, blocks, target: null });
   }
@@ -240,11 +252,12 @@ function indexEntries(manifest, live, kind, id) {
     const key = substituteCap(def?.key ?? '', kind, id);
     const row = rows.find((item) => String(item?.key ?? '') === key) ?? null;
     const config = row ? parseConfig(row.config) : (def?.config ?? {});
+    const standard = t('expert.index.standard');
     entries.push({
-      name: key || '(Standard)',
+      name: key || standard,
       blocks: [
-        { heading: 'Key', text: key || '(Standard)' },
-        jsonBlock('Config (JSON)', config),
+        { heading: t('expert.heading.key'), text: key || standard },
+        jsonBlock(t('expert.heading.configJson'), config),
       ],
       target: row ? { tab: 'indexes', ref: key } : null,
     });
@@ -258,16 +271,16 @@ function serverEntries(manifest, live, kind, id) {
     const name = substituteCap(def?.name, kind, id);
     const row = byName(live.servers, name);
     const transport = String(row?.transport ?? def?.transport ?? '');
-    const blocks = [{ heading: 'Transport', text: transport }];
+    const blocks = [{ heading: t('expert.heading.transport'), text: transport }];
     if (transport === 'stdio') {
       const command = String(row?.command ?? def?.command ?? '');
       const args = Array.isArray(def?.args) ? def.args.join(' ') : '';
-      blocks.push({ heading: 'Befehl', text: args ? `${command} ${args}`.trim() : command });
+      blocks.push({ heading: t('expert.heading.command'), text: args ? `${command} ${args}`.trim() : command });
     } else {
-      blocks.push({ heading: 'URL', text: String(row?.url ?? def?.url ?? '') });
+      blocks.push({ heading: t('expert.heading.url'), text: String(row?.url ?? def?.url ?? '') });
     }
     const inventory = row?.inventory_prompt ?? def?.inventory_prompt;
-    if (inventory) blocks.push({ heading: 'Agent-Inventory-Prompt', text: String(inventory) });
+    if (inventory) blocks.push({ heading: t('expert.heading.inventoryPrompt'), text: String(inventory) });
     entries.push({
       name,
       blocks,
@@ -282,8 +295,8 @@ function allowToolsEntries(manifest, kind, id) {
   if (!tools.length) return [];
   return [
     {
-      name: 'Agent-Tool-Allowlist',
-      blocks: [{ heading: 'Erlaubte Tools', text: tools.map((t) => substituteCap(t, kind, id)).join('\n') }],
+      name: t('expert.allowlist.name'),
+      blocks: [{ heading: t('expert.heading.allowedTools'), text: tools.map((tool) => substituteCap(tool, kind, id)).join('\n') }],
       target: null,
     },
   ];
@@ -297,12 +310,12 @@ export function expertSections(input = {}) {
   const manifest = input.manifest && typeof input.manifest === 'object' ? input.manifest : {};
   const live = input.live && typeof input.live === 'object' ? input.live : {};
   const sections = [
-    { key: 'functions', title: 'Funktionen (Nunjucks-Templates)', entries: functionEntries(manifest, live, kind, id) },
-    { key: 'actions', title: 'Vorgänge (Trigger, Modus, function_ref)', entries: actionEntries(manifest, live, kind, id) },
-    { key: 'httpConnections', title: 'HTTP-Verbindungen', entries: httpConnectionEntries(manifest, live, kind, id) },
-    { key: 'indexes', title: 'Index-Quellen', entries: indexEntries(manifest, live, kind, id) },
-    { key: 'servers', title: 'MCP-Server', entries: serverEntries(manifest, live, kind, id) },
-    { key: 'allowTools', title: 'Tool-Liste (Agent-Allowlist)', entries: allowToolsEntries(manifest, kind, id) },
+    { key: 'functions', title: t('expert.section.functions'), entries: functionEntries(manifest, live, kind, id) },
+    { key: 'actions', title: t('expert.section.actions'), entries: actionEntries(manifest, live, kind, id) },
+    { key: 'httpConnections', title: t('expert.section.httpConnections'), entries: httpConnectionEntries(manifest, live, kind, id) },
+    { key: 'indexes', title: t('expert.section.indexes'), entries: indexEntries(manifest, live, kind, id) },
+    { key: 'servers', title: t('expert.section.servers'), entries: serverEntries(manifest, live, kind, id) },
+    { key: 'allowTools', title: t('expert.section.allowTools'), entries: allowToolsEntries(manifest, kind, id) },
   ].filter((section) => section.entries.length > 0);
   return {
     manifestJson: formatManifestJson(input.manifest),
