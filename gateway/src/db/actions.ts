@@ -129,7 +129,7 @@ function findRuleActionCandidate(
   const valid = validateStoredManifest(parsed);
   if (!valid.ok) return null;
   const manifest = valid.manifest;
-  const slug = capabilityId.startsWith('cap_') ? capabilityId.slice('cap_'.length) : capabilityId;
+  const slug = capabilityId.replace(/^cap_/, '');
   const matches = (manifest.actions ?? []).filter(
     (a) => substituteTemplateCap(a.name, slug) === actionName
   );
@@ -138,10 +138,7 @@ function findRuleActionCandidate(
 }
 
 type ModeSyncPlan =
-  | { kind: 'none' }
-  | { kind: 'reject'; message: string }
-  | { kind: 'sync'; capabilityId: string; rules: string };
-
+  { kind: 'none' } | { kind: 'reject'; message: string } | { kind: 'sync'; capabilityId: string; rules: string };
 function planModeSync(existing: ParsedAction, input: ActionInput): ModeSyncPlan {
   // Umbenennen loest die Zuordnung zum Snapshot-Namen -> kein Sync.
   if (input.name !== existing.name) return { kind: 'none' };
@@ -166,8 +163,7 @@ function planModeSync(existing: ParsedAction, input: ActionInput): ModeSyncPlan 
   if (input.mode === 'llm') {
     return {
       kind: 'reject',
-      message:
-        'Diese Aktion folgt den Faehigkeitsregeln (mode_from_rules); erlaubt sind nur deterministic oder hybrid.',
+      message: 'Diese Aktion folgt den Faehigkeitsregeln (mode_from_rules); erlaubt sind nur deterministic oder hybrid.',
     };
   }
 

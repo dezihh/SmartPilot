@@ -393,6 +393,153 @@ test('Rollback: Fehler beim rules-Update rollt das Action-Update vollstaendig zu
   }
 });
 
+test('ungueltiges oder nicht zuordenbares Snapshot-Manifest: kein Sync, Aktion wird gespeichert', async () => {
+  for (const variant of ['schema', 'json', 'null', 'no-actions', 'missing-action']) {
+    cleanup();
+    installTemplate(SYNC_TEMPLATE);
+    const capId = await createCapability('sync-vorlage', `Sync Kaputt ${variant}`, {
+      ...BASE_RULES,
+      modes: ['deterministic'],
+    });
+    const actionName = capabilityActionName(capId);
+    const id = actionId(actionName);
+    const original = getInstalledPackage(capId)!.manifest!;
+    let manifest: string | null = '{"id":"broken"}';
+    if (variant === 'json') manifest = '{';
+    if (variant === 'null') manifest = null;
+    if (variant === 'no-actions') {
+      const parsed = JSON.parse(original) as { actions?: Array<{ name: string }> };
+      delete parsed.actions;
+      manifest = JSON.stringify(parsed);
+    }
+    if (variant === 'missing-action') {
+      const parsed = JSON.parse(original) as { actions: Array<{ name: string }> };
+      parsed.actions[0]!.name = '${cap}_andere';
+      manifest = JSON.stringify(parsed);
+    }
+    getDb().prepare('UPDATE packages SET manifest = ? WHERE id = ?').run(manifest, capId);
+    const rulesBefore = getInstalledPackage(capId)!.rules;
+
+    const res = await call('PUT', `/admin/api/actions/${id}`, actionBody(actionName, 'hybrid'));
+    assert.equal(res.status, 200, res.text);
+    const body = res.json as { action: { mode: string }; rulesSynced: boolean };
+    assert.equal(body.rulesSynced, false, variant);
+    assert.equal(body.action.mode, 'hybrid', variant);
+    assert.equal(getInstalledPackage(capId)!.rules, rulesBefore, `${variant}: rules unveraendert`);
+  }
+});
+
+test('Umbenennen einer mode_from_rules-Aktion: kein Sync, rules unveraendert', async () => {
+  installTemplate(SYNC_TEMPLATE);
+  const capId = await createCapability('sync-vorlage', 'Sync Rename', { ...BASE_RULES, modes: ['deterministic'] });
+  const actionName = capabilityActionName(capId);
+  const id = actionId(actionName);
+  const rulesBefore = getInstalledPackage(capId)!.rules;
+
+  const body = actionBody(actionName, 'hybrid');
+  body.name = 'sync_umbenannt';
+  const res = await call('PUT', `/admin/api/actions/${id}`, body);
+  assert.equal(res.status, 200, res.text);
+  const result = res.json as { action: { name: string; mode: string }; rulesSynced: boolean };
+  assert.equal(result.rulesSynced, false);
+  assert.equal(result.action.name, 'sync_umbenannt');
+  assert.equal(getInstalledPackage(capId)!.rules, rulesBefore, 'rules unveraendert');
+});
+
+test('gespeicherte Regeln unlesbar/ungueltig oder leer: kein Sync bzw. Default-Sync', async () => {
+  const cases: Array<{ variant: string; rules: string | null; expect: 'none' | 'reject' }> = [
+    { variant: 'json', rules: '{', expect: 'none' },
+    { variant: 'array', rules: '[]', expect: 'none' },
+    { variant: 'invalid-modes', rules: '{"modes":"x"}', expect: 'none' },
+    { variant: 'null', rules: null, expect: 'reject' },
+  ];
+  for (const { variant, rules, expect } of cases) {
+    cleanup();
+    installTemplate(SYNC_TEMPLATE);
+    const capId = await createCapability('sync-vorlage', `Sync Regeln ${variant}`, {
+      ...BASE_RULES,
+      modes: ['deterministic'],
+    });
+    const actionName = capabilityActionName(capId);
+    const id = actionId(actionName);
+    const actionBefore = getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id);
+    getDb().prepare('UPDATE packages SET rules = ? WHERE id = ?').run(rules, capId);
+
+    const res = await call('PUT', `/admin/api/actions/${id}`, actionBody(actionName, 'hybrid'));
+    assert.equal(getInstalledPackage(capId)!.rules, rules, `${variant}: rules unveraendert`);
+    if (expect === 'reject') {
+      assert.deepEqual(getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id), actionBefore, variant);
+      assert.equal(res.status, 400, `${variant}: ${res.text}`);
+      const body = res.json as { code?: string };
+      assert.equal(body.code, 'invalid_action_mode_for_rules', variant);
+      continue;
+    }
+    assert.equal(res.status, 200, `${variant}: ${res.text}`);
+    const body = res.json as { action: { mode: string }; rulesSynced: boolean };
+    assert.equal(body.rulesSynced, false, variant);
+    assert.equal(body.action.mode, 'hybrid', variant);
+  }
+});
+
+test('Modus-Wechsel: hybrid bleibt, hybrid-only zu deterministic, nicht erlaubter Modus 400', async () => {
+  installTemplate(SYNC_TEMPLATE);
+  const hybridCap = await createCapability('sync-vorlage', 'Sync Hybrid Bleibt', {
+    ...BASE_RULES,
+    modes: ['deterministic', 'hybrid'],
+  });
+  const hybridAction = capabilityActionName(hybridCap);
+  const hybridRes = await call(
+    'PUT',
+    `/admin/api/actions/${actionId(hybridAction)}`,
+    actionBody(hybridAction, 'hybrid')
+  );
+  assert.equal(hybridRes.status, 200, hybridRes.text);
+  const hybridBody = hybridRes.json as { rulesSynced: boolean };
+  assert.equal(hybridBody.rulesSynced, true);
+  assert.deepEqual(storedRules(hybridCap).modes, ['deterministic', 'hybrid']);
+
+  cleanup();
+  installTemplate(SYNC_TEMPLATE);
+  const onlyHybridCap = await createCapability('sync-vorlage', 'Sync Nur Hybrid', {
+    ...BASE_RULES,
+    modes: ['hybrid'],
+  });
+  const onlyHybridAction = capabilityActionName(onlyHybridCap);
+  const detRes = await call(
+    'PUT',
+    `/admin/api/actions/${actionId(onlyHybridAction)}`,
+    actionBody(onlyHybridAction, 'deterministic')
+  );
+  assert.equal(detRes.status, 200, detRes.text);
+  assert.equal((detRes.json as { rulesSynced: boolean }).rulesSynced, true);
+  assert.deepEqual(storedRules(onlyHybridCap).modes, ['deterministic']);
+
+  cleanup();
+  installTemplate(SYNC_TEMPLATE);
+  const rejectedCap = await createCapability('sync-vorlage', 'Sync Deterministisch Verboten', {
+    ...BASE_RULES,
+    modes: ['hybrid'],
+  });
+  const rejectedAction = capabilityActionName(rejectedCap);
+  const manifest = JSON.parse(getInstalledPackage(rejectedCap)!.manifest!) as { rules: Record<string, unknown> };
+  manifest.rules = { ...manifest.rules, modes: ['hybrid'] };
+  getDb()
+    .prepare('UPDATE packages SET manifest = ? WHERE id = ?')
+    .run(JSON.stringify(manifest), rejectedCap);
+  const rulesBefore = getInstalledPackage(rejectedCap)!.rules;
+
+  const rejectRes = await call(
+    'PUT',
+    `/admin/api/actions/${actionId(rejectedAction)}`,
+    actionBody(rejectedAction, 'deterministic')
+  );
+  assert.equal(rejectRes.status, 400, rejectRes.text);
+  const rejectBody = rejectRes.json as { code?: string; error: string };
+  assert.equal(rejectBody.code, 'invalid_action_mode_for_rules');
+  assert.ok(rejectBody.error.length > 0);
+  assert.equal(getInstalledPackage(rejectedCap)!.rules, rulesBefore);
+});
+
 test('hybrid nicht von der Vorlage erlaubt: 400, keine Aenderung', async () => {
   installTemplate(DET_ONLY_TEMPLATE);
   const capId = await createCapability('det-only-vorlage', 'Nur Det');
