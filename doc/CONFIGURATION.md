@@ -281,13 +281,24 @@ gehen.
 **Vorgang vs. Agent:** Ein Vorgang gilt nur bei erkanntem Auslöser. Freie oder
 kombinierte Fragen übernimmt immer der Agent; die Funktion bleibt als
 `fn_<name>` verfügbar. Bei `mode_from_rules`-Vorgängen (`shell-command` 1.2.1,
-`open-meteo-wetter` 1.1.1) steuert die Arbeitsweise der Fähigkeit den Vorgang:
+`open-meteo-wetter` 1.2.0) steuert die Arbeitsweise der Fähigkeit den Vorgang:
 „Hybrid-LLM-Unterstützung“ angehakt ergibt `hybrid`, sonst `deterministic`;
 `rules.confirm` wird zu `confirm` des Vorgangs (`llm` in `modes` wird für
 diesen Vorgang ignoriert). Fehlt `rules.modes` in der API-Anfrage und erlaubt
 die Vorlage `deterministic`, gilt `['deterministic']`. Ohne
 `mode_from_rules`-Aktion bleibt die Arbeitsweise-Auswahl eine Regel-Angabe
 ohne Laufzeitwirkung; den Vorgang pflegst du im Expertenmenü.
+
+**Modus im Vorgangs-Editor (`PUT /admin/api/actions/:id`):** Bei einer
+`mode_from_rules`-Aktion einer Fähigkeit (nicht beim Umbenennen)
+synchronisiert der Modus-Edit den Wert `packages.rules.modes` atomar in einer
+Transaktion — `hybrid` ergänzt `hybrid`, `deterministic` entfernt `hybrid`
+und stellt `deterministic` sicher; andere Regeln und das Snapshot-Manifest
+bleiben unverändert. Die Arbeitsweise-Checkbox im Fähigkeitendialog folgt
+damit dem Vorgangs-Editor. `mode: "llm"` lehnt der Server mit HTTP 400
+`code: "invalid_action_mode_for_rules"` ab (kein Schreibvorgang); die Antwort
+enthält additiv `rulesSynced` (boolean; `true` bei Synchronisation, sonst
+`false`). Andere Aktionen bleiben unverändert.
 
 **Hybrid-Prompt:** Im Vorgang ist `system_prompt` das eigene System-Prompt für
 `hybrid`/`llm`; bei Vorlagen kommt es als `${hybrid_prompt}` aus dem
@@ -348,9 +359,29 @@ Schleifen.
 - Sonderfall **erlaubte Tools**: `tools: []` heißt bewusst „ohne Tools"
   (z. B. Hilfe-Vorgang); fehlt das `tools`-Feld, bleibt es unverändert
   (Standard: alle).
+- Sonderfall **Modus bei `mode_from_rules`**: Ein Moduswechsel am Vorgang
+  synchronisiert die Arbeitsweise der zugehörigen Fähigkeit (siehe „Modus im
+  Vorgangs-Editor“); `llm` wird dort mit HTTP 400
+  `code: "invalid_action_mode_for_rules"` abgelehnt.
 
 **Prüfung:** Der Monitor-Trace zeigt den erwarteten Vorgang und nur die
 beabsichtigten Werkzeugaufrufe.
+
+## Backup und Restore
+
+Über die Schaltfläche **„Sicherung herunterladen“** (Tab
+Paketmanagement) exportiert das Gateway die Konfiguration als JSON (`GET
+/admin/api/backup`, optional `?tokens=1`); `POST
+/admin/api/backup/restore` (`{ backup, confirm: true }`) spielt sie zurück.
+Die Antwort enthält additiv `{ ok: true, kindFallbackCount,
+kindConflictCount }`: Fehlendes oder ungültiges `kind` wird abgeleitet
+(explizit gültig gewinnt; sonst `template_id`/`source === 'capability'` →
+capability; sonst lesbares Manifest → `derivePackageKind`; sonst `driver` als
+Fallback und Zählung); Widersprüche eines expliziten `kind` zu den
+Fähigkeits-Indizien werden nur gezählt. Der Vorlagen-Hinweis
+`template_update_available` ist nur `true`, wenn das gespeicherte
+Snapshot-Manifest lesbar ist, `snapshot.version === row.version` gilt, beide
+Versionen SemVer sind und die installierte Vorlage echt neuer ist.
 
 ## Modellwahl
 
@@ -409,6 +440,19 @@ Wechsel von `registry_language` ändert weder Paket- noch Fähigkeitswerte; ein
 EN-Reinstall ersetzt Manifest, Titel und Regeln der Vorlage, bestehende
 Fähigkeiten bleiben Snapshots (siehe „Paketsprache (`registry_language`)“).
 
+**Parameter-Constraints und URL-Felder:** Zahlenfelder mit `minimum`/`maximum`/
+`integer` (nur `type: "number"`) prüft der Server bei Create, Preview,
+Preview-Run, PATCH sowie Paket-Update/-Config als Dezimalstring mit Punkt
+(kein Komma/Exponent, endlich, optional ganzzahlig, inklusive Grenzen; kein
+stilles Begrenzen); ungültige Werte/Änderungen → HTTP 400
+`code: "invalid_param_value"` + `param`. Unveränderte Altwerte (z. B.
+`forecast_days=9`) bleiben per Großvater bei PATCH/Update erlaubt. Freie
+URL-Felder (`type: "url"`) sind immer `scope: "capability"`, stehen nur in
+`httpConnections[].baseUrl` (nie im Template-Code) und werden mit
+`validateUrlValue` geprüft: Loopback-/Metadaten-Adressen immer gesperrt,
+private LAN-Ziele nur per Checkbox „Ziel liegt im lokalen Netz“ + Bestätigung
+(`allowPrivate` im Fähigkeitsformular, nicht im Manifest).
+
 **KI-Ausfüllhilfe pro Vorlage:** „Mit der KI vorschlagen“ kennt die
 Feldliste der jeweiligen Vorlage (`GET /admin/api/packages/:id/config` →
 `assist.fields`): `shell-command` füllt Titel, Beschreibung, Befehl und
@@ -426,30 +470,37 @@ Die hier genannten deutschen Namen, Auslöser und Texte gelten für den Kanal
 (Open-Meteo)“), Auslöser und Ausgaben (siehe
 [packages/README.en.md](../packages/README.en.md)).
 
-Die Vorlage `open-meteo-wetter` 1.1.1 („Wetter (Open-Meteo)“) legt pro
+Die Vorlage `open-meteo-wetter` 1.2.0 („Wetter (Open-Meteo)“, `minGatewayVersion:
+0.17.2`) legt pro
 Fähigkeit die Funktion `${cap}_run` und den Vorgang `${cap}` an. Der Ort ist
 frei wählbar; Standard ist **Berlin** (`latitude` `52.52`, `longitude`
 `13.405`, `timezone` `auto`). Die drei Parameter haben kein `scope` und stehen
 in den **Grundeinstellungen des Pakets**; eine Änderung dort wirkt nicht
 rückwirkend für bereits angelegte Fähigkeiten. In der Fähigkeit überschreiben
-`latitude`/`longitude` (Dezimalzahl mit Punkt; Breitengrad −90 bis 90,
-Längengrad −180 bis 180) und `timezone` (`auto` = Standort oder IANA-Name wie
-`Europe/Berlin`, nicht URL-encodiert) den Paketwert; ein leeres Pflichtfeld
-übernimmt beim Anlegen den Paketwert. Für weitere Orte legst du eine weitere
-Fähigkeit aus derselben Vorlage mit eigenem Titel, eigenen Koordinaten und
-disjunkten Auslösern an (z. B. „Wetter München“ mit `wetter münchen, wetter in
-münchen`). **Server-Validierung:** Den Koordinatenbereich (−90..90 / −180..180)
-sowie die Zeitzonen- und Attributionsregeln prüft **nur der KI-Assistent**;
-Formular und Server validieren `latitude`, `longitude`, `timezone`,
-`attribution` und `forecast_days` außerhalb des Assists **nicht** (das Template
-klemmt `forecast_days` auf 1–3; ungültige Koordinaten führen erst beim Abruf
-zum Fehlersatz „Ich konnte das Wetter gerade nicht abrufen.“).
+`latitude`/`longitude` (`type: "number"`, Dezimalzahl mit Punkt; Breitengrad
+−90 bis 90, Längengrad −180 bis 180) und `timezone` (`auto` = Standort oder
+IANA-Name wie `Europe/Berlin`, nicht URL-encodiert) den Paketwert; ein leeres
+Pflichtfeld übernimmt beim Anlegen den Paketwert. Für weitere Orte legst du
+eine weitere Fähigkeit aus derselben Vorlage mit eigenem Titel, eigenen
+Koordinaten und disjunkten Auslösern an (z. B. „Wetter München“ mit
+`wetter münchen, wetter in münchen`). **Server-Validierung:** Server und
+Formular prüfen `latitude` (−90..90), `longitude` (−180..180) und
+`forecast_days` (ganze Zahl 1–3) auf Punkt-Dezimalformat (kein Komma, kein
+Exponent) und Bereich; ungültige Werte oder Änderungen werden mit HTTP 400
+(`code: "invalid_param_value"`, `param`) abgelehnt (nie still begrenzt).
+Unveränderte Altwerte (z. B. `forecast_days=9`) bleiben per Großvater beim
+Bearbeiten erlaubt; eine echte Änderung auf ungültig wird abgelehnt. Die
+Zeitzonen- und Attributionsregeln prüft **nur der KI-Assistent**; Formular und
+Server validieren `timezone` und `attribution` außerhalb des Assists nicht.
+Die Template-Klemmung auf 1–3 bleibt für Alt-Snapshots harmlos.
 
 Die Beispiele **„Wetter heute“** (`forecast_days: 1`) und
 **„Wettervorhersage“** (`forecast_days: 3`) füllen das Formular vor.
-`forecast_days` (1–3; andere Werte werden im Template auf 1–3 begrenzt) wählt,
-ob heute, heute + morgen oder heute bis übermorgen ausgegeben werden; die
-API-URL fragt fest 3 Tage ab und cacht 10 Minuten. **Quellenangabe:**
+`forecast_days` (`type: "number"`, `minimum: 1`, `maximum: 3`, `integer: true`)
+wählt, ob heute, heute + morgen oder heute bis übermorgen ausgegeben werden;
+andere Werte/Änderungen lehnt der Server mit HTTP 400 ab (kein stilles
+Begrenzen); die API-URL fragt fest 3 Tage ab und cacht 10 Minuten.
+**Quellenangabe:**
 `attribution` (Default `Quelle: Open-Meteo.com (CC BY 4.0)`) erscheint als
 eigene Zeile; Feld leeren blendet sie aus — bei CC BY 4.0 die Quelle dann
 anderweitig nennen (z. B. im Hybrid-Prompt/System; Lizenz

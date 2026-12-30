@@ -12,6 +12,109 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Behoben
+
+- **VictoriaMetrics-Paket gehärtet (SSRF):** `victoriametrics-telegraf`
+  **1.1.0** (DE+EN, `minGatewayVersion: 0.12.0`): `metrics_url` ist jetzt ein
+  Pflicht-URL-Parameter der Fähigkeit (`type: "url"`, `scope: "capability"`,
+  kein Default) und wird über die benannte HTTP-Verbindung `${cap}_api`
+  (`http.request('${cap}_api', '/api/v1/query', { query: { … } })`) statt
+  einer literalen `http()`-URL aufgerufen; `allowPrivate` setzt der Nutzer im
+  Fähigkeitsformular, nicht das Manifest. Loopback-/Metadaten-Ziele sind immer
+  gesperrt (auch mit LAN-Haken/Ack), private LAN-Ziele nur per Checkbox und
+  Bestätigung. Die URL wird nicht mehr aus der Paket-Konfiguration geerbt.
+  Bestehende Fähigkeiten behalten ihren Snapshot mit literaler `http()`-URL:
+  sie bleiben funktionsfähig, sind aber ungehärtet und werden nicht
+  automatisch umgeschrieben; zum Härten neu anlegen. Doku in
+  `DEPLOYMENT`/`RECIPES`/`REFERENCE` und den Paket-READMEs angepasst.
+- **Wetter-Rangevalidierung serverseitig:** generische Manifest-Constraints
+  `minimum`/`maximum`/`integer` (nur mit `type: "number"`; `validateManifest`
+  prüft endliche Zahlen, `minimum <= maximum`, `integer` bool, kein
+  `pattern`). `paramValues` prüft Zahlenfelder bei Create, Preview,
+  Preview-Run, PATCH und Paket-Update/Config (Punkt-Dezimal, `NaN`/`Infinity`/
+  Exponent/Hex abgelehnt, optional ganzzahlig, inklusive Grenzen; kein
+  stilles Begrenzen): `latitude` ±90, `longitude` ±180, `forecast_days`
+  ganzzahlig 1–3; ungültig → HTTP 400 `code: "invalid_param_value"` +
+  `param`. Großvaterregel: unveränderte Altwerte (z. B. `forecast_days=9`)
+  blockieren PATCH/Update nicht, eine echte Änderung auf ungültig → 400.
+  UI-Number-Felder erhalten `min`/`max`/`step`. `open-meteo-wetter` **1.2.0**
+  (DE+EN, `minGatewayVersion: 0.17.2`); Zeitzonen-/Attributionsregeln prüft
+  weiterhin nur der KI-Assistent. Doku (`REFERENCE`, `CONFIGURATION`,
+  `RECIPES`, `packages/README*`) auf Serverprüfung umgestellt.
+- **Backup-Restore/Update-Hinweis:** Fehlendes oder ungültiges `kind` wird
+  beim Restore abgeleitet (ein explizit gültiges `kind` gewinnt und wird bei
+  Widerspruch nur gezählt; sonst `template_id`/`source === 'capability'` →
+  capability; sonst lesbares Manifest → `derivePackageKind`; sonst `driver`
+  als Fallback). Die Restore-Antwort enthält additiv `kindFallbackCount` und
+  `kindConflictCount`; Manifeste aus Altbackups werden als Text oder Objekt
+  übernommen. `template_update_available` ist nur `true`, wenn das
+  gespeicherte Snapshot-Manifest lesbar ist, `snapshot.version === row.version`
+  gilt, beide Versionen SemVer sind und die installierte Vorlage echt neuer
+  ist; sonst `false`.
+- **PATCH-Triggerkollision:** `PATCH /admin/api/capabilities/:id` prüft neue
+  exakte/ähnliche Namens-/Trigger-Kollisionen auf dem aufgelösten Manifest
+  gegen fremde Einträge (Großvaterregel für vorbestehende Kollisionen; eigene
+  Einträge ausgeschlossen). Exakt → HTTP 409 `code: "name_conflict_exact"`,
+  ähnlich ohne `confirmSimilar: true` → HTTP 409
+  `code: "name_conflict_similar"` + `needsConfirmation: true`; die Codes
+  stehen auch additiv an der Create-409-Antwort. Bei 409 keine Persistenz und
+  keine Seiteneffekte.
+- **Modus-Sync beim Vorgangs-Editor:** `PUT /admin/api/actions/:id`
+  synchronisiert bei Aktionen einer Fähigkeit mit `mode_from_rules` den Wert
+  `packages.rules.modes` atomar in einer Transaktion (`hybrid` ergänzt
+  `hybrid`; `deterministic` entfernt `hybrid` und stellt `deterministic`
+  sicher; andere Regeln und das Snapshot-Manifest bleiben unverändert).
+  `mode: "llm"` wird mit HTTP 400 `code: "invalid_action_mode_for_rules"`
+  abgelehnt; die Antwort enthält additiv `rulesSynced` (boolean). Andere
+  Aktionen bleiben unverändert. Die Arbeitsweise-Checkbox im
+  Fähigkeitendialog folgt damit dem Vorgangs-Editor.
+- **Vorschau zeigt Regeln:** Bei nichtleeren Regeln zeigt die Fähigkeits-
+  Vorschau eine Regelübersicht inklusive `confirm` und `ssml` (z. B.
+  „Regeln: Nur lesen · Vorher nachfragen: Ja · …“), neutral formuliert und
+  ohne Durchsetzungsbehauptung für Laufzeitregeln (bestehender Hinweis bleibt).
+- **Funktions-Scroll:** Nach „Funktion bearbeiten“ scrollt und fokussiert die
+  UI zum Funktionseditor (`#fn-editor`); Reduced-Motion wird beachtet
+  (`focus({ preventScroll: true })`).
+- **music-assistant-Health und `web_url_read`-SSRF-Hinweis:**
+  `music-assistant` **1.1.10** (DE+EN) prüft per
+  `healthTool: "players_list_players"` nach dem MCP-Handshake; ältere
+  `ma-provider-mcp`-Plugin-Stände ohne dieses Werkzeug melden Health rot →
+  Plugin aktualisieren. `searxng` **1.0.5** hat **kein** `healthTool`: der
+  Health-Check prüft nur den Sidecar-MCP-Handshake, nicht die HTTP-
+  Erreichbarkeit der SearXNG-Instanz. `searxng` **1.0.5** und `brave-search`
+  **1.1.5** (DE+EN) dokumentieren den `web_url_read`-SSRF-Hinweis: die
+  stdio-Brücke ruft URLs aus LLM-/Nutzerkontext im Gateway-Container ab, der
+  Gateway-`http()`-SSRF-Schutz gilt nicht; Abhilfen sind `web_url_read` aus
+  `allowTools` entfernen, Container-Egress beschränken oder Paket/Werkzeug
+  weglassen (`allowTools` unverändert; keine Schutzversprechen).
+- **Shell-Prozessgruppen:** `shell()` startet `/bin/sh -c` als eigene
+  Prozessgruppe (`detached`) und beendet bei Timeout (5 s, injizierbar) oder
+  1-MB-Bufferlimit die gesamte Prozessgruppe per `SIGKILL` (Fallback direkter
+  Prozess-Kill); ein Hard-Timer bis Promise-Settle verhindert Hänger durch
+  geerbte Pipes von Hintergrundjobs. Ausgabe-Cap 4000 Zeichen, minimale
+  Umgebung und Fehlertexte bleiben unverändert. Es bleibt **keine Sandbox**
+  (Container-Rechte, keine Dateisystem-/Netz-Isolation); `setsid`/
+  daemonisierende Kommandos können sich der Gruppe entziehen.
+
+### Geändert
+
+- **Neue stabile Fehlercodes:** `invalid_param_value` (400),
+  `invalid_action_mode_for_rules` (400), `name_conflict_exact` (409) und
+  `name_conflict_similar` (409) sind in `REFERENCE`/`TROUBLESHOOTING` und den
+  betroffenen Abschnitten in `CONFIGURATION`/`RECIPES` dokumentiert;
+  `invalid_param_value` hat eine EN-Meldung im Client-Fehlerkatalog.
+
+### Hinweis zu bestehenden Installationen
+
+- **Keine Schema-Migration:** Das Schema bleibt **13**. Bestehende
+  VictoriaMetrics-Fähigkeiten behalten ihren ungehärteten Snapshot (literale
+  `http()`-URL) und laufen weiter; zum Härten eine neue Fähigkeit aus
+  `victoriametrics-telegraf` 1.1.0 anlegen (die URL wird nicht mehr aus der
+  Paket-Konfiguration geerbt). Unveränderte Wetter-Altwerte (z. B.
+  `forecast_days=9`) bleiben per Großvater bearbeitbar, eine Änderung auf
+  ungültig wird mit HTTP 400 abgelehnt; das Wetterpaket verlangt
+  `minGatewayVersion: 0.17.2`.
+
 ## [0.17.1] – 2026-12-30
 
 ### Behoben

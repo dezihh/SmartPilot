@@ -175,7 +175,13 @@ Rendern aus:
   **reduzierter Umgebung** (`PATH`, `HOME=/tmp`, `LANG`/`LC_ALL=C.UTF-8`,
   `TMPDIR=/tmp`; `process.env` wird nicht geerbt), Timeout 5 s + Output-Cap
   4000 Zeichen; Befehl und Fehler stehen im Klartext im Trace
-  (`template.shell`/`template.shell.error`). `shell()` ist nur in der
+  (`template.shell`/`template.shell.error`). Der Befehl läuft als eigene
+  Prozessgruppe (`detached`, POSIX/Linux); Timeout oder 1-MB-Bufferlimit
+  beenden die gesamte Prozessgruppe (Shell + Kinder) per `SIGKILL`, ein
+  Hard-Timer bis zum Promise-Settle verhindert Hänger durch geerbte Pipes
+  von Hintergrundjobs. Es bleibt **keine Sandbox** (Container-Rechte, minimale
+  Umgebung, keine Dateisystem-/Netz-Isolation); `setsid`/daemonisierende
+  Prozesse können sich der Gruppe entziehen. `shell()` ist nur in der
   Vorlage `shell-command` („Shell-Aufrufe“) vertraglich erlaubt.
 - `fn(name)` — Einbettung anderer Funktionen (Tiefe ≤ 3, Zyklus-Erkennung)
 - `args`, `now` — Argumente bzw. Gateway-Zeit
