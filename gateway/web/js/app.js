@@ -1,4 +1,4 @@
-import { $, api, esc, token, brandTitle, readStoredUiLanguage, writeStoredUiLanguage, normalizeUiLanguage, uiLanguageChanged } from './lib.js';
+import { $, api, esc, token, logout, brandTitle, readStoredUiLanguage, writeStoredUiLanguage, normalizeUiLanguage, uiLanguageChanged } from './lib.js';
 import { t, setUiLanguage, applyI18n } from './i18n.js';
 import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
 import { loadCapabilities } from './capabilities.js';
@@ -987,6 +987,7 @@ async function init() {
     document.body.dataset.token = $('token').value;
     loadBootstrap();
   };
+  $('logout').onclick = () => logout();
   $('settings-save-basic').onclick = () => saveSettingsSection('basic');
   $('settings-save-advanced').onclick = () => saveSettingsSection('advanced');
   $('prompt-save').onclick = async () => {

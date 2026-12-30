@@ -88,7 +88,8 @@ main { flex: 1; padding: 1.5rem 2rem; max-width: 1100px; }
 header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
 header h1 { font-size: 1.4rem; font-weight: 600; }
 
-.token-box { display: flex; gap: 0.5rem; }
+.header-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.token-box { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .token-box input { width: 220px; }
 
 .card {
@@ -448,5 +449,6 @@ main a:visited { color: #7fb5f7; }
   .sidebar-version { padding: 0.5rem 1rem 0; }
   main { padding: 1rem; max-width: none; }
   header { flex-wrap: wrap; gap: 0.75rem; }
+  .header-actions { width: 100%; }
   .pkg-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }

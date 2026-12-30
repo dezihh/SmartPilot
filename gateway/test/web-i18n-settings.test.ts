@@ -97,20 +97,14 @@ test('SETTINGS_FIELDS: DE-Default-Labels/Hilfen, Getter wirken nach setUiLanguag
   }
   assert.equal(assistantLanguage.label, 'Antwortsprache');
   assert.equal(uiLanguage.label, 'Sprache der Oberfläche');
-  assert.match(assistantLanguage.help, /Engine-Sprechtexte/);
-  assert.match(assistantLanguage.help, /Prompts/);
-  assert.match(assistantLanguage.help, /Router/);
-  assert.match(assistantLanguage.help, /LLM-Check/);
-  assert.match(assistantLanguage.help, /Alexa bleibt bis Schritt 4 auf de-DE/);
-  assert.match(assistantLanguage.help, /nicht rückwirkend übersetzt/);
-  assert.match(uiLanguage.help, /Admin-Oberfläche/);
-  assert.match(uiLanguage.help, /KI-Ausfüllhilfe/);
-  assert.match(uiLanguage.help, /Paketkanal/);
-  assert.match(uiLanguage.help, /lädt die Seite neu/);
-  assert.match(uiLanguage.help, /„Defaults wiederherstellen" setzt beide Sprachen auf de/);
-  assert.match(uiLanguage.help, /nicht rückwirkend übersetzt/);
-  assert.match(uiLanguage.help, /Login-Seite/);
-  assert.match(uiLanguage.help, /bei fehlendem oder ungültigem Wert ist der Login englisch/);
+  assert.equal(assistantLanguage.help, 'Sprache der Antworten des Assistenten.');
+  for (const artifact of ['Engine-Sprechtexte', 'Prompts', 'Router', 'LLM-Check', 'Alexa', 'Schritt 4', 'nicht rückwirkend übersetzt']) {
+    assert.equal(assistantLanguage.help.includes(artifact), false, `DE-Artefakt '${artifact}' in assistant_language.help`);
+  }
+  assert.equal(uiLanguage.help, 'Sprache der Oberfläche und der Login-Seite.');
+  for (const artifact of ['KI-Ausfüllhilfe', 'lädt die Seite neu', 'Paketkanal', 'Defaults wiederherstellen', 'nicht rückwirkend übersetzt', 'englisch']) {
+    assert.equal(uiLanguage.help.includes(artifact), false, `DE-Artefakt '${artifact}' in ui_language.help`);
+  }
 
   // Bestehende Felder behalten ihre DE-Defaults exakt.
   const fuzzy = fieldByKey(fields, 'fuzzy_global');
@@ -136,16 +130,16 @@ test('SETTINGS_FIELDS: DE-Default-Labels/Hilfen, Getter wirken nach setUiLanguag
   setUiLanguage('en');
   assert.equal(assistantLanguage.label, 'Answer language');
   assert.equal(uiLanguage.label, 'Interface language');
-  assert.match(assistantLanguage.help, /engine speech texts/);
-  assert.match(assistantLanguage.help, /English language instruction/);
-  assert.match(assistantLanguage.help, /Alexa remains on de-DE until step 4/);
-  assert.match(assistantLanguage.help, /not translated retroactively/);
-  assert.match(uiLanguage.help, /admin interface/);
-  assert.match(uiLanguage.help, /AI fill-in assistant/);
-  assert.match(uiLanguage.help, /reloads the page/);
-  assert.match(uiLanguage.help, /“Restore defaults” resets both languages to de/);
-  assert.match(uiLanguage.help, /login page/);
-  assert.match(uiLanguage.help, /without a valid value the login is in English/);
+  const enAssistantHelp = String(assistantLanguage.help);
+  const enUiHelp = String(uiLanguage.help);
+  assert.equal(enAssistantHelp, "Language of the assistant's answers.");
+  for (const artifact of ['engine speech texts', 'prompts', 'English language instruction', 'router', 'LLM check', 'Alexa', 'step 4', 'retroactively']) {
+    assert.equal(enAssistantHelp.includes(artifact), false, `EN artefact '${artifact}' in assistant_language.help`);
+  }
+  assert.equal(enUiHelp, 'Language of the interface and the login page.');
+  for (const artifact of ['admin interface', 'AI fill-in assistant', 'reloads the page', 'Restore defaults', 'package channel', 'package registry', 'retroactively', 'login is in English']) {
+    assert.equal(enUiHelp.includes(artifact), false, `EN artefact '${artifact}' in ui_language.help`);
+  }
   assert.deepEqual(assistantLanguage.options, [['de', 'Deutsch'], ['en', 'English']], 'Endonyme bleiben invariant');
   assert.deepEqual(uiLanguage.options, [['de', 'Deutsch'], ['en', 'English']], 'Endonyme bleiben invariant');
   assert.deepEqual(fuzzy.options, [['1', 'On'], ['0', 'Off']]);

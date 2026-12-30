@@ -11,4 +11,9 @@ export function writeStoredUiLanguage(lang: unknown, storage?: unknown): 'de' | 
 export function uiLanguageChanged(previous: unknown, next: unknown): boolean;
 export function esc(value: unknown): string;
 export function brandTitle(settings?: Record<string, unknown> | null): string;
+export function logout(options?: {
+  doc?: unknown;
+  fetchImpl?: unknown;
+  location?: unknown;
+}): Promise<void>;
 export function cmpVersion(a: unknown, b: unknown): number;

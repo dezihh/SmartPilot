@@ -7,13 +7,13 @@ export const SETTINGS_MESSAGES = {
   },
   'settings.field.assistant_language.label': { de: 'Antwortsprache', en: 'Answer language' },
   'settings.field.assistant_language.help': {
-    de: 'Steuert die Antworten des Assistenten: Engine-Sprechtexte, Prompts (im EN-Betrieb ergänzt die Laufzeit eine englische Sprachinstruktion), Router/Klassifikation und LLM-Check. Alexa bleibt bis Schritt 4 auf de-DE — im EN-Betrieb antwortet der englische Kern übergangsweise mit deutscher Stimme und deutschem Alexa-Rahmen. Eigene Prompts und installierte Pakete werden nicht rückwirkend übersetzt. Die Paket-Registry-Sprache wird separat über „Paket-Registry-Sprache" gesteuert.',
-    en: 'Controls the assistant\'s answers: engine speech texts, prompts (in EN mode the runtime appends an English language instruction), router/classification and the LLM check. Alexa remains on de-DE until step 4 — in EN mode the English core temporarily answers with a German voice and German Alexa framing. Custom prompts and installed packages are not translated retroactively. The package registry language is controlled separately under “Package registry language”.',
+    de: 'Sprache der Antworten des Assistenten.',
+    en: 'Language of the assistant\'s answers.',
   },
   'settings.field.ui_language.label': { de: 'Sprache der Oberfläche', en: 'Interface language' },
   'settings.field.ui_language.help': {
-    de: 'Steuert die Admin-Oberfläche (Felder, Dialoge, Hinweise, Datumsformate), die KI-Ausfüllhilfe und die Login-Seite. Ein Wechsel wird beim Speichern übernommen und lädt die Seite neu. Die Login-Seite folgt dieser Sprache; bei fehlendem oder ungültigem Wert ist der Login englisch. Die Paket-Registry-Sprache bleibt der separate Paketkanal. „Defaults wiederherstellen" setzt beide Sprachen auf de. Eigene Prompts und installierte Pakete werden nicht rückwirkend übersetzt.',
-    en: 'Controls the admin interface (fields, dialogs, hints, date formats), the AI fill-in assistant and the login page. A change is applied on save and reloads the page. The login page follows this language; without a valid value the login is in English. The package registry language remains the separate package channel. “Restore defaults” resets both languages to de. Custom prompts and installed packages are not translated retroactively.',
+    de: 'Sprache der Oberfläche und der Login-Seite.',
+    en: 'Language of the interface and the login page.',
   },
   'settings.field.display_title.label': { de: 'Anzeigename', en: 'Display name' },
   'settings.field.display_title.help': {
