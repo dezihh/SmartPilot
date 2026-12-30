@@ -495,17 +495,7 @@ async function executeAction(
       ? resolveHybridPrompt(action.system_prompt, language)
       : agentSystemPrompt(mcp, action.toolList, language)
     ).replace('{agent_inventory}', buildInventoryPrompt(inventoryScope, language));
-    return runToolLoop(
-      system,
-      query.text,
-      mcp,
-      trace,
-      query.sessionId,
-      action.toolList,
-      false,
-      action.toolParams,
-      language
-    );
+    return runToolLoop(system, query.text, mcp, trace, query.sessionId, action.toolList, false, action.toolParams, language);
   }
   // deterministic/hybrid: Daten kommen ausschliesslich aus einer Funktion
   if (!action.function_ref) {
