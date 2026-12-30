@@ -2,6 +2,7 @@
 // Bausteine als Text/Code. Bearbeiten laeuft ueber die bestehenden Editoren
 // der Experten-Tabs (kein eigener Schreibweg).
 import { $, api, esc } from './lib.js';
+import { t } from './i18n.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
 import { expertContextLines, expertSections } from './expert-view.js';
 
@@ -18,7 +19,7 @@ function closeExpertDialog() {
 
 function targetButton(entry) {
   if (!entry.target) return '';
-  return `<button type="button" class="btn small expert-edit-btn" data-expert-tab="${esc(entry.target.tab)}" data-expert-ref="${esc(entry.target.ref)}">Im Expertenmenü bearbeiten</button>`;
+  return `<button type="button" class="btn small expert-edit-btn" data-expert-tab="${esc(entry.target.tab)}" data-expert-ref="${esc(entry.target.ref)}">${esc(t('expert.dialog.editInMenu'))}</button>`;
 }
 
 function entryHtml(entry) {
@@ -53,21 +54,21 @@ function renderExpert(title, cfg, model, opts) {
     .map(([label, value]) => `<span class="expert-context-item"><span class="expert-context-label">${esc(label)}</span> ${esc(value)}</span>`)
     .join('')}</div>`;
   const itemsHtml = model.items.length
-    ? `<section class="expert-section"><h4>Enthaltene Elemente</h4><ul class="pkg-items-list">${model.items.map((line) => `<li>${esc(line)}</li>`).join('')}</ul></section>`
+    ? `<section class="expert-section"><h4>${esc(t('expert.dialog.includedItems'))}</h4><ul class="pkg-items-list">${model.items.map((line) => `<li>${esc(line)}</li>`).join('')}</ul></section>`
     : '';
   const sectionsHtml = model.sections.length
     ? model.sections.map(sectionHtml).join('')
-    : '<p class="field-help">Keine enthaltenen Bausteine im Manifest gefunden.</p>';
+    : `<p class="field-help">${esc(t('expert.dialog.noSections'))}</p>`;
   const html = `
     ${contextHtml}
     <section class="expert-section expert-manifest">
-      <h4>Manifest (JSON, read-only)</h4>
-      <p class="field-help">Änderungen an Vorlagen laufen über Vorlagen-Update/Import, an Fähigkeiten über das Fähigkeiten-Formular.</p>
+      <h4>${esc(t('expert.dialog.manifestHeading'))}</h4>
+      <p class="field-help">${esc(t('expert.dialog.manifestHint'))}</p>
       <pre class="expert-code">${esc(model.manifestJson)}</pre>
     </section>
     ${itemsHtml}
     ${sectionsHtml}`;
-  openNativeDialog(EXPERT_DIALOG, `${title} — Experten-Sicht`, html);
+  openNativeDialog(EXPERT_DIALOG, t('expert.dialog.titleWithName', { title }), html);
   for (const btn of body.querySelectorAll('button[data-expert-tab]')) {
     btn.addEventListener('click', () => {
       const tab = btn.getAttribute('data-expert-tab') ?? '';
@@ -84,7 +85,7 @@ let openSeq = 0;
 export async function openExpert(id, opts = {}) {
   const pid = String(id ?? '');
   const seq = ++openSeq;
-  openNativeDialog(EXPERT_DIALOG, 'Experten-Sicht', '<div class="field-help">Lade Experten-Sicht …</div>');
+  openNativeDialog(EXPERT_DIALOG, t('expert.dialog.title'), `<div class="field-help">${esc(t('expert.dialog.loading'))}</div>`);
   let cfg;
   let boot;
   let idx;
@@ -97,7 +98,8 @@ export async function openExpert(id, opts = {}) {
   } catch (e) {
     if (seq !== openSeq) return;
     const body = $('expert-dialog-body');
-    if (body) body.innerHTML = `<div class="error-text">Experten-Sicht nicht ladbar: ${esc(e.message)}</div>`;
+    const message = esc(t('expert.dialog.loadFailed', { message: e.message }));
+    if (body) body.innerHTML = `<div class="error-text">${message}</div>`;
     return;
   }
   if (seq !== openSeq) return;

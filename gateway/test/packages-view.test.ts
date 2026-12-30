@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import type { RuleMode } from '../web/js/packages-view.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PACKAGES_MESSAGES } from '../web/js/i18n-dict-packages.js';
 import {
   ASSIST_DISABLED_HINT,
   ASSIST_PRIVACY_HINT,
@@ -473,7 +474,8 @@ test('Konfigdialog: Hinweis, Liste und Checkbox anfangs verborgen, Lazy-Ack verd
   assert.ok(boxStart > 0 && boxEnd > boxStart, 'verborgener Ack-Block vorhanden');
   const box = src.slice(boxStart, boxEnd);
   assert.match(box, /\$\{configDangerHtml\(cfg\)\}/, 'Gefahrenliste im verborgenen Block');
-  assert.match(box, /Sicherheitsrelevante Änderung erkannt/);
+  assert.match(box, /t\('packages\.config\.dangerDetected'\)/);
+  assert.match(PACKAGES_MESSAGES['packages.config.dangerDetected']!.de, /Sicherheitsrelevante Änderung erkannt/);
   assert.match(box, /<input id="pkg-config-ack" type="checkbox"> \$\{esc\(CONFIG_DANGER_ACK_LABEL\)\}/);
   assert.equal(src.split('configDangerHtml(cfg)').length, 2, 'Gefahrenhinweis nur im verborgenen Block');
   assert.match(src, /configSaveControl\(ackRequired, ackBox \? ackBox\.checked === true : false\)/);
@@ -482,7 +484,9 @@ test('Konfigdialog: Hinweis, Liste und Checkbox anfangs verborgen, Lazy-Ack verd
 
 test('Diff-Details: aufklappbare Beschriftung nennt Abweichungen statt Felddetails', () => {
   const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
-  assert.match(src, /<details><summary>Abweichungen anzeigen \(\$\{withFields\.length\}\)<\/summary>/);
+  assert.match(src, /const summary = t\('packages\.diff\.showDeviations', \{ count: withFields\.length \}\);/);
+  assert.match(src, /<details><summary>\$\{esc\(summary\)\}<\/summary>/);
+  assert.equal(PACKAGES_MESSAGES['packages.diff.showDeviations']?.de, 'Abweichungen anzeigen ({count})');
   assert.equal(src.includes('Felddetails'), false);
 });
 
@@ -1544,7 +1548,7 @@ test('capabilityAckSignature: URL-/LAN-Aenderung aendert die Signatur, gleicher 
 test('Faehigkeiten-UI: Beispiel-Dropdown, Funktionen, LAN-Feld, PATCH-urlChanges verdrahtet', () => {
   const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
   assert.match(src, /data-example-select/);
-  assert.match(src, /Beispiel – vor dem Anlegen prüfen/);
+  assert.match(src, /capabilities\.example\.note/);
   assert.match(src, /exampleFormState\(/);
   assert.match(src, /data-fn-check/);
   assert.match(src, /visibleParamKeys\(/);

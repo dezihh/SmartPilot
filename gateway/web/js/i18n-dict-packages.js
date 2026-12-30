@@ -1,2 +1,783 @@
-// Texte fuer die Paket-UI (AP7).
-export const PACKAGES_MESSAGES = {};
+// Texte fuer die Paket-UI (AP7): Kacheln, Dialoge, Diff, Regeln, Assist,
+// Testlauf und Backup-Hinweise. Daten aus Paketmanifesten bleiben unuebersetzt.
+export const PACKAGES_MESSAGES = {
+  // ---- Zustaende, Art, Quelle ----
+  'packages.state.update': { de: 'Update verfügbar', en: 'Update available' },
+  'packages.state.blocked': { de: 'gesperrt', en: 'blocked' },
+  'packages.state.current': { de: 'aktuell', en: 'up to date' },
+  'packages.state.local': { de: 'lokal', en: 'local' },
+  'packages.state.unknown': { de: 'unbekannt', en: 'unknown' },
+  'packages.state.available': { de: 'verfügbar', en: 'available' },
+  'packages.tile.disabled': { de: 'Deaktiviert', en: 'Disabled' },
+  'packages.tile.updateStatusUnknown': {
+    de: 'Update-Status unbekannt',
+    en: 'Update status unknown',
+  },
+  'packages.tile.blockedWithReason': { de: 'Gesperrt: {reason}', en: 'Blocked: {reason}' },
+  'packages.tile.missingRequirement': {
+    de: 'Voraussetzung fehlt',
+    en: 'Requirement missing',
+  },
+  'packages.tile.updateBadge': {
+    de: 'Update v{version} verfügbar',
+    en: 'Update v{version} available',
+  },
+  'packages.tile.updateLabel': {
+    de: 'Update verfügbar: v{from} → v{to}',
+    en: 'Update available: v{from} → v{to}',
+  },
+  'packages.reason.registryUnavailable': {
+    de: 'Registry nicht erreichbar',
+    en: 'Registry unreachable',
+  },
+  'packages.reason.needsGateway': {
+    de: 'Paket benötigt Gateway >= {min} (installiert: {gateway})',
+    en: 'Package requires gateway >= {min} (installed: {gateway})',
+  },
+
+  'packages.kind.driver': { de: 'Treiber', en: 'Driver' },
+  'packages.kind.template': { de: 'Vorlage', en: 'Template' },
+  'packages.kind.function': { de: 'Funktion', en: 'Function' },
+  'packages.kind.action': { de: 'Vorgang', en: 'Action' },
+  'packages.kind.server': { de: 'Server', en: 'Server' },
+  'packages.kind.index': { de: 'Index', en: 'Index' },
+  'packages.kind.httpConnection': { de: 'HTTP-Verbindung', en: 'HTTP connection' },
+  'packages.kind.allowTools': { de: 'Allowlist', en: 'Allowlist' },
+  'packages.kind.element': { de: 'Element', en: 'Element' },
+  'packages.name.capability': { de: 'Fähigkeit', en: 'Capability' },
+  'packages.name.trigger': { de: 'Auslöser', en: 'Trigger' },
+  'packages.name.entry': { de: 'Eintrag', en: 'Entry' },
+
+  'packages.search.disabled': { de: 'deaktiviert', en: 'disabled' },
+
+  // ---- Parameterformular ----
+  'packages.param.helpAria': { de: 'Hilfe zu {label}', en: 'Help on {label}' },
+  'packages.param.secretSet': {
+    de: '(gesetzt – leer lassen zum Behalten)',
+    en: '(set – leave empty to keep)',
+  },
+  'packages.param.lanTarget': {
+    de: 'Ziel liegt im lokalen Netz',
+    en: 'Target is on the local network',
+  },
+  'packages.param.hybridSenderHint': {
+    de: 'Befehlsausgabe und Anfrage gehen an den LLM-Anbieter. Keine Secrets in Befehl, Ausgabe oder Prompt.',
+    en: 'Command output and request are sent to the LLM provider. No secrets in the command, output or prompt.',
+  },
+
+  // ---- Vorlage / Hinweise ----
+  'packages.template.label': { de: 'Vorlage:', en: 'Template:' },
+  'packages.guide.heading': { de: 'Leitlinien / Hinweise', en: 'Guidelines / notes' },
+  'packages.hint.templateDialog': {
+    de: 'Eine Vorlage ist nur das Rezept und legt noch keine Funktion an. Nach dem Installieren erstellst du auf der Seite „Fähigkeiten“ eine Fähigkeit daraus. Die Leitlinien der Vorlage gelten für diese Fähigkeit.',
+    en: 'A template is only the recipe and does not create any function yet. After installing, you create a capability from it on the “Capabilities” page. The template guidelines apply to that capability.',
+  },
+  'packages.hint.templateShell': {
+    de: 'Sicherheitshinweis: Shell-Befehle laufen im Gateway-Container und sind grundsätzlich sicherheitskritisch.',
+    en: 'Security note: shell commands run in the gateway container and are always security-critical.',
+  },
+  'packages.hint.legacyCapability': {
+    de: 'Alt-Fähigkeit ohne gespeicherte Konfiguration. Parameter sind hier nicht änderbar; Inhalte kannst du in der Experten-Sicht bearbeiten. Beim Entfernen ist eine Neuanlage nur möglich, wenn eine passende Vorlage existiert.',
+    en: 'Legacy capability without saved configuration. Parameters cannot be changed here; you can edit the contents in the expert view. When removing, re-creating is only possible if a matching template exists.',
+  },
+  'packages.questions.heading': { de: 'Fragen der Vorlage', en: 'Template questions' },
+  'packages.questions.none': {
+    de: 'Diese Vorlage stellt keine Fragen.',
+    en: 'This template asks no questions.',
+  },
+
+  // ---- Abhaengigkeiten / Auswirkungen ----
+  'packages.dep.staysActiveBecause': {
+    de: ' - bleibt aktiv, weil {others} es ebenfalls besitzt',
+    en: ' - stays active because {others} also owns it',
+  },
+  'packages.dep.staysActive': { de: ' - bleibt aktiv', en: ' - stays active' },
+  'packages.dep.via': {
+    de: 'Vorgang {action} nutzt {target} ({via})',
+    en: 'Action {action} uses {target} ({via})',
+  },
+  'packages.effects.warn': {
+    de: 'Achtung — betroffene Fähigkeiten',
+    en: 'Caution — affected capabilities',
+  },
+  'packages.effects.stays': { de: 'Bleibt nutzbar', en: 'Remains usable' },
+  'packages.effects.hint': { de: 'Hinweis zu Fähigkeiten', en: 'Note on capabilities' },
+  'packages.effect.withDetail': { de: '„{title}“: {detail}', en: '“{title}”: {detail}' },
+  'packages.effect.plain': { de: '„{title}“', en: '“{title}”' },
+  'packages.dependents.stops': { de: 'Hört auf zu funktionieren', en: 'Stops working' },
+  'packages.dependents.shared': { de: 'Bleibt aktiv (geteilt)', en: 'Stays active (shared)' },
+  'packages.dependents.list': {
+    de: 'Abhängigkeiten im Paket',
+    en: 'Dependencies in the package',
+  },
+  'packages.dependents.none': {
+    de: 'Keine abhängigen Elemente gefunden.',
+    en: 'No dependent elements found.',
+  },
+
+  // ---- KI-Ausfuellhilfe ----
+  'packages.assist.privacyHint': {
+    de: 'Wunsch und aktuelle Formularwerte der unten genannten Felder gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.',
+    en: 'Wish and current form values of the fields listed below are sent to the language model. Do not enter passwords or tokens.',
+  },
+  'packages.assist.disabledHint': {
+    de: 'KI-Ausfüllhilfe nicht verfügbar: Der KI-Akzeptanztest ist nicht bestanden. Bitte zuerst in den Einstellungen den KI-Akzeptanztest ausführen.',
+    en: 'AI fill assist unavailable: the AI acceptance test has not been passed. Please run the AI acceptance test in the settings first.',
+  },
+  'packages.assist.unverified': {
+    de: 'KI-Vorschlag, ungeprüft – bitte lesen',
+    en: 'AI suggestion, unverified – please read',
+  },
+  'packages.assist.wishEmpty': { de: 'Bitte einen Wunsch eingeben.', en: 'Please enter a wish.' },
+  'packages.assist.wishTooLong': {
+    de: 'Der Wunsch darf höchstens {max} Zeichen lang sein.',
+    en: 'The wish must be at most {max} characters long.',
+  },
+  'packages.assist.field.title': { de: 'Titel', en: 'Title' },
+  'packages.assist.field.description': { de: 'Beschreibung', en: 'Description' },
+  'packages.assist.field.command': { de: 'Befehl', en: 'Command' },
+  'packages.assist.field.triggers': { de: 'Auslöser', en: 'Triggers' },
+  'packages.assist.wishLabel': {
+    de: 'Was soll die Fähigkeit tun?',
+    en: 'What should the capability do?',
+  },
+  'packages.assist.wishPlaceholder': {
+    de: 'z. B. Zeige den freien Speicherplatz auf /',
+    en: 'e.g. Show free disk space on /',
+  },
+  'packages.assist.generate': { de: 'Vorschlag erzeugen', en: 'Generate suggestion' },
+  'packages.assist.replacedNote': {
+    de: 'Beim Übernehmen werden ersetzt: {labels}.',
+    en: 'Replaced on apply: {labels}.',
+  },
+  'packages.assist.exampleResetNote': {
+    de: 'Beim Übernehmen wird das Beispiel auf „leer“ gesetzt und die Regeln werden auf den Vorlagen-Standard zurückgesetzt.',
+    en: 'On apply, the example is set to “empty” and the rules are reset to the template default.',
+  },
+  'packages.assist.noSuggestion': {
+    de: 'Die KI hat keinen Vorschlag geliefert.',
+    en: 'The AI provided no suggestion.',
+  },
+  'packages.assist.warnings': { de: 'Warnungen:', en: 'Warnings:' },
+  'packages.assist.emptyHidden': {
+    de: '(leer – wird ausgeblendet)',
+    en: '(empty – will be hidden)',
+  },
+  'packages.assist.cardTitle': { de: 'KI-Vorschlag', en: 'AI suggestion' },
+  'packages.assist.pending': {
+    de: 'Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben.',
+    en: 'Not applied yet – use “Apply to fields” to write it into the form.',
+  },
+  'packages.assist.explanation': { de: 'Erklärung:', en: 'Explanation:' },
+  'packages.assist.apply': { de: 'In Felder übernehmen', en: 'Apply to fields' },
+  'packages.assist.discard': { de: 'Verwerfen', en: 'Discard' },
+
+  // ---- Shell-Risiko ----
+  'packages.risk.shellExecuted': {
+    de: 'Dieser Shell-Befehl wird im Gateway-Container ausgeführt.',
+    en: 'This shell command is executed in the gateway container.',
+  },
+  'packages.risk.confirmAction': {
+    de: 'Diese Aktion erfordert eine Bestätigung.',
+    en: 'This action requires confirmation.',
+  },
+  'packages.risk.shellTitle': {
+    de: '⚠️ Shell-Befehl im Gateway-Container (keine Sandbox):',
+    en: '⚠️ Shell command in the gateway container (no sandbox):',
+  },
+  'packages.risk.shellAck': {
+    de: 'Ich habe den Befehl vollständig gelesen und verstehe, dass er im Gateway-Container ausgeführt wird.',
+    en: 'I have read the command completely and understand that it is executed in the gateway container.',
+  },
+  'packages.risk.confirmTitle': { de: '⚠️ Bestätigung erforderlich:', en: '⚠️ Confirmation required:' },
+  'packages.risk.confirmAck': {
+    de: 'Ich habe die Hinweise gelesen und bestätige die Aktion.',
+    en: 'I have read the notes and confirm the action.',
+  },
+
+  // ---- Testlauf ----
+  'packages.testRun.button': { de: 'Befehl testweise ausführen', en: 'Run command as test' },
+  'packages.testRun.buttonHybrid': {
+    de: 'Befehl testweise ausführen + Hybrid-Antwort',
+    en: 'Run command as test + hybrid answer',
+  },
+  'packages.testRun.hybridHint': {
+    de: 'Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren.',
+    en: 'Hybrid: the test run executes the command once and has the LLM phrase the output as an answer.',
+  },
+  'packages.testRun.questionLabel': {
+    de: 'Testfrage für die Hybrid-Formulierung',
+    en: 'Test question for the hybrid phrasing',
+  },
+  'packages.testRun.questionHelp': {
+    de: 'Leer = erster Auslöser. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets in Ausgabe oder Testfrage.',
+    en: 'Empty = first trigger. Command output and test question are sent to the LLM provider – no secrets in the output or test question.',
+  },
+  'packages.testRun.ackFirst': {
+    de: 'Erst die Bestätigung oben setzen.',
+    en: 'First tick the confirmation above.',
+  },
+  'packages.testRun.heading': { de: 'Testlauf', en: 'Test run' },
+  'packages.testRun.intro': {
+    de: 'Führt den Befehl jetzt wirklich im Gateway-Container aus. Änderungen, die er vornimmt, bleiben bestehen. Angelegt wird nichts.',
+    en: 'Runs the command for real in the gateway container now. Changes it makes persist. Nothing is created.',
+  },
+  'packages.testRun.failed': { de: 'Testlauf fehlgeschlagen.', en: 'Test run failed.' },
+  'packages.testRun.executed': { de: 'Das hier wurde ausgeführt:', en: 'This was executed:' },
+  'packages.testRun.result': { de: 'Ergebnis:', en: 'Result:' },
+  'packages.testRun.noOutput': { de: '(keine Ausgabe)', en: '(no output)' },
+  'packages.testRun.failedWithError': { de: 'Fehlgeschlagen: {error}', en: 'Failed: {error}' },
+  'packages.testRun.commandFailed': { de: 'Befehl fehlgeschlagen', en: 'Command failed' },
+  'packages.testRun.assistantHeading': {
+    de: 'So antwortet der Assistent (Hybrid):',
+    en: 'This is how the assistant answers (hybrid):',
+  },
+  'packages.testRun.questionPrefix': { de: 'Testfrage:', en: 'Test question:' },
+  'packages.testRun.llmFallback': {
+    de: 'LLM nicht erreichbar – unveränderte Ausgabe',
+    en: 'LLM unreachable – unchanged output',
+  },
+  'packages.testRun.noAnswer': { de: '(keine Antwort)', en: '(no answer)' },
+  'packages.testRun.hybridFailed': {
+    de: 'Hybrid-Formulierung fehlgeschlagen.',
+    en: 'Hybrid phrasing failed.',
+  },
+
+  // ---- Gefahren / Konfiguration ----
+  'packages.config.dangerIntro': {
+    de: '⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.',
+    en: '⚠️ This package runs commands in the container. Changes to security-relevant fields require confirmation.',
+  },
+  'packages.config.dangerHeading': {
+    de: '⚠️ Sicherheitsrelevante Einstellungen:',
+    en: '⚠️ Security-relevant settings:',
+  },
+  'packages.config.dangerHelp': {
+    de: 'Beim Ändern dieser Felder (z. B. Befehl oder Umgebung) kann eine Bestätigung erforderlich sein.',
+    en: 'When changing these fields (e.g. command or environment), a confirmation may be required.',
+  },
+  'packages.config.dangerAckLabel': {
+    de: 'Ich bestätige diese Änderung ausdrücklich',
+    en: 'I explicitly confirm this change',
+  },
+  'packages.config.dangerDetected': {
+    de: '⚠️ Sicherheitsrelevante Änderung erkannt — Bestätigung erforderlich.',
+    en: '⚠️ Security-relevant change detected — confirmation required.',
+  },
+  'packages.config.dangerConfirm': {
+    de: 'Sicherheitsrelevante Änderung — bitte ausdrücklich bestätigen.',
+    en: 'Security-relevant change — please confirm explicitly.',
+  },
+  'packages.config.templateHeading': { de: 'Parameter der Vorlage', en: 'Template parameters' },
+  'packages.config.heading': { de: 'Konfiguration', en: 'Configuration' },
+  'packages.config.templateHelp': {
+    de: 'Neue Fähigkeiten übernehmen diese Werte, solange du sie beim Anlegen nicht änderst. Sie gelten nur für die Vorlage, nicht rückwirkend für bestehende Fähigkeiten.',
+    en: 'New capabilities adopt these values unless you change them when creating. They apply only to the template, not retroactively to existing capabilities.',
+  },
+  'packages.config.sourceLine': { de: '{id} · Quelle: {source}', en: '{id} · Source: {source}' },
+  'packages.config.manifestFromRegistry': {
+    de: ' · Manifest aus der Registry geladen (kein lokales)',
+    en: ' · manifest loaded from the registry (not local)',
+  },
+  'packages.config.templateNoValues': {
+    de: 'Diese Vorlage hat keine einstellbaren Werte.',
+    en: 'This template has no adjustable values.',
+  },
+  'packages.config.saveTemplate': {
+    de: 'Vorlagen-Werte speichern',
+    en: 'Save template values',
+  },
+  'packages.config.save': { de: 'Konfiguration speichern', en: 'Save configuration' },
+  'packages.config.saved': { de: 'Konfiguration gespeichert.', en: 'Configuration saved.' },
+  'packages.config.loadError': {
+    de: 'Konfiguration nicht ladbar.',
+    en: 'Configuration could not be loaded.',
+  },
+
+  // ---- Update / Restart / Vorschau ----
+  'packages.update.installed': { de: 'v{version} installiert', en: 'v{version} installed' },
+  'packages.update.notice.one': {
+    de: 'v{version} installiert, 1 Element lokal abweichend',
+    en: 'v{version} installed, 1 element differs locally',
+  },
+  'packages.update.notice.other': {
+    de: 'v{version} installiert, {count} Elemente lokal abweichend',
+    en: 'v{version} installed, {count} elements differ locally',
+  },
+  'packages.restart.requiredNamed': {
+    de: 'Container-Neustart erforderlich: npm-Paket {names} wird erst beim nächsten Start provisioniert (z. B. ./compose.sh restart).',
+    en: 'Container restart required: npm package {names} is only provisioned on the next start (e.g. ./compose.sh restart).',
+  },
+  'packages.restart.required': {
+    de: 'Container-Neustart erforderlich, damit das npm-Paket provisioniert wird (z. B. ./compose.sh restart).',
+    en: 'Container restart required so the npm package is provisioned (e.g. ./compose.sh restart).',
+  },
+  'packages.summary.added': { de: '{count} neu', en: '{count} new' },
+  'packages.summary.changed': { de: '{count} geändert', en: '{count} changed' },
+  'packages.summary.removed': { de: '{count} entfernt', en: '{count} removed' },
+  'packages.summary.restored': { de: '{count} wiederhergestellt', en: '{count} restored' },
+  'packages.summary.keptLocal': { de: '{count} lokal behalten', en: '{count} kept locally' },
+  'packages.summary.keptShared': {
+    de: '{count} von anderen Paketen genutzt',
+    en: '{count} used by other packages',
+  },
+  'packages.summary.kept': { de: '{count} behalten', en: '{count} kept' },
+  'packages.summary.conflicts.one': { de: '{count} Konflikt', en: '{count} conflict' },
+  'packages.summary.conflicts.other': { de: '{count} Konflikte', en: '{count} conflicts' },
+  'packages.line.new': { de: 'Neu: {label}', en: 'New: {label}' },
+  'packages.line.changed': { de: 'Geändert: {label}', en: 'Changed: {label}' },
+  'packages.line.removed': { de: 'Entfernt: {label}', en: 'Removed: {label}' },
+  'packages.line.restored': { de: 'Wiederhergestellt: {label}', en: 'Restored: {label}' },
+  'packages.line.conflict': {
+    de: 'Konflikt (lokal): {label} — Standard: lokale Änderung behalten',
+    en: 'Conflict (local): {label} — default: keep local change',
+  },
+  'packages.line.keptLocal': { de: 'Lokal behalten: {label}', en: 'Kept locally: {label}' },
+  'packages.line.keptShared': {
+    de: 'Von anderen Paketen genutzt, behalten: {label}',
+    en: 'Used by other packages, kept: {label}',
+  },
+  'packages.diff.emptyBetween': {
+    de: 'Keine inhaltlichen Änderungen zwischen v{from} und v{to} – nur Version/Metadaten.',
+    en: 'No content changes between v{from} and v{to} – version/metadata only.',
+  },
+  'packages.diff.empty': {
+    de: 'Keine inhaltlichen Änderungen — bereits auf Registry-Stand.',
+    en: 'No content changes — already at registry state.',
+  },
+  'packages.diff.chars': { de: '({a}/{b} Zeichen)', en: '({a}/{b} chars)' },
+  'packages.diff.old': { de: 'alt:  ', en: 'old:  ' },
+  'packages.diff.new': { de: 'neu:  ', en: 'new:  ' },
+  'packages.diff.showDeviations': {
+    de: 'Abweichungen anzeigen ({count})',
+    en: 'Show deviations ({count})',
+  },
+  'packages.diff.noDangerNotes': {
+    de: 'Gefahrenhinweise nicht ladbar (Registry nicht erreichbar) — Aktion derzeit nicht möglich.',
+    en: 'Danger notes could not be loaded (registry unreachable) — action currently not possible.',
+  },
+  'packages.diff.loadingPreview': { de: 'Lade Vorschau …', en: 'Loading preview …' },
+  'packages.diff.updateHeading': { de: 'Update', en: 'Update' },
+  'packages.diff.updateTo': { de: 'Update auf v{target}', en: 'Update to v{target}' },
+  'packages.diff.reinstall': { de: 'Neu installieren', en: 'Reinstall' },
+  'packages.diff.templateUpdateTo': {
+    de: 'Vorlagen-Update auf v{target} — Vorschau',
+    en: 'Template update to v{target} — preview',
+  },
+  'packages.diff.updatePreviewHeading': {
+    de: 'Update auf v{target} — Vorschau',
+    en: 'Update to v{target} — preview',
+  },
+  'packages.diff.reinstallPreviewHeading': {
+    de: 'Neu installieren — Vorschau',
+    en: 'Reinstall — preview',
+  },
+  'packages.diff.changes': { de: 'Änderungen', en: 'Changes' },
+  'packages.diff.templateUpdateHint': {
+    de: 'Vorlage aktualisieren ändert nur die Vorlage. Bestehende Fähigkeiten bleiben unverändert; die neue Vorlage wirkt erst bei neu angelegten Fähigkeiten.',
+    en: 'Updating the template changes only the template. Existing capabilities remain unchanged; the new template only takes effect for newly created capabilities.',
+  },
+  'packages.diff.newDanger.one': {
+    de: '{count} neue Gefahr gegenüber der installierten Version',
+    en: '{count} new danger compared to the installed version',
+  },
+  'packages.diff.newDanger.other': {
+    de: '{count} neue Gefahren gegenüber der installierten Version',
+    en: '{count} new dangers compared to the installed version',
+  },
+  'packages.diff.runsCommands': {
+    de: 'Dieses Paket führt Befehle im Container aus',
+    en: 'This package runs commands in the container',
+  },
+  'packages.diff.ackUpdate': {
+    de: 'Ich habe die Gefahrenhinweise gelesen und bestätige die Aktualisierung ausdrücklich.',
+    en: 'I have read the danger notes and explicitly confirm the update.',
+  },
+  'packages.diff.ackReinstall': {
+    de: 'Ich habe die Gefahrenhinweise gelesen und bestätige die Neuinstallation ausdrücklich.',
+    en: 'I have read the danger notes and explicitly confirm the reinstallation.',
+  },
+  'packages.diff.updateTemplateGo': {
+    de: 'Vorlage auf v{target} aktualisieren',
+    en: 'Update template to v{target}',
+  },
+  'packages.diff.updateGo': {
+    de: 'Update auf v{target} ausführen',
+    en: 'Run update to v{target}',
+  },
+  'packages.diff.busyUpdate': { de: 'Wird aktualisiert …', en: 'Updating …' },
+  'packages.diff.busyReinstall': { de: 'Wird neu installiert …', en: 'Reinstalling …' },
+  'packages.diff.runningUpdate': { de: 'Update läuft …', en: 'Update running …' },
+  'packages.diff.runningReinstall': {
+    de: 'Neuinstallation läuft …',
+    en: 'Reinstallation running …',
+  },
+
+  // ---- Regeln / Arbeitsweise / Nachfrage ----
+  'packages.rules.mode.deterministic': { de: 'Deterministisch', en: 'Deterministic' },
+  'packages.rules.mode.llm': { de: 'KI', en: 'AI' },
+  'packages.rules.mode.hybrid': { de: 'Hybrid-LLM-Unterstützung', en: 'Hybrid LLM support' },
+  'packages.rules.modePreview.deterministic': { de: 'deterministisch', en: 'deterministic' },
+  'packages.rules.modePreview.hybrid': { de: 'hybrid', en: 'hybrid' },
+  'packages.rules.modePreview.llm': { de: 'KI', en: 'AI' },
+  'packages.rules.followUp.inherit': { de: 'Standard (global)', en: 'Default (global)' },
+  'packages.rules.followUp.llm': { de: 'Modell entscheidet', en: 'Model decides' },
+  'packages.rules.followUpHelp': {
+    de: 'Ob SmartPilot nach dieser Antwort nachfragt. „Standard (global)“ nutzt die Einstellung in den Basiseinstellungen; „Ja“ hält immer offen, „Nein“ nie, „Modell entscheidet“ öffnet bei der Rückfrage des Modells oder bei einem Weiter-Wort.',
+    en: 'Whether SmartPilot asks a follow-up after this answer. “Default (global)” uses the setting in the basic settings; “Yes” always keeps it open, “No” never, “Model decides” opens on the model’s follow-up question or on a continue word.',
+  },
+  'packages.rules.followUpKeywordsHelp': {
+    de: 'Komma-getrennte Weiter-Wörter (z. B. liste, noch mehr, weitere). Enthält die gestellte Frage eines davon, bleibt die Session im Modus „Modell entscheidet“ offen. Leer = die globalen Session-Keywords aus den Erweiterten Einstellungen gelten als Fallback.',
+    en: 'Comma-separated continue words (e.g. list, more, further). If the question asked contains one of them, the session stays open in “Model decides” mode. Empty = the global session keywords from the advanced settings apply as fallback.',
+  },
+  'packages.rules.modesHelp': {
+    de: 'Deterministisch: Antwort ist die Ausgabe der Funktion bzw. des Befehls, schnell, ohne LLM (bei erkanntem Auslöser). Hybrid (hybrid): LLM formuliert aus der Ausgabe – mit dem Hybrid-Prompt (bei erkanntem Auslöser). Freie Fragen beantwortet der Assistent. Die Funktion bleibt für den Assistenten als Werkzeug verfügbar. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und die Antwortart (deterministisch oder hybrid). Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen; die Vorlage legt den Modus je Vorgang fest.',
+    en: 'Deterministic: the answer is the output of the function or command, fast, without LLM (when a trigger is recognised). Hybrid (hybrid): the LLM phrases the output – with the hybrid prompt (when a trigger is recognised). Free questions are answered by the assistant. The function remains available to the assistant as a tool. AI (LLM): the AI decides on the approach and tools itself; only for templates that allow it. For templates with a mode_from_rules action, the mode controls the generated action and the type of answer (deterministic or hybrid). For templates without a mode_from_rules action, the selection remains an allowed frame; the template sets the mode per action.',
+  },
+  'packages.rules.modeFixedHint': {
+    de: 'Die Arbeitsweise legt die Vorlage je Vorgang fest.',
+    en: 'The template sets the mode per action.',
+  },
+  'packages.rules.write.label': { de: 'Darf auch schalten', en: 'May also switch' },
+  'packages.rules.write.help': {
+    de: 'Aus = nur lesen. Ein = darf Geräte schalten und etwas ändern.',
+    en: 'Off = read only. On = may switch devices and change things.',
+  },
+  'packages.rules.confirm.label': { de: 'Vorher nachfragen', en: 'Ask before running' },
+  'packages.rules.confirm.help': {
+    de: 'Bei Vorlagen mit mode_from_rules-Aktion steuert diese Einstellung, ob der erzeugte Vorgang vor der Ausführung nachfragt (bei erkanntem Auslöser). Freie Fragen des Assistenten fragen nicht nach. Vorlagen-Beispiele setzen die Rückfrage aus (confirm:false), eigene Befehle erben die Vorgabe der Vorlage (standardmäßig an).',
+    en: 'For templates with a mode_from_rules action, this setting controls whether the generated action asks before execution (when a trigger is recognised). Free questions to the assistant do not ask. Template examples disable the follow-up (confirm:false), own commands inherit the template default (on by default).',
+  },
+  'packages.rules.ssml.label': { de: 'Sprachausgabe mit Betonung', en: 'Speech output with emphasis' },
+  'packages.rules.ssml.help': {
+    de: 'Antworten dürfen mit Sprechpausen und Betonung gestaltet werden.',
+    en: 'Answers may be shaped with speech pauses and emphasis.',
+  },
+  'packages.rules.askWhenUnsure.label': { de: 'Bei Unsicherheit nachfragen', en: 'Ask when unsure' },
+  'packages.rules.askWhenUnsure.help': {
+    de: 'Wenn etwas unklar ist, fragt SmartPilot lieber nach, statt zu raten.',
+    en: 'When something is unclear, SmartPilot prefers to ask instead of guessing.',
+  },
+  'packages.rules.index.label': { de: 'Geräteliste benutzen', en: 'Use device list' },
+  'packages.rules.index.help': {
+    de: 'Darf die lokale Geräteliste zum Suchen von Geräten nutzen.',
+    en: 'May use the local device list to find devices.',
+  },
+  'packages.rules.internet.label': { de: 'Internet benutzen', en: 'Use internet' },
+  'packages.rules.internet.help': {
+    de: 'Darf Daten aus dem Internet abrufen.',
+    en: 'May fetch data from the internet.',
+  },
+  'packages.rules.shell.label': { de: 'Kommando/Shell erlauben', en: 'Allow command/shell' },
+  'packages.rules.shell.help': {
+    de: 'Nur die von der Vorlage erlaubten Befehle; Einschalten nur mit Bestätigung.',
+    en: 'Only the commands allowed by the template; enable only with confirmation.',
+  },
+  'packages.rules.readOnly': { de: 'Nur lesen', en: 'Read only' },
+  'packages.rules.lockedByTemplate': {
+    de: 'Die Vorlage erlaubt das nicht.',
+    en: 'The template does not allow this.',
+  },
+  'packages.rules.alwaysActive': { de: 'Standard, immer aktiv', en: 'Default, always active' },
+  'packages.rules.modeNotAllowed': {
+    de: 'Die Vorlage erlaubt diese Arbeitsweise nicht.',
+    en: 'The template does not allow this mode.',
+  },
+  'packages.rules.onlyMode': {
+    de: 'Die Vorlage erlaubt nur diese Arbeitsweise.',
+    en: 'The template only allows this mode.',
+  },
+  'packages.rules.summary.modes': { de: 'Arbeitsweise: {modes}', en: 'Mode: {modes}' },
+  'packages.rules.summary.followUp': {
+    de: 'Nachfrage offen halten: {label}',
+    en: 'Keep follow-up open: {label}',
+  },
+  'packages.rules.summary.keywords': { de: 'Weiter-Wörter: {words}', en: 'Follow-up words: {words}' },
+  'packages.rules.summary.usesDevices': {
+    de: 'Nutzt Geräteliste (Angabe der Vorlage)',
+    en: 'Uses device list (from template)',
+  },
+  'packages.rules.summary.usesInternet': {
+    de: 'Nutzt Internet (Angabe der Vorlage)',
+    en: 'Uses internet (from template)',
+  },
+  'packages.rules.selectAtLeastOne': {
+    de: 'Bitte mindestens eine Arbeitsweise wählen.',
+    en: 'Please choose at least one mode.',
+  },
+  'packages.rules.selectAllowed': {
+    de: 'Bitte eine von der Vorlage erlaubte Arbeitsweise wählen.',
+    en: 'Please choose a mode allowed by the template.',
+  },
+  'packages.rules.templateHeading': {
+    de: 'Regeln der Vorlage (Vorgabe)',
+    en: 'Template rules (default)',
+  },
+
+  // ---- Faehigkeiten-Kacheln / Namenspruefung / Vorschau ----
+  'packages.cap.templateNone': { de: 'ohne Vorlage', en: 'no template' },
+  'packages.cap.hintTemplateMissing': {
+    de: 'Vorlage ist nicht mehr installiert — die Fähigkeit bleibt nutzbar.',
+    en: 'Template is no longer installed — the capability remains usable.',
+  },
+  'packages.cap.hintTemplateNewer': {
+    de: 'Die Vorlage ist neuer als diese Fähigkeit — die Fähigkeit bleibt unverändert.',
+    en: 'The template is newer than this capability — the capability remains unchanged.',
+  },
+  'packages.cap.active': { de: 'Aktiv', en: 'Active' },
+  'packages.cap.disabled': { de: 'Deaktiviert', en: 'Disabled' },
+  'packages.cap.attention': { de: 'bitte prüfen', en: 'please check' },
+  'packages.cap.templateNewer': { de: 'Vorlage ist neuer', en: 'Template is newer' },
+  'packages.cap.templateMissing': { de: 'Vorlage fehlt', en: 'Template missing' },
+  'packages.similar.scored': {
+    de: '{kind} {value} ist sehr ähnlich wie {existing} {other} (Ähnlichkeit {score})',
+    en: '{kind} {value} is very similar to {existing} {other} (similarity {score})',
+  },
+  'packages.similar.taken': {
+    de: '{kind} {value} ist schon vergeben ({existing} {other})',
+    en: '{kind} {value} is already taken ({existing} {other})',
+  },
+  'packages.quote': { de: '„{value}“', en: '“{value}”' },
+  'packages.preview.function': { de: 'Funktion {name}', en: 'Function {name}' },
+  'packages.preview.action': {
+    de: 'Vorgang {name} (Modus: {mode})',
+    en: 'Action {name} (mode: {mode})',
+  },
+  'packages.preview.actionTriggers': { de: ' — Auslöser: {triggers}', en: ' — triggers: {triggers}' },
+  'packages.preview.connection': {
+    de: 'Verbindung {name}: {url}{lan}',
+    en: 'Connection {name}: {url}{lan}',
+  },
+  'packages.preview.connectionNoUrl': { de: 'Verbindung {name}', en: 'Connection {name}' },
+  'packages.preview.index': { de: 'Nachschlageliste {name}', en: 'Lookup list {name}' },
+  'packages.preview.lan': { de: ' · LAN', en: ' · LAN' },
+
+  // ---- Dialoge (Paketliste) ----
+  'packages.list.emptyInstalledFiltered': {
+    de: 'Keine installierten Pakete oder Vorlagen für Suche/Filter.',
+    en: 'No installed packages or templates for search/filter.',
+  },
+  'packages.list.emptyInstalled': {
+    de: 'Noch keine Pakete oder Vorlagen installiert.',
+    en: 'No packages or templates installed yet.',
+  },
+  'packages.list.emptyAvailableRegistryError': {
+    de: 'Registry nicht erreichbar — „Registry prüfen“ versucht es erneut.',
+    en: 'Registry unreachable — “Check registry” tries again.',
+  },
+  'packages.list.emptyAvailableFiltered': {
+    de: 'Keine verfügbaren Pakete oder Vorlagen für Suche/Filter.',
+    en: 'No available packages or templates for search/filter.',
+  },
+  'packages.list.emptyAvailable': {
+    de: 'Keine Pakete oder Vorlagen in der Registry.',
+    en: 'No packages or templates in the registry.',
+  },
+  'packages.list.noElements': { de: 'Keine Elemente.', en: 'No elements.' },
+  'packages.registry.updatesFilter': { de: 'Updates ({count})', en: 'Updates ({count})' },
+  'packages.registry.check': { de: 'Registry prüfen', en: 'Check registry' },
+  'packages.registry.checking': { de: 'Prüfe …', en: 'Checking …' },
+  'packages.registry.querying': { de: 'Registry wird abgefragt …', en: 'Querying registry …' },
+  'packages.registry.checkedUpdates.one': {
+    de: 'Registry geprüft: {count} Update verfügbar.',
+    en: 'Registry checked: {count} update available.',
+  },
+  'packages.registry.checkedUpdates.other': {
+    de: 'Registry geprüft: {count} Updates verfügbar.',
+    en: 'Registry checked: {count} updates available.',
+  },
+  'packages.registry.checkedCurrent': {
+    de: 'Registry geprüft: alles aktuell.',
+    en: 'Registry checked: everything up to date.',
+  },
+  'packages.registry.checkFailed': {
+    de: 'Registry prüfen fehlgeschlagen: {error}',
+    en: 'Registry check failed: {error}',
+  },
+  'packages.registry.unknownError': { de: 'unbekannter Fehler', en: 'unknown error' },
+  'packages.registry.unreachableStatus': {
+    de: 'Registry nicht erreichbar: {error} — Update-Status unbekannt.',
+    en: 'Registry unreachable: {error} — update status unknown.',
+  },
+
+  'packages.field.command': { de: 'Kommando', en: 'Command' },
+  'packages.field.args': { de: 'Argumente', en: 'Arguments' },
+  'packages.field.env': { de: 'Umgebungsvariablen', en: 'Environment variables' },
+  'packages.field.npm_spec': { de: 'Paket (npm)', en: 'Package (npm)' },
+  'packages.field.url': { de: 'URL', en: 'URL' },
+  'packages.field.auth_token': { de: 'Token', en: 'Token' },
+  'packages.field.transport': { de: 'Transport', en: 'Transport' },
+  'packages.field.inventory_prompt': { de: 'Inventory-Prompt', en: 'Inventory prompt' },
+  'packages.field.side_effect': { de: 'Wirkung auf Index', en: 'Effect on index' },
+  'packages.field.enabled': { de: 'Aktiv', en: 'Active' },
+  'packages.field.name': { de: 'Name', en: 'Name' },
+  'packages.field.description': { de: 'Beschreibung', en: 'Description' },
+  'packages.field.template': { de: 'Vorlage/Template', en: 'Template' },
+  'packages.field.parameters': { de: 'Parameter', en: 'Parameters' },
+  'packages.field.budget': { de: 'Budget', en: 'Budget' },
+  'packages.field.mode': { de: 'Modus', en: 'Mode' },
+  'packages.field.trigger_phrases': { de: 'Trigger-Phrasen', en: 'Trigger phrases' },
+  'packages.field.fuzzy_threshold': { de: 'Fuzzy-Schwelle', en: 'Fuzzy threshold' },
+  'packages.field.system_prompt': { de: 'System-Prompt', en: 'System prompt' },
+  'packages.field.function_ref': { de: 'Funktion', en: 'Function' },
+  'packages.field.function_args': { de: 'Funktions-Args', en: 'Function args' },
+  'packages.field.tools': { de: 'Tools', en: 'Tools' },
+  'packages.value.empty': { de: '(leer)', en: '(empty)' },
+
+  'packages.meta.author': { de: 'Autor: {value}', en: 'Author: {value}' },
+  'packages.meta.license': { de: 'Lizenz: {value}', en: 'License: {value}' },
+  'packages.meta.language': { de: 'Sprache: {value}', en: 'Language: {value}' },
+  'packages.meta.minGateway': { de: 'min. Gateway {value}', en: 'min. gateway {value}' },
+  'packages.docs.changelog': { de: 'Changelog', en: 'Changelog' },
+  'packages.docs.setup': { de: 'Einrichtung Gegenseite', en: 'Counterpart setup' },
+  'packages.link.readme': { de: 'Installations-Doku', en: 'Installation docs' },
+
+  'packages.dialog.loadingDetails': { de: 'Lade Paketdetails …', en: 'Loading package details …' },
+  'packages.dialog.warnPrefix': { de: '⚠️ Hinweis:', en: '⚠️ Note:' },
+  'packages.dialog.dangerConfirm': {
+    de: '⚠️ Gefährliche Aktion — Bestätigung erforderlich:',
+    en: '⚠️ Dangerous action — confirmation required:',
+  },
+  'packages.dialog.securityShort.template': {
+    de: 'enthält shell()-Bausteine — Shell-Befehle im Gateway-Container, sicherheitskritisch',
+    en: 'contains shell() blocks — shell commands in the gateway container, security-critical',
+  },
+  'packages.dialog.securityShort.driver': {
+    de: '⚠️ führt Befehle im Container aus (Bestätigung nötig)',
+    en: '⚠️ runs commands in the container (confirmation required)',
+  },
+  'packages.dialog.securityShort.info': {
+    de: 'ruft externe Dienste auf (Info)',
+    en: 'calls external services (info)',
+  },
+  'packages.dialog.securityShort.readonly': {
+    de: 'nur lesend / unkritisch',
+    en: 'read-only / uncritical',
+  },
+  'packages.dialog.collisionsHeading': { de: 'Lokal bereits vorhanden', en: 'Already present locally' },
+  'packages.dialog.collisionsHelp': {
+    de: 'Diese Namen existieren lokal und gehören nicht zu diesem Paket. Standard: die lokale Version behalten; „Paket-Version übernehmen“ überschreibt sie.',
+    en: 'These names exist locally and do not belong to this package. Default: keep the local version; “Take package version” overwrites them.',
+  },
+  'packages.dialog.decisionAria': { de: 'Entscheidung für {name}', en: 'Decision for {name}' },
+  'packages.dialog.keepLocalVersion': { de: 'Lokale Version behalten', en: 'Keep local version' },
+  'packages.dialog.takePackageVersion': { de: 'Paket-Version übernehmen', en: 'Take package version' },
+  'packages.dialog.keepLocalChange': { de: 'Lokale Änderung behalten', en: 'Keep local change' },
+  'packages.dialog.localChangesHeading': {
+    de: 'Lokale Änderungen erkannt',
+    en: 'Local changes detected',
+  },
+  'packages.dialog.localChangesHelp': {
+    de: 'Standard: deine lokale Version behalten. Wähle „Paket-Version übernehmen“, um sie durch das Paket zu ersetzen.',
+    en: 'Default: keep your local version. Choose “Take package version” to replace it with the package.',
+  },
+  'packages.dialog.requires': { de: 'Benötigt:', en: 'Required:' },
+  'packages.dialog.security': { de: 'Sicherheit: {text}', en: 'Security: {text}' },
+  'packages.dialog.contains': { de: 'Enthält', en: 'Contains' },
+  'packages.dialog.parameters': { de: 'Parameter', en: 'Parameters' },
+  'packages.dialog.noParams': {
+    de: 'Dieses Paket hat keine konfigurierbaren Parameter.',
+    en: 'This package has no configurable parameters.',
+  },
+  'packages.dialog.installAck': {
+    de: 'Ich habe die Gefahrenhinweise gelesen und bestätige die Installation ausdrücklich.',
+    en: 'I have read the danger notes and explicitly confirm the installation.',
+  },
+  'packages.dialog.install': { de: 'Installieren', en: 'Install' },
+  'packages.dialog.testTitle': {
+    de: 'MCP-Verbindung des Pakets prüfen',
+    en: 'Check the package’s MCP connection',
+  },
+  'packages.dialog.test': { de: 'Testen', en: 'Test' },
+  'packages.dialog.noServerHint': {
+    de: 'Kein MCP-Server im Paket — Funktionen im Tab „Funktionen“ (Vorschau), Vorgänge im „Monitor“ prüfen.',
+    en: 'No MCP server in the package — check functions in the “Functions” tab (preview), actions in the “Monitor”.',
+  },
+  'packages.dialog.createCapability': { de: 'Fähigkeit erstellen', en: 'Create capability' },
+  'packages.dialog.expert': { de: 'Experten-Sicht', en: 'Expert view' },
+  'packages.dialog.disable': { de: 'Deaktivieren', en: 'Disable' },
+  'packages.dialog.enable': { de: 'Aktivieren', en: 'Enable' },
+  'packages.dialog.remove': { de: 'Entfernen', en: 'Remove' },
+  'packages.dialog.updateTemplate': { de: 'Vorlage aktualisieren', en: 'Update template' },
+  'packages.dialog.loadingUpdatePreview': {
+    de: 'Lade Update-Vorschau …',
+    en: 'Loading update preview …',
+  },
+  'packages.dialog.installedAt': { de: ' · installiert {date}', en: ' · installed {date}' },
+  'packages.dialog.registry': { de: 'Registry: {name}', en: 'Registry: {name}' },
+
+  'packages.toggle.reactivateConfirm': {
+    de: 'Paket "{id}" wieder aktivieren?',
+    en: 'Re-enable package "{id}"?',
+  },
+  'packages.toggle.loadingDeps': { de: 'Lade Abhängigkeiten …', en: 'Loading dependencies …' },
+  'packages.toggle.depsLoadError': {
+    de: 'Abhängigkeiten nicht ladbar: {message}',
+    en: 'Dependencies could not be loaded: {message}',
+  },
+  'packages.toggle.disableTemplate': { de: 'Vorlage deaktivieren', en: 'Disable template' },
+  'packages.toggle.disablePackage': { de: 'Paket deaktivieren', en: 'Disable package' },
+  'packages.toggle.disableHelpTemplate': {
+    de: 'Deaktivieren ist weich: Die Vorlage bleibt installiert und lässt sich mit einem Klick wieder aktivieren. Bestehende Fähigkeiten bleiben nutzbar, weil sie ihren gespeicherten Stand verwenden.',
+    en: 'Disabling is soft: the template remains installed and can be re-enabled with one click. Existing capabilities remain usable because they use their saved state.',
+  },
+  'packages.toggle.disableHelpPackage': {
+    de: 'Deaktivieren ist weich: Die Konfiguration bleibt erhalten und lässt sich mit einem Klick wieder aktivieren. Solange das Paket deaktiviert ist, stehen seine Tools, Funktionen, Vorgänge und Indizes dem Agenten nicht zur Verfügung; ein deaktivierter Trigger fällt gegebenenfalls an den Agenten durch. Entfernen löscht die Konfiguration dagegen endgültig (Backup-Rückweg).',
+    en: 'Disabling is soft: the configuration is kept and can be re-enabled with one click. While the package is disabled, its tools, functions, actions and indexes are not available to the agent; a disabled trigger may fall through to the agent. Removing, by contrast, deletes the configuration permanently (backup restore path).',
+  },
+  'packages.toggle.ack': {
+    de: 'Ich habe die Hinweise gelesen und will das Paket deaktivieren.',
+    en: 'I have read the notes and want to disable the package.',
+  },
+  'packages.toggle.confirm': { de: 'Deaktivieren bestätigen', en: 'Confirm disable' },
+  'packages.toggle.disabledAlert': {
+    de: 'Paket "{id}" deaktiviert. Die Konfiguration bleibt erhalten; jederzeit wieder aktivierbar.',
+    en: 'Package "{id}" disabled. The configuration is kept; it can be re-enabled at any time.',
+  },
+
+  'packages.remove.loadingEffects': { de: 'Lade Auswirkungen …', en: 'Loading effects …' },
+  'packages.remove.effectsLoadError': {
+    de: 'Auswirkungen nicht ladbar: {message}',
+    en: 'Effects could not be loaded: {message}',
+  },
+  'packages.remove.templateHeading': { de: 'Vorlage entfernen', en: 'Remove template' },
+  'packages.remove.packageHeading': { de: 'Paket entfernen', en: 'Remove package' },
+  'packages.remove.help': {
+    de: 'Entfernen ist endgültig (Rückweg: Sicherung). Nur unveränderte Elemente werden gelöscht; lokal geänderte Elemente bleiben erhalten und werden danach gemeldet.',
+    en: 'Removing is permanent (way back: backup). Only unchanged elements are deleted; locally modified elements are kept and reported afterwards.',
+  },
+  'packages.remove.helpTemplateSuffix': {
+    de: ' Bestehende Fähigkeiten bleiben nutzbar, weil sie ihren gespeicherten Stand verwenden.',
+    en: ' Existing capabilities remain usable because they use their saved state.',
+  },
+  'packages.remove.ackTemplate': {
+    de: 'Ich habe die Hinweise gelesen und will die Vorlage wirklich entfernen.',
+    en: 'I have read the notes and really want to remove the template.',
+  },
+  'packages.remove.ackPackage': {
+    de: 'Ich habe die Hinweise gelesen und will das Paket wirklich entfernen.',
+    en: 'I have read the notes and really want to remove the package.',
+  },
+  'packages.remove.confirm': { de: 'Entfernen bestätigen', en: 'Confirm remove' },
+  'packages.remove.removed': { de: 'Entfernt: {items}', en: 'Removed: {items}' },
+  'packages.remove.kept': {
+    de: 'Behalten (lokal geändert): {items}',
+    en: 'Kept (locally modified): {items}',
+  },
+  'packages.remove.done': { de: 'Entfernt.', en: 'Removed.' },
+
+  'packages.backup.failed': {
+    de: 'Sicherung fehlgeschlagen (HTTP {status})',
+    en: 'Backup failed (HTTP {status})',
+  },
+  'packages.backup.chooseFile': {
+    de: 'Bitte Sicherungsdatei wählen.',
+    en: 'Please choose a backup file.',
+  },
+  'packages.backup.invalidJson': { de: 'Keine gültige JSON-Datei.', en: 'Not a valid JSON file.' },
+  'packages.backup.confirmReplace': {
+    de: 'Achtung: Die aktuelle Konfiguration (Settings, Prompts, Server, Funktionen, Vorgänge, Paket-Provenienz) wird KOMPLETT ersetzt. Fortfahren?',
+    en: 'Warning: the current configuration (settings, prompts, servers, functions, actions, package provenance) will be COMPLETELY replaced. Continue?',
+  },
+  'packages.backup.restored': { de: 'Rücksicherung abgeschlossen.', en: 'Restore completed.' },
+};

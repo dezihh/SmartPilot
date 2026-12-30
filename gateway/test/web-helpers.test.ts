@@ -156,9 +156,11 @@ test('Paketkachel: kein Experten-Button, Kachel oeffnet weiter den Detaildialog'
   assert.equal(html.includes('>Experten</button>'), false, 'kein Experten-Button an der Kachel');
 });
 
-test('Paketdialog: Experten-Sicht bleibt im Detaildialog erreichbar', () => {
+test('Paketdialog: Experten-Sicht bleibt im Detaildialog erreichbar', async () => {
   const src = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
-  assert.match(src, /<button id="pkg-dialog-expert" class="btn" type="button">Experten-Sicht<\/button>/);
+  assert.match(src, /<button id="pkg-dialog-expert" class="btn" type="button">\$\{esc\(t\('packages\.dialog\.expert'\)\)\}<\/button>/);
+  const dict = (await import('../web/js/i18n-dict-packages.js')).PACKAGES_MESSAGES;
+  assert.equal(dict['packages.dialog.expert']?.de, 'Experten-Sicht');
   assert.match(src, /body\.querySelector\('#pkg-dialog-expert'\)/);
   assert.match(src, /openExpert\(id, \{ items \}\)/);
   assert.equal(src.includes('data-pkg-expert'), false, 'kein Kachel-Handler mehr');
