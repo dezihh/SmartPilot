@@ -1318,6 +1318,8 @@ export function rulesSelectionError(templateRaw, selectionRaw) {
 export function ruleSummary(rulesRaw) {
   const r = normalizeRuleInput(rulesRaw);
   const out = [r.write ? t('packages.rules.write.label') : t('packages.rules.readOnly')];
+  out.push(t('packages.rules.summary.confirm', { label: r.confirm ? t('common.yes') : t('common.no') }));
+  out.push(t('packages.rules.summary.ssml', { label: r.ssml ? t('common.yes') : t('common.no') }));
   if (r.askWhenUnsure) out.push(t('packages.rules.askWhenUnsure.label'));
   if (r.index) out.push(t('packages.rules.summary.usesDevices'));
   if (r.internet) out.push(t('packages.rules.summary.usesInternet'));
@@ -1468,6 +1470,16 @@ const PREVIEW_MODE_LABELS = {
   get llm() { return t('packages.rules.modePreview.llm'); },
 };
 
+const PREVIEW_RULE_KEYS = new Set([
+  ...RULE_DEFS.map((def) => def.key),
+  'modes', 'followUp', 'followUpKeywords',
+]);
+
+function hasPreviewRuleKeys(rules) {
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) return false;
+  return Object.keys(rules).some((key) => PREVIEW_RULE_KEYS.has(key));
+}
+
 // Klartext-Zeilen „Das entsteht“ aus dem Vorschau-Modell.
 export function previewCreateLines(model) {
   const lines = [];
@@ -1492,6 +1504,9 @@ export function previewCreateLines(model) {
     }
   }
   for (const key of model?.indexes ?? []) lines.push(t('packages.preview.index', { name: quote(key) }));
+  if (hasPreviewRuleKeys(model?.rules)) {
+    lines.push(t('packages.preview.rules', { rules: ruleSummary(model.rules).join(' · ') }));
+  }
   return lines;
 }
 

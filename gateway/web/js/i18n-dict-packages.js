@@ -487,6 +487,14 @@ export const PACKAGES_MESSAGES = {
     de: 'Die Vorlage erlaubt nur diese Arbeitsweise.',
     en: 'The template only allows this mode.',
   },
+  'packages.rules.summary.confirm': {
+    de: 'Vorher nachfragen: {label}',
+    en: 'Ask before running: {label}',
+  },
+  'packages.rules.summary.ssml': {
+    de: 'Sprachausgabe mit Betonung: {label}',
+    en: 'Speech output with emphasis: {label}',
+  },
   'packages.rules.summary.modes': { de: 'Arbeitsweise: {modes}', en: 'Mode: {modes}' },
   'packages.rules.summary.followUp': {
     de: 'Nachfrage offen halten: {label}',
@@ -550,6 +558,7 @@ export const PACKAGES_MESSAGES = {
   },
   'packages.preview.connectionNoUrl': { de: 'Verbindung {name}', en: 'Connection {name}' },
   'packages.preview.index': { de: 'Nachschlageliste {name}', en: 'Lookup list {name}' },
+  'packages.preview.rules': { de: 'Regeln: {rules}', en: 'Rules: {rules}' },
   'packages.preview.lan': { de: ' · LAN', en: ' · LAN' },
 
   // ---- Dialoge (Paketliste) ----
