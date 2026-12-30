@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runShell } from '../src/core/shell.js';
+import { runShell, shellErrorText } from '../src/core/shell.js';
 import type { TraceEvent } from '../src/types.js';
 
 test('runShell: erbt process.env nicht - nur Minimalumgebung', async () => {
@@ -31,9 +31,15 @@ test('runShell: Output-Cap bleibt 4000 Zeichen', async () => {
   assert.equal(out.length, 4000);
 });
 
-test('runShell: Timeout-Fehler wird im Trace vermerkt', { timeout: 15000 }, async () => {
+test('runShell: Timeout-Fehler wird im Trace vermerkt', async () => {
   const trace: TraceEvent[] = [];
-  const out = await runShell('sleep 8', trace);
+  const started = Date.now();
+  const out = await runShell('sleep 8', trace, { timeoutMs: 150 });
   assert.equal(out, null);
-  assert.ok(trace.some((t) => t.step === 'template.shell.error'));
+  assert.ok(Date.now() - started < 2000, 'Timeout muss innerhalb von 2 s greifen');
+  const detail = trace.find((t) => t.step === 'template.shell.error')?.detail as Record<string, unknown>;
+  assert.ok(detail, 'template.shell.error erwartet');
+  assert.equal(detail.code, null);
+  assert.equal(detail.killed, true);
+  assert.equal(shellErrorText(detail), 'Zeitüberschreitung (5 s)');
 });
