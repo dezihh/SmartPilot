@@ -57,7 +57,7 @@ export function openIndexEditor(key) {
 function indexPayload() {
   let cfg = {};
   try {
-    cfg = JSON.parse($('idx-config'.value));
+    cfg = JSON.parse($('idx-config').value);
   } catch {
     throw new Error(t('expert.index.error.invalidJson'));
   }
