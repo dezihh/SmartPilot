@@ -450,6 +450,28 @@ test('EN: repraesentative Backend-Texte mit Parametern (DE -> EN)', () => {
     ['query.api muss ein Skalar sein', 'query.api must be a scalar'],
     ['rules: unbekanntes Feld "foo"', 'rules: unknown field "foo"'],
     ['rules.modes enthaelt von der Vorlage nicht erlaubte Modi: hybrid', 'rules.modes contains modes not allowed by the template: hybrid'],
+    ['Vorlage: rules: unbekanntes Feld "foo"', 'Template: rules: unknown field "foo"'],
+    ['Vorlage: rules.write muss boolean sein', 'Template: rules.write must be a boolean'],
+    ['Vorlage: rules.modes muss ein nicht-leeres Array aus deterministic, llm oder hybrid sein', 'Template: rules.modes must be a non-empty array of deterministic, llm, or hybrid'],
+    ['Vorlage: rules.followUpKeywords: Eintrag laenger als 40 Zeichen', 'Template: rules.followUpKeywords: entry longer than 40 characters'],
+    ['ruleDefaults: rules: unbekanntes Feld "foo"', 'ruleDefaults: rules: unknown field "foo"'],
+    ['ruleDefaults: rules.write darf nicht aktiviert werden (Vorlage erlaubt es nicht)', 'ruleDefaults: rules.write must not be enabled (template does not allow it)'],
+    ['ruleDefaults: rules.modes enthaelt von der Vorlage nicht erlaubte Modi: deterministic', 'ruleDefaults: rules.modes contains modes not allowed by the template: deterministic'],
+    ['ruleDefaults: rules.followUpKeywords: hoechstens 5 Eintraege', 'ruleDefaults: rules.followUpKeywords: at most 5 entries'],
+    ['Beispiel "demo": label fehlt oder laenger als 60 Zeichen', 'Example "demo": label is missing or longer than 60 characters'],
+    ['Beispiel "demo": title fehlt oder laenger als 60 Zeichen', 'Example "demo": title is missing or longer than 60 characters'],
+    ['Beispiel "demo": ${...} ist in Beispielwerten nicht erlaubt', 'Example "demo": ${...} is not allowed in example values'],
+    ['Beispiel "demo": Parameter "host" ist geheim und darf nicht im Beispiel stehen', 'Example "demo": Parameter "host" is secret and must not appear in the example'],
+    ['Beispiel "demo": Parameter "url": gueltige http(s)-URL erwartet', 'Example "demo": Parameter "url": valid http(s) URL expected'],
+    ['Beispiel "demo": Parameter "cmd": darf hoechstens 2000 Zeichen lang sein', 'Example "demo": Parameter "cmd": must be at most 2000 characters long'],
+    ['Beispiel "demo": rules: unbekanntes Feld "foo"', 'Example "demo": rules: unknown field "foo"'],
+    ['Beispiel "demo": Funktion "f1" unbekannt', 'Example "demo": Function "f1" is unknown'],
+    ['param "x": default gueltige http(s)-URL erwartet', 'param "x": default valid http(s) URL expected'],
+    ['param "x": default darf hoechstens 2000 Zeichen lang sein', 'param "x": default must be at most 2000 characters long'],
+    ['param "x": default Loopback-/Metadaten-Adressen sind nicht erlaubt', 'param "x": default loopback/metadata addresses are not allowed'],
+    ['Manifest nicht ladbar (Registry-Eintrag demo ist als driver markiert, das Manifest ist template)', 'Manifest could not be loaded (registry entry demo is marked as driver, the manifest is template)'],
+    ['Manifest nicht ladbar (id fehlt oder ungueltig)', 'Manifest could not be loaded (id is missing or invalid)'],
+    ['Manifest nicht ladbar (summary fehlt)', 'Manifest could not be loaded (summary is missing)'],
     ['param "x": type muss text, password, number, command oder url sein', 'param "x": type must be text, password, number, command, or url'],
     ['param-key "cap" ist fuer den Platzhalter ${cap} reserviert', 'param-key "cap" is reserved for the ${cap} placeholder'],
     ['command-Parameter "cmd" darf nur als shell(\'cmd\') verwendet werden', 'command parameter "cmd" may only be used as shell(\'cmd\')'],
@@ -493,6 +515,20 @@ test('EN: mehrfache Validierungsfehler nur vollstaendig uebersetzt, sonst generi
   assert.equal(err.message.includes('erforderlich'), false);
   assert.equal(err.message.includes('Text'), false);
   assert.equal(err.rawText, partial);
+
+  // Unbekannte oder mehrfach verschachtelte Wrapper bleiben generische
+  // EN-Grenze (dokumentiert); der deutsche Rohtext bleibt in rawText.
+  for (const raw of [
+    'Manifest nicht ladbar (id fehlt oder ungueltig; version fehlt oder kein semver)',
+    'ruleDefaults: Vorlage: rules muss ein Objekt sein',
+    'Beispiel "demo": examples[0]: unbekannt',
+  ]) {
+    const wrapped = formatApiError({ status: 400, rawText: raw, data: null, language: 'en' });
+    assert.equal(wrapped.message, '400: Bad request (HTTP 400).', raw);
+    assert.equal(wrapped.message.includes('Manifest'), false);
+    assert.equal(wrapped.message.includes('Vorlage'), false);
+    assert.equal(wrapped.rawText, raw);
+  }
 });
 
 test('EN: aehnliche, aber nicht exakte Texte treffen kein Muster', () => {
@@ -529,6 +565,18 @@ test('XSS/Sonderzeichen: Fehlertext und Parameter bleiben reine Strings, keine I
   const headerRaw = 'headers: Zeile ohne "Name: Wert": $& $1 <img src=x onerror=alert(1)>';
   const headerErr = formatApiError({ status: 400, rawText: headerRaw, data: null, language: 'en' });
   assert.equal(headerErr.message, '400: headers: line without "Name: Value": $& $1 <img src=x onerror=alert(1)>');
+
+  // Wrapper mit Parametern (Beispiel-ID, Feldname) bleiben reine Strings.
+  const exampleRaw = `Beispiel "${payload}": title fehlt oder laenger als 60 Zeichen`;
+  const exampleErr = formatApiError({ status: 400, rawText: exampleRaw, data: null, language: 'en' });
+  assert.equal(exampleErr.message, `400: Example "${payload}": title is missing or longer than 60 characters`);
+  assert.equal(exampleErr.message.includes('$& $1'), true);
+  const rulesRaw = `ruleDefaults: rules: unbekanntes Feld "${payload}"`;
+  const rulesErr = formatApiError({ status: 400, rawText: rulesRaw, data: null, language: 'en' });
+  assert.equal(rulesErr.message, `400: ruleDefaults: rules: unknown field "${payload}"`);
+  const templateRaw = `Vorlage: rules: unbekanntes Feld "${payload}"`;
+  const templateErr = formatApiError({ status: 400, rawText: templateRaw, data: null, language: 'en' });
+  assert.equal(templateErr.message, `400: Template: rules: unknown field "${payload}"`);
 
   // Unbekannter Rohtext mit Markup landet nicht in der EN-Meldung.
   const unknown = formatApiError({

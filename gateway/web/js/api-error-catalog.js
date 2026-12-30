@@ -27,6 +27,12 @@ function rule(pattern, message) {
   return { pattern, message };
 }
 
+// Verschiebt numerische Platzhalter in einer EN-Meldung um die Zahl der
+// Capture-Gruppen eines hinzugefuegten Wrappers (z. B. "Beispiel \"...\": ").
+function shiftTemplate(message, offset) {
+  return message.replace(/\{(\d+)\}/g, (_token, index) => `{${Number(index) + offset}}`);
+}
+
 // Geordnete Muster: spezifische Texte vor allgemeineren Varianten.
 const PATTERNS = [];
 
@@ -543,6 +549,117 @@ PATTERNS.push(
     /^transform erwartet JSON, Tool-Result beginnt mit: (.*)$/,
     'transform expects JSON, tool result starts with: {1}',
   ),
+);
+
+// --- Wrapper um haeufige Validierungsdetails (core/packages.ts) ---
+// Innere Meldungen kommen unveraendert aus Validator/Funktionen; Wrapper wie
+// "Vorlage: ...", "ruleDefaults: ...", "Beispiel \"...\": ...", "param ...:
+// default ..." und "Manifest nicht ladbar (...)" werden verankert abgebildet.
+// Unbekannte oder mehrfach verschachtelte Wrapper bleiben bewusst generisch EN.
+const RULE_DETAILS = [
+  [/^rules muss ein Objekt sein$/, 'rules must be an object'],
+  [/^rules: unbekanntes Feld "([^"]*)"$/, 'rules: unknown field "{1}"'],
+  [/^rules\.([A-Za-z0-9_]+) muss boolean sein$/, 'rules.{1} must be a boolean'],
+  [/^rules\.modes muss ein nicht-leeres Array aus deterministic, llm oder hybrid sein$/, 'rules.modes must be a non-empty array of deterministic, llm, or hybrid'],
+  [/^rules\.followUp muss inherit, yes, no oder llm sein$/, 'rules.followUp must be inherit, yes, no, or llm'],
+  [/^rules\.followUpKeywords muss ein Array aus Strings sein$/, 'rules.followUpKeywords must be an array of strings'],
+  [/^rules\.followUpKeywords: Eintrag laenger als (\d+) Zeichen$/, 'rules.followUpKeywords: entry longer than {1} characters'],
+  [/^rules\.followUpKeywords: hoechstens (\d+) Eintraege$/, 'rules.followUpKeywords: at most {1} entries'],
+];
+const RESTRICTED_RULE_DETAILS = [
+  [/^rules\.([A-Za-z0-9_]+) darf nicht aktiviert werden \(Vorlage erlaubt es nicht\)$/, 'rules.{1} must not be enabled (template does not allow it)'],
+  [/^rules\.modes enthaelt von der Vorlage nicht erlaubte Modi: (.*)$/, 'rules.modes contains modes not allowed by the template: {1}'],
+];
+for (const [inner, message] of RULE_DETAILS) {
+  // normalizeRules (Vorlagen-Regeln) liefert die nicht eingeschraenkten Details.
+  PATTERNS.push(rule(new RegExp(`^Vorlage: ${inner.source.slice(1)}`), `Template: ${message}`));
+  PATTERNS.push(rule(new RegExp(`^ruleDefaults: ${inner.source.slice(1)}`), `ruleDefaults: ${message}`));
+}
+for (const [inner, message] of RESTRICTED_RULE_DETAILS) {
+  PATTERNS.push(rule(new RegExp(`^ruleDefaults: ${inner.source.slice(1)}`), `ruleDefaults: ${message}`));
+}
+
+const PARAM_VALUE_DETAILS = [
+  [/^muss ein String sein$/, 'must be a string'],
+  [/^darf nicht leer sein$/, 'must not be empty'],
+  [/^darf hoechstens (\d+) Zeichen lang sein$/, 'must be at most {1} characters long'],
+  [/^darf keine Steuer-\/Leerzeichen enthalten$/, 'must not contain control/whitespace characters'],
+  [/^darf kein \$\{\.\.\.\} enthalten$/, 'must not contain ${...}'],
+  [/^darf keine Anfuehrungszeichen enthalten$/, 'must not contain quotation marks'],
+  [/^gueltige http\(s\)-URL erwartet$/, 'valid http(s) URL expected'],
+  [/^nur http\/https erlaubt$/, 'only http/https allowed'],
+  [/^keine Zugangsdaten in der URL$/, 'no credentials in the URL'],
+  [/^ohne Query\/Fragment$/, 'no query/fragment'],
+  [/^Loopback-\/Metadaten-Adressen sind nicht erlaubt$/, 'loopback/metadata addresses are not allowed'],
+];
+// validateUrlValue-Fehler hinter "param \"x\": default ". Die Laengengrenze
+// ist bereits ueber "param \"x\": default darf hoechstens ..." abgedeckt.
+for (const [inner, message] of PARAM_VALUE_DETAILS) {
+  if (inner.source.includes('hoechstens')) continue;
+  PATTERNS.push(
+    rule(
+      new RegExp(`^param "([^"]*)": default ${inner.source.slice(1)}`),
+      `param "{1}": default ${shiftTemplate(message, 1)}`,
+    ),
+  );
+}
+
+const EXAMPLE_DETAILS = [
+  [/^label fehlt oder laenger als 60 Zeichen$/, 'label is missing or longer than 60 characters'],
+  [/^description muss ein String mit max\. 200 Zeichen sein$/, 'description must be a string with max. 200 characters'],
+  [/^title fehlt oder laenger als 60 Zeichen$/, 'title is missing or longer than 60 characters'],
+  [/^\$\{\.\.\.\} ist in Beispielwerten nicht erlaubt$/, '${...} is not allowed in example values'],
+  [/^params muss ein Objekt Key -> String sein$/, 'params must be an object mapping key -> string'],
+  [/^Parameter "([^"]*)" ist nicht im Manifest definiert$/, 'Parameter "{1}" is not defined in the manifest'],
+  [/^Parameter "([^"]*)" ist geheim und darf nicht im Beispiel stehen$/, 'Parameter "{1}" is secret and must not appear in the example'],
+  [/^Parameter "([^"]*)" muss ein String sein$/, 'Parameter "{1}" must be a string'],
+  [/^functions muss ein nicht-leeres String-Array sein$/, 'functions must be a non-empty string array'],
+  [/^functions muss ein String-Array sein$/, 'functions must be a string array'],
+  [/^Funktion "([^"]*)" ist doppelt$/, 'Function "{1}" is duplicated'],
+  [/^Funktion "([^"]*)" unbekannt$/, 'Function "{1}" is unknown'],
+];
+for (const [inner, message] of EXAMPLE_DETAILS) {
+  PATTERNS.push(
+    rule(
+      new RegExp(`^Beispiel "([^"]*)": ${inner.source.slice(1)}`),
+      `Example "{1}": ${shiftTemplate(message, 1)}`,
+    ),
+  );
+}
+const EXAMPLE_COMMAND_DETAILS = [
+  ...PARAM_VALUE_DETAILS,
+  [/^darf keine Zeilenumbrueche enthalten \(einzeilig\)$/, 'must not contain line breaks (single line)'],
+];
+for (const [inner, message] of EXAMPLE_COMMAND_DETAILS) {
+  PATTERNS.push(
+    rule(
+      new RegExp(`^Beispiel "([^"]*)": Parameter "([^"]*)": ${inner.source.slice(1)}`),
+      `Example "{1}": Parameter "{2}": ${shiftTemplate(message, 2)}`,
+    ),
+  );
+}
+for (const [inner, message] of [...RULE_DETAILS, ...RESTRICTED_RULE_DETAILS]) {
+  PATTERNS.push(
+    rule(
+      new RegExp(`^Beispiel "([^"]*)": ${inner.source.slice(1)}`),
+      `Example "{1}": ${shiftTemplate(message, 1)}`,
+    ),
+  );
+}
+
+// Manifest-Validierungsfehler, die fetchManifest als "Manifest nicht ladbar (...)"
+// verpackt (einzelner Fehler; mehrere '; '-Fehler oder doppelte Wrapper bleiben
+// generische EN-Grenze).
+PATTERNS.push(
+  rule(
+    /^Manifest nicht ladbar \(Registry-Eintrag ([^ ]+) ist als ([a-z]+) markiert, das Manifest ist ([a-z]+)\)$/,
+    'Manifest could not be loaded (registry entry {1} is marked as {2}, the manifest is {3})',
+  ),
+  rule(/^Manifest nicht ladbar \(Manifest ist kein Objekt\)$/, 'Manifest could not be loaded (manifest is not an object)'),
+  rule(/^Manifest nicht ladbar \(id fehlt oder ungueltig\)$/, 'Manifest could not be loaded (id is missing or invalid)'),
+  rule(/^Manifest nicht ladbar \(version fehlt oder kein semver\)$/, 'Manifest could not be loaded (version is missing or not semver)'),
+  rule(/^Manifest nicht ladbar \(name fehlt\)$/, 'Manifest could not be loaded (name is missing)'),
+  rule(/^Manifest nicht ladbar \(summary fehlt\)$/, 'Manifest could not be loaded (summary is missing)'),
 );
 
 // --- Namens-/Aehnlichkeitspruefung (describeMatch in routes/capabilities.ts) ---
