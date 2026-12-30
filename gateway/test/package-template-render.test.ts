@@ -10,11 +10,24 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import nunjucks from 'nunjucks';
+import {
+  substituteManifest,
+  substituteTemplateCap,
+  type PackageManifest,
+} from '../src/core/packages.js';
+import { decodeShellCommand } from '../src/core/shell.js';
 
 const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
 const SKIP_MANIFEST = (lang: string, pkg: string): string | false => {
   const file = resolve(ROOT, lang, pkg, 'manifest.json');
   return existsSync(file) ? false : `Paket ${lang}/${pkg} fehlt unter ${ROOT} (PACKAGES_DIR setzen)`;
+};
+const skipUnlessEn = (...pkgs: string[]): string | false => {
+  for (const pkg of pkgs) {
+    const skip = SKIP_MANIFEST('en', pkg);
+    if (skip) return skip;
+  }
+  return false;
 };
 
 const env = new nunjucks.Environment(null, { autoescape: false });
@@ -71,6 +84,79 @@ function renderMcp(template: string, onCall: (tool: string) => unknown): string 
       now: { hour: 12, weekday: 'Mittwoch', date: '1.1.2026', time: '12:00' },
     })
     .trim();
+}
+
+interface RenderExtras {
+  http?: ((url: string) => unknown) & {
+    request?: (name: string, path: string, opts?: Record<string, unknown>) => unknown;
+  };
+  mcp?: {
+    call: (tool: string, callArgs?: Record<string, unknown>, opts?: Record<string, unknown>) => unknown;
+  };
+  shell?: (cmd: string) => string | null;
+  index?: { state: (entityId: string) => string | null };
+  args?: Record<string, unknown>;
+  now?: { hour: number; weekday: string; date: string; time: string };
+}
+
+function renderWith(template: string, ctx: RenderExtras = {}): string {
+  const http = ctx.http ?? Object.assign((): unknown => null, { request: (): unknown => null });
+  return env
+    .renderString(template, {
+      http,
+      mcp: ctx.mcp ?? { call: (): unknown => null },
+      shell: ctx.shell ?? ((): string | null => null),
+      index: ctx.index ?? { state: (): string | null => null },
+      args: ctx.args ?? {},
+      now: ctx.now ?? { hour: 12, weekday: 'Wednesday', date: '1/1/2026', time: '12:00' },
+    })
+    .trim();
+}
+
+function rawManifest(lang: string, pkg: string): PackageManifest {
+  const file = resolve(ROOT, lang, pkg, 'manifest.json');
+  return JSON.parse(readFileSync(file, 'utf8')) as PackageManifest;
+}
+
+// Loest eine englische Funktions-Vorlage wie das Gateway auf (cap + params)
+// und stellt sicher, dass kein ${...}-Platzhalter uebrig bleibt.
+function enFunctionTemplate(
+  pkg: string,
+  fnName: string,
+  params: Record<string, string> = {},
+  cap = 'demo'
+): string {
+  const raw = rawManifest('en', pkg);
+  const values: Record<string, string> = {};
+  for (const p of raw.params ?? []) values[p.key] = p.default ?? '';
+  Object.assign(values, params);
+  const withCap = substituteTemplateCap(raw, cap);
+  const applied = substituteManifest(withCap, values);
+  const resolvedName = fnName.split('${cap}').join(cap);
+  const fn = applied.functions?.find((f) => f.name === resolvedName);
+  assert.ok(fn, `en/${pkg}: Funktion ${resolvedName} fehlt`);
+  assert.equal(
+    /\$\{[a-z0-9_]+\}/i.test(fn.template),
+    false,
+    `en/${pkg}/${resolvedName}: unaufgeloester Platzhalter`
+  );
+  return fn.template;
+}
+
+// Typische deutsche Restwoerter in EN-Ausgaben/Prompt-Defaults. URLs werden
+// vorher entfernt, damit Host-/Pfadnamen nicht faelschlich treffen.
+const EN_GERMAN_RESIDUE =
+  /\b(?:und|oder|nicht|keine?n?|wird|werden|wurde|sind|ist|für|über|ohne|mit|beim|zum|zur|vom|eine|einen|einem|dieser|diese|dieses|wenn|dann|aber|auch|nur|sich|bitte|hinweis|hinweise|quelle|quellenangabe|vorlage|faehigkeit|fähigkeit|vorgang|funktion|funktionen|aktion|aktionen|beschreibung|einstellung|einstellungen|beispiel|beispiele|werkzeug|regel|regeln|strompreis|temperatur|verfügbar|verfuegbar|abrufbar|ermitteln|legt|anlegen|antwort|anfrage|fehler|schalter|unbekannt|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/i;
+
+function assertEnglishOutput(out: string, where: string): void {
+  assert.ok(out.trim().length > 0, `${where}: Ausgabe ist leer`);
+  assert.doesNotMatch(out, /\d+,\d+/, `${where}: Dezimalkomma`);
+  assert.doesNotMatch(
+    out.replace(/https?:\/\/\S+/g, ' '),
+    EN_GERMAN_RESIDUE,
+    `${where}: deutsches Restwort`
+  );
+  assert.doesNotMatch(out, /\$\{[a-z0-9_]+\}/i, `${where}: unaufgeloester Platzhalter`);
 }
 
 // ---- strompreis ----
@@ -435,6 +521,7 @@ function enWeatherCurrent(code: number | null): unknown {
 test('open-meteo-wetter EN: 3 Tage englisch, Dezimalpunkt, Einheiten und Quelle am Ende', { skip: EN_WEATHER_SKIP }, () => {
   const out = render(weatherTemplate('en'), () => EN_WEATHER_FIXTURE);
   assert.equal(out, EN_WEATHER_OUTPUT);
+  assertEnglishOutput(out, 'open-meteo-wetter EN 3 Tage');
   assert.doesNotMatch(out, /\d,\d/, 'kein Dezimalkomma');
   assert.match(out, /degrees/);
   assert.match(out, /percent/);
@@ -463,6 +550,7 @@ test('open-meteo-wetter EN: forecast_days 1/2/3 und Klemmung 0/9/negativ/unguelt
     );
     const labels = out.split('\n').map((line) => line.split(':')[0]);
     assert.deepEqual(labels, ['Current', ...expected], `forecast_days=${days}`);
+    assertEnglishOutput(out, `open-meteo-wetter EN forecast_days=${days}`);
   }
 });
 
@@ -509,6 +597,7 @@ test('open-meteo-wetter EN: WMO-Codes englisch inkl. 77, Gewitter und unbekannte
       `Current: 10 degrees, ${label}, wind 1 km/h, humidity 50 percent.`,
       `WMO ${code}`,
     );
+    assertEnglishOutput(out, `open-meteo-wetter EN WMO ${code}`);
   }
 });
 
@@ -530,6 +619,7 @@ test('open-meteo-wetter EN: 0 bleibt 0, null wird not available, fehlende Tagesd
     'Current: 0 degrees, clear sky, wind 0 km/h, humidity 0 percent.\n' +
       'Today: clear sky, 0 degrees during the day, 0 degrees at night, chance of rain 0 percent.',
   );
+  assertEnglishOutput(zero, 'open-meteo-wetter EN Nullwerte');
 
   const nulls = render(
     weatherTemplate('en', { attribution: '', forecast_days: '1' }),
@@ -553,6 +643,7 @@ test('open-meteo-wetter EN: 0 bleibt 0, null wird not available, fehlende Tagesd
     'Current: not available, not available, wind not available, humidity not available.\n' +
       'Today: not available, not available during the day, not available at night, chance of rain not available.',
   );
+  assertEnglishOutput(nulls, 'open-meteo-wetter EN nulls');
 
   const noDaily = render(
     weatherTemplate('en', { attribution: '', forecast_days: '3' }),
@@ -561,6 +652,7 @@ test('open-meteo-wetter EN: 0 bleibt 0, null wird not available, fehlende Tagesd
     }),
   );
   assert.equal(noDaily, 'Current: 0 degrees, clear sky, wind 0 km/h, humidity 0 percent.');
+  assertEnglishOutput(noDaily, 'open-meteo-wetter EN ohne Tagesdaten');
 });
 
 test('open-meteo-wetter EN: fehlender current oder leerer Abruf -> englischer Fehlersatz ohne Attribution', { skip: EN_WEATHER_SKIP }, () => {
@@ -573,6 +665,7 @@ test('open-meteo-wetter EN: fehlender current oder leerer Abruf -> englischer Fe
   for (const payload of payloads) {
     const out = render(weatherTemplate('en'), () => payload);
     assert.equal(out, expected, `payload=${JSON.stringify(payload)}`);
+    assertEnglishOutput(out, `open-meteo-wetter EN Fehler payload=${JSON.stringify(payload)}`);
     assert.equal(out.includes('Source: Open-Meteo.com'), false, 'keine Attribution als Ersatz');
   }
 });
@@ -585,6 +678,7 @@ test('open-meteo-wetter EN: leere Attribution erzeugt keine Quellenzeile oder Le
       () => EN_WEATHER_FIXTURE,
     );
     assert.equal(out, expected, `attribution=${JSON.stringify(attribution)}`);
+    assertEnglishOutput(out, `open-meteo-wetter EN attribution=${JSON.stringify(attribution)}`);
     assert.equal(out.includes('Source:'), false);
     assert.equal(out.includes('\n\n'), false);
     assert.equal(out.trim(), out);
@@ -603,10 +697,738 @@ test('searxng EN: inventory_prompt englisch mit language "en", technische Namen 
   assert.ok(deServer, 'DE-Server fehlt');
   assert.match(enServer?.inventory_prompt ?? '', /language "en"/);
   assert.equal((enServer?.inventory_prompt ?? '').includes('language "de"'), false);
+  assertEnglishOutput(enServer?.inventory_prompt ?? '', 'searxng EN inventory_prompt');
   assert.equal(enServer?.name, deServer?.name);
   assert.equal(enServer?.transport, deServer?.transport);
   assert.equal(enServer?.command, deServer?.command);
   assert.equal(enServer?.url, deServer?.url);
   assert.deepEqual(Object.keys(enServer?.env ?? {}), Object.keys(deServer?.env ?? {}));
   assert.deepEqual(en.allowTools, de.allowTools);
+});
+
+// ---- EN: beispiel-http ----
+
+test('beispiel-http EN: technische Funktions- und Verbindungsnamen unveraendert', {
+  skip: skipUnlessEn('beispiel-http') || SKIP_MANIFEST('de', 'beispiel-http'),
+}, () => {
+  const de = rawManifest('de', 'beispiel-http');
+  const en = rawManifest('en', 'beispiel-http');
+  assert.deepEqual(
+    (en.functions ?? []).map((f) => f.name),
+    (de.functions ?? []).map((f) => f.name),
+  );
+  assert.ok((en.functions ?? []).some((f) => f.name === '${cap}_meine_ip'));
+  assert.ok((en.functions ?? []).some((f) => f.name === '${cap}_luftqualitaet'));
+  assert.deepEqual(
+    (en.httpConnections ?? []).map((c) => c.name),
+    (de.httpConnections ?? []).map((c) => c.name),
+  );
+  assert.deepEqual(en.allowTools, de.allowTools);
+});
+
+test('beispiel-http EN: meine_ip liest ip_addr ueber Verbindung demo_ip', {
+  skip: skipUnlessEn('beispiel-http'),
+}, () => {
+  const tpl = enFunctionTemplate('beispiel-http', '${cap}_meine_ip');
+  const calls: RequestCall[] = [];
+  const out = render(tpl, () => null, {}, requestStub({ ip_addr: '203.0.113.5' }, calls));
+  assert.equal(out, 'Your public IP address is 203.0.113.5.');
+  assertEnglishOutput(out, 'beispiel-http EN meine_ip');
+  assert.deepEqual(calls, [{ name: 'demo_ip', path: '', opts: undefined }]);
+  for (const payload of [null, {}, { ip_addr: '' }]) {
+    const fail = render(tpl, () => null, {}, () => payload);
+    assert.equal(fail, "I couldn't determine the public IP address right now.");
+    assertEnglishOutput(fail, 'beispiel-http EN meine_ip Fehler');
+  }
+});
+
+test('beispiel-http EN: Luftqualitaet mit AQI und PM2.5, fehlende Teile', {
+  skip: skipUnlessEn('beispiel-http'),
+}, () => {
+  const tpl = enFunctionTemplate('beispiel-http', '${cap}_luftqualitaet');
+  const calls: RequestCall[] = [];
+  const out = render(tpl, () => null, {}, requestStub({ current: { european_aqi: 42, pm2_5: 12.3 } }, calls));
+  assert.equal(out, 'Air quality (European AQI): 42; PM2.5: 12.3 µg/m³.');
+  assertEnglishOutput(out, 'beispiel-http EN Luftqualitaet');
+  assert.equal(calls[0]?.name, 'demo_luft');
+  assert.equal(calls[0]?.path, '');
+  assert.deepEqual(calls[0]?.opts, {
+    query: { latitude: 53.5511, longitude: 9.9937, current: 'european_aqi,pm2_5' },
+  });
+  for (const current of [{ european_aqi: 42 }, { european_aqi: 42, pm2_5: null }]) {
+    const missing = render(tpl, () => null, {}, () => ({ current }));
+    assert.equal(missing, 'Air quality (European AQI): 42.');
+    assertEnglishOutput(missing, 'beispiel-http EN Luftqualitaet ohne PM2.5');
+    assert.equal(missing.includes('PM2.5'), false);
+    assert.equal(missing.includes('µg/m³'), false);
+  }
+  const pmOnly = render(tpl, () => null, {}, () => ({ current: { pm2_5: 12.3 } }));
+  assert.ok(pmOnly.includes('PM2.5: 12.3 µg/m³'));
+  assert.equal(pmOnly.includes('European AQI'), false);
+  assertEnglishOutput(pmOnly, 'beispiel-http EN Luftqualitaet nur PM2.5');
+  for (const payload of [null, {}, { current: {} }]) {
+    const fail = render(tpl, () => null, {}, () => payload);
+    assert.equal(fail, "I couldn't determine the air quality right now.");
+    assertEnglishOutput(fail, 'beispiel-http EN Luftqualitaet Fehler');
+  }
+});
+
+test('beispiel-http EN: posts liest GET /posts?_limit=3 ueber demo_api', {
+  skip: skipUnlessEn('beispiel-http'),
+}, () => {
+  const tpl = enFunctionTemplate('beispiel-http', '${cap}_posts');
+  const calls: RequestCall[] = [];
+  const posts = [
+    { id: 1, title: 'First' },
+    { id: 2, title: 'Second' },
+    { id: 3, title: 'Third' },
+  ];
+  const out = render(tpl, () => null, {}, requestStub(posts, calls));
+  assert.equal(out, '1: First; 2: Second; 3: Third');
+  assertEnglishOutput(out, 'beispiel-http EN posts');
+  assert.deepEqual(calls, [{ name: 'demo_api', path: '/posts', opts: { query: { _limit: 3 } } }]);
+  for (const payload of [null, [], {}]) {
+    const empty = render(tpl, () => null, {}, () => payload);
+    assert.equal(empty, 'No posts found.');
+    assertEnglishOutput(empty, 'beispiel-http EN posts leer');
+  }
+});
+
+test('beispiel-http EN: neuer_post sendet POST /posts ueber demo_api', {
+  skip: skipUnlessEn('beispiel-http'),
+}, () => {
+  const tpl = enFunctionTemplate('beispiel-http', '${cap}_neuer_post');
+  const calls: RequestCall[] = [];
+  const out = render(tpl, () => null, { title: 'Title', body: 'Text' }, requestStub({ id: 101 }, calls));
+  assert.equal(out, 'Demo API accepted post 101 (not stored).');
+  assertEnglishOutput(out, 'beispiel-http EN neuer_post');
+  assert.deepEqual(calls, [
+    {
+      name: 'demo_api',
+      path: '/posts',
+      opts: { method: 'POST', body: { title: 'Title', body: 'Text', userId: 1 } },
+    },
+  ]);
+  const fail = render(tpl, () => null, {}, () => null);
+  assert.equal(fail, 'The demo post could not be sent.');
+  assertEnglishOutput(fail, 'beispiel-http EN neuer_post Fehler');
+});
+
+test('beispiel-http EN: abruf gibt Antwort als Text zurueck', {
+  skip: skipUnlessEn('beispiel-http'),
+}, () => {
+  const tpl = enFunctionTemplate('beispiel-http', '${cap}_abruf');
+  const calls: RequestCall[] = [];
+  const text = render(tpl, () => null, {}, requestStub('Hello World', calls));
+  assert.equal(text, 'Hello World');
+  assertEnglishOutput(text, 'beispiel-http EN abruf Text');
+  assert.deepEqual(calls, [{ name: 'demo_url', path: '', opts: undefined }]);
+  const json = render(tpl, () => null, {}, () => ({ ok: true, n: 1 }));
+  assert.equal(json, '{"ok":true,"n":1}');
+  assertEnglishOutput(json, 'beispiel-http EN abruf JSON');
+  for (const payload of [null, '', undefined]) {
+    const fail = render(tpl, () => null, {}, () => payload);
+    assert.equal(fail, "The fetch didn't return a result right now.");
+    assertEnglishOutput(fail, 'beispiel-http EN abruf Fehler');
+  }
+});
+
+// ---- EN: beispiel-home-assistant ----
+
+function renderHomeAssistant(states: Record<string, string | null>, hour: number): string {
+  const tpl = enFunctionTemplate('beispiel-home-assistant', '${cap}');
+  return renderWith(tpl, {
+    index: { state: (id) => states[id] ?? null },
+    now: { hour, weekday: 'Wednesday', date: '1/1/2026', time: '12:00' },
+  });
+}
+
+test('beispiel-home-assistant EN: Begruessung nach now.hour', {
+  skip: skipUnlessEn('beispiel-home-assistant'),
+}, () => {
+  const cases: [number, string][] = [
+    [4, 'Hello'],
+    [5, 'Good morning'],
+    [10, 'Good morning'],
+    [11, 'Hello'],
+    [16, 'Hello'],
+    [17, 'Good evening'],
+    [23, 'Good evening'],
+  ];
+  for (const [hour, greeting] of cases) {
+    const out = renderHomeAssistant({ 'sun.sun': 'above_horizon', 'zone.home': '0' }, hour);
+    assert.equal(out, `${greeting}. The sun is above the horizon. Nobody is home.`, `hour=${hour}`);
+    assertEnglishOutput(out, `beispiel-home-assistant EN hour=${hour}`);
+  }
+});
+
+test('beispiel-home-assistant EN: Sonne und Belegung inkl. Leer-/Fehlerpfad', {
+  skip: skipUnlessEn('beispiel-home-assistant'),
+}, () => {
+  const one = renderHomeAssistant({ 'sun.sun': 'above_horizon', 'zone.home': '1' }, 12);
+  assert.equal(one, 'Hello. The sun is above the horizon. One person is home.');
+  assertEnglishOutput(one, 'beispiel-home-assistant EN eine Person');
+
+  const many = renderHomeAssistant({ 'sun.sun': 'below_horizon', 'zone.home': '3' }, 12);
+  assert.equal(many, 'Hello. The sun is below the horizon. 3 people are home.');
+  assertEnglishOutput(many, 'beispiel-home-assistant EN drei Personen');
+
+  for (const value of ['unknown', 'unavailable', '']) {
+    const out = renderHomeAssistant({ 'sun.sun': 'above_horizon', 'zone.home': value }, 12);
+    assert.equal(out, 'Hello. The sun is above the horizon. Occupancy is unknown.');
+    assertEnglishOutput(out, `beispiel-home-assistant EN zone=${JSON.stringify(value)}`);
+  }
+
+  const empty = renderHomeAssistant({ 'sun.sun': null, 'zone.home': '0' }, 12);
+  assert.equal(empty, 'Hello. The sun is below the horizon. Nobody is home.');
+  assertEnglishOutput(empty, 'beispiel-home-assistant EN fehlender Sonnenstatus');
+});
+
+// ---- EN: brave-search ----
+
+function renderBrave(
+  args: Record<string, unknown>,
+  handlers: Record<string, string | null | undefined>
+): { out: string; calls: { tool: string; args: Record<string, unknown> }[] } {
+  const tpl = enFunctionTemplate('brave-search', 'recherche');
+  const calls: { tool: string; args: Record<string, unknown> }[] = [];
+  const mcp = {
+    call: (
+      tool: string,
+      callArgs: Record<string, unknown> = {},
+      opts: Record<string, unknown> = {}
+    ): string | null => {
+      const when = typeof opts.when === 'string' ? opts.when : '';
+      if (when) {
+        const queryOk = !when.includes('args.query') || Boolean(args.query && String(args.query).trim());
+        const urlOk = !when.includes('args.url') || Boolean(args.url && String(args.url).trim());
+        if (!queryOk || !urlOk) return null;
+      }
+      calls.push({ tool, args: callArgs });
+      let result = handlers[tool] ?? null;
+      if ((result === null || result.trim() === '') && typeof opts.fallback === 'string') {
+        const fallback = opts.fallback;
+        const fallbackValue = handlers[fallback] ?? null;
+        calls.push({ tool: fallback, args: callArgs });
+        if (fallbackValue !== null && fallbackValue.trim() !== '') result = fallbackValue;
+      }
+      return result;
+    },
+  };
+  const out = renderWith(tpl, { mcp, args });
+  return { out, calls };
+}
+
+test('brave-search EN: Suche-only liefert Treffer und Auswertungsregel ohne Feed-Abruf', {
+  skip: skipUnlessEn('brave-search'),
+}, () => {
+  const { out, calls } = renderBrave(
+    { query: 'latest news Germany' },
+    { searxng_web_search: 'Result: example.org/news' },
+  );
+  assert.ok(out.includes('Result: example.org/news'));
+  assert.ok(out.includes('[Evaluation:'));
+  assert.equal(out.includes('--- FEED-PROBE ---'), false);
+  assertEnglishOutput(out, 'brave-search EN Suche-only');
+  assert.deepEqual(calls, [
+    { tool: 'searxng_web_search', args: { query: 'latest news Germany' } },
+  ]);
+});
+
+test('brave-search EN: Suche plus Feed liest https://<domain>/rss', {
+  skip: skipUnlessEn('brave-search'),
+}, () => {
+  const { out, calls } = renderBrave(
+    { query: 'latest at heise', url: 'heise.de' },
+    {
+      searxng_web_search: 'Hit: heise.de/article',
+      web_url_read: '<rss><title>Heise</title></rss>',
+    },
+  );
+  assert.ok(out.includes('Hit: heise.de/article'));
+  assert.ok(out.includes('--- FEED-PROBE ---'));
+  assert.ok(out.includes('<rss><title>Heise</title></rss>'));
+  assert.ok(out.includes('[Evaluation:'));
+  assertEnglishOutput(out, 'brave-search EN Suche+Feed');
+  assert.deepEqual(calls, [
+    { tool: 'searxng_web_search', args: { query: 'latest at heise' } },
+    { tool: 'web_url_read', args: { url: 'https://heise.de/rss', maxLength: 6000 } },
+  ]);
+
+  const feedOnly = renderBrave({ url: 'heise.de' }, { web_url_read: '<rss/>' });
+  assert.ok(feedOnly.out.includes('--- FEED-PROBE ---'));
+  assert.ok(feedOnly.out.includes('<rss/>'));
+  assert.ok(feedOnly.out.includes('[Evaluation:'));
+  assertEnglishOutput(feedOnly.out, 'brave-search EN Feed-only');
+  assert.deepEqual(feedOnly.calls, [
+    { tool: 'web_url_read', args: { url: 'https://heise.de/rss', maxLength: 6000 } },
+  ]);
+});
+
+test('brave-search EN: Fallback auf Brave und leere Antwort -> Hinweis ohne Auswertung', {
+  skip: skipUnlessEn('brave-search'),
+}, () => {
+  const fallback = renderBrave(
+    { query: 'test' },
+    { searxng_web_search: '', brave_web_search: 'Brave hit' },
+  );
+  assert.ok(fallback.out.includes('Brave hit'));
+  assert.ok(fallback.out.includes('[Evaluation:'));
+  assertEnglishOutput(fallback.out, 'brave-search EN Fallback');
+  assert.deepEqual(fallback.calls.map((c) => c.tool), ['searxng_web_search', 'brave_web_search']);
+
+  for (const handlers of [
+    { searxng_web_search: '   ', brave_web_search: '' },
+    {},
+  ]) {
+    const { out } = renderBrave({ query: 'test' }, handlers);
+    assert.equal(out, 'recherche: no hits or search tools not available.');
+    assert.equal(out.includes('[Evaluation:'), false);
+    assert.equal(out.includes('--- FEED-PROBE ---'), false);
+    assertEnglishOutput(out, 'brave-search EN leer');
+  }
+});
+
+test('brave-search EN: fehlender Suchbegriff -> Hinweis ohne Werkzeugaufruf', {
+  skip: skipUnlessEn('brave-search'),
+}, () => {
+  for (const args of [{}, { query: '   ' }]) {
+    const { out, calls } = renderBrave(args, {});
+    assert.equal(out, 'recherche: search term missing. Please provide a search term (query).');
+    assertEnglishOutput(out, 'brave-search EN fehlende query');
+    assert.deepEqual(calls, []);
+  }
+});
+
+// ---- EN: shell-command ----
+
+test('shell-command EN: Beispiel-IDs/functions unveraendert und sichtbare Ausgabesaetze mit Dezimalpunkt', {
+  skip: skipUnlessEn('shell-command') || SKIP_MANIFEST('de', 'shell-command'),
+}, () => {
+  const de = rawManifest('de', 'shell-command');
+  const en = rawManifest('en', 'shell-command');
+  assert.deepEqual(
+    (en.examples ?? []).map((e) => ({ id: e.id, functions: e.functions })),
+    (de.examples ?? []).map((e) => ({ id: e.id, functions: e.functions })),
+  );
+  const expected: Record<string, string[]> = {
+    uptime: [
+      'The system uptime is ',
+      'The system uptime is 1 day.',
+      'I could not determine the system uptime.',
+      '%.1f',
+    ],
+    'cpu-type': ['The CPU is ', 'I could not determine the CPU type.'],
+    speicherplatz: ['Disk space on /: ', 'I could not determine the disk space.'],
+  };
+  for (const [id, needles] of Object.entries(expected)) {
+    const ex = (en.examples ?? []).find((e) => e.id === id);
+    assert.ok(ex, `EN-Beispiel ${id} fehlt`);
+    const command = ex.params?.command ?? '';
+    for (const needle of needles) {
+      assert.ok(command.includes(needle), `shell-command EN ${id}: "${needle}" fehlt`);
+    }
+    assert.equal(
+      /replace(?:All)?\(\s*['"]\.['"]\s*,\s*['"],['"]\s*\)/.test(command),
+      false,
+      `shell-command EN ${id}: Dezimalkomma-Ersetzung`,
+    );
+  }
+});
+
+test('shell-command EN: shell-Stub liefert Beispielsatz und Fehlersatz, Befehl wird durchgereicht', {
+  skip: skipUnlessEn('shell-command'),
+}, () => {
+  const examples = rawManifest('en', 'shell-command').examples ?? [];
+  const cases: [string, string][] = [
+    ['uptime', 'The system uptime is 12.5 days.'],
+    ['uptime', 'I could not determine the system uptime.'],
+    ['cpu-type', 'The CPU is Example CPU.'],
+    ['speicherplatz', 'Disk space on /: 12G free of 50G (24% used).'],
+  ];
+  for (const [id, output] of cases) {
+    const ex = examples.find((e) => e.id === id);
+    assert.ok(ex);
+    const command = ex.params?.command ?? '';
+    const tpl = enFunctionTemplate('shell-command', '${cap}_run', { command });
+    let seen = '';
+    const out = renderWith(tpl, {
+      shell: (cmd) => {
+        seen = decodeShellCommand(cmd);
+        return output;
+      },
+    });
+    assert.equal(seen, command, `shell-command EN ${id}: Befehl nicht durchgereicht`);
+    assert.equal(out, output);
+    assertEnglishOutput(out, `shell-command EN ${id}`);
+  }
+});
+
+// ---- EN: strompreis ----
+
+test('strompreis EN: Sommerdatum (CEST) mit Dezimalpunkt und ct/kWh', {
+  skip: skipUnlessEn('strompreis'),
+}, () => {
+  const tpl = enFunctionTemplate('strompreis', '${cap}');
+  const fixture = {
+    data: [
+      marketSlot(1782900000, 105),
+      marketSlot(1782903600, 55),
+      marketSlot(1782907200, 205),
+    ],
+  };
+  const out = render(tpl, () => fixture);
+  assert.equal(
+    out,
+    'Electricity price in Germany (aWATTar): current 10.5 ct/kWh; cheapest slot at 13:00 with 5.5 ct/kWh, most expensive slot at 14:00 with 20.5 ct/kWh.',
+  );
+  assertEnglishOutput(out, 'strompreis EN CEST');
+  assert.ok(out.includes('ct/kWh'));
+});
+
+test('strompreis EN: Winterdatum (CET) mit Dezimalpunkt und ct/kWh', {
+  skip: skipUnlessEn('strompreis'),
+}, () => {
+  const tpl = enFunctionTemplate('strompreis', '${cap}');
+  const fixture = {
+    data: [
+      marketSlot(1768471200, 85),
+      marketSlot(1768474800, 35),
+      marketSlot(1768478400, 155),
+    ],
+  };
+  const out = render(tpl, () => fixture);
+  assert.equal(
+    out,
+    'Electricity price in Germany (aWATTar): current 8.5 ct/kWh; cheapest slot at 12:00 with 3.5 ct/kWh, most expensive slot at 13:00 with 15.5 ct/kWh.',
+  );
+  assertEnglishOutput(out, 'strompreis EN CET');
+});
+
+test('strompreis EN: leerer/fehlerhafter Abruf -> englische Meldung', {
+  skip: skipUnlessEn('strompreis'),
+}, () => {
+  const tpl = enFunctionTemplate('strompreis', '${cap}');
+  const expected = 'Electricity price in Germany (aWATTar): the price is currently not available.';
+  for (const payload of [null, {}, { data: [] }, { data: [{}] }]) {
+    const out = render(tpl, () => payload);
+    assert.equal(out, expected, `payload=${JSON.stringify(payload)}`);
+    assertEnglishOutput(out, 'strompreis EN Fehler');
+  }
+});
+
+// ---- EN: autobahn ----
+
+const A1_ROADWORKS_EN = {
+  roadworks: [
+    {
+      title: 'Closure A1',
+      subtitle: '',
+      future: false,
+      isBlocked: false,
+      coordinate: { lat: 53.5, long: 10.0 },
+    },
+  ],
+};
+
+test('autobahn EN: alle Abrufe ok mit Meldung', {
+  skip: skipUnlessEn('autobahn'),
+}, () => {
+  const tpl = enFunctionTemplate('autobahn', '${cap}');
+  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS_EN }));
+  assert.equal(out, 'A1: Roadworks Closure A1');
+  assertEnglishOutput(out, 'autobahn EN Meldung');
+});
+
+test('autobahn EN: alle Abrufe leer -> frei', {
+  skip: skipUnlessEn('autobahn'),
+}, () => {
+  const tpl = enFunctionTemplate('autobahn', '${cap}');
+  const out = render(tpl, autobahnHandler());
+  assert.equal(out, 'No incidents reported in the area right now - all home autobahns clear.');
+  assertEnglishOutput(out, 'autobahn EN frei');
+});
+
+test('autobahn EN: fehlgeschlagene Abrufe -> could not be checked statt frei', {
+  skip: skipUnlessEn('autobahn'),
+}, () => {
+  const tpl = enFunctionTemplate('autobahn', '${cap}');
+  const out = render(tpl, () => null);
+  assert.equal(out, 'The traffic situation could not be checked for A1, A7, A20, A24, A25.');
+  assertEnglishOutput(out, 'autobahn EN Fehler');
+});
+
+test('autobahn EN: Teilerfolg mit Fehler -> Meldung plus nicht geprueft', {
+  skip: skipUnlessEn('autobahn'),
+}, () => {
+  const tpl = enFunctionTemplate('autobahn', '${cap}');
+  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS_EN, 'A7:rw': null }));
+  assert.match(out, /A1: Roadworks Closure A1/);
+  assert.match(out, /The traffic situation for A7 could not be checked\./);
+  assert.equal(out.includes('clear'), false);
+  assertEnglishOutput(out, 'autobahn EN Teilausfall');
+});
+
+test('autobahn EN: args.road grenzt auch die Fehlermeldung ein', {
+  skip: skipUnlessEn('autobahn'),
+}, () => {
+  const tpl = enFunctionTemplate('autobahn', '${cap}');
+  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS_EN, 'A7:rw': null }), { road: 'A7' });
+  assert.equal(out, 'The traffic situation could not be checked for A7.');
+  assertEnglishOutput(out, 'autobahn EN road=A7');
+});
+
+// ---- EN: victoriametrics-telegraf ----
+
+function vmTemplateEn(): string {
+  return enFunctionTemplate('victoriametrics-telegraf', '${cap}', { metrics_url: 'http://vm:8428' });
+}
+
+test('victoriametrics EN: alle Metriken vorhanden mit Dezimalpunkt', {
+  skip: skipUnlessEn('victoriametrics-telegraf'),
+}, () => {
+  const out = render(vmTemplateEn(), vmHandler({ cpu: '42.3', ram: '63.5', disk: '71.6', up: '216000' }));
+  assert.equal(out, '[VictoriaMetrics] hotel: CPU 42.3 %, RAM 63.5 %, Disk / 72 %, Uptime 2.5 days');
+  assertEnglishOutput(out, 'victoriametrics EN alle Metriken');
+});
+
+test('victoriametrics EN: leere/fehlerhafte Antworten -> no values available ohne Fake-0%', {
+  skip: skipUnlessEn('victoriametrics-telegraf'),
+}, () => {
+  const tpl = vmTemplateEn();
+  const expected = '[VictoriaMetrics] hotel: no values available.';
+  for (const handler of [
+    () => null,
+    () => ({ status: 'error', data: { result: [] } }),
+    vmHandler({ cpu: null, ram: null, disk: null, up: null }),
+  ]) {
+    const out = render(tpl, handler);
+    assert.equal(out, expected);
+    assert.equal(out.includes('0 %'), false);
+    assert.equal(out.includes('0 days'), false);
+    assertEnglishOutput(out, 'victoriametrics EN leer');
+  }
+});
+
+test('victoriametrics EN: partielle Antwort nennt nur vorhandene Werte, keine Fake-0%', {
+  skip: skipUnlessEn('victoriametrics-telegraf'),
+}, () => {
+  const out = render(vmTemplateEn(), vmHandler({ cpu: '42.3', ram: null, disk: null, up: '216000' }));
+  assert.equal(
+    out,
+    '[VictoriaMetrics] hotel: CPU 42.3 %, RAM not available, Disk / not available, Uptime 2.5 days',
+  );
+  assert.equal(out.includes('RAM 0'), false);
+  assert.equal(out.includes('Disk / 0'), false);
+  assertEnglishOutput(out, 'victoriametrics EN partiell');
+});
+
+// ---- EN: portainer ----
+
+function portainerTemplate(fnName: string): string {
+  return enFunctionTemplate('portainer', fnName, {
+    base_url: 'http://portainer.local:9000',
+    api_key: 'test-key',
+  });
+}
+
+test('portainer EN: System/Endpoints/Stacks/Images Happy Path und Fehlerpfad', {
+  skip: skipUnlessEn('portainer'),
+}, () => {
+  const urls: string[] = [];
+  const system = render(
+    portainerTemplate('${cap}_system'),
+    (url) => {
+      urls.push(url);
+      return { Version: '2.19.1', InstanceID: 'abc' };
+    },
+  );
+  assert.equal(system, 'Portainer 2.19.1 (instance abc).');
+  assertEnglishOutput(system, 'portainer EN system');
+  assert.equal(urls.at(-1), 'demo_api:/api/system/status');
+
+  const systemDown = render(portainerTemplate('${cap}_system'), () => null);
+  assert.equal(systemDown, 'Portainer is not reachable.');
+  assertEnglishOutput(systemDown, 'portainer EN system Fehler');
+
+  const endpoints = render(portainerTemplate('${cap}_endpoints'), () => [
+    { Id: 1, Name: 'local', URL: 'http://portainer.local:9000', Status: 1 },
+    { Id: 2, Name: 'remote', URL: 'http://remote.example:9000', Status: 2 },
+  ]);
+  assert.equal(
+    endpoints,
+    '#1: local (http://portainer.local:9000, online); #2: remote (http://remote.example:9000, offline)',
+  );
+  assertEnglishOutput(endpoints, 'portainer EN endpoints');
+  const endpointsEmpty = render(portainerTemplate('${cap}_endpoints'), () => []);
+  assert.equal(endpointsEmpty, 'No endpoints found.');
+  assertEnglishOutput(endpointsEmpty, 'portainer EN endpoints leer');
+
+  const stacks = render(portainerTemplate('${cap}_stacks'), () => [{ Name: 'app', Status: 1 }]);
+  assert.equal(stacks, 'app (1)');
+  assertEnglishOutput(stacks, 'portainer EN stacks');
+  const stacksEmpty = render(portainerTemplate('${cap}_stacks'), () => null);
+  assert.equal(stacksEmpty, 'No stacks found.');
+  assertEnglishOutput(stacksEmpty, 'portainer EN stacks leer');
+
+  const images = render(portainerTemplate('${cap}_images'), () => [
+    { RepoTags: ['nginx:latest'], Id: 'sha256:1' },
+    { Id: 'sha256:2' },
+  ]);
+  assert.equal(images, 'nginx:latest, sha256:2');
+  assertEnglishOutput(images, 'portainer EN images');
+  const imagesEmpty = render(portainerTemplate('${cap}_images'), () => []);
+  assert.equal(imagesEmpty, 'No images found on endpoint 1 (or environment not reachable).');
+  assertEnglishOutput(imagesEmpty, 'portainer EN images leer');
+});
+
+test('portainer EN: containers und container_inspect mit Endpoint/ID und Fehlerpfad', {
+  skip: skipUnlessEn('portainer'),
+}, () => {
+  const containerUrls: string[] = [];
+  const containers = render(
+    portainerTemplate('${cap}_containers'),
+    (url) => {
+      containerUrls.push(url);
+      return [
+        { Names: ['/web'], State: 'running', Id: 'a' },
+        { Names: ['/db'], State: 'exited', Id: 'b' },
+      ];
+    },
+  );
+  assert.equal(containers, 'web (running), db (exited)');
+  assertEnglishOutput(containers, 'portainer EN containers');
+  assert.equal(containerUrls.at(-1), 'demo_api:/api/endpoints/1/docker/containers/json?all=1');
+
+  const containersCustom = render(
+    portainerTemplate('${cap}_containers'),
+    () => [{ Names: ['/api'], State: 'running', Id: 'c' }],
+    { endpoint: 2 },
+  );
+  assert.equal(containersCustom, 'api (running)');
+  assertEnglishOutput(containersCustom, 'portainer EN containers endpoint=2');
+
+  const containersEmpty = render(portainerTemplate('${cap}_containers'), () => [], { endpoint: 2 });
+  assert.equal(containersEmpty, 'No containers found on endpoint 2 (or environment not reachable).');
+  assertEnglishOutput(containersEmpty, 'portainer EN containers leer');
+
+  const inspectUrls: string[] = [];
+  const inspect = render(
+    portainerTemplate('${cap}_container_inspect'),
+    (url) => {
+      inspectUrls.push(url);
+      return { Id: 'x', Name: '/web', State: { Status: 'running' }, Config: { Image: 'nginx' } };
+    },
+    { id: 'web app', endpoint: 3 },
+  );
+  assert.equal(inspect, 'Container /web: status running, image nginx (endpoint 3).');
+  assertEnglishOutput(inspect, 'portainer EN container_inspect');
+  assert.equal(inspectUrls.at(-1), 'demo_api:/api/endpoints/3/docker/containers/web%20app/json');
+
+  const inspectMissing = render(
+    portainerTemplate('${cap}_container_inspect'),
+    () => null,
+    { id: 'web' },
+  );
+  assert.equal(inspectMissing, 'Container not found on endpoint 1 (or environment not reachable).');
+  assertEnglishOutput(inspectMissing, 'portainer EN container_inspect Fehler');
+});
+
+// ---- EN: music-assistant/ma_players ----
+
+function renderMaPlayersEn(raw: string | null): string {
+  return renderMcp(enFunctionTemplate('music-assistant', 'ma_players'), () => raw);
+}
+
+test('ma_players EN: normale Antwort, leerer Abruf und HA-Kopie', {
+  skip: skipUnlessEn('music-assistant'),
+}, () => {
+  const raw = JSON.stringify([
+    { player_id: 'Echo Living Room', name: 'Echo Living Room', state: 'playing', volume_level: 42, available: true },
+    { player_id: '2050883107', name: 'Kitchen', state: 'idle', volume_level: null, available: true },
+  ]);
+  const out = renderMaPlayersEn(raw);
+  assert.equal(
+    out,
+    'player_id=Echo Living Room | Echo Living Room | playing | vol=42\nplayer_id=2050883107 | Kitchen | idle | vol=null',
+  );
+  assertEnglishOutput(out, 'ma_players EN normal');
+
+  for (const bad of [null, '', '[]', '{"error":"boom"}', 'not json']) {
+    const empty = renderMaPlayersEn(bad);
+    assert.equal(empty, 'no player', `Antwort ${JSON.stringify(bad)}`);
+    assertEnglishOutput(empty, 'ma_players EN leer');
+  }
+
+  const hidden = renderMaPlayersEn(
+    JSON.stringify([
+      { player_id: 'Echo Bath', name: 'Echo Bath', state: 'idle', volume_level: 0, available: false },
+      { player_id: 'media_player.echo_bath', name: 'Echo Bath HA', state: 'idle', volume_level: 1, available: true },
+    ])
+  );
+  assert.equal(hidden, 'player_id=Echo Bath | Echo Bath | idle | vol=0');
+  assertEnglishOutput(hidden, 'ma_players EN inaktiv/HA-Kopie');
+});
+
+test('ma_players EN: abweichende Formatierung und fehlende Felder -> unknown', {
+  skip: skipUnlessEn('music-assistant'),
+}, () => {
+  const raw = `[
+    {
+      "name": "Living Room \\"East\\"",
+      "state": "paused",
+      "volume_level": 12.5,
+      "available": false,
+      "player_id": "abc-1"
+    },
+    {
+      "player_id": "p2"
+    }
+  ]`;
+  const out = renderMaPlayersEn(raw);
+  assert.equal(
+    out,
+    'player_id=abc-1 | Living Room "East" | paused | vol=12.5\nplayer_id=p2 | p2 | unknown | vol=null',
+  );
+  assertEnglishOutput(out, 'ma_players EN Formatierung');
+});
+
+// ---- EN: Prompt-Defaults ----
+
+const EN_ALL_PKGS = [
+  'aufgabenliste',
+  'autobahn',
+  'beispiel-home-assistant',
+  'beispiel-http',
+  'beispiel-llm',
+  'brave-search',
+  'home-assistant',
+  'mqtt',
+  'music-assistant',
+  'open-meteo-wetter',
+  'portainer',
+  'searxng',
+  'shell-command',
+  'strompreis',
+  'victoriametrics-telegraf',
+];
+
+test('EN-Prompt-Defaults: englisch, keine Dezimalkommas oder Platzhalter', {
+  skip: skipUnlessEn(...EN_ALL_PKGS),
+}, () => {
+  let checked = 0;
+  for (const pkg of EN_ALL_PKGS) {
+    const m = rawManifest('en', pkg);
+    for (const p of m.params ?? []) {
+      if (p.key !== 'hybrid_prompt' || typeof p.default !== 'string') continue;
+      assertEnglishOutput(p.default, `en/${pkg} param hybrid_prompt.default`);
+      checked++;
+    }
+    for (const a of m.actions ?? []) {
+      if (typeof a.system_prompt !== 'string' || /\$\{/.test(a.system_prompt)) continue;
+      assertEnglishOutput(a.system_prompt, `en/${pkg} action ${a.name} system_prompt`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 4, `zu wenige EN-Prompts geprueft: ${checked}`);
 });

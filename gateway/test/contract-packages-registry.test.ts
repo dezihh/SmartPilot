@@ -753,3 +753,124 @@ t('EN-Qualitaet: keine Umlaute, Dezimalkommas oder deutschen Restmuster', () => 
     }
   }
 });
+
+t('EN-Vorlagen: Beispiel-Trigger sind je Beispiel paarweise disjunkt', () => {
+  for (const s of shippedIn('en').filter((x) => derivePackageKind(x.manifest) === 'template')) {
+    const examples = s.manifest.examples ?? [];
+    if (examples.length === 0) continue;
+    const de = ALL.find((x) => x.lang === 'de' && x.id === s.id);
+    assert.ok(de, `en/${s.id}: DE-Gegenstueck fehlt`);
+    if (!de) continue;
+    const exampleSig = (m: PackageManifest): unknown[] =>
+      (m.examples ?? [])
+        .map((e) => ({ id: e.id, functions: [...(e.functions ?? [])].sort() }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+    assert.deepEqual(exampleSig(s.manifest), exampleSig(de.manifest), `en/${s.id}: Beispiel-IDs/functions`);
+    const perExample = examples.map((example) => {
+      const applied = resolvedExample(s, example);
+      const phrases = new Set<string>();
+      for (const action of applied.actions ?? []) {
+        for (const raw of action.trigger_phrases ?? []) {
+          for (const part of raw.split(/[,\r\n]+/)) {
+            const normalized = part.trim().toLowerCase();
+            if (normalized) phrases.add(normalized);
+          }
+        }
+      }
+      return { id: example.id, phrases };
+    });
+    for (let i = 0; i < perExample.length; i++) {
+      for (let j = i + 1; j < perExample.length; j++) {
+        const a = perExample[i]!;
+        const b = perExample[j]!;
+        const overlap = [...a.phrases].filter((phrase) => b.phrases.has(phrase));
+        assert.deepEqual(
+          overlap,
+          [],
+          `en/${s.id}: Trigger-Ueberschneidung ${a.id}/${b.id}: ${overlap.join(', ')}`
+        );
+      }
+    }
+  }
+});
+
+t('EN: LLM-/Treiber-Prompts und technische Vertraege bleiben unveraendert', () => {
+  const deOf = (id: string): PackageManifest => {
+    const s = ALL.find((x) => x.lang === 'de' && x.id === id);
+    assert.ok(s, `de/${id} fehlt`);
+    return s!.manifest;
+  };
+  const enOf = (id: string): PackageManifest => {
+    const s = ALL.find((x) => x.lang === 'en' && x.id === id);
+    assert.ok(s, `en/${id} fehlt`);
+    return s!.manifest;
+  };
+
+  // beispiel-llm: englischer Prompt, JSON-Vertrag unveraendert.
+  const llmDeAction = deOf('beispiel-llm').actions?.[0];
+  const llmEnAction = enOf('beispiel-llm').actions?.[0];
+  assert.ok(llmDeAction && llmEnAction);
+  assert.equal(llmEnAction.name, llmDeAction.name);
+  assert.equal(llmEnAction.mode, llmDeAction.mode);
+  assert.deepEqual(llmEnAction.tools, llmDeAction.tools);
+  assert.match(llmEnAction.system_prompt ?? '', /"speech"/);
+  assert.match(llmEnAction.system_prompt ?? '', /"keep_open"/);
+  assert.match(llmEnAction.system_prompt ?? '', /in English/);
+  assert.match(llmEnAction.system_prompt ?? '', /\{"speech": "\.\.\.", "keep_open": false\}/);
+
+  // aufgabenliste: englischer Prompt, Tool-/Status-Vertrag unveraendert.
+  const todoDeAction = deOf('aufgabenliste').actions?.[0];
+  const todoEn = enOf('aufgabenliste');
+  const todoEnAction = todoEn.actions?.[0];
+  assert.ok(todoDeAction && todoEnAction);
+  assert.deepEqual(todoEn.allowTools, deOf('aufgabenliste').allowTools);
+  assert.deepEqual(todoEnAction.tools, todoDeAction.tools);
+  assert.deepEqual(todoEnAction.tool_params, todoDeAction.tool_params);
+  assert.equal(todoEnAction.side_effect, todoDeAction.side_effect);
+  assert.equal(todoEnAction.confirm, todoDeAction.confirm);
+  assert.equal(todoEnAction.mode, todoDeAction.mode);
+  for (const tool of ['ha_get_todo', 'ha_set_todo_item', 'ha_remove_todo_item']) {
+    assert.ok((todoEnAction.system_prompt ?? '').includes(tool), `aufgabenliste EN Prompt: ${tool} fehlt`);
+  }
+  for (const status of ['needs_action', 'completed']) {
+    assert.ok((todoEnAction.system_prompt ?? '').includes(status), `aufgabenliste EN Prompt: ${status} fehlt`);
+  }
+  assert.match(todoEnAction.system_prompt ?? '', /Task lists/);
+  assert.match(todoEnAction.system_prompt ?? '', /Work exclusively/);
+
+  // home-assistant: Entity-Index technisch unveraendert, Prompt englisch.
+  const haDe = deOf('home-assistant');
+  const haEn = enOf('home-assistant');
+  const haDeIdx = haDe.indexes?.[0];
+  const haEnIdx = haEn.indexes?.[0];
+  assert.ok(haDeIdx && haEnIdx);
+  assert.equal(haEnIdx.key, haDeIdx.key);
+  assert.equal(haEnIdx.config.tool, haDeIdx.config.tool);
+  assert.deepEqual(haEnIdx.config.args, haDeIdx.config.args);
+  assert.deepEqual(haEnIdx.config.aliases, haDeIdx.config.aliases);
+  assert.deepEqual(haEnIdx.config.domainHints, haDeIdx.config.domainHints);
+  assert.deepEqual(haEn.allowTools, haDe.allowTools);
+  const haPrompt = haEn.servers?.[0]?.inventory_prompt ?? '';
+  assert.match(haPrompt, /Switching/);
+  assert.match(haPrompt, /NEVER/);
+  assert.match(haPrompt, /ask back/);
+
+  // mqtt: Allowlist/Health-Tool unveraendert, Prompt englisch.
+  const mqttDe = deOf('mqtt');
+  const mqttEn = enOf('mqtt');
+  assert.deepEqual(mqttEn.allowTools, mqttDe.allowTools);
+  assert.equal(mqttEn.servers?.[0]?.healthTool, mqttDe.servers?.[0]?.healthTool);
+  const mqttPrompt = mqttEn.servers?.[0]?.inventory_prompt ?? '';
+  assert.match(mqttPrompt, /not allowed/);
+  assert.match(mqttPrompt, /do not guess/);
+
+  // brave-search / music-assistant: Allowlisten unveraendert, Server-Prompts englisch.
+  for (const id of ['brave-search', 'music-assistant']) {
+    const de = deOf(id);
+    const en = enOf(id);
+    assert.deepEqual(en.allowTools, de.allowTools, `${id}: allowTools`);
+    assert.ok((en.servers?.[0]?.inventory_prompt ?? '').length > 0, `${id}: EN inventory_prompt fehlt`);
+  }
+  assert.match(enOf('brave-search').servers?.[0]?.inventory_prompt ?? '', /Search systems/);
+  assert.match(enOf('music-assistant').servers?.[0]?.inventory_prompt ?? '', /Music playback/);
+});
