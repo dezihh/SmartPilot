@@ -293,8 +293,8 @@ t('Vorlagen: Beispiel-Slugs erzeugen keine doppelten Namen', () => {
   assert.ok(wetter, 'open-meteo-wetter fehlt');
   const berlin = JSON.parse(JSON.stringify(wetter!.manifest).split('${cap}').join('wetter_berlin'));
   const hamburg = JSON.parse(JSON.stringify(wetter!.manifest).split('${cap}').join('wetter_hamburg'));
-  assert.deepEqual((berlin.functions ?? []).map((f: { name: string }) => f.name), ['wetter_berlin']);
-  assert.deepEqual((hamburg.functions ?? []).map((f: { name: string }) => f.name), ['wetter_hamburg']);
+  assert.deepEqual((berlin.functions ?? []).map((f: { name: string }) => f.name), ['wetter_berlin_run']);
+  assert.deepEqual((hamburg.functions ?? []).map((f: { name: string }) => f.name), ['wetter_hamburg_run']);
   const portainer = ALL.find((s) => s.id === 'portainer');
   assert.ok(portainer, 'portainer fehlt');
   const port = JSON.parse(JSON.stringify(portainer!.manifest).split('${cap}').join('portainer_homelab'));

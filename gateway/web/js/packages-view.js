@@ -302,14 +302,60 @@ export function templateHeadHtml(cfg, opts = {}) {
 
 export const ASSIST_WISH_MAX_LENGTH = 500;
 export const ASSIST_PRIVACY_HINT =
-  'Wunsch, Titel, Beschreibung, Befehl und Auslöser gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.';
+  'Wunsch und aktuelle Formularwerte der unten genannten Felder gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.';
 export const ASSIST_DISABLED_HINT =
   'KI-Ausfüllhilfe nicht verfügbar: Der KI-Akzeptanztest ist nicht bestanden. Bitte zuerst in den Einstellungen den KI-Akzeptanztest ausführen.';
 export const ASSIST_UNVERIFIED_LABEL = 'KI-Vorschlag, ungeprüft – bitte lesen';
 export const ASSIST_WISH_EMPTY_ERROR = 'Bitte einen Wunsch eingeben.';
 export const ASSIST_WISH_TOO_LONG_ERROR = `Der Wunsch darf höchstens ${ASSIST_WISH_MAX_LENGTH} Zeichen lang sein.`;
-const ASSIST_FIELD_LABELS = { title: 'Titel', description: 'Beschreibung', command: 'Befehl', triggers: 'Auslöser' };
-const ASSIST_CURRENT_KEYS = ['title', 'description', 'command', 'triggers'];
+const ASSIST_DEFAULT_FIELDS = [
+  { key: 'title', label: 'Titel' },
+  { key: 'description', label: 'Beschreibung' },
+  { key: 'command', label: 'Befehl' },
+  { key: 'triggers', label: 'Auslöser' },
+];
+const ASSIST_FIELD_IDS = {
+  title: 'cap-assist-title',
+  description: 'cap-assist-desc',
+  command: 'cap-assist-cmd',
+  triggers: 'cap-assist-triggers',
+};
+
+function normalizeAssistFields(input) {
+  const out = [];
+  const seen = new Set();
+  for (const item of Array.isArray(input) ? input : []) {
+    const rawKey = typeof item === 'string' ? item : item?.key;
+    const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!key || seen.has(key)) continue;
+    const rawLabel = item && typeof item === 'object' ? item.label : '';
+    const label = typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim() : key;
+    seen.add(key);
+    out.push({ key, label });
+  }
+  return out;
+}
+
+function defaultAssistFields() {
+  return ASSIST_DEFAULT_FIELDS.map((field) => ({ ...field }));
+}
+
+function resolveAssistFields(source) {
+  const raw = Array.isArray(source)
+    ? source
+    : source && typeof source === 'object'
+      ? source.fields ?? source.fieldKeys ?? source.assistFields ?? (source.cfg ? assistFields(source.cfg) : undefined)
+      : undefined;
+  const normalized = normalizeAssistFields(raw);
+  return normalized.length ? normalized : defaultAssistFields();
+}
+
+// Feldliste der KI-Ausfuellhilfe aus der Server-Config; alte Mocks/Configs
+// ohne fields fallen auf die bisherigen Shell-Felder zurueck.
+export function assistFields(cfg) {
+  const fromCfg = assistSupported(cfg) ? normalizeAssistFields(cfg.assist.fields) : [];
+  return fromCfg.length ? fromCfg : defaultAssistFields();
+}
 
 // Abschnitt nur bei unterstuetzter Vorlage (cfg.assist vom Server).
 export function assistSupported(cfg) {
@@ -352,7 +398,7 @@ export function buildAssistRequest(opts = {}) {
   const current = opts?.current && typeof opts.current === 'object' ? opts.current : null;
   if (current) {
     const picked = {};
-    for (const key of ASSIST_CURRENT_KEYS) {
+    for (const { key } of resolveAssistFields(opts)) {
       const value = current[key];
       if (typeof value === 'string' && value.trim()) picked[key] = value;
     }
@@ -361,33 +407,36 @@ export function buildAssistRequest(opts = {}) {
   return body;
 }
 
-// Die Felder, die „Uebernehmen“ ersetzt. triggers ist optional (aeltere
-// Vorlagen ohne Auslöser-Parameter liefern keinen Vorschlag dafuer).
-export function assistApplyValues(suggestion) {
+// Die Felder, die „Uebernehmen“ ersetzt, generisch ueber die Feldliste der
+// Vorlage. Unbekannte Schluessel werden verworfen, leere Strings bleiben.
+export function assistApplyValues(suggestion, opts) {
   const s = suggestion && typeof suggestion === 'object' ? suggestion : {};
-  return {
-    title: String(s.title ?? ''),
-    description: String(s.description ?? ''),
-    command: String(s.command ?? ''),
-    triggers: String(s.triggers ?? ''),
-  };
+  const values = {};
+  for (const { key } of resolveAssistFields(opts)) {
+    const value = s[key];
+    values[key] = value === undefined || value === null ? '' : String(value);
+  }
+  return values;
 }
 
 // Gefuellte Felder, die beim Uebernehmen ueberschrieben werden (Schluessel).
 // Mit suggestion werden nur Felder genannt, die der Vorschlag auch fuellt.
-export function assistOverwrittenFields(fields = {}, suggestion) {
+export function assistOverwrittenFields(fields = {}, suggestion, opts) {
   const useSuggestion = suggestion && typeof suggestion === 'object';
-  return ASSIST_CURRENT_KEYS.filter((key) => {
-    if (String(fields?.[key] ?? '').trim() === '') return false;
-    if (useSuggestion && String(suggestion?.[key] ?? '').trim() === '') return false;
-    return true;
-  });
+  return resolveAssistFields(opts)
+    .map(({ key }) => key)
+    .filter((key) => {
+      if (String(fields?.[key] ?? '').trim() === '') return false;
+      if (useSuggestion && String(suggestion?.[key] ?? '').trim() === '') return false;
+      return true;
+    });
 }
 
 // Hinweise in der Vorschlagskarte: ueberschriebene Felder und Beispiel-Reset.
 export function assistCardNotesHtml(opts = {}) {
+  const labelsByKey = new Map(resolveAssistFields(opts).map(({ key, label }) => [key, label]));
   const labels = (Array.isArray(opts?.overwritten) ? opts.overwritten : [])
-    .map((key) => ASSIST_FIELD_LABELS[key])
+    .map((key) => labelsByKey.get(key))
     .filter(Boolean);
   const parts = [];
   if (labels.length) {
@@ -408,7 +457,7 @@ export function assistSuggestionHtml(response, opts = {}) {
     return `<div class="cap-assist-message" id="cap-assist-message"><p class="field-help">${esc(message)}</p></div>`;
   }
   if (typeof suggestion !== 'object') return '';
-  const values = assistApplyValues(suggestion);
+  const specs = resolveAssistFields(opts);
   const explanation = String(response.explanation ?? '');
   const warnings = (Array.isArray(response.warnings) ? response.warnings : [])
     .map((w) => String(w ?? '').trim())
@@ -416,20 +465,28 @@ export function assistSuggestionHtml(response, opts = {}) {
   const notes = assistCardNotesHtml({
     overwritten: opts?.overwritten,
     resetExample: opts?.exampleSelected === true,
+    fields: specs,
   });
   const warningHtml = warnings.length
     ? `<div class="cap-assist-warnings" id="cap-assist-warnings"><strong>Warnungen:</strong><ul class="pkg-danger-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
     : '';
-  const triggersHtml = values.triggers.trim()
-    ? `<p class="cap-assist-field"><strong>Auslöser:</strong> <span id="cap-assist-triggers">${esc(values.triggers)}</span></p>`
-    : '';
+  const fieldHtml = specs.map(({ key, label }) => {
+    if (!Object.hasOwn(suggestion, key)) return '';
+    const rawValue = suggestion[key];
+    if (rawValue === undefined || rawValue === null) return '';
+    const value = String(rawValue);
+    if (key === 'triggers' && value.trim() === '') return '';
+    const id = ASSIST_FIELD_IDS[key] ?? `cap-assist-${key}`;
+    if (key === 'command') {
+      return `<div class="cap-assist-field"><strong>${esc(label)}:</strong><pre class="cap-assist-command mono" id="${esc(id)}">${esc(value)}</pre></div>`;
+    }
+    const shown = key === 'attribution' && value === '' ? '(leer – wird ausgeblendet)' : value;
+    return `<p class="cap-assist-field"><strong>${esc(label)}:</strong> <span id="${esc(id)}">${esc(shown)}</span></p>`;
+  }).join('\n    ');
   return `<div class="cap-assist-card" id="cap-assist-card">
     <h4>KI-Vorschlag</h4>
     <p class="field-help cap-assist-pending" id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben.</p>
-    <p class="cap-assist-field"><strong>Titel:</strong> <span id="cap-assist-title">${esc(values.title)}</span></p>
-    <p class="cap-assist-field"><strong>Beschreibung:</strong> <span id="cap-assist-desc">${esc(values.description)}</span></p>
-    <div class="cap-assist-field"><strong>Befehl:</strong><pre class="cap-assist-command mono" id="cap-assist-cmd">${esc(values.command)}</pre></div>
-    ${triggersHtml}
+    ${fieldHtml}
     <p class="cap-assist-field" id="cap-assist-explanation"><strong>Erklärung:</strong> <span>${esc(explanation)}</span></p>
     ${warningHtml}
     <div id="cap-assist-notes">${notes}</div>
@@ -1364,16 +1421,26 @@ export function visibleParamKeys(params, functions, selectedNames) {
 
 // Formularzustand fuer „Beispiel“ (Anwenden) bzw. Ausgangszustand (Reset).
 // Geheimnis-Parameter werden nie aus dem Beispiel uebernommen, die
-// LAN-Freigabe bleibt aus.
-export function exampleFormState({ params = [], functions = [], templateRules = undefined, ruleDefaults = undefined, example = null } = {}) {
+// LAN-Freigabe bleibt aus. Nicht im Beispiel enthaltene Parameter nutzen
+// den Paketwert (fallbackValues) vor dem Manifest-Default; mit
+// preserveEmptyFallback gilt auch ein explizit leerer Fallbackwert (z. B.
+// geleerte attribution) als gesetzt.
+export function exampleFormState({ params = [], functions = [], templateRules = undefined, ruleDefaults = undefined, example = null, fallbackValues = {}, preserveEmptyFallback = false } = {}) {
   const ex = example && typeof example === 'object' ? example : null;
+  const fallback = fallbackValues && typeof fallbackValues === 'object' ? fallbackValues : {};
   const values = {};
   for (const p of Array.isArray(params) ? params : []) {
     const key = String(p?.key ?? '');
     if (!key) continue;
     const secret = p?.type === 'password' || p?.secret === true;
     const provided = ex?.params && typeof ex.params === 'object' && Object.hasOwn(ex.params, key);
-    values[key] = secret ? '' : provided ? String(ex.params[key] ?? '') : String(p?.default ?? '');
+    const fbRaw = Object.hasOwn(fallback, key) ? fallback[key] : undefined;
+    const hasFallback = preserveEmptyFallback
+      ? typeof fbRaw === 'string' || (fbRaw !== undefined && fbRaw !== null)
+      : typeof fbRaw === 'string'
+        ? fbRaw !== ''
+        : fbRaw !== undefined && fbRaw !== null;
+    values[key] = secret ? '' : provided ? String(ex.params[key] ?? '') : hasFallback ? String(fbRaw) : String(p?.default ?? '');
   }
   const allFunctions = (Array.isArray(functions) ? functions : [])
     .map((f) => String(typeof f === 'string' ? f : f?.name ?? ''))

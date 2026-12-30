@@ -40,7 +40,10 @@ import {
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { llmCheckStatus } from '../core/llmCheck.js';
-import { isCapabilityAssistSupported } from '../core/capabilityAssist.js';
+import {
+  getCapabilityAssistSpec,
+  isCapabilityAssistSupported,
+} from '../core/capabilityAssist.js';
 import { packageEffects } from '../db/packageEffects.js';
 import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam } from '../core/packages.js';
 import { extractLiterals } from '../core/extract.js';
@@ -604,7 +607,15 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       functions: configFunctions(manifest),
       ...(pkg.kind === 'capability' ? { allowPrivate: capabilityAllowPrivateKeys(manifest) } : {}),
       ...(pkg.kind === 'template' && isCapabilityAssistSupported(id)
-        ? { assist: { status: llmCheckStatus().status } }
+        ? {
+            assist: {
+              status: llmCheckStatus().status,
+              fields: (getCapabilityAssistSpec(id)?.fields ?? []).map((field) => ({
+                key: field.key,
+                label: field.label,
+              })),
+            },
+          }
         : {}),
       guide: manifest.guide,
       dangerous: danger.dangerous,

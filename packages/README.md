@@ -168,7 +168,13 @@ was beim Anlegen im Formular steht. Ein `exampleId` wird nicht gespeichert, und 
 Server liest `examples` weder beim Anlegen noch beim Bearbeiten. Nach dem
 Laden zeigt die UI den Hinweis „Beispiel – vor dem Anlegen prüfen“; ein
 Beispielwechsel setzt das Formular zurück, löscht die Vorschau und verwirft
-einen gesetzten Bestätigungshaken.
+einen gesetzten Bestätigungshaken. Beispiel und KI-Assist-Reset übernehmen
+dabei vorhandene Paketwerte (`cfg.values`) vor den Manifest-Defaults bzw. die
+aktuellen Formularwerte: Abweichende Paket-Koordinaten (z. B. München statt
+Berlin) bleiben so erhalten; leere Pflichtfelder erben beim Anlegen den
+Paketwert, Secrets bleiben leer. Die KI-Ausfüllhilfe ist generisch und
+vorlagenabhängig (Feldliste aus `assist.fields`, siehe `shell-command` und
+`open-meteo-wetter`).
 
 - **Funktionsauswahl:** Sind mehr als eine Funktion vorhanden, zeigt das
   Formular Checkboxen (Vorgabe: alle). Das optionale Body-Feld `functions`
@@ -339,23 +345,106 @@ Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
   `/proc/<pid>/environ` des Gateways lesen; nach einem Timeout können
   Kindprozesse der Shell weiterlaufen.
 
-- **KI-Ausfüllhilfe:** Im Anlege-Dialog unterstützter Vorlagen (derzeit nur
-  `shell-command`) erzeugt das Sprachmodell aus einem Wunsch einen
-  **ungeprüften Vorschlag** für Titel, Beschreibung, Befehl und Auslöser
-  (`triggers`) samt Erklärung und Warnungen; der Admin übernimmt oder verwirft
-  ihn (Verfeinern per neuem Wunsch, kein Verlauf). Voraussetzung ist der
-  bestandene KI-Akzeptanztest.
-  Die KI füllt nur das Formular: sie speichert nichts, führt nichts aus,
-  liefert kein Ack und ändert keine Regeln. Keine Secrets oder Passwörter in
-  den Wunsch schreiben (die Eingabe geht an den Provider). Der Vorschlag ist
-  weder geprüft noch „nur lesend“; **Vorschau, Bestätigung (`dangerousAck`
-  bzw. `dangerous_ack`), manueller Testlauf und Anlegen bleiben Pflicht** und
-  laufen unverändert wie von Hand. „In Felder übernehmen“ leert Vorschau und Acks. Der
-  manuelle Testlauf (`POST /admin/api/capabilities/preview/run`) bleibt davon
-  getrennt: er führt auf ausdrücklichen Klick mit `dangerousAck: true` genau
-  den angezeigten Server-Befehl im Gateway-Container aus, ohne die KI
-  einzubeziehen. Kein „nur lesen“-Versprechen (ohne Sandbox nicht erzwingbar),
-  keine anderen Vorlagen, kein Bearbeiten bestehender Fähigkeiten.
+- **KI-Ausfüllhilfe (vorlagenabhängig):** Im Anlege-Dialog unterstützter
+  Vorlagen (`shell-command`, `open-meteo-wetter`) erzeugt das Sprachmodell aus
+  einem Wunsch einen **ungeprüften Vorschlag** für die Felder der Vorlage
+  samt Erklärung und Warnungen; der Admin übernimmt oder verwirft ihn
+  (Verfeinern per neuem Wunsch, kein Verlauf). Die Feldliste kommt aus der
+  Vorlagen-Spec und wird über `GET /admin/api/packages/:id/config` als
+  `assist: { status, fields: [{ key, label }] }` geliefert:
+
+  | Vorlage | Assist-Felder |
+  |---|---|
+  | `shell-command` | Titel, Beschreibung, Befehl, Auslöser (`triggers`) |
+  | `open-meteo-wetter` | Titel, Beschreibung, Auslöser, Breitengrad (`latitude`), Längengrad (`longitude`), Zeitzone (`timezone`), Quellenangabe (`attribution`; darf leer sein = aus); `hybrid_prompt` und `forecast_days` nicht im Assist |
+
+  Voraussetzung ist der bestandene KI-Akzeptanztest. Koordinaten werden vom
+  LLM aus dem genannten Ort **geschätzt** (dezimale Bereiche −90..90 bzw.
+  −180..180); der Server ergänzt die Warnung „Koordinaten … geschätzt“, die UI
+  bittet um Prüfung im Formular. Die Zeitzone ist `auto` oder eine IANA-Zone
+  wie `Europe/Berlin`. Die KI füllt nur das Formular: sie speichert nichts,
+  führt nichts aus, liefert kein Ack und ändert keine Regeln. Keine Secrets
+  oder Passwörter in den Wunsch schreiben (die Eingabe geht an den Provider).
+  Der Vorschlag ist weder geprüft noch „nur lesend“; **Vorschau, Bestätigung
+  (`dangerousAck` bzw. `dangerous_ack`), manueller Testlauf und Anlegen
+  bleiben Pflicht** und laufen unverändert wie von Hand. „In Felder
+  übernehmen“ leert Vorschau und Acks und übernimmt nur die Felder der
+  Vorlagen-Feldliste; Paketwerte bzw. aktuelle Formularwerte (z. B. abweichende
+  Koordinaten) bleiben erhalten, Secrets nie vorbefüllt. Der manuelle Testlauf
+  (`POST /admin/api/capabilities/preview/run`) bleibt davon getrennt: er führt
+  auf ausdrücklichen Klick mit `dangerousAck: true` genau den angezeigten
+  Server-Befehl im Gateway-Container aus, ohne die KI einzubeziehen. Kein
+  „nur lesen“-Versprechen (ohne Sandbox nicht erzwingbar), keine weiteren
+  Vorlagen, kein Bearbeiten bestehender Fähigkeiten.
+
+### Vorlage `open-meteo-wetter` („Wetter (Open-Meteo)“)
+
+Die Vorlage (**1.1.1**, `minGatewayVersion: 0.15.0`) liefert pro Fähigkeit die
+Funktion **`${cap}_run`** (`sideEffect: read`, `budget: 1`) und den Vorgang
+**`${cap}`** (`mode_from_rules: true`, `function_ref: "${cap}_run"`,
+`trigger_phrases: ["${triggers}"]`, `system_prompt: "${hybrid_prompt}"`,
+`side_effect: "read"`). Regeln: `write: false`, `confirm: false`,
+`ssml: false`, `askWhenUnsure: true`, `index: false`, `internet: true`,
+`shell: false`, `modes: ["deterministic", "hybrid"]`. Sie ist eine Vorlage und
+wird ohne Installations-Ack installiert; sie braucht Internetzugang des
+Gateway-Containers zu `api.open-meteo.com`.
+
+| Parameter | Scope | Default | Bedeutung |
+|---|---|---|---|
+| `latitude` | ohne (Paket, vererbt/überschreibbar) | `52.52` (Berlin) | Breitengrad, Dezimal mit Punkt, −90..90, Pflicht; leer erbt Paketwert |
+| `longitude` | ohne (Paket, vererbt/überschreibbar) | `13.405` (Berlin) | Längengrad, Dezimal mit Punkt, −180..180, Pflicht; leer erbt Paketwert |
+| `timezone` | ohne (Paket, vererbt/überschreibbar) | `auto` | `auto` (Standort) oder IANA-Zone wie `Europe/Berlin` (nicht URL-encodiert) |
+| `description` | `capability` | – | Funktionsbeschreibung/Inventory, Pflicht |
+| `triggers` | `capability` | – | Auslöser, kommagetrennt, Pflicht, disjunkt wählen |
+| `hybrid_prompt` | `capability` | Standardprompt Wetter | mehrzeilig, `showWhenMode: "hybrid"`, max. 2000 Zeichen; leer = Default |
+| `attribution` | `capability` | `Quelle: Open-Meteo.com (CC BY 4.0)` | eigene Zeile am Ende; Feld leeren = aus (bei CC BY 4.0 dann anderweitig nennen); einzeilig; KI-Vorschlag max. 120 Zeichen |
+| `forecast_days` | `capability` | `3` | 1 = heute, 2 = heute + morgen, 3 = heute bis übermorgen; im Template auf 1–3 begrenzt |
+
+Die Funktion ruft `https://api.open-meteo.com/v1/forecast` mit `current`-
+Werten und Tageswerten (DWD-ICON-Modell, `models=icon_seamless`) ab; die URL
+trägt fest `forecast_days=3`, `forecast_days` klemmt nur die Ausgabe im
+Template (1–3), und `http(…, 600000)` cacht 10 Minuten. WMO-Wettercodes sind
+vollständig inklusive 77 (Schneegriesel) in sprechbare Texte abgebildet;
+unbekannte Codes ergeben „wechselhaft“. Das Paket liefert nur die
+Regenwahrscheinlichkeit, **keine** Niederschlagsmenge, UV oder weitere Größen;
+Zahlen sind `none`-sicher (`null`/leer → „nicht verfügbar“, `0` bleibt `0`,
+Temperaturen mit Dezimalkomma). Tägliche Werte sind gegen fehlende Arrays/
+Einträge abgesichert; die Attributionszeile erscheint nur bei nichtleerem
+`attribution`; der Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den
+Daten steht; bei Abruffehler (kein `current`) lautet die Antwort „Ich konnte
+das Wetter gerade nicht abrufen.“ **Validierung/Auslöser:** Den
+Koordinatenbereich (−90..90 / −180..180) sowie Zeitzonen- und
+Attributionsregeln prüft nur der KI-Assistent; Formular und Server validieren
+`latitude`, `longitude`, `timezone`, `attribution` und `forecast_days`
+außerhalb des Assists nicht (das Template klemmt `forecast_days` auf 1–3;
+ungültige Koordinaten führen erst beim Abruf zum Fehlersatz). Auslöser werden
+als Wortfolge (Phrase) erkannt; `wetter münchen` trifft „Wie ist das Wetter in
+München?“ nicht, dafür z. B. `wetter in münchen` hinterlegen; die
+KI-Ausfüllhilfe schlägt passende Auslöser vor. Beispiele: **„Wetter heute“** (`heute`,
+`forecast_days: 1`, Auslöser `wetter heute, aktuelles wetter, wetterbericht
+heute`) und **„Wettervorhersage“** (`vorhersage`, `forecast_days: 3`,
+Auslöser `wettervorhersage, wetter morgen, wetter übermorgen, wie wird das
+wetter`), beide ohne Koordinaten, `write: false`, `confirm: false`, Funktion
+`${cap}_run`. Der Paket-Seed setzt `latitude`/`longitude`/`timezone` auf
+Berlin/`auto`; in den Grundeinstellungen des Pakets änderbar (nicht
+rückwirkend), je Fähigkeit überschreibbar. Mehrere Orte = mehrere Fähigkeiten
+mit eigenen Koordinaten und disjunkten Auslösern.
+
+**Open-Meteo-Nutzung/Lizenz:** Die Free API ist ohne Key nur für
+**nicht-kommerzielle Nutzung** (inklusive Home Automation) innerhalb der
+Limits (< 10.000 Anfragen/Tag, 5.000/Stunde, 600/Minute pro IP/Anwendung)
+gedacht; **kommerzielle Nutzung** braucht einen **Paid-Plan mit Key**
+(`customer-api.open-meteo.com`, nicht Teil des Pakets); Self-Hosting ist
+möglich. Wetterdaten stehen unter **CC BY 4.0**
+(<https://creativecommons.org/licenses/by/4.0/>) — Quellenangabe
+standardmäßig aktiv.
+
+**KI-Ausfüllhilfe:** füllt Titel, Beschreibung, Auslöser, `latitude`,
+`longitude`, `timezone` und `attribution` (darf leer sein = aus) vor;
+`hybrid_prompt` und `forecast_days` sind nicht Teil des Assists. Koordinaten
+sind in 0.15.0 vom LLM **geschätzt** (Server-Warnung „Koordinaten … geschätzt“,
+bitte im Formular prüfen); ein Open-Meteo-Geocoding ist in 0.15.0 nicht
+eingebunden (Folgepunkt).
 
 ### Vorlage `beispiel-http` („HTTP-Abruf“)
 
@@ -450,9 +539,12 @@ Grundsätze für alle Pakete:
 
 ## So funktioniert die Parametrierung
 
-Ein Paket kann Eingabefelder definieren (`params`). Beim Install erscheint
-ein Formular; die Werte ersetzen `${key}`-Platzhalter in Server-URLs,
-Templates und Index-Konfiguration. Fehlt für einen Platzhalter der Wert,
+Ein Paket kann Eingabefelder definieren (`params`). Bei Treibern erscheint
+beim Install ein Formular; die Werte ersetzen `${key}`-Platzhalter in
+Server-URLs, Templates und Index-Konfiguration. Bei Vorlagen stehen Parameter
+ohne `scope` (und nicht `command`/`url`) in der Paket-Konfiguration und werden
+an neue Fähigkeiten vererbt/überschreibbar; `scope: "capability"`-Parameter
+erscheinen erst im Fähigkeiten-Formular. Fehlt für einen Platzhalter der Wert,
 schlägt der Install mit klarer Meldung fehl. Secrets (API-Keys, Token) sind
 als solche markiert, landen nur in der jeweiligen Zielzeile und werden nie
 geloggt.
@@ -464,7 +556,7 @@ Jeder Parameter kann die Darstellung steuern:
 | `key`, `label` | technischer Name (`${key}`) und Beschriftung (Pflicht) |
 | `help` | Hilfetext unter dem Feld (optional) |
 | `type` | `text`, `password`, `number`, `command` oder `url` (optional; `password` und `secret: true` gelten als Secret; `command` ist ein einzeiliger Shell-Befehl, max. 2000 Zeichen, nur als einziges Argument von `shell('${param}')` in Funktions-Templates, kein `default`/`secret`, wird base64-kodiert (`spcmd64:`) ins Template geschrieben; `url` ist eine freie http(s)-Basis-URL, siehe unten) |
-| `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"` und immer für `type: "url"`) |
+| `scope` | optional; `capability` = Parameter gehört zur Fähigkeit und wird beim Vorlagen-Install/-Konfig nicht abgefragt, nicht gespeichert und nicht vererbt (gilt auch für `type: "command"` und immer für `type: "url"`). Ohne `scope` (und nicht `command`/`url`) ist der Parameter ein Paket-Parameter der Vorlage: er erscheint in der Paket-Konfiguration, wird an neue Fähigkeiten vererbt und ist dort überschreibbar; ein leeres Pflichtfeld erbt beim Anlegen den Paketwert (Beispiel: `latitude`/`longitude`/`timezone` von `open-meteo-wetter`) |
 | `required`, `default`, `placeholder`, `secret` | Pflichtfeld, Vorbelegung, Platzhalter, Maskierung |
 | `multiline` | optional; mehrzeiliges Textfeld nur bei `type: "text"` bzw. ohne `type`, nicht `secret`/`password`; Zeilenumbrüche bleiben erhalten, Wert und `default` max. 2000 Zeichen, leer/Leerzeichen fällt in `paramValues` auf den `default` zurück; die UI nutzt ein `<textarea>` mit `maxlength` |
 | `showWhenMode` | optional; nur `"hybrid"` erlaubt und nur mit `scope: "capability"`, nicht `secret`; Feld erscheint im Dialog nur bei angehakter Hybrid-Unterstützung (live), ausgeblendete Felder werden nicht gesendet, der gespeicherte Wert bleibt erhalten |

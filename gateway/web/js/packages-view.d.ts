@@ -107,20 +107,31 @@ export const ASSIST_DISABLED_HINT: string;
 export const ASSIST_UNVERIFIED_LABEL: string;
 export const ASSIST_WISH_EMPTY_ERROR: string;
 export const ASSIST_WISH_TOO_LONG_ERROR: string;
+export interface AssistField {
+  key: string;
+  label: string;
+}
+export type AssistFieldSource = {
+  fields?: unknown;
+  fieldKeys?: unknown;
+  assistFields?: unknown;
+  cfg?: unknown;
+};
 export function assistSupported(cfg?: unknown): boolean;
 export function assistBlocked(cfg?: unknown): boolean;
+export function assistFields(cfg?: unknown): AssistField[];
 export function assistSectionHtml(cfg?: unknown, opts?: { hidden?: boolean }): string;
-export function buildAssistRequest(opts?: {
+export function buildAssistRequest(opts?: AssistFieldSource & {
   templateId?: unknown;
   wish?: unknown;
   current?: Record<string, unknown> | null;
 }): { templateId: string; wish: string; current?: Record<string, string> };
-export function assistApplyValues(suggestion?: unknown): { title: string; description: string; command: string; triggers: string };
-export function assistOverwrittenFields(fields?: Record<string, unknown>, suggestion?: unknown): ('title' | 'description' | 'command' | 'triggers')[];
-export function assistCardNotesHtml(opts?: { overwritten?: unknown; resetExample?: unknown }): string;
+export function assistApplyValues(suggestion?: unknown, opts?: AssistFieldSource | AssistField[]): Record<string, string>;
+export function assistOverwrittenFields(fields?: Record<string, unknown>, suggestion?: unknown, opts?: AssistFieldSource | AssistField[]): string[];
+export function assistCardNotesHtml(opts?: AssistFieldSource & { overwritten?: unknown; resetExample?: unknown }): string;
 export function assistSuggestionHtml(
   response?: unknown,
-  opts?: { overwritten?: unknown; exampleSelected?: boolean },
+  opts?: AssistFieldSource & { overwritten?: unknown; exampleSelected?: boolean },
 ): string;
 export function isCapabilityOnlyParam(param: unknown): boolean;
 export function templateParamList(params: unknown): unknown[];
@@ -309,6 +320,8 @@ export function exampleFormState(opts?: {
   templateRules?: unknown;
   ruleDefaults?: unknown;
   example?: unknown;
+  fallbackValues?: unknown;
+  preserveEmptyFallback?: boolean;
 }): {
   title: string;
   params: Record<string, string>;

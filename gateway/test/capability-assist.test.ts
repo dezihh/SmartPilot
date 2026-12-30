@@ -164,6 +164,18 @@ const OTHER_TEMPLATE = {
   summary: 'Andere',
 };
 
+const WEATHER_TEMPLATE = {
+  id: 'open-meteo-wetter',
+  version: '1.0.0',
+  name: 'Open-Meteo Wetter',
+  summary: 'Wetter',
+  params: [
+    { key: 'latitude', label: 'Breitengrad (Standort)', type: 'text', required: true, scope: 'capability' },
+    { key: 'longitude', label: 'Längengrad (Standort)', type: 'text', required: true, scope: 'capability' },
+    { key: 'timezone', label: 'Zeitzone', type: 'text', required: true, scope: 'capability' },
+  ],
+};
+
 function installTemplate(template: Record<string, unknown> = SHELL_TEMPLATE): void {
   installPackage(template as never, {
     source: 'registry',
@@ -205,6 +217,35 @@ const VALID_BODY = {
     title: 'Alt',
     description: 'Alte Beschreibung',
     command: 'cat /etc/hostname',
+  },
+};
+
+const COORDINATE_WARNING =
+  'Koordinaten für den gewünschten Ort von der KI geschätzt – bitte im Formular prüfen.';
+
+const WEATHER_SUGGESTION = {
+  ok: true,
+  title: 'Wetter in München',
+  description: 'Aktuelles Wetter und Vorhersage für München',
+  triggers: 'wetter, wie ist das wetter, regnet es',
+  latitude: '48.137',
+  longitude: '11.575',
+  timezone: 'Europe/Berlin',
+  attribution: 'Quelle: Open-Meteo.com (CC BY 4.0)',
+  explanation: 'Wetterabfrage für München.',
+  warnings: [],
+};
+const WEATHER_CONTENT = JSON.stringify(WEATHER_SUGGESTION);
+
+const WEATHER_BODY = {
+  templateId: 'open-meteo-wetter',
+  wish: 'Wetter in München',
+  current: {
+    title: 'Umschreiben',
+    latitude: '52.52',
+    longitude: '13.405',
+    timezone: 'Europe/Berlin',
+    attribution: '',
   },
 };
 
@@ -288,7 +329,6 @@ test('passed: 200 mit Vorschlag, ein Aufruf, LLM_MODEL/2000/ohne Tools, keine Se
   const body = {
     ...VALID_BODY,
     unbekannt: 'wird ignoriert',
-    current: { ...VALID_BODY.current, extra: 'wird ignoriert' },
   };
   const r = await call('POST', '/admin/api/capabilities/assist', body);
   assert.equal(r.status, 200, r.text);
@@ -621,6 +661,22 @@ test('Request-Validierung: 400 assist_bad_request, 0 Modellaufrufe', async () =>
       label: 'current.triggers zu lang',
       body: { templateId: 'shell-command', wish: 'x', current: { triggers: 'x'.repeat(301) } },
     },
+    {
+      label: 'current fremdes Feld (Shell)',
+      body: { templateId: 'shell-command', wish: 'x', current: { extra: 'y' } },
+    },
+    {
+      label: 'current fremdes Feld (Wetter command)',
+      body: { templateId: 'open-meteo-wetter', wish: 'x', current: { command: 'echo x' } },
+    },
+    {
+      label: 'current.latitude zu lang',
+      body: { templateId: 'open-meteo-wetter', wish: 'x', current: { latitude: 'x'.repeat(21) } },
+    },
+    {
+      label: 'current.attribution zu lang',
+      body: { templateId: 'open-meteo-wetter', wish: 'x', current: { attribution: 'x'.repeat(121) } },
+    },
   ];
   for (const item of badBodies) {
     const r = await call('POST', '/admin/api/capabilities/assist', item.body);
@@ -695,18 +751,307 @@ test('nie DB-Aenderung, keine Ausfuehrung (Marker), kein Wunsch/Befehl im Log', 
   }
 });
 
-test('GET config: assist nur bei unterstuetzter Vorlage und nur mit status', async () => {
+test('Wetter: Happy-Path, Prompt, Server-Warnung trotz leerer Modellwarnungen, keine Zusatzfelder', async () => {
+  installTemplate(WEATHER_TEMPLATE);
+  seedResult(true);
+  setSetting('test_secret_setting', 'SUPER-SECRET-VALUE');
+  stubLlm([{ content: WEATHER_CONTENT }]);
+  const r = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+  assert.equal(r.status, 200, r.text);
+  const suggestion = (r.json as { suggestion: Record<string, string> }).suggestion;
+  assert.deepEqual(Object.keys(suggestion), [
+    'title',
+    'description',
+    'triggers',
+    'latitude',
+    'longitude',
+    'timezone',
+    'attribution',
+  ]);
+  assert.equal('command' in suggestion, false);
+  assert.equal('hybrid_prompt' in suggestion, false);
+  assert.equal(suggestion.latitude, '48.137');
+  assert.equal(suggestion.longitude, '11.575');
+  assert.equal(suggestion.timezone, 'Europe/Berlin');
+  assert.equal(suggestion.attribution, 'Quelle: Open-Meteo.com (CC BY 4.0)');
+  assert.deepEqual((r.json as { warnings: string[] }).warnings, [COORDINATE_WARNING]);
+  assert.equal(calls.length, 1);
+  const reqBody = calls[0]!.body;
+  assert.equal(reqBody.model, MODEL);
+  assert.equal(reqBody.max_tokens, 2000);
+  assert.equal('tools' in reqBody, false);
+  const messages = reqBody.messages as { role: string; content: string }[];
+  assert.equal(messages.length, 2);
+  assert.match(messages[0]!.content, /52\.52/);
+  assert.match(messages[0]!.content, /13\.405/);
+  assert.match(messages[0]!.content, /48\.137/);
+  assert.match(messages[0]!.content, /11\.575/);
+  assert.match(messages[0]!.content, /Berlin/);
+  assert.match(messages[0]!.content, /München/);
+  assert.match(messages[0]!.content, /ohne Quellenangabe/);
+  assert.match(messages[0]!.content, /Europe\/Berlin/);
+  assert.match(messages[0]!.content, /auto/);
+  assert.equal(messages[0]!.content.includes('hybrid_prompt'), false);
+  assert.equal(messages[0]!.content.includes('forecast_days'), false);
+  assert.equal(messages[0]!.content.includes('"command"'), false);
+  assert.equal(
+    messages[1]!.content,
+    JSON.stringify({ wunsch: WEATHER_BODY.wish, aktuell: WEATHER_BODY.current })
+  );
+  const serialized = JSON.stringify(reqBody);
+  assert.equal(serialized.includes('assist-llm-key'), false);
+  assert.equal(serialized.includes('SUPER-SECRET-VALUE'), false);
+});
+
+test('Wetter: Komma-Normalisierung, Grenzwerte gueltig, ausserhalb/keine Zahl abgelehnt', async () => {
+  installTemplate(WEATHER_TEMPLATE);
+  seedResult(true);
+  stubLlm([
+    {
+      content: JSON.stringify({
+        ...WEATHER_SUGGESTION,
+        latitude: '48,137',
+        longitude: ' 11,575 ',
+      }),
+    },
+  ]);
+  const commas = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+  assert.equal(commas.status, 200, commas.text);
+  const commaSuggestion = (commas.json as { suggestion: Record<string, string> }).suggestion;
+  assert.equal(commaSuggestion.latitude, '48.137');
+  assert.equal(commaSuggestion.longitude, '11.575');
+
+  const validBoundaries: { latitude: string; longitude: string }[] = [
+    { latitude: '90', longitude: '180' },
+    { latitude: '-90', longitude: '-180' },
+  ];
+  for (const boundary of validBoundaries) {
+    stubLlm([
+      {
+        content: JSON.stringify({
+          ...WEATHER_SUGGESTION,
+          latitude: boundary.latitude,
+          longitude: boundary.longitude,
+        }),
+      },
+    ]);
+    const ok = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+    assert.equal(ok.status, 200, JSON.stringify(boundary));
+    const suggestion = (ok.json as { suggestion: Record<string, string> }).suggestion;
+    assert.equal(suggestion.latitude, boundary.latitude);
+    assert.equal(suggestion.longitude, boundary.longitude);
+  }
+
+  const invalidCases: { label: string; latitude: string; longitude: string }[] = [
+    { label: 'latitude > 90', latitude: '90.1', longitude: '10' },
+    { label: 'longitude < -180', latitude: '10', longitude: '-180.5' },
+    { label: 'keine Zahl', latitude: 'abc', longitude: '10' },
+    { label: 'latitude < -90', latitude: '-90.1', longitude: '10' },
+    { label: 'longitude > 180', latitude: '10', longitude: '180.1' },
+  ];
+  for (const item of invalidCases) {
+    const content = JSON.stringify({
+      ...WEATHER_SUGGESTION,
+      latitude: item.latitude,
+      longitude: item.longitude,
+    });
+    stubLlm([{ content }, { content }]);
+    const bad = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+    assert.equal(bad.status, 502, item.label);
+    assert.equal((bad.json as { code?: string }).code, 'assist_invalid_response', item.label);
+    assert.equal(calls.length, 2, item.label);
+  }
+});
+
+test('Wetter: timezone auto/IANA gueltig, URL-encodiert/Sonderzeichen abgelehnt', async () => {
+  installTemplate(WEATHER_TEMPLATE);
+  seedResult(true);
+  for (const timezone of ['auto', 'Europe/Berlin', 'America/Argentina/Buenos_Aires']) {
+    stubLlm([{ content: JSON.stringify({ ...WEATHER_SUGGESTION, timezone }) }]);
+    const r = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+    assert.equal(r.status, 200, timezone);
+    assert.equal((r.json as { suggestion: Record<string, string> }).suggestion.timezone, timezone);
+  }
+  for (const timezone of ['Europe%2FBerlin', 'Europe/Berlin&x=1', 'Europe Berlin', 'Berlin', '']) {
+    const content = JSON.stringify({ ...WEATHER_SUGGESTION, timezone });
+    stubLlm([{ content }, { content }]);
+    const r = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+    assert.equal(r.status, 502, timezone);
+    assert.equal((r.json as { code?: string }).code, 'assist_invalid_response', timezone);
+    assert.equal(calls.length, 2, timezone);
+  }
+});
+
+test('Wetter: attribution leer erlaubt und erhalten, Fallback current/Default, Steuerzeichen abgelehnt', async () => {
+  installTemplate(WEATHER_TEMPLATE);
+  seedResult(true);
+
+  stubLlm([{ content: JSON.stringify({ ...WEATHER_SUGGESTION, attribution: '' }) }]);
+  const empty = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+  assert.equal(empty.status, 200, empty.text);
+  assert.equal((empty.json as { suggestion: Record<string, string> }).suggestion.attribution, '');
+
+  const { attribution: _omitted, ...withoutAttribution } = WEATHER_SUGGESTION;
+  stubLlm([{ content: JSON.stringify(withoutAttribution) }]);
+  const fromCurrent = await call('POST', '/admin/api/capabilities/assist', {
+    ...WEATHER_BODY,
+    current: { ...WEATHER_BODY.current, attribution: 'Eigene Quelle' },
+  });
+  assert.equal(fromCurrent.status, 200, fromCurrent.text);
+  assert.equal(
+    (fromCurrent.json as { suggestion: Record<string, string> }).suggestion.attribution,
+    'Eigene Quelle'
+  );
+
+  stubLlm([{ content: JSON.stringify(withoutAttribution) }]);
+  const fromDefault = await call('POST', '/admin/api/capabilities/assist', {
+    ...WEATHER_BODY,
+    current: { latitude: '48.137', longitude: '11.575' },
+  });
+  assert.equal(fromDefault.status, 200, fromDefault.text);
+  assert.equal(
+    (fromDefault.json as { suggestion: Record<string, string> }).suggestion.attribution,
+    'Quelle: Open-Meteo.com (CC BY 4.0)'
+  );
+
+  for (const attribution of ['Quelle\toffen', 'Quelle\nneu', 'Quelle\u200Bversteckt']) {
+    const content = JSON.stringify({ ...WEATHER_SUGGESTION, attribution });
+    stubLlm([{ content }, { content }]);
+    const bad = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+    assert.equal(bad.status, 502, JSON.stringify(attribution));
+    assert.equal((bad.json as { code?: string }).code, 'assist_invalid_response');
+  }
+});
+
+test('Wetter: Zusatzfelder command/hybrid_prompt/forecast_days werden abgelehnt', async () => {
+  installTemplate(WEATHER_TEMPLATE);
+  seedResult(true);
+  for (const extra of [{ command: 'echo x' }, { hybrid_prompt: 'Prompt' }, { forecast_days: 4 }]) {
+    const content = JSON.stringify({ ...WEATHER_SUGGESTION, ...extra });
+    stubLlm([{ content }, { content }]);
+    const r = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+    assert.equal(r.status, 502, JSON.stringify(extra));
+    assert.equal((r.json as { code?: string }).code, 'assist_invalid_response');
+    assert.equal(calls.length, 2);
+  }
+});
+
+test('Wetter: Server-Warnung deterministisch, Limits 5 Warnungen/200 Zeichen', async () => {
+  const spec = getCapabilityAssistSpec('open-meteo-wetter');
+  if (!spec) throw new Error('open-meteo-wetter muss unterstuetzt sein');
+  const cases: { label: string; modelWarnings: string[]; expected: string[] }[] = [
+    { label: 'leer', modelWarnings: [], expected: [COORDINATE_WARNING] },
+    { label: 'eine Warnung', modelWarnings: ['Modellwarnung'], expected: ['Modellwarnung', COORDINATE_WARNING] },
+    {
+      label: 'fuenf Warnungen',
+      modelWarnings: ['eins', 'zwei', 'drei', 'vier', 'fuenf'],
+      expected: ['eins', 'zwei', 'drei', 'vier', COORDINATE_WARNING],
+    },
+    {
+      label: 'schon vorhanden',
+      modelWarnings: [COORDINATE_WARNING],
+      expected: [COORDINATE_WARNING],
+    },
+  ];
+  for (const item of cases) {
+    stubLlm([{ content: JSON.stringify({ ...WEATHER_SUGGESTION, warnings: item.modelWarnings }) }]);
+    const outcome = await runCapabilityAssist(
+      { templateId: 'open-meteo-wetter', wish: 'Wetter in München', current: {} },
+      spec
+    );
+    assert.equal(outcome.ok, true, item.label);
+    if (outcome.ok && outcome.body.suggestion !== null) {
+      assert.deepEqual(outcome.body.warnings, item.expected, item.label);
+      assert.ok(outcome.body.warnings.length <= 5, item.label);
+      for (const warning of outcome.body.warnings) {
+        assert.ok(warning.length <= 200, item.label);
+      }
+    }
+  }
+});
+
+test('Wetter: Auth, Gate, Reparatur, Logs ohne Inhalte, keine DB-Aenderung', async () => {
+  installTemplate(WEATHER_TEMPLATE);
+  seedResult(true);
+  const logLines: string[] = [];
+  setLogSink((line) => logLines.push(line));
+
+  stubLlm([{ content: WEATHER_CONTENT }]);
+  const unauth = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY, { token: null });
+  assert.equal(unauth.status, 401);
+  assert.equal(calls.length, 0);
+
+  deleteSetting('llm_check_result');
+  stubLlm([{ content: WEATHER_CONTENT }]);
+  const gated = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
+  assert.equal(gated.status, 422);
+  assert.equal((gated.json as { code?: string }).code, 'llm_check_required');
+  assert.equal(calls.length, 0);
+
+  seedResult(true);
+  const marker = join(tmpdir(), `weather-assist-marker-${process.pid}-${Date.now()}`);
+  setSetting('test_secret_setting', 'SUPER-SECRET-VALUE');
+  const before = dbSnapshot();
+  stubLlm([{ content: 'kein JSON' }, { content: WEATHER_CONTENT }]);
+  const repaired = await call('POST', '/admin/api/capabilities/assist', {
+    ...WEATHER_BODY,
+    wish: `WUNSCH-ACHTUNG ${marker}`,
+  });
+  assert.equal(repaired.status, 200, repaired.text);
+  assert.equal(calls.length, 2);
+  assert.equal(existsSync(marker), false, 'keine Ausfuehrung');
+  assert.deepEqual(dbSnapshot(), before, 'keine DB-Aenderung');
+  const logs = logLines.join('\n');
+  assert.match(logs, /Capability-Assist/);
+  assert.match(logs, /open-meteo-wetter/);
+  for (const content of ['WUNSCH-ACHTUNG', WEATHER_SUGGESTION.title, WEATHER_SUGGESTION.description, WEATHER_SUGGESTION.explanation, WEATHER_SUGGESTION.attribution, COORDINATE_WARNING, 'assist-llm-key']) {
+    assert.equal(logs.includes(content), false, `Log enthaelt "${content}" nicht`);
+  }
+});
+
+test('GET config: assist nur bei unterstuetzter Vorlage, mit status und fields (key/label)', async () => {
   installTemplate();
+  installTemplate(WEATHER_TEMPLATE);
   installTemplate(OTHER_TEMPLATE);
   deleteSetting('llm_check_result');
   const unchecked = await call('GET', '/admin/api/packages/shell-command/config');
   assert.equal(unchecked.status, 200, unchecked.text);
   const uncheckedBody = unchecked.json as Record<string, unknown>;
-  assert.deepEqual(uncheckedBody.assist, { status: 'unchecked' });
-  assert.deepEqual(Object.keys(uncheckedBody.assist as object), ['status']);
+  assert.deepEqual(uncheckedBody.assist, {
+    status: 'unchecked',
+    fields: [
+      { key: 'title', label: 'Titel' },
+      { key: 'description', label: 'Beschreibung' },
+      { key: 'command', label: 'Shell-Befehl' },
+      { key: 'triggers', label: 'Auslöser' },
+    ],
+  });
+  assert.deepEqual(Object.keys(uncheckedBody.assist as object), ['status', 'fields']);
+  for (const field of (uncheckedBody.assist as { fields: Record<string, unknown>[] }).fields) {
+    assert.deepEqual(Object.keys(field), ['key', 'label']);
+  }
   const serializedAssist = JSON.stringify(uncheckedBody.assist);
   assert.equal(serializedAssist.includes(BASE_URL), false);
   assert.equal(serializedAssist.includes('assist-llm-key'), false);
+  assert.equal(serializedAssist.includes('systemPrompt'), false);
+  assert.equal(serializedAssist.includes('validate'), false);
+
+  const weather = await call('GET', '/admin/api/packages/open-meteo-wetter/config');
+  assert.equal(weather.status, 200, weather.text);
+  const weatherAssist = (weather.json as Record<string, unknown>).assist as {
+    status: string;
+    fields: { key: string; label: string }[];
+  };
+  assert.equal(weatherAssist.status, 'unchecked');
+  assert.deepEqual(
+    weatherAssist.fields.map((field) => field.key),
+    ['title', 'description', 'triggers', 'latitude', 'longitude', 'timezone', 'attribution']
+  );
+  assert.equal(weatherAssist.fields.some((field) => field.key === 'command'), false);
+  for (const field of weatherAssist.fields) {
+    assert.deepEqual(Object.keys(field), ['key', 'label']);
+    assert.ok(field.label.length > 0);
+  }
 
   const other = await call('GET', '/admin/api/packages/andere-vorlage/config');
   assert.equal(other.status, 200, other.text);
@@ -715,5 +1060,10 @@ test('GET config: assist nur bei unterstuetzter Vorlage und nur mit status', asy
   seedResult(true);
   const passed = await call('GET', '/admin/api/packages/shell-command/config');
   assert.equal(passed.status, 200, passed.text);
-  assert.deepEqual((passed.json as Record<string, unknown>).assist, { status: 'passed' });
+  const passedAssist = (passed.json as Record<string, unknown>).assist as {
+    status: string;
+    fields: unknown[];
+  };
+  assert.equal(passedAssist.status, 'passed');
+  assert.equal(passedAssist.fields.length, 4);
 });
