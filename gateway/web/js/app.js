@@ -175,7 +175,8 @@ const SETTINGS_FIELDS = [
     key: 'registry_language',
     get label() { return t('settings.field.registry_language.label'); },
     section: 'advanced',
-    type: 'text',
+    type: 'select',
+    options: [['de', 'Deutsch'], ['en', 'English']],
     get help() { return t('settings.field.registry_language.help'); },
   },
   {

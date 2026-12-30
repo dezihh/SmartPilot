@@ -161,6 +161,33 @@ test('SETTINGS_FIELDS: DE-Default-Labels/Hilfen, Getter wirken nach setUiLanguag
   setUiLanguage('de');
 });
 
+test('SETTINGS_FIELDS: registry_language ist DE/EN-Select mit Kernaussagen in der Hilfe', () => {
+  setUiLanguage('de');
+  const field = fieldByKey(loadSettingsFields(), 'registry_language');
+  assert.equal(field.section, 'advanced');
+  assert.equal(field.type, 'select');
+  assert.deepEqual(field.options, [['de', 'Deutsch'], ['en', 'English']]);
+  assert.equal(field.label, 'Paket-Registry-Sprache');
+  const deHelp = field.help;
+  assert.ok(deHelp.trim().length > 0, 'DE-Hilfe nicht leer');
+  assert.match(deHelp, /Paket-Registry/);
+  assert.match(deHelp, /Sprachkanal/);
+  assert.match(deHelp, /nicht automatisch/);
+  assert.match(deHelp, /neu installieren/);
+
+  setUiLanguage('en');
+  assert.equal(field.label, 'Package registry language');
+  const enHelp = field.help;
+  assert.ok(enHelp.trim().length > 0, 'EN-Hilfe nicht leer');
+  assert.notEqual(enHelp, deHelp);
+  assert.match(enHelp, /package registry/i);
+  assert.match(enHelp, /language channel/i);
+  assert.match(enHelp, /do not change automatically/i);
+  assert.match(enHelp, /reinstall/i);
+  assert.deepEqual(field.options, [['de', 'Deutsch'], ['en', 'English']], 'Endonyme bleiben invariant');
+  setUiLanguage('de');
+});
+
 test('Prompt-Referenzhinweis: seedPrompts bleibt DE-Baseline, EN-Instruktion zur Laufzeit', () => {
   setUiLanguage('de');
   const de = t('prompt.help');

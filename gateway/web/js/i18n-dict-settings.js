@@ -45,8 +45,8 @@ export const SETTINGS_MESSAGES = {
   },
   'settings.field.registry_language.label': { de: 'Paket-Registry-Sprache', en: 'Package registry language' },
   'settings.field.registry_language.help': {
-    de: 'Sprachordner in der Paket-Registry (Standard: de). Die Installation sucht Pakete unter packages/<Sprache>/ im SmartPilot-Repo.',
-    en: 'Language folder in the package registry (default: de). Installation looks for packages under packages/<language>/ in the SmartPilot repository.',
+    de: 'Wählt den Sprachkanal der Paket-Registry (de oder en) für Index, Manifeste und Vorschau; ausgeliefert werden nur de und en. Bereits installierte Pakete und vorhandene Fähigkeiten wechseln nicht automatisch und behalten ihre Sprache und Texte. Pakete im Paketdialog neu installieren, um die Sprache zu wechseln (Fähigkeiten bleiben unverändert).',
+    en: 'Selects the package registry language channel (de or en) for the index, manifests and preview; only de and en are available. Already installed packages and existing capabilities do not change automatically and keep their language and texts. Reinstall packages in the package dialog to change the language (capabilities stay unchanged).',
   },
   'settings.field.llm_max_tokens.label': { de: 'LLM max. Tokens', en: 'LLM max tokens' },
   'settings.field.llm_max_tokens.help': {

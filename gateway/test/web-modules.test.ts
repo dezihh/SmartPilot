@@ -132,6 +132,7 @@ test('Einstellungen: Basis- und Expertenfelder sind getrennt und in getrennten T
   assert.match(block, /key: 'session_followup'[\s\S]*?get options\(\) \{[\s\S]*?t\('common\.yes'\)[\s\S]*?t\('common\.no'\)[\s\S]*?t\('settings\.field\.session_followup\.option\.llm'\)/);
   assert.match(block, /key: 'assistant_language'[\s\S]*?section: 'basic'[\s\S]*?type: 'select'[\s\S]*?options: \[\['de', 'Deutsch'\], \['en', 'English'\]\]/);
   assert.match(block, /key: 'ui_language'[\s\S]*?section: 'basic'[\s\S]*?type: 'select'[\s\S]*?options: \[\['de', 'Deutsch'\], \['en', 'English'\]\]/);
+  assert.match(block, /key: 'registry_language'[\s\S]*?section: 'advanced'[\s\S]*?type: 'select'[\s\S]*?options: \[\['de', 'Deutsch'\], \['en', 'English'\]\]/);
   assert.match(html, /<section id="tab-settings" class="tab">/);
   assert.match(html, /<div id="settings-form-basic" class="form-grid">/);
   assert.match(html, /id="settings-save-basic"/);
