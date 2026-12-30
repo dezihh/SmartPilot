@@ -123,6 +123,21 @@ test('Login-Seite unter Prefix ohne Auth -> 200 (HTML)', async () => {
   assert.match(String(r.headers['content-type'] ?? ''), /text\/html/);
 });
 
+test('Login-Konfiguration unter Prefix ohne Auth -> 200 JSON {ui_language}', async () => {
+  const r = await call('GET', '/smartpilot/admin/login-config');
+  assert.equal(r.status, 200);
+  assert.match(String(r.headers['content-type'] ?? ''), /application\/json/);
+  assert.deepEqual(r.json, { ui_language: 'de' });
+});
+
+test('Login-i18n-Module unter Prefix ohne Auth -> 200', async () => {
+  for (const path of ['/smartpilot/admin/js/i18n.js', '/smartpilot/admin/js/i18n-dict-common.js']) {
+    const r = await call('GET', path);
+    assert.equal(r.status, 200, path);
+    assert.match(String(r.headers['content-type'] ?? ''), /javascript/, path);
+  }
+});
+
 test('Ungeschuetzte HTML-Anfrage wird prefix-korrekt auf Login umgeleitet', async () => {
   const r = await call('GET', '/smartpilot/admin/', { accept: 'text/html' });
   assert.equal(r.status, 302);

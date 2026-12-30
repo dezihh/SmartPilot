@@ -20,13 +20,14 @@ der [Installation](INSTALLATION.md).
 
 ## Sprach-Settings
 
-Drei getrennte Settings mit Werten `de`/`en` (Default `de`; nur exakt `en`
-gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
+Drei getrennte Settings mit Werten `de`/`en` (Default `de`; für Admin-UI/KI
+gilt: nur exakt `en` ist Englisch, der globale DB-Reader fällt sonst auf `de`
+zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
 
 | Key | Steuert | Default |
 |---|---|---|
 | `assistant_language` | Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, `nowContext`, `llmCheck` | `de` |
-| `ui_language` | Admin-UI (Felder/Dialoge/Hinweise/Datums-/Zahlenformate), `capabilityAssist`, `indexAssistant` | `de` |
+| `ui_language` | Admin-UI (Felder/Dialoge/Hinweise/Datums-/Zahlenformate), `capabilityAssist`, `indexAssistant`; außerdem die Login-Seite | `de` |
 | `registry_language` | Paketkanal (`packages/<lang>/`), separat ohne Kopplung | `de` |
 
 - **API-Validierung:** `PUT /admin/api/settings` prüft `assistant_language`
@@ -50,6 +51,35 @@ gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
   `ui_language`, `llmCheck` und der Admin-Hybrid-Testlauf folgen
   `assistant_language`; Assist-Spezifikationen sind pro Sprache unveränderlich
   (gleicher JSON-Vertrag, Limits und Codes).
+- **Login-Sprache (`getLoginUiLanguage()`):** Die Login-Seite folgt der
+  gespeicherten Basiseinstellung `ui_language`, hat aber **keinen**
+  Sprachumschalter. Es gilt strikt: exakt `de` → Deutsch; `en`, fehlend, leer,
+  ungültig oder unlesbar → Englisch. Statisches HTML/JS-Fallback ist englisch.
+  Eine frische Datenbank hat Seed `ui_language=de`, der Login ist dort zunächst
+  deutsch. Der globale Fallback `de` von `getUiLanguage()` gilt unverändert für
+  Admin-UI und KI. Die Admin-UI nutzt `localStorage`
+  (`smartpilot.ui_language`) nur als Komfort-Cache; der Login verwendet kein
+  `localStorage`.
+- **Öffentlicher Login-Endpunkt:** `GET /admin/login-config` (unter
+  `BASE_PATH`, außerhalb `/admin/api`, vor dem Auth-Guard) liefert ohne Session
+  nur `{ "ui_language": "de" | "en" }` mit `Cache-Control: no-store`; bei
+  DB-Fehler antwortet er mit HTTP 200 und `en`. Das Login-Frontend holt ihn
+  relativ (`new URL('login-config', location.href)`, `no-store`, Timeout 2 s);
+  der Login-POST geht relativ an `login` und funktioniert auch bei
+  Config-/Netzwerkfehler sofort.
+- **Öffentliche Login-Assets:** Ohne Session werden `login.html`,
+  `css/login.css`, `js/login.js` sowie explizit `js/i18n.js` und die sieben
+  Dict-Module (`i18n-dict-common.js`, `-markup.js`, `-settings.js`,
+  `-packages.js`, `-capabilities.js`, `-expert.js`, `-monitor.js`) ausgeliefert
+  (keine Wildcard; CSP unverändert, keine Inline-Scripts). Alle übrigen
+  Admin-Assets (u. a. `index.html`, `app.js`, `lib.js`,
+  `api-error-catalog.js`, `style.css`) und `/admin/api/*` bleiben geschützt.
+
+| Wert `ui_language` | Login-Sprache | Global (`getUiLanguage()`) |
+|---|---|---|
+| `de` | `de` | `de` |
+| `en` | `en` | `en` |
+| fehlend/leer/ungültig/unlesbar | `en` | `de` |
 
 ## Admin-UI-Sprache und Fehlerkatalog
 
@@ -60,10 +90,12 @@ gilt als Englisch, der DB-Reader fällt sonst auf `de` zurück):
   `aria-label`/`data-help` — kein HTML; dynamische Werte werden escaped.
   `<html lang>` folgt der aktiven Sprache. Keine `t()`-Einfrierung auf
   Modulebene.
-- Login-Umschalter `Deutsch | English` vor der Anmeldung (DE-Default, kein
-  Browser-Raten); `localStorage['smartpilot.ui_language']` ist nur
-  Komfort-Cache (kein Token, try/catch). Nach dem Bootstrap gilt der
-  Serverwert; ein UI-Sprachwechsel speichert und lädt neu.
+- Login ohne Sprachumschalter: Die Seite folgt der Basiseinstellung
+  `ui_language` über `GET /admin/login-config` („Login-Sprache“ oben). Für die
+  Admin-UI ist `localStorage['smartpilot.ui_language']` weiterhin nur
+  Komfort-Cache (kein Token, try/catch); nach dem Bootstrap gilt der
+  Serverwert; ein UI-Sprachwechsel speichert und lädt neu. Der Login nutzt
+  keinen `localStorage`.
 - Fehlergrenze im Client (`web/js/api-errors.js` +
   `web/js/api-error-catalog.js`): DE bleibt bytegleich beim bisherigen
   `<status>: <Rohtext>`-Verhalten. EN nutzt zuerst `data.code` (13 stabile

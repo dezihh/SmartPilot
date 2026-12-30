@@ -740,4 +740,80 @@ test('uebrige Admin-Assets bleiben ohne Session gesperrt', async () => {
   assert.equal(css.status, 401);
   const js = await call('GET', '/admin/js/app.js');
   assert.equal(js.status, 401);
+  for (const path of ['/admin/js/lib.js', '/admin/js/api-error-catalog.js', '/admin/api/bootstrap', '/admin/']) {
+    const r = await call('GET', path);
+    assert.equal(r.status, 401, path);
+  }
+});
+
+const LOGIN_CONFIG_PATH = '/admin/login-config';
+const LOGIN_I18N_FILES = [
+  '/admin/js/i18n.js',
+  '/admin/js/i18n-dict-common.js',
+  '/admin/js/i18n-dict-markup.js',
+  '/admin/js/i18n-dict-settings.js',
+  '/admin/js/i18n-dict-packages.js',
+  '/admin/js/i18n-dict-capabilities.js',
+  '/admin/js/i18n-dict-expert.js',
+  '/admin/js/i18n-dict-monitor.js',
+];
+
+test('GET /admin/login-config: ohne Session 200, exakt ein Key, no-store, de', async () => {
+  const original = getSetting('ui_language');
+  try {
+    setSetting('ui_language', 'de');
+    const res = await call('GET', LOGIN_CONFIG_PATH);
+    assert.equal(res.status, 200);
+    assert.match(String(res.headers['content-type'] ?? ''), /application\/json/);
+    assert.deepEqual(res.json, { ui_language: 'de' });
+    assert.deepEqual(Object.keys(res.json as Record<string, unknown>), ['ui_language']);
+    assert.equal(res.headers['cache-control'], 'no-store');
+  } finally {
+    if (original === undefined) deleteSetting('ui_language');
+    else setSetting('ui_language', original);
+  }
+});
+
+test('GET /admin/login-config folgt ui_language: en, ungueltig/fehlend -> en', async () => {
+  const original = getSetting('ui_language');
+  try {
+    setSetting('ui_language', 'en');
+    const en = await call('GET', LOGIN_CONFIG_PATH);
+    assert.equal(en.status, 200);
+    assert.deepEqual(en.json, { ui_language: 'en' });
+
+    for (const value of [null, '', 'fr', 'EN', 'de ']) {
+      if (value === null) deleteSetting('ui_language');
+      else setSetting('ui_language', value);
+      const r = await call('GET', LOGIN_CONFIG_PATH);
+      assert.equal(r.status, 200, `ui_language=${JSON.stringify(value)}`);
+      assert.deepEqual(r.json, { ui_language: 'en' });
+    }
+  } finally {
+    if (original === undefined) deleteSetting('ui_language');
+    else setSetting('ui_language', original);
+  }
+});
+
+test('GET /admin/login-config liefert auch mit Accept: text/html JSON 200', async () => {
+  const original = getSetting('ui_language');
+  try {
+    setSetting('ui_language', 'de');
+    const r = await call('GET', LOGIN_CONFIG_PATH, { accept: 'text/html' });
+    assert.equal(r.status, 200);
+    assert.match(String(r.headers['content-type'] ?? ''), /application\/json/);
+    assert.deepEqual(r.json, { ui_language: 'de' });
+  } finally {
+    if (original === undefined) deleteSetting('ui_language');
+    else setSetting('ui_language', original);
+  }
+});
+
+test('Login-i18n-Module sind ohne Session erreichbar (JS, no-store)', async () => {
+  for (const path of LOGIN_I18N_FILES) {
+    const r = await call('GET', path);
+    assert.equal(r.status, 200, `${path} muss ohne Session 200 liefern`);
+    assert.match(String(r.headers['content-type'] ?? ''), /javascript/, `${path} JS-Content-Type`);
+    assert.equal(r.headers['cache-control'], 'no-store', `${path} no-store`);
+  }
 });

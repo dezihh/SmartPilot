@@ -37,7 +37,7 @@ beide Sprach-Settings auf `de`.
 |---|---|
 | Assistentenname (`assistant_name`) | kurz und aussprechbar; Grundlage von Begrüßung und Identität |
 | Antwortsprache (`assistant_language`) | `de` (Standard) oder `en`; steuert Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, Zeitkontext und KI-Akzeptanztest; wirkt ab der nächsten Anfrage ohne Reload |
-| Sprache der Oberfläche (`ui_language`) | `de` (Standard) oder `en`; steuert Admin-UI (Felder, Dialoge, Hinweise, Datums-/Zahlenformate), KI-Ausfüllhilfe und Index-Assistent; Wechsel nach Speichern mit Reload (siehe „Antwort- und UI-Sprache“) |
+| Sprache der Oberfläche (`ui_language`) | `de` (Standard) oder `en`; steuert Admin-UI (Felder, Dialoge, Hinweise, Datums-/Zahlenformate), KI-Ausfüllhilfe, Index-Assistent und die Login-Seite (Basiseinstellung); Wechsel nach Speichern mit Reload (siehe „Antwort- und UI-Sprache“) |
 | Anzeigename (`display_title`) | Name in Admin-UI und Echo-Show-Display |
 | Ähnlichkeitserkennung (`fuzzy_global`) | An: ungefähre Formulierungen werden erkannt; Aus: nur exakte Trigger-Phrasen |
 | Nachfrage offen halten (`session_followup`) | `yes` (immer offen), `no` (keine automatische Nachfrage), `llm` (Modell entscheidet per `keep_open`, Standard). Gilt als Default für Fähigkeiten, die nichts Eigenes setzen (`followUp: inherit`). Altwerte werden kompatibel abgebildet: `0`→`no`, `beides`→`llm`, `keyword`→`yes` |
@@ -102,11 +102,14 @@ Seit 0.17.0 steuern zwei getrennte Einstellungen (jeweils `de`/`en`, Standard
 | Setting | Steuert |
 |---|---|
 | `assistant_language` | Engine-Sprechtexte, LLM-Sprachinstruktion, Hybrid, Hilfe, Router/Klassifikation, `nowContext` und KI-Akzeptanztest (`llmCheck`) |
-| `ui_language` | Admin-UI inklusive Felder, Dialoge, Hinweise, Datums-/Zahlenformate sowie KI-Ausfüllhilfe (`capabilityAssist`) und Index-Assistent (`indexAssistant`) |
+| `ui_language` | Admin-UI inklusive Felder, Dialoge, Hinweise, Datums-/Zahlenformate sowie KI-Ausfüllhilfe (`capabilityAssist`) und Index-Assistent (`indexAssistant`); außerdem die Login-Seite (Basiseinstellung) |
 
-- **Werte/Defaults:** nur `de` oder `en`, Default `de`. Der DB-Reader fällt bei
-  fehlendem oder ungültigem Wert auf `de` zurück (nur exakt `en` gilt als
-  Englisch; `EN`, `fr`, leer oder Whitespace → `de`).
+- **Werte/Defaults:** nur `de` oder `en`, Default `de`. Der DB-Reader für
+  Admin-UI/KI (`getUiLanguage()`) fällt bei fehlendem oder ungültigem Wert auf
+  `de` zurück (nur exakt `en` gilt als Englisch; `EN`, `fr`, leer oder
+  Whitespace → `de`). Für die Login-Seite gilt dagegen `getLoginUiLanguage()`:
+  nur exakt `de` → Deutsch; `en`, fehlend, leer, ungültig oder unlesbar →
+  Englisch.
 - **Settings-API:** `PUT /admin/api/settings` prüft `assistant_language` und
   `ui_language` strikt **vor** allen Schreibvorgängen (atomar); ein ungültiger
   Wert beantwortet den ganzen Request mit HTTP 400
@@ -124,12 +127,19 @@ Seit 0.17.0 steuern zwei getrennte Einstellungen (jeweils `de`/`en`, Standard
   wiederherstellen** setzt beide auf `de` (Index-Konfiguration `entity_index*`
   und `seed_profile` bleiben wie bisher unberührt).
 - **UI (`ui_language`):** Wechsel wird beim Speichern übernommen und lädt die
-  Seite neu. Die Login-Seite hat einen Umschalter `Deutsch | English` vor der
-  Anmeldung (DE-Default, kein Browser-Sprach-Raten); `localStorage`
-  `smartpilot.ui_language` ist nur Komfort-Cache (kein Token). Nach dem
-  Bootstrap gilt der Serverwert. Übersetzt sind alle Tabs, Expertenmenü,
-  Dialoge, `alert`/`confirm` und Datums-/Zahlenformate; `data-i18n*` setzt nur
-  `textContent`/Attribute (kein HTML).
+  Seite neu. Die Login-Seite hat keinen Sprachumschalter mehr; ihre Sprache
+  folgt der gespeicherten Basiseinstellung `ui_language`. Das Frontend holt
+  dazu relativ `GET /admin/login-config` (unter `BASE_PATH`, außerhalb
+  `/admin/api`, ohne Session; nur `{ "ui_language": "de" | "en" }`,
+  `Cache-Control: no-store`, Timeout 2 s, bei DB-Fehler 200 `en`) und wechselt
+  danach auf `de`/`en`; der Login-POST an `login` funktioniert auch bei
+  Config-/Netzwerkfehler sofort. Statisches HTML/JS ist englisch; für den Login
+  wird kein `localStorage` verwendet. Eine frische Datenbank hat Seed
+  `ui_language=de`, der Login ist dort zunächst deutsch. Die Admin-UI nutzt
+  `localStorage` `smartpilot.ui_language` weiter nur als Komfort-Cache (kein
+  Token); nach dem Bootstrap gilt der Serverwert. Übersetzt sind alle Tabs,
+  Expertenmenü, Dialoge, `alert`/`confirm` und Datums-/Zahlenformate;
+  `data-i18n*` setzt nur `textContent`/Attribute (kein HTML).
 - **Antwort (`assistant_language`):** wirkt ab der nächsten Anfrage ohne
   Reload. `POST /api/query` akzeptiert optional `language` (`de`/`en`, exakt);
   die Anfrage hat Vorrang vor `assistant_language` (siehe

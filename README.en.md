@@ -71,9 +71,15 @@ Three independent settings (`de`/`en`, default `de`) select the language:
   calls; response contract unchanged).
 - `ui_language` — admin UI including fields, dialogs, hints, date and number
   formatting, AI fill-in assistant and index assistant; a change applies on
-  save and reloads the page. The login switch `Deutsch | English` works before
-  authentication (local comfort cache `smartpilot.ui_language`, no token); the
-  server value applies after bootstrap.
+  save and reloads the page. The login page has no language switch: it follows
+  the base setting `ui_language` (only exact `de` → German, everything else →
+  English; missing/invalid/unreadable → English), with English as the static
+  HTML/JS fallback. A fresh database has `ui_language=de`, so the login starts
+  in German there. The public endpoint `GET /admin/login-config` returns only
+  the language code (`no-store`); the login frontend does not use
+  `localStorage`. Public login assets including `js/i18n.js` and the
+  `i18n-dict-*.js` modules are reachable without a session. Details:
+  [reference](doc/REFERENCE.md).
 - `registry_language` — the package registry channel (see below), separate
   from the other two.
 

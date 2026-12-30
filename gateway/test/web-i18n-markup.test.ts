@@ -2,7 +2,7 @@
 // Dictionaries existieren, DE bestandsgleich bleibt, keine sichtbaren
 // deutschen Textknoten ohne data-i18n verbleiben, die Login-Sprachlogik
 // deterministisch arbeitet und keine HTML-Injektion stattfindet.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,6 +44,7 @@ delete markup['test.xss.markup'];
 const INDEX_HTML = readFileSync(join(process.cwd(), 'web', 'index.html'), 'utf8');
 const LOGIN_HTML = readFileSync(join(process.cwd(), 'web', 'login.html'), 'utf8');
 const LOGIN_JS = readFileSync(join(process.cwd(), 'web', 'js', 'login.js'), 'utf8');
+const LOGIN_CSS = readFileSync(join(process.cwd(), 'web', 'css', 'login.css'), 'utf8');
 
 function decodeEntities(value: string): string {
   return value
@@ -207,7 +208,7 @@ test('alle data-i18n*-Keys aus index.html und login.html existieren mit de und e
   assert.ok(count >= 150, `zu wenige migrierte i18n-Attribute: ${count}`);
 });
 
-test('DE-Werte entsprechen exakt dem bisherigen sichtbaren Markup-Text', () => {
+test('sichtbare Markup-Texte entsprechen den Dict-Werten (index DE, login EN-Fallback)', () => {
   const attrMap: Record<string, string> = {
     'data-i18n': '',
     'data-i18n-placeholder': 'placeholder',
@@ -215,9 +216,9 @@ test('DE-Werte entsprechen exakt dem bisherigen sichtbaren Markup-Text', () => {
     'data-i18n-aria-label': 'aria-label',
     'data-i18n-help': 'data-help',
   };
-  for (const [file, elements] of [
-    ['index.html', indexElements],
-    ['login.html', loginElements],
+  for (const [file, elements, lang] of [
+    ['index.html', indexElements, 'de'],
+    ['login.html', loginElements, 'en'],
   ] as const) {
     for (const el of elements) {
       for (const [attr, sourceAttr] of Object.entries(attrMap)) {
@@ -226,8 +227,8 @@ test('DE-Werte entsprechen exakt dem bisherigen sichtbaren Markup-Text', () => {
         const actual = sourceAttr === '' ? el.inner : (el.attrs.get(sourceAttr) ?? '');
         assert.equal(
           normalize(actual),
-          normalize(dictionaries[key]!.de),
-          `${file}: ${attr}=${key} weicht vom sichtbaren DE-Text ab`,
+          normalize(dictionaries[key]![lang]),
+          `${file}: ${attr}=${key} weicht vom sichtbaren ${lang.toUpperCase()}-Text ab`,
         );
       }
     }
@@ -342,7 +343,7 @@ test('wichtige IDs, Klassen und Tab-Selektoren in index.html bleiben erhalten', 
   assert.match(INDEX_HTML, /<script type="module" src="js\/app\.js"><\/script>/);
   assert.match(LOGIN_HTML, /href="css\/login\.css"/);
   assert.match(LOGIN_HTML, /<script type="module" src="js\/login\.js"><\/script>/);
-  assert.match(LOGIN_HTML, /<html lang="de">/);
+  assert.match(LOGIN_HTML, /<html lang="en">/);
   assert.match(INDEX_HTML, /<html lang="de">/);
 });
 
@@ -408,7 +409,7 @@ class FakeElement {
 }
 
 class FakeDoc {
-  documentElement = new FakeElement('html', { lang: 'de' });
+  documentElement = new FakeElement('html', { lang: 'en' });
   elements: FakeElement[] = [];
   byId = new Map<string, FakeElement>();
   add(id: string | null, el: FakeElement): FakeElement {
@@ -433,8 +434,6 @@ interface LoginParts {
   btn: FakeElement;
   err: FakeElement;
   title: FakeElement;
-  langDe: FakeElement;
-  langEn: FakeElement;
 }
 
 function makeLoginDoc(): { doc: FakeDoc; parts: LoginParts } {
@@ -442,155 +441,345 @@ function makeLoginDoc(): { doc: FakeDoc; parts: LoginParts } {
   const form = doc.add('login-form', new FakeElement('form'));
   const input = doc.add('token', new FakeElement('input', {
     type: 'password',
-    placeholder: 'ADMIN_TOKEN eingeben',
+    placeholder: 'Enter ADMIN_TOKEN',
     'data-i18n-placeholder': 'markup.login.tokenPlaceholder',
   }));
   const btn = doc.add('login-send', new FakeElement('button', { 'data-i18n': 'markup.login.submit' }));
-  btn.textContent = 'Anmelden';
+  btn.textContent = 'Sign in';
   const err = doc.add('error', new FakeElement('div'));
   const title = doc.add(null, new FakeElement('h1', { 'data-i18n': 'markup.login.title' }));
-  const langDe = doc.add(null, new FakeElement('button', {
-    'data-lang': 'de',
-    'aria-pressed': 'true',
-    'data-i18n': 'markup.login.langDe',
-  }));
-  const langEn = doc.add(null, new FakeElement('button', {
-    'data-lang': 'en',
-    'aria-pressed': 'false',
-    'data-i18n': 'markup.login.langEn',
-  }));
   form.addChild(input);
-  return { doc, parts: { form, input, btn, err, title, langDe, langEn } };
+  return { doc, parts: { form, input, btn, err, title } };
 }
 
-function makeStorage(initial: Record<string, string> = {}, options: { throwOnGet?: boolean; throwOnSet?: boolean } = {}) {
-  const data = new Map<string, string>(Object.entries(initial));
-  return {
-    data,
-    getItem(key: string) {
-      if (options.throwOnGet) throw new Error('storage blocked');
-      return data.has(key) ? data.get(key)! : null;
-    },
-    setItem(key: string, value: string) {
-      if (options.throwOnSet) throw new Error('storage blocked');
-      data.set(key, value);
-    },
-  };
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
-test('Login-Sprachlogik: Default de, gespeichertes en -> en, ungueltig/Fehler -> de', () => {
-  assert.equal(loginMod.readStoredLanguage(makeStorage()), 'de');
-  assert.equal(loginMod.readStoredLanguage(makeStorage({ 'smartpilot.ui_language': 'en' })), 'en');
-  assert.equal(loginMod.readStoredLanguage(makeStorage({ 'smartpilot.ui_language': 'EN' })), 'de');
-  assert.equal(loginMod.readStoredLanguage(makeStorage({ 'smartpilot.ui_language': 'fr' })), 'de');
-  assert.equal(loginMod.readStoredLanguage(makeStorage({ 'smartpilot.ui_language': '' })), 'de');
-  assert.equal(loginMod.readStoredLanguage(makeStorage({}, { throwOnGet: true })), 'de');
-  assert.equal(loginMod.readStoredLanguage(null), 'de');
-
-  const { doc: docDe, parts: partsDe } = makeLoginDoc();
-  loginMod.initLogin(docDe, makeStorage(), { fetchImpl: async () => ({ ok: true }), location: { href: 'http://x/admin/login.html' } });
-  assert.equal(i18n.getUiLanguage(), 'de');
-  assert.equal(docDe.documentElement.lang, 'de');
-  assert.equal(partsDe.btn.textContent, 'Anmelden');
-  assert.equal(partsDe.input.placeholder, 'ADMIN_TOKEN eingeben');
-
-  const { doc: docEn, parts: partsEn } = makeLoginDoc();
-  loginMod.initLogin(docEn, makeStorage({ 'smartpilot.ui_language': 'en' }), { fetchImpl: async () => ({ ok: true }), location: { href: 'http://x/admin/login.html' } });
-  assert.equal(i18n.getUiLanguage(), 'en');
-  assert.equal(docEn.documentElement.lang, 'en');
-  assert.equal(partsEn.btn.textContent, 'Sign in');
-  assert.equal(partsEn.input.placeholder, 'Enter ADMIN_TOKEN');
-  assert.equal(partsEn.langEn.getAttribute('aria-pressed'), 'true');
-  assert.equal(partsEn.langDe.getAttribute('aria-pressed'), 'false');
-
-  const { doc: docBad, parts: partsBad } = makeLoginDoc();
-  loginMod.initLogin(docBad, makeStorage({}, { throwOnGet: true }), { fetchImpl: async () => ({ ok: true }), location: { href: 'http://x/admin/login.html' } });
-  assert.equal(i18n.getUiLanguage(), 'de');
-  assert.equal(partsBad.btn.textContent, 'Anmelden');
+test('applyLoginLanguage: nur exakt de ist de, alles andere en (nicht Roh-Fallback de)', () => {
+  assert.equal(loginMod.initLogin(null), null);
+  const cases: Array<[unknown, 'de' | 'en']> = [
+    ['de', 'de'],
+    ['en', 'en'],
+    ['DE', 'en'],
+    ['fr', 'en'],
+    ['', 'en'],
+    [null, 'en'],
+    [undefined, 'en'],
+  ];
+  for (const [input, expected] of cases) {
+    const { doc, parts } = makeLoginDoc();
+    i18n.setUiLanguage('de');
+    assert.equal(loginMod.applyLoginLanguage(input, { doc }), expected, `applyLoginLanguage(${JSON.stringify(input)})`);
+    assert.equal(i18n.getUiLanguage(), expected);
+    assert.equal(doc.documentElement.lang, expected);
+    assert.equal(parts.btn.textContent, expected === 'de' ? 'Anmelden' : 'Sign in');
+    assert.equal(parts.input.placeholder, expected === 'de' ? 'ADMIN_TOKEN eingeben' : 'Enter ADMIN_TOKEN');
+  }
 });
 
-test('Login-Umschalten uebersetzt sofort, setzt <html lang> und speichert nur den Sprachcode', async () => {
-  const storage = makeStorage({ 'smartpilot.ui_language': 'de' });
-  const { doc, parts } = makeLoginDoc();
-  loginMod.initLogin(doc, storage, { fetchImpl: async () => ({ ok: true }), location: { href: 'http://x/admin/login.html' } });
-  await parts.langEn.dispatch('click');
-  assert.equal(i18n.getUiLanguage(), 'en');
-  assert.equal(doc.documentElement.lang, 'en');
-  assert.equal(parts.btn.textContent, 'Sign in');
-  assert.equal(parts.input.placeholder, 'Enter ADMIN_TOKEN');
-  assert.equal(parts.langEn.getAttribute('aria-pressed'), 'true');
-  assert.equal(parts.langDe.getAttribute('aria-pressed'), 'false');
-  assert.deepEqual([...storage.data.entries()], [['smartpilot.ui_language', 'en']]);
-
-  await parts.langDe.dispatch('click');
-  assert.equal(i18n.getUiLanguage(), 'de');
-  assert.equal(doc.documentElement.lang, 'de');
-  assert.equal(parts.btn.textContent, 'Anmelden');
-  assert.deepEqual([...storage.data.entries()], [['smartpilot.ui_language', 'de']]);
+test('Login-Config: de -> de, en -> en, fehlend/falsch/ungueltig -> en', async () => {
+  const location = { href: 'http://x/admin/login.html' };
+  const cases: Array<[string, unknown, 'de' | 'en']> = [
+    ['de', { ui_language: 'de' }, 'de'],
+    ['en', { ui_language: 'en' }, 'en'],
+    ['missing', {}, 'en'],
+    ['uppercase', { ui_language: 'DE' }, 'en'],
+    ['other lang', { ui_language: 'fr' }, 'en'],
+    ['empty', { ui_language: '' }, 'en'],
+    ['null', { ui_language: null }, 'en'],
+    ['number', { ui_language: 1 }, 'en'],
+    ['null body', null, 'en'],
+  ];
+  for (const [name, body, expected] of cases) {
+    const { doc, parts } = makeLoginDoc();
+    const handle = loginMod.initLogin(doc, {
+      fetchImpl: async () => ({ ok: true, json: async () => body }),
+      location,
+    });
+    assert.ok(handle, name);
+    assert.equal(await handle.languageReady, expected, name);
+    assert.equal(i18n.getUiLanguage(), expected, name);
+    assert.equal(doc.documentElement.lang, expected, name);
+    assert.equal(parts.btn.textContent, expected === 'de' ? 'Anmelden' : 'Sign in', name);
+    assert.equal(parts.input.placeholder, expected === 'de' ? 'ADMIN_TOKEN eingeben' : 'Enter ADMIN_TOKEN', name);
+    assert.equal(parts.title.textContent, 'SmartPilot Admin', name);
+  }
 });
 
-test('Login-Fehler ist lokalisiert (DE/EN) und Login speichert kein Token', async () => {
+test('Login-Config-Fehler (HTTP 500, Netzwerk, ungueltiges JSON) -> en, Submit funktioniert', async () => {
+  const location = { href: 'http://x/admin/login.html' };
+  const failures: Array<[string, (url: string) => Promise<unknown>]> = [
+    [
+      'http 500',
+      async (url) => (url.endsWith('/login-config') ? { ok: false, status: 500 } : { ok: false, status: 401 }),
+    ],
+    [
+      'network reject',
+      async (url) => {
+        if (url.endsWith('/login-config')) throw new Error('Failed to fetch');
+        return { ok: false, status: 401 };
+      },
+    ],
+    [
+      'invalid json',
+      async (url) =>
+        url.endsWith('/login-config')
+          ? {
+              ok: true,
+              json: async () => {
+                throw new SyntaxError('bad json');
+              },
+            }
+          : { ok: false, status: 401 },
+    ],
+  ];
+  for (const [name, fetchImpl] of failures) {
+    i18n.setUiLanguage('de');
+    const { doc, parts } = makeLoginDoc();
+    const handle = loginMod.initLogin(doc, {
+      fetchImpl: (url: unknown) => fetchImpl(String(url)),
+      location,
+    });
+    assert.ok(handle, name);
+    assert.equal(await handle.languageReady, 'en', name);
+    assert.equal(i18n.getUiLanguage(), 'en', name);
+    assert.equal(doc.documentElement.lang, 'en', name);
+    assert.equal(parts.btn.textContent, 'Sign in', name);
+    parts.input.value = 'secret';
+    await parts.form.dispatch('submit');
+    assert.equal(parts.err.textContent, 'Sign-in failed', name);
+    assert.equal(parts.btn.disabled, false, name);
+  }
+});
+
+test('Login-Config-Timeout (Mock-Timer) -> en, Submit funktioniert', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    i18n.setUiLanguage('de');
+    const { doc, parts } = makeLoginDoc();
+    const location = { href: 'http://x/admin/login.html' };
+    const calls: string[] = [];
+    const handle = loginMod.initLogin(doc, {
+      fetchImpl: (url: unknown) => {
+        const target = String(url);
+        calls.push(target);
+        if (target.endsWith('/login-config')) return new Promise(() => {});
+        return Promise.resolve({ ok: false, status: 401 });
+      },
+      location,
+      configTimeoutMs: 50,
+    });
+    assert.ok(handle);
+    let settled = false;
+    handle.languageReady.then(() => {
+      settled = true;
+    });
+    mock.timers.tick(49);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(settled, false, 'noch nicht aufgeloest vor Ablauf');
+    mock.timers.tick(1);
+    assert.equal(await handle.languageReady, 'en');
+    assert.equal(settled, true);
+    assert.equal(doc.documentElement.lang, 'en');
+    assert.equal(parts.btn.textContent, 'Sign in');
+    assert.equal(calls.length, 1);
+    parts.input.value = 'secret';
+    await parts.form.dispatch('submit');
+    assert.equal(parts.err.textContent, 'Sign-in failed');
+    assert.deepEqual(calls, ['http://x/admin/login-config', 'http://x/admin/login']);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('Login-Submit wartet nicht auf Config: sofortiger Klick nutzt aktive Sprache', async () => {
   i18n.setUiLanguage('de');
-  const storage = makeStorage();
+  const pending = deferred<unknown>();
   const { doc, parts } = makeLoginDoc();
-  const calls: Array<{ url: unknown; init: unknown }> = [];
   const location = { href: 'http://x/smartpilot/admin/login.html' };
-  loginMod.initLogin(doc, storage, {
-    fetchImpl: async (url: unknown, init: unknown) => {
-      calls.push({ url, init });
-      return { ok: false, status: 401 };
+  const calls: string[] = [];
+  const handle = loginMod.initLogin(doc, {
+    fetchImpl: (url: unknown) => {
+      const target = String(url);
+      calls.push(target);
+      if (target.endsWith('/login-config')) return pending.promise;
+      return Promise.resolve({ ok: false, status: 401 });
     },
     location,
   });
-  i18n.setUiLanguage('en');
-  i18n.applyI18n(doc);
-  parts.input.value = ' super-secret-token ';
+  assert.ok(handle);
+  // Synchron vor jedem await: DOM, i18n-Zustand und t() sind englisch.
+  assert.equal(i18n.getUiLanguage(), 'en');
+  assert.equal(doc.documentElement.lang, 'en');
+  assert.equal(parts.btn.textContent, 'Sign in');
+  parts.input.value = 'secret';
   await parts.form.dispatch('submit');
   assert.equal(parts.err.textContent, 'Sign-in failed');
   assert.equal(parts.btn.disabled, false);
-  assert.equal(calls.length, 1);
-  assert.equal(String(calls[0]!.url), 'http://x/smartpilot/admin/login');
-  assert.equal((calls[0]!.init as { method: string }).method, 'POST');
-  assert.equal((calls[0]!.init as { body: string }).body, JSON.stringify({ token: 'super-secret-token' }));
-  assert.equal(storage.data.has('token'), false);
-  assert.equal([...storage.data.values()].some((v) => v.includes('super-secret-token')), false);
+  assert.deepEqual(calls, [
+    'http://x/smartpilot/admin/login-config',
+    'http://x/smartpilot/admin/login',
+  ]);
+  pending.resolve({ ok: true, json: async () => ({ ui_language: 'de' }) });
+  assert.equal(await handle.languageReady, 'de');
+  assert.equal(i18n.getUiLanguage(), 'de');
+  assert.equal(doc.documentElement.lang, 'de');
+  assert.equal(parts.btn.textContent, 'Anmelden');
+  assert.equal(parts.input.placeholder, 'ADMIN_TOKEN eingeben');
+});
 
-  i18n.setUiLanguage('de');
-  i18n.applyI18n(doc);
-  await parts.form.dispatch('submit');
-  assert.equal(parts.err.textContent, 'Anmeldung fehlgeschlagen');
-
-  // Netzwerkfehler: lokalisierter generischer Text, kein rohes Browser-Deutsch.
-  const { doc: docNet, parts: partsNet } = makeLoginDoc();
-  const locNet = { href: 'http://x/smartpilot/admin/login.html' };
-  loginMod.initLogin(docNet, storage, {
-    fetchImpl: async () => {
-      throw new Error('Failed to fetch');
+test('Login: Config-URL/POST-URL relativ (BASE_PATH), Erfolg redirected, kein Token gespeichert', async () => {
+  const location = { href: 'http://x/smartpilot/admin/login.html' };
+  const calls: Array<{ url: string; init: unknown }> = [];
+  const { doc, parts } = makeLoginDoc();
+  const handle = loginMod.initLogin(doc, {
+    fetchImpl: async (url: unknown, init: unknown) => {
+      const target = String(url);
+      calls.push({ url: target, init });
+      if (target.endsWith('/login-config')) {
+        return { ok: true, json: async () => ({ ui_language: 'de' }) };
+      }
+      return { ok: true };
     },
-    location: locNet,
+    location,
   });
-  i18n.setUiLanguage('en');
-  i18n.applyI18n(docNet);
-  await partsNet.form.dispatch('submit');
-  assert.equal(partsNet.err.textContent, 'Error while signing in');
-  i18n.setUiLanguage('de');
-  i18n.applyI18n(docNet);
-  await partsNet.form.dispatch('submit');
-  assert.equal(partsNet.err.textContent, 'Fehler beim Anmelden');
+  assert.ok(handle);
+  await handle.languageReady;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.url, 'http://x/smartpilot/admin/login-config');
+  const configInit = calls[0]!.init as { cache?: string; signal?: unknown };
+  assert.equal(configInit.cache, 'no-store');
+  assert.ok(configInit.signal, 'AbortController-Signal gesetzt');
 
-  // Erfolgreicher Login: HttpOnly-Cookie-Verhalten unveraendert, kein Token im Speicher.
-  const okStorage = makeStorage();
-  const { doc: docOk, parts: partsOk } = makeLoginDoc();
-  const locOk = { href: 'http://x/smartpilot/admin/login.html' };
-  loginMod.initLogin(docOk, okStorage, {
-    fetchImpl: async () => ({ ok: true }),
-    location: locOk,
+  parts.input.value = ' super-secret-token ';
+  await parts.form.dispatch('submit');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1]!.url, 'http://x/smartpilot/admin/login');
+  const loginInit = calls[1]!.init as { method: string; headers?: Record<string, string>; body: string };
+  assert.equal(loginInit.method, 'POST');
+  assert.equal(loginInit.headers?.['Content-Type'], 'application/json');
+  assert.equal(loginInit.body, JSON.stringify({ token: 'super-secret-token' }));
+  assert.equal(location.href, 'http://x/smartpilot/admin/');
+});
+
+test('Login-Fehler ist lokalisiert (DE/EN)', async () => {
+  const location = { href: 'http://x/smartpilot/admin/login.html' };
+  const init = async (language: 'de' | 'en', loginResult: () => Promise<unknown>) => {
+    const { doc, parts } = makeLoginDoc();
+    const handle = loginMod.initLogin(doc, {
+      fetchImpl: (url: unknown) => {
+        if (String(url).endsWith('/login-config')) {
+          return Promise.resolve({ ok: true, json: async () => ({ ui_language: language }) });
+        }
+        return loginResult();
+      },
+      location,
+    });
+    assert.ok(handle);
+    assert.equal(await handle.languageReady, language);
+    return parts;
+  };
+
+  for (const [language, failed, error] of [
+    ['de', 'Anmeldung fehlgeschlagen', 'Fehler beim Anmelden'],
+    ['en', 'Sign-in failed', 'Error while signing in'],
+  ] as const) {
+    const parts401 = await init(language, async () => ({ ok: false, status: 401 }));
+    parts401.input.value = 'super-secret-token';
+    await parts401.form.dispatch('submit');
+    assert.equal(parts401.err.textContent, failed, `${language} 401`);
+    assert.equal(parts401.btn.disabled, false, `${language} 401`);
+
+    const partsNet = await init(language, async () => {
+      throw new Error('Failed to fetch');
+    });
+    await partsNet.form.dispatch('submit');
+    assert.equal(partsNet.err.textContent, error, `${language} network`);
+    assert.equal(partsNet.btn.disabled, false, `${language} network`);
+  }
+});
+
+test('Login beruehrt localStorage nicht (0 Zugriffe, kein Token)', async () => {
+  let accesses = 0;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      accesses++;
+      return {
+        getItem() {
+          accesses++;
+          return null;
+        },
+        setItem() {
+          accesses++;
+        },
+      };
+    },
   });
-  partsOk.input.value = 'super-secret-token';
-  await partsOk.form.dispatch('submit');
-  assert.equal(locOk.href, 'http://x/smartpilot/admin/');
-  assert.equal(okStorage.data.size, 0);
-  i18n.setUiLanguage('de');
+  try {
+    const location = { href: 'http://x/smartpilot/admin/login.html' };
+    const { doc, parts } = makeLoginDoc();
+    const handle = loginMod.initLogin(doc, {
+      fetchImpl: async (url: unknown) =>
+        String(url).endsWith('/login-config')
+          ? { ok: true, json: async () => ({ ui_language: 'de' }) }
+          : { ok: true },
+      location,
+    });
+    assert.ok(handle);
+    await handle.languageReady;
+    parts.input.value = 'super-secret-token';
+    await parts.form.dispatch('submit');
+    assert.equal(accesses, 0);
+    assert.equal(location.href, 'http://x/smartpilot/admin/');
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+test('Login-Dateien: kein Sprachumschalter, keine localStorage-Nutzung', () => {
+  for (const [name, source] of [
+    ['login.html', LOGIN_HTML],
+    ['login.js', LOGIN_JS],
+    ['login.css', LOGIN_CSS],
+  ] as const) {
+    assert.equal(source.includes('localStorage'), false, `${name}: localStorage verboten`);
+  }
+  assert.equal(/data-lang\b/.test(LOGIN_HTML), false, 'login.html: data-lang verboten');
+  assert.equal(LOGIN_HTML.includes('lang-switch'), false, 'login.html: lang-switch verboten');
+  assert.equal(LOGIN_HTML.includes('aria-pressed'), false, 'login.html: aria-pressed verboten');
+  assert.equal(LOGIN_HTML.includes('languageSwitchAria'), false, 'login.html: Switch-Key verboten');
+  assert.equal(LOGIN_JS.includes('data-lang'), false, 'login.js: data-lang verboten');
+  assert.equal(LOGIN_JS.includes('lang-switch'), false, 'login.js: lang-switch verboten');
+  assert.equal(LOGIN_CSS.includes('lang-switch'), false, 'login.css: lang-switch verboten');
+  assert.equal(LOGIN_CSS.includes('aria-pressed'), false, 'login.css: aria-pressed verboten');
+  assert.equal(LOGIN_JS.includes('readStoredLanguage'), false);
+  assert.equal(LOGIN_JS.includes('storeLanguage'), false);
+  assert.equal(LOGIN_JS.includes('UI_LANGUAGE_STORAGE_KEY'), false);
+});
+
+test('login.html: genau 7 Login-Keys, EN-Fallbackwerte exakt aus dem Dict', () => {
+  const keys = Object.keys(markup)
+    .filter((key) => key.startsWith('markup.login.'))
+    .sort();
+  assert.deepEqual(keys, [
+    'markup.login.accessTokenLabel',
+    'markup.login.error',
+    'markup.login.failed',
+    'markup.login.pageTitle',
+    'markup.login.submit',
+    'markup.login.title',
+    'markup.login.tokenPlaceholder',
+  ]);
+  assert.equal(LOGIN_HTML.includes('Access token'), true);
+  assert.equal(LOGIN_HTML.includes('Enter ADMIN_TOKEN'), true);
+  assert.equal(LOGIN_HTML.includes('Sign in'), true);
 });
 
 test('XSS: uebersetzte Werte landen per textContent, nicht per innerHTML', () => {

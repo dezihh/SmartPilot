@@ -27,6 +27,21 @@ Bestätigung wird gespeichert.
 
 ## Sprache
 
+### Login erscheint in falscher Sprache
+
+Die Login-Seite hat keinen Sprachumschalter; sie folgt der Basiseinstellung
+`ui_language` (Tab **Basiseinstellungen**, „Sprache der Oberfläche“). Prüfe
+dort den Wert: exakt `de` → deutscher Login, `en` → englischer Login. Fehlt der
+Wert, ist er leer, ungültig oder die Datenbank nicht lesbar, zeigt der Login
+**englisch** (statisches HTML/JS ist englisch; `GET /admin/login-config`
+liefert dann 200 `en`). Eine frische Datenbank startet mit `ui_language=de`,
+also deutsch. Die Login-Seite nutzt keinen `localStorage`; alte
+Umschalter-/Cache-Hinweise sind überholt. Bei 401 auf `login-config`,
+`js/i18n.js` oder einem `i18n-dict-*.js`-Modul prüfen, ob die öffentlichen
+Login-Assets ohne Session ausgeliefert werden (siehe
+[Referenz](REFERENCE.md#sprach-settings)); im Zweifel Browser-Cache leeren und
+die Seite neu laden.
+
 ### UI EN, Fähigkeitsantwort DE
 
 Die UI-Sprache (`ui_language`) übersetzt nicht die installierten Fähigkeiten:
@@ -93,9 +108,9 @@ wiederhergestellt. `POST /api/query` lehnt ein ungültiges `language` ebenfalls
 mit HTTP 400 `invalid_language` **vor** Engine-/LLM-/Tool-Aufrufen ab (keine
 Ausführung). `POST /admin/api/settings/restore-defaults` setzt beide auf `de`
 und erhält `seed_profile` sowie `entity_index*`. Fehlende oder gespeicherte
-ungültige Werte in der DB (direkte DB-Manipulation/Altbestand) fallen auf
-`de` zurück; `language` am `/api/query` hat Vorrang vor
-`assistant_language`.
+ungültige Werte in der DB (direkte DB-Manipulation/Altbestand) fallen in der
+Admin-UI/KI auf `de` zurück, die Login-Seite zeigt dann Englisch; `language`
+am `/api/query` hat Vorrang vor `assistant_language`.
 
 ## KI-Akzeptanztest
 

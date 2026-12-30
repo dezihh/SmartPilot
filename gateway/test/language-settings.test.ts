@@ -27,6 +27,7 @@ const {
   deleteSetting,
   getAssistantLanguage,
   getUiLanguage,
+  getLoginUiLanguage,
   restoreDefaultSettings,
 } = await import('../src/db/settings.js');
 const { config } = await import('../src/config.js');
@@ -137,6 +138,52 @@ test('Bestands-DB ohne Sprach-Keys erhaelt Defaults idempotent, User-Werte bleib
   closeDb();
   initDb(path);
   assert.equal(getSetting('assistant_language'), 'de');
+  closeDb();
+});
+
+test('getLoginUiLanguage: nur exakt de ergibt de, sonst en (Entscheidungstabelle)', () => {
+  freshDb('lang-login-table');
+  const cases: [string | null, 'de' | 'en'][] = [
+    ['de', 'de'],
+    ['en', 'en'],
+    [null, 'en'],
+    ['', 'en'],
+    ['EN', 'en'],
+    ['DE', 'en'],
+    ['fr', 'en'],
+    [' de', 'en'],
+    ['de ', 'en'],
+  ];
+  for (const [value, expected] of cases) {
+    if (value === null) deleteSetting('ui_language');
+    else setSetting('ui_language', value);
+    assert.equal(getLoginUiLanguage(), expected, `ui_language=${JSON.stringify(value)}`);
+  }
+  // Gegenprobe: globales getUiLanguage() bleibt beim Fallback de.
+  deleteSetting('ui_language');
+  assert.equal(getUiLanguage(), 'de');
+  setSetting('ui_language', 'fr');
+  assert.equal(getUiLanguage(), 'de');
+  setSetting('ui_language', 'en');
+  assert.equal(getUiLanguage(), 'en');
+  assert.equal(getLoginUiLanguage(), 'en');
+  // getAssistantLanguage() unveraendert: nur exakt en ist Englisch.
+  setSetting('assistant_language', 'en');
+  assert.equal(getAssistantLanguage(), 'en');
+  setSetting('assistant_language', 'de');
+  assert.equal(getAssistantLanguage(), 'de');
+  closeDb();
+});
+
+test('getLoginUiLanguage: DB-Fehler faellt auf en zurueck', () => {
+  freshDb('lang-login-dberror');
+  setSetting('ui_language', 'de');
+  assert.equal(getLoginUiLanguage(), 'de');
+  closeDb();
+  assert.equal(getLoginUiLanguage(), 'en');
+  // DB sauber wieder initialisieren fuer die Folgetests.
+  freshDb('lang-login-after-error');
+  assert.equal(getLoginUiLanguage(), 'de');
   closeDb();
 });
 

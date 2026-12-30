@@ -54,6 +54,17 @@ export function getUiLanguage(): Language {
   return languageOrDefault(getSetting('ui_language'));
 }
 
+// Sprache der Login-Seite: gespeicherte Basiseinstellung ui_language, aber nur
+// exakt "de" gilt als Deutsch. Fehlende/ungueltige Werte und DB-Fehler fallen
+// auf Englisch zurueck, damit der Login nie mit 500 blockiert.
+export function getLoginUiLanguage(): Language {
+  try {
+    return getSetting('ui_language') === 'de' ? 'de' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 // Settings-Override mit Fallback: DB-Wert (Web-UI) gewinnt, Code/.env liefert
 // den Default. Leerer String zaehlt als "nicht gesetzt".
 export function getSettingNum(key: string, fallback: number): number {

@@ -95,6 +95,19 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Umgebung und Fehlertexte bleiben unverändert. Es bleibt **keine Sandbox**
   (Container-Rechte, keine Dateisystem-/Netz-Isolation); `setsid`/
   daemonisierende Kommandos können sich der Gruppe entziehen.
+- **Login ohne Sprachumschalter:** Die Login-Seite richtet sich nach der
+  gespeicherten Basiseinstellung `ui_language` (nur exakt `de` → Deutsch, sonst
+  Englisch; fehlend, leer, ungültig oder unlesbar → Englisch). Statisches
+  HTML/JS ist englisch, das Frontend holt dafür öffentlich
+  `GET /admin/login-config` (`Cache-Control: no-store`, nur `de`/`en`, bei
+  DB-Fehler 200 `en`, Timeout 2 s) und wechselt danach auf `de`/`en`; der
+  Login-POST funktioniert auch ohne Config sofort, ein `localStorage`-Cache
+  wird für den Login nicht mehr verwendet. Die öffentliche Auslieferung ohne
+  Session umfasst nun explizit `js/i18n.js` und die sieben
+  `i18n-dict-*.js`-Module (keine Wildcard); zuvor lagen diese Assets hinter dem
+  Guard und lieferten 401, weshalb der alte Umschalter im Browser nicht
+  funktionierte. Eine frische Datenbank hat `ui_language=de` (Seed), der Login
+  ist dort zunächst deutsch.
 
 ### Geändert
 
