@@ -29,6 +29,7 @@ import {
 import { existingNameCandidates, listCapabilities, parseCapabilityRules } from '../db/capabilities.js';
 import {
   paramValues,
+  ParamValueError,
   substituteManifest,
   substituteTemplateCap,
   validateCapabilityRules,
@@ -54,6 +55,7 @@ import {
   slugifyCapabilityTitle,
   type NameMatch,
 } from '../core/capabilities.js';
+import { normalize } from '../core/router.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { runShell, shellErrorText } from '../core/shell.js';
@@ -182,6 +184,11 @@ interface CreateEvaluation {
   exact: NameMatch[];
   similar: NameMatch[];
   dangerous: { dangerous: boolean; items: string[]; info: string[] };
+  paramError?: ParamValueError;
+}
+
+function invalidParamPayload(e: ParamValueError): { error: string; code: string; param: string } {
+  return { error: e.message, code: e.code, param: e.param };
 }
 
 function evaluateCreate(rawBody: unknown): CreateEvaluation {
@@ -279,6 +286,7 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
     try {
       values = paramValues(effectiveTemplate, merged);
     } catch (e) {
+      if (e instanceof ParamValueError) ev.paramError = e;
       ev.errors.push(errMsg(e));
     }
   }
@@ -477,7 +485,9 @@ async function formulateHybridTestAnswer(
 // Vorschau: alles berechnen, nichts schreiben.
 capabilitiesRoutes.post('/admin/api/capabilities/preview', requireAdminAuth, (req, res) => {
   try {
-    res.json(previewPayload(evaluateCreate(req.body)));
+    const ev = evaluateCreate(req.body);
+    if (ev.paramError) return res.status(400).json(invalidParamPayload(ev.paramError));
+    res.json(previewPayload(ev));
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
   }
@@ -491,6 +501,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
       ? (req.body as Record<string, unknown>)
       : null;
     const ev = evaluateCreate(req.body);
+    if (ev.paramError) return res.status(400).json(invalidParamPayload(ev.paramError));
     if (ev.errors.length || !ev.applied) {
       return res.status(400).json({ error: ev.errors.join('; ') || 'Vorschau ungueltig', errors: ev.errors });
     }
@@ -655,6 +666,7 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
         ? (req.body as Record<string, unknown>)
         : {};
     const ev = evaluateCreate(req.body);
+    if (ev.paramError) return res.status(400).json(invalidParamPayload(ev.paramError));
     if (ev.errors.length) {
       return res.status(400).json({ error: ev.errors.join('; '), errors: ev.errors, similar: ev.similar });
     }
@@ -961,10 +973,23 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       if (provided !== undefined && provided.trim() !== '') merged[p.key] = provided;
       else if (inherited !== undefined && inherited !== '') merged[p.key] = inherited;
     }
+    // Grossvater: Zahlen-/Bereichspruefung nur fuer fehlende oder geaenderte
+    // Werte; unveraenderte Altwerte (z. B. forecast_days "9") bleiben so
+    // bearbeitbar, solange sie nicht geaendert werden.
+    const changedKeys = new Set(
+      (snapshot.params ?? [])
+        .filter(
+          (p) =>
+            !Object.prototype.hasOwnProperty.call(currentParams, p.key) ||
+            merged[p.key] !== currentParams[p.key]
+        )
+        .map((p) => p.key)
+    );
     let values: Record<string, string>;
     try {
-      values = paramValues(snapshot, merged);
+      values = paramValues(snapshot, merged, { changedKeys });
     } catch (e) {
+      if (e instanceof ParamValueError) return res.status(400).json(invalidParamPayload(e));
       return res.status(400).json({ error: errMsg(e) });
     }
     const lanRes = applyLanTargets({ ...stripExamples(snapshot), id, name: title }, body.allowPrivate);

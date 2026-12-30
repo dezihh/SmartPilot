@@ -47,7 +47,7 @@ import {
   isCapabilityAssistSupported,
 } from '../core/capabilityAssist.js';
 import { packageEffects } from '../db/packageEffects.js';
-import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam } from '../core/packages.js';
+import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam, ParamValueError } from '../core/packages.js';
 import { extractLiterals } from '../core/extract.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
@@ -367,7 +367,24 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
         merged[p.key] = String(v);
       }
     }
-    const values = paramValues({ ...manifest, params: activeParams }, merged);
+    // Grossvater: bei Update/Reinstall werden die neuen Zahlen-/Bereichs-
+    // pruefungen nur fuer fehlende oder geaenderte Werte angewandt; eine
+    // frische Installation prueft alle Werte/Defaults.
+    const changedKeys = installedBefore
+      ? new Set(
+          activeParams
+            .filter(
+              (p) =>
+                !Object.prototype.hasOwnProperty.call(current, p.key) || merged[p.key] !== current[p.key]
+            )
+            .map((p) => p.key)
+        )
+      : undefined;
+    const values = paramValues(
+      { ...manifest, params: activeParams },
+      merged,
+      changedKeys ? { changedKeys } : undefined
+    );
     const effects = packageEffects(manifest.id, { mode: 'update', candidate: { manifest, values } });
     const report = installPackage(manifest, {
       source: body.manifest ? 'import' : 'registry',
@@ -386,6 +403,9 @@ packagesRoutes.post('/admin/api/packages/:id/install', requireAdminAuth, async (
     }
     res.json({ report, effects });
   } catch (e) {
+    if (e instanceof ParamValueError) {
+      return res.status(400).json({ error: e.message, code: e.code, param: e.param });
+    }
     res.status(400).json({ error: errMsg(e) });
   }
 });
@@ -659,7 +679,14 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
         merged[p.key] = String(v);
       }
     }
-    const values = paramValues({ ...manifest, params: activeParams }, merged);
+    const changedKeys = new Set(
+      activeParams
+        .filter(
+          (p) => !Object.prototype.hasOwnProperty.call(current, p.key) || merged[p.key] !== current[p.key]
+        )
+        .map((p) => p.key)
+    );
+    const values = paramValues({ ...manifest, params: activeParams }, merged, { changedKeys });
     const report = installPackage(manifest, {
       source: pkg.source,
       registryUrl: pkg.registry_url,
@@ -671,6 +698,9 @@ packagesRoutes.patch('/admin/api/packages/:id/config', requireAdminAuth, async (
     invalidateIndex();
     res.json({ report });
   } catch (e) {
+    if (e instanceof ParamValueError) {
+      return res.status(400).json({ error: e.message, code: e.code, param: e.param });
+    }
     if (e instanceof DangerAckRequiredError) {
       return res.status(400).json({ error: errMsg(e), code: 'dangerous_ack' });
     }

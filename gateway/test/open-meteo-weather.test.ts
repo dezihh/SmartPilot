@@ -1,6 +1,6 @@
-// Vorlage open-meteo-wetter 1.1.1: Manifest, Beispiele, Regeln und
-// Template-Verhalten (3/1/2 Tage, Klemmung, WMO-Mapping, Attribution, Fehler,
-// Cache). Kein Netz: http ist in Nunjucks gestubbt, der Cache-Test stubbt fetch.
+// Vorlage open-meteo-wetter 1.2.0: Manifest, Beispiele, Regeln und
+// Template-Verhalten (3/1/2 Tage, Klemmung fuer Alt-Snapshots, WMO-Mapping,
+// Attribution, Fehler, Cache). Kein Netz: http ist in Nunjucks gestubbt, der Cache-Test stubbt fetch.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -119,11 +119,11 @@ const DEFAULT_OUTPUT = [
   'Quelle: Open-Meteo.com (CC BY 4.0)',
 ].join('\n');
 
-test('open-meteo-wetter: Manifest 1.1.1, Parameter, Regeln und Aktionen', { skip: SKIP }, () => {
+test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip: SKIP }, () => {
   const manifest = loadManifest();
   assert.equal(manifest.id, 'open-meteo-wetter');
-  assert.equal(manifest.version, '1.1.1');
-  assert.equal(manifest.minGatewayVersion, '0.15.0');
+  assert.equal(manifest.version, '1.2.0');
+  assert.equal(manifest.minGatewayVersion, '0.17.2');
   assert.equal(manifest.name, 'Wetter (Open-Meteo)');
   assert.ok((manifest.summary ?? '').length > 0);
   assert.ok((manifest.description ?? '').length > 0);
@@ -136,23 +136,30 @@ test('open-meteo-wetter: Manifest 1.1.1, Parameter, Regeln und Aktionen', { skip
 
   const lat = params.get('latitude');
   assert.equal(lat?.scope, undefined, 'latitude ist ein Vorlagen-Parameter');
-  assert.equal(lat?.type, 'text');
+  assert.equal(lat?.type, 'number');
+  assert.equal(lat?.minimum, -90);
+  assert.equal(lat?.maximum, 90);
   assert.equal(lat?.required, true);
   assert.equal(lat?.default, '52.52');
   assert.equal(lat?.placeholder, '52.52');
   assert.match(lat?.help ?? '', /−90 bis 90/);
-  assert.match(lat?.help ?? '', /nur der KI-Assistent/);
-  assert.match(lat?.help ?? '', /validieren Koordinaten außerhalb des Assists nicht/);
+  assert.match(lat?.help ?? '', /Server und Formular prüfen Bereich und Format/);
+  assert.match(lat?.help ?? '', /HTTP 400/);
+  assert.match(lat?.help ?? '', /Großvater/);
   assert.match(lat?.help ?? '', /Berlin \(52\.52\/13\.405\)/);
   assert.match(lat?.help ?? '', /München 48\.137\/11\.575/);
 
   const lon = params.get('longitude');
   assert.equal(lon?.scope, undefined, 'longitude ist ein Vorlagen-Parameter');
+  assert.equal(lon?.type, 'number');
+  assert.equal(lon?.minimum, -180);
+  assert.equal(lon?.maximum, 180);
   assert.equal(lon?.required, true);
   assert.equal(lon?.default, '13.405');
   assert.match(lon?.help ?? '', /−180 bis 180/);
-  assert.match(lon?.help ?? '', /nur der KI-Assistent/);
-  assert.match(lon?.help ?? '', /validieren Koordinaten außerhalb des Assists nicht/);
+  assert.match(lon?.help ?? '', /Server und Formular prüfen Bereich und Format/);
+  assert.match(lon?.help ?? '', /HTTP 400/);
+  assert.match(lon?.help ?? '', /Großvater/);
 
   const tz = params.get('timezone');
   assert.equal(tz?.scope, undefined, 'timezone ist ein Vorlagen-Parameter');
@@ -203,11 +210,15 @@ test('open-meteo-wetter: Manifest 1.1.1, Parameter, Regeln und Aktionen', { skip
 
   const forecast = params.get('forecast_days');
   assert.equal(forecast?.scope, 'capability');
-  assert.equal(forecast?.type, 'text');
+  assert.equal(forecast?.type, 'number');
+  assert.equal(forecast?.minimum, 1);
+  assert.equal(forecast?.maximum, 3);
+  assert.equal(forecast?.integer, true);
   assert.equal(forecast?.default, '3');
   assert.match(forecast?.help ?? '', /1 = nur heute/);
-  assert.match(forecast?.help ?? '', /1–3 begrenzt/);
-  assert.match(forecast?.help ?? '', /validieren den Wert außerhalb des Assists nicht/);
+  assert.match(forecast?.help ?? '', /ganze Zahl 1–3/);
+  assert.match(forecast?.help ?? '', /HTTP 400/);
+  assert.match(forecast?.help ?? '', /Alt-Snapshots/);
 
   assert.equal(manifest.rules?.write, false);
   assert.equal(manifest.rules?.confirm, false);
@@ -272,7 +283,9 @@ test('open-meteo-wetter: Manifest 1.1.1, Parameter, Regeln und Aktionen', { skip
   assert.match(manifest.setupDocs ?? '', /10\.000/);
   assert.match(manifest.setupDocs ?? '', /customer-api\.open-meteo\.com/);
   assert.match(manifest.setupDocs ?? '', /Self-Hosting/);
-  assert.match(manifest.changelog ?? '', /^1\.1\.1:/);
+  assert.match(manifest.changelog ?? '', /^1\.2\.0:/);
+  assert.match(manifest.changelog ?? '', /minGatewayVersion 0\.17\.2/);
+  assert.match(manifest.changelog ?? '', /1\.1\.1:/);
   assert.match(manifest.changelog ?? '', /1\.1\.0:/);
   assert.match(manifest.changelog ?? '', /1\.0\.3:/);
 
@@ -405,7 +418,20 @@ test('open-meteo-wetter: Default 3 Tage, feste URL, TTL und Quellenangabe', { sk
   assert.equal(munichUrl.includes('Europe%2FBerlin'), false);
 });
 
-test('open-meteo-wetter: forecast_days 1/2/3 und Klemmung 0/negativ/ungueltig/>3', { skip: SKIP }, () => {
+test('open-meteo-wetter: forecast_days 1/2/3 und Klemmung fuer Alt-Snapshots', { skip: SKIP }, () => {
+  const legacyTemplate = (days: string): string => {
+    const manifest = loadManifest();
+    const values = paramValues(manifest, {
+      description: 'Aktuelles Wetter und Vorhersage',
+      triggers: 'wetter heute, wetterbericht heute',
+    });
+    values.forecast_days = days;
+    const withCap = substituteTemplateCap({ ...manifest, examples: undefined }, 'wetter_berlin');
+    const applied = substituteManifest(withCap, values);
+    const fn = applied.functions?.find((f) => f.name === 'wetter_berlin_run');
+    assert.ok(fn, 'Funktion wetter_berlin_run fehlt');
+    return fn!.template;
+  };
   const cases: [string, string[]][] = [
     ['1', ['Heute']],
     ['2', ['Heute', 'Morgen']],
@@ -416,7 +442,8 @@ test('open-meteo-wetter: forecast_days 1/2/3 und Klemmung 0/negativ/ungueltig/>3
     ['abc', ['Heute']],
   ];
   for (const [days, expected] of cases) {
-    const { out } = renderStub(appliedTemplate({ forecast_days: days }), () => WEATHER);
+    const tpl = ['1', '2', '3'].includes(days) ? appliedTemplate({ forecast_days: days }) : legacyTemplate(days);
+    const { out } = renderStub(tpl, () => WEATHER);
     for (const label of ['Heute', 'Morgen', 'Übermorgen']) {
       assert.equal(
         hasLine(out, label),

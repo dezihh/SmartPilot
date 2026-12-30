@@ -76,6 +76,13 @@ this one, otherwise the first; empty album list → `library_search_albums`) →
 "Play <title>" → `library_search_tracks` → `playback_play_media(...)`. A
 matching playlist is preferred.
 
+## Health check
+
+The server health check additionally calls the `players_list_players` tool
+(player list) after the MCP handshake. Older `ma-provider-mcp` plugin builds
+without this tool report health red even though the handshake succeeds — update
+the plugin then.
+
 ## Echo devices
 
 MA-native Echo players use the **device name** as `player_id` (e.g. `Echo

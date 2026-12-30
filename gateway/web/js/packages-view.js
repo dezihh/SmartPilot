@@ -304,7 +304,10 @@ export function paramForm(manifest, current = {}, opts = {}) {
     const lan = isUrl
       ? `<label class="pkg-check"><input type="checkbox" data-lan-param="${esc(p.key)}"${allowPrivate.has(String(p.key)) ? ' checked' : ''}> ${esc(t('packages.param.lanTarget'))}</label>`
       : '';
-    return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}"${modeAttrs}>${lan}${modeHint}</div>`;
+    const numberAttrs = type === 'number'
+      ? `${typeof p.minimum === 'number' && Number.isFinite(p.minimum) ? ` min="${esc(String(p.minimum))}"` : ''}${typeof p.maximum === 'number' && Number.isFinite(p.maximum) ? ` max="${esc(String(p.maximum))}"` : ''} step="${p.integer === true ? '1' : 'any'}"`
+      : '';
+    return `<div class="field"${fieldAttrs}>${head}<input id="param-${esc(p.key)}" data-param="${esc(p.key)}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(val)}" title="${esc(val)}"${modeAttrs}${numberAttrs}>${lan}${modeHint}</div>`;
   }).join('');
 }
 

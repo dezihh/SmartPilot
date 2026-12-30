@@ -60,6 +60,33 @@ packages/
   changelog entry (see contribution rules below).
 - `minGatewayVersion` is copied 1:1 from the German package.
 
+## Parameter constraints (`minimum`, `maximum`, `integer`)
+
+- `minimum` and `maximum` are optional finite numbers for `type: "number"`
+  only (inclusive bounds, `minimum <= maximum`); `integer: true` (boolean)
+  allows whole numbers only. Constraints without `type: "number"` and
+  `pattern` are rejected by `validateManifest`.
+- `paramValues` and all parameter routes validate numeric values as decimal
+  strings with a dot (no comma, exponent, hex, `NaN` or `Infinity`), reject
+  empty values and never clamp silently; invalid values map to HTTP 400 with
+  `code: "invalid_param_value"` and `param`.
+- When editing existing capabilities/packages, unchanged legacy values are
+  grandfathered (only missing or changed keys are range-checked); a real
+  change to an invalid value is rejected.
+- Defaults of `type: "number"` parameters remain strings (e.g. `"52.52"`).
+  The UI sets `min`/`max` and `step="1"` (integer) or `step="any"`.
+- Weather template `open-meteo-wetter` **1.2.0** (`minGatewayVersion: 0.17.2`)
+  validates `latitude` (-90..90), `longitude` (-180..180) and
+  `forecast_days` (integer 1-3) on server and form; the template clamp to
+  1-3 remains harmless for legacy snapshots.
+- Free URL fields (`type: "url"`) are always `scope: "capability"` and live
+  only in `httpConnections[].baseUrl` (never in template code); loopback and
+  metadata targets are always blocked, private LAN targets only with checkbox
+  and confirmation (`allowPrivate` in the capability form). MCP tools that
+  fetch URLs (e.g. `web_url_read` in `searxng` 1.0.5 / `brave-search` 1.1.5)
+  do **not** use the gateway `http()` SSRF protection — see the package
+  READMEs for risks and mitigations.
+
 ## Switching channels
 
 - **One channel per instance.** The gateway reads exactly one language

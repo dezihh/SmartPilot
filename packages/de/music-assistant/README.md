@@ -78,6 +78,13 @@ dieses, sonst das erste; leere Albumliste → `library_search_albums`) →
 „Spiele <Titel>" → `library_search_tracks` → `playback_play_media(...)`. Eine
 passende Playlist wird bevorzugt.
 
+## Health-Check
+
+Der Health-Check des Servers prüft nach dem MCP-Handshake zusätzlich das
+Werkzeug `players_list_players` (Player-Liste). Ältere Stände des
+`ma-provider-mcp`-Plugins ohne dieses Werkzeug melden Health rot, obwohl der
+Handshake steht — dann das Plugin aktualisieren.
+
 ## Echo-Geräte
 
 MA-native Echo-Player haben als `player_id` den **Gerätenamen**

@@ -45,3 +45,16 @@ reicht für den Anfang).
 
 Nützlich als **Kaskaden-Zweite Quelle**, wenn die Metasuche (SearXNG) leer
 bleibt — Details in [Praxisrezepte](../../../doc/RECIPES.md).
+
+## SSRF-Hinweis zu `web_url_read`
+
+`web_url_read` ist ein MCP-Werkzeug der stdio-Brücke; auch `fn_recherche` ruft
+es bei gesetztem `url` für den Feed-Abruf auf. Der SSRF-Schutz des Gateways für
+`http()` (`type: "url"`, `allowPrivate`, Same-Origin, Sperre sensibler Hosts)
+gilt nicht: Die Brücke ruft URLs aus LLM- bzw. Nutzerkontext direkt aus dem
+Gateway-Container ab. Dadurch sind interne/LAN-Ziele sowie Prompt-Injection- und
+Fremdinhalt-Risiken möglich.
+
+Abhilfen: `web_url_read` aus `allowTools` entfernen (wenn kein URL-Abruf nötig
+ist), den Container-Egress per Firewall/Docker-Netzwerk beschränken oder das
+Paket bzw. Werkzeug nicht einsetzen.

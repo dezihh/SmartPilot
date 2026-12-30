@@ -45,3 +45,16 @@ is enough to start).
 
 Useful as a **cascade second source** when the metasearch (SearXNG) stays
 empty — details in [practice recipes](../../../doc/RECIPES.md).
+
+## SSRF note on `web_url_read`
+
+`web_url_read` is an MCP tool of the stdio bridge; `fn_recherche` also calls it
+for the feed fetch when `url` is set. The gateway SSRF protection for `http()`
+(`type: "url"`, `allowPrivate`, same-origin, sensitive-host blocking) does not
+apply: the bridge fetches URLs from LLM/user context directly from the gateway
+container. Internal/LAN targets and prompt-injection and foreign-content risks
+are therefore possible.
+
+Mitigations: remove `web_url_read` from `allowTools` (if URL fetching is not
+needed), restrict container egress via firewall/Docker network, or do not use
+the package/tool.

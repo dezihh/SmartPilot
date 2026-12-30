@@ -550,13 +550,23 @@ t('beispiel-http: jedes Beispiel erzeugt genau seine Funktionen, Verbindung und 
   }
 });
 
-t('Vorlagen: url-Parameter nur in beispiel-http, Defaults und Beispielwerte oeffentlich', () => {
+t('Vorlagen: url-Parameter nur in beispiel-http (Default oeffentlich) und victoriametrics (Pflicht, kein Default)', () => {
   const urlParams = ALL.flatMap((s) =>
-    (s.manifest.params ?? []).filter((p) => p.type === 'url').map((p) => ({ id: s.id, param: p }))
+    (s.manifest.params ?? []).filter((p) => p.type === 'url').map((p) => ({ id: s.id, param: p, manifest: s.manifest }))
   );
   assert.ok(urlParams.length > 0, 'url-Parameter erwartet');
-  for (const { id, param } of urlParams) {
-    assert.equal(id, 'beispiel-http', `${id}: url-Parameter nur in beispiel-http`);
+  for (const { id, param, manifest } of urlParams) {
+    if (id === 'victoriametrics-telegraf') {
+      assert.equal(param.key, 'metrics_url', `${id}: url-Parameter key`);
+      assert.equal(param.scope, 'capability', `${id}/${param.key}: scope`);
+      assert.equal(param.required, true, `${id}/${param.key}: required`);
+      assert.equal(Object.hasOwn(param, 'default'), false, `${id}/${param.key}: kein Default erlaubt`);
+      const conn = (manifest.httpConnections ?? []).find((c) => c.baseUrl === `\${${param.key}}`);
+      assert.ok(conn, `${id}/${param.key}: httpConnection mit \${${param.key}} fehlt`);
+      assert.equal(Object.hasOwn(conn!, 'allowPrivate'), false, `${id}/${param.key}: kein allowPrivate im Manifest`);
+      continue;
+    }
+    assert.equal(id, 'beispiel-http', `${id}: url-Parameter nur in beispiel-http oder victoriametrics-telegraf`);
     assert.ok(param.default, `${id}/${param.key}: Default fehlt`);
     const res = validateUrlValue(param.default);
     assert.equal(res.ok, true, `${id}/${param.key}: Default ungueltig`);
