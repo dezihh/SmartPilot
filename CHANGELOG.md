@@ -12,6 +12,8 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+## [0.19.0] – 2026-12-30
+
 ### Hinzugefügt
 
 - **Sprach-Mismatch im Paketmanagement:** `GET /admin/api/packages` liefert pro
@@ -2380,7 +2382,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/dezihh/SmartPilot/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/dezihh/SmartPilot/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/dezihh/SmartPilot/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/dezihh/SmartPilot/compare/v0.17.1...v0.17.2
