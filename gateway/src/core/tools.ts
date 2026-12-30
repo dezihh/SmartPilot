@@ -3,8 +3,10 @@
 import type { McpContext } from '../mcp/registry.js';
 import type { ToolSpec } from '../llm/client.js';
 import type { SideEffect } from '../types.js';
+import type { Language } from '../language.js';
 import { listFunctions } from '../db/functions.js';
 import { getSetting } from '../db/settings.js';
+import { runtimeMessages, type RuntimeMessages } from './runtimeMessages.js';
 
 export type ToolRoute =
   | { kind: 'mcp'; client: McpContext['servers'][number]['client']; toolName: string; sideEffect: SideEffect }
@@ -64,40 +66,48 @@ export function buildMcpTools(
 // (core/indexTools.ts), unabhaengig von Datenbank und agent_tools - die
 // Grundausstattung jeder Installation. DB-Funktionen mit gleichem Namen
 // werden ignoriert (Built-Ins gewinnen).
-const BASIS_TOOLS: Array<{ route: ToolRoute; name: string; description: string; parameters: ToolSpec['function']['parameters']; budget: number }> = [
-  {
-    route: { kind: 'index_find' },
-    name: 'fn_find_entities',
-    description:
-      'Findet Eintraege im konfigurierten Index zu Stichworten (z. B. Name, Bereich, Typ) und liefert die gespeicherten Informationen dazu (max. 8 Treffer). IMMER zuerst bei Fragen, die ein konfigurierter Index beantworten kann (z. B. Zustaende, Messwerte, Status).',
-    parameters: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: "Stichwörter, z. B. 'Schlafzimmer Temperatur' oder 'Zisterne'" },
-        index: { type: 'string', description: 'Optional: Index-Schluessel, wenn mehrere Indizes konfiguriert sind (z. B. ma)' },
+function basisTools(
+  msgs: RuntimeMessages
+): Array<{ route: ToolRoute; name: string; description: string; parameters: ToolSpec['function']['parameters']; budget: number }> {
+  return [
+    {
+      route: { kind: 'index_find' },
+      name: 'fn_find_entities',
+      description: msgs.basisFindDescription,
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: msgs.basisFindQueryDescription },
+          index: { type: 'string', description: msgs.basisIndexDescription },
+        },
+        required: ['query'],
       },
-      required: ['query'],
+      budget: 2,
     },
-    budget: 2,
-  },
-  {
-    route: { kind: 'index_get' },
-    name: 'fn_get_entity',
-    description: 'Liest einen konkreten Index-Eintrag per Schluessel inkl. der gespeicherten Details.',
-    parameters: {
-      type: 'object',
-      properties: {
-        key: { type: 'string', description: 'Schluessel des Eintrags, wie ihn fn_find_entities liefert' },
-        index: { type: 'string', description: 'Optional: Index-Schluessel, wenn mehrere Indizes konfiguriert sind (z. B. ma)' },
+    {
+      route: { kind: 'index_get' },
+      name: 'fn_get_entity',
+      description: msgs.basisGetDescription,
+      parameters: {
+        type: 'object',
+        properties: {
+          key: { type: 'string', description: msgs.basisGetKeyDescription },
+          index: { type: 'string', description: msgs.basisIndexDescription },
+        },
+        required: ['key'],
       },
-      required: ['key'],
+      budget: 3,
     },
-    budget: 3,
-  },
-];
+  ];
+}
 
-export function buildBasisTools(routes: Map<string, ToolRoute>, specs: ToolSpec[], budgets: Map<string, number>): void {
-  for (const basis of BASIS_TOOLS) {
+export function buildBasisTools(
+  routes: Map<string, ToolRoute>,
+  specs: ToolSpec[],
+  budgets: Map<string, number>,
+  language: Language = 'de'
+): void {
+  for (const basis of basisTools(runtimeMessages(language))) {
     routes.set(basis.name, basis.route);
     if (basis.budget > 0) budgets.set(basis.name, basis.budget);
     specs.push({
@@ -110,15 +120,17 @@ export function buildBasisTools(routes: Map<string, ToolRoute>, specs: ToolSpec[
 export function buildTools(
   mcp: McpContext,
   allowlist: string[] | null,
-  opts: { applyAgentToolLimit?: boolean; toolParams?: Record<string, string[]> } = {}
+  opts: { applyAgentToolLimit?: boolean; toolParams?: Record<string, string[]>; language?: Language } = {}
 ): ToolRouteMap {
+  const language = opts.language ?? 'de';
+  const msgs = runtimeMessages(language);
   const routes = new Map<string, ToolRoute>();
   const specs: ToolSpec[] = [];
   const budgets = new Map<string, number>();
   // Basis-Werkzeuge nur, wenn ueberhaupt Tools angeboten werden: null = alle,
   // nicht-leere Liste = gefiltert. Explizit [] = bewusst KEINE Tools (z. B.
   // Hilfe-Action) - dann auch keine Basis-Werkzeuge.
-  if (allowlist === null || allowlist.length > 0) buildBasisTools(routes, specs, budgets);
+  if (allowlist === null || allowlist.length > 0) buildBasisTools(routes, specs, budgets, language);
   buildMcpTools(mcp, allowlist, routes, specs);
   // Funktionen (Stufe 2.5): registrierte Funktionen als dynamische LLM-Tools,
   // optional mit Parameter-Schema; Argumente landen als args im Template.
@@ -132,7 +144,7 @@ export function buildTools(
       type: 'function',
       function: {
         name: toolName,
-        description: (fn.description ?? `Funktion ${fn.name}`).slice(0, 300),
+        description: (fn.description ?? msgs.functionFallbackDescription(fn.name)).slice(0, 300),
         parameters:
           fn.parameters && typeof fn.parameters === 'object'
             ? (fn.parameters as ToolSpec['function']['parameters'])

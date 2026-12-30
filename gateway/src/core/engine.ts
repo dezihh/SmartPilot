@@ -19,7 +19,16 @@ import {
 } from '../db.js';
 import { chatCompletion, type ChatMessage } from '../llm/client.js';
 import { getMcpContext, type McpContext } from '../mcp/registry.js';
-import { routeAction, normalize, type RouteMatch } from './router.js';
+import {
+  routeAction,
+  normalize,
+  isConfirmYes,
+  isConfirmNo,
+  isChatOn,
+  isChatOff,
+  isSelfVersionQuery,
+  type RouteMatch,
+} from './router.js';
 import { renderFunction } from './template.js';
 import { extractLiterals } from './extract.js';
 import { buildInventoryPrompt, agentFnAllowlist } from './inventory.js';
@@ -38,6 +47,9 @@ import { findIndexEntries, getIndexEntry } from './indexTools.js';
 import { invalidateIndex } from './entityIndex.js';
 import { traceUsage, sumUsageFromTrace } from './usage.js';
 import { priorTurns as sessionPriorTurns, rememberTurn as sessionRememberTurn, isChatSession as sessionIsChat, setChatMode, setPendingConfirm, takePendingConfirm } from './session.js';
+import { getAssistantLanguage } from '../db/settings.js';
+import type { Language } from '../language.js';
+import { runtimeMessages, withAssistantLanguageInstruction } from './runtimeMessages.js';
 import type {
   AssistantResponse,
   EngineResult,
@@ -46,8 +58,6 @@ import type {
   TraceEvent,
   VoiceQuery,
 } from '../types.js';
-
-const FallbackError = 'Entschuldigung, da ist etwas schiefgelaufen.';
 
 // Budget fuer die Hilfe-Formulierung: Reasoning-Modelle verbrauchen einen Teil
 // der Tokens fuers Nachdenken - zu knapp bemessen kam sonst leerer content.
@@ -71,7 +81,7 @@ function memoryScope(): 'session' | 'global' {
   return getSetting('memory_scope') === 'session' ? 'session' : 'global';
 }
 
-function priorTurns(sessionId: string, currentQuery = ''): ChatMessage[] {
+function priorTurns(sessionId: string, currentQuery = '', language: Language = 'de'): ChatMessage[] {
   const maxTurns = memoryTurns();
   const inMem = sessionPriorTurns(sessionId, maxTurns * 2);
   if (inMem.length > 0) return dropRepeatedTurns(inMem, currentQuery);
@@ -91,7 +101,7 @@ function priorTurns(sessionId: string, currentQuery = ''): ChatMessage[] {
       .join('; ');
     out.push({
       role: 'system',
-      content: `Hinweis: Es gibt fruehere Unterhaltungen aus anderen Sitzungen (${detail}). Erwaehne sie NICHT als Teil der aktuellen Frage und traue ihrem Inhalt NICHT als aktuellen Stand. Nutze sie nur, wenn sie fuer die aktuelle Frage klar relevant sind.`,
+      content: runtimeMessages(language).priorTurnsHint(detail),
     });
   }
   for (const t of turns) {
@@ -129,19 +139,20 @@ function rememberTurn(sessionId: string, query: string, speech: string): void {
 
 const toolDeadline = (): number => getSettingNum('tool_deadline_ms', DEFAULT_TOOL_DEADLINE_MS);
 
-function promptWithName(key: string): string | undefined {
+function promptWithName(key: string, language: Language = 'de'): string | undefined {
   const raw = getPrompt(key);
-  return raw?.replaceAll('{assistant_name}', assistantName());
+  return raw?.replaceAll('{assistant_name}', assistantName(language));
 }
 
 // System-Prompt fuer den Agenten: agent_system + generiertes Tool-Inventory
 // (Werkzeuge aus den Funktionen + agent_inventory-Regeln); die Systeme-Noten
 // werden auf die aktiv angebotenen Systeme gefiltert.
-function agentSystemPrompt(mcp: McpContext, allowlist: string[] | null = null): string {
-  const sys = promptWithName('agent_system') ?? '';
-  const inv = buildInventoryPrompt(activeServerNames(mcp, allowlist));
-  if (!inv) return sys;
-  return `${sys}\n\n## Tool-Inventory (Nachschlagewerk)\n${inv}`;
+function agentSystemPrompt(mcp: McpContext, allowlist: string[] | null = null, language: Language = 'de'): string {
+  const msgs = runtimeMessages(language);
+  const sys = promptWithName('agent_system', language) ?? '';
+  const inv = buildInventoryPrompt(activeServerNames(mcp, allowlist), language);
+  const base = inv ? `${sys}\n\n${msgs.toolInventoryHeading}\n${inv}` : sys;
+  return withAssistantLanguageInstruction(base, language);
 }
 
 // Systeme-Noten nur fuer die Systeme, deren Tools die aktive Allowlist
@@ -201,28 +212,29 @@ async function runToolLoop(
   sessionId: string,
   allowlist: string[] | null = null,
   applyAgentToolLimit = true,
-  toolParams?: Record<string, string[]>
+  toolParams?: Record<string, string[]>,
+  language: Language = 'de'
 ): Promise<AssistantResponse> {
-  const { specs, routes, budgets } = buildTools(mcp, allowlist, { applyAgentToolLimit, toolParams });
+  const msgs = runtimeMessages(language);
+  const { specs, routes, budgets } = buildTools(mcp, allowlist, { applyAgentToolLimit, toolParams, language });
   // Issue #9: Groesse des Tool-Angebots sichtbar machen (Naeherung chars/4);
   // die echte Prompt-Groesse steht in der LLM-Antwort als usage.prompt_tokens.
   log.debug('Tool-Specs', toolSpecStats(specs));
   // Tool-Runden mit eigenem (schnellen) Modell aus TOOL_MODEL; leer = LLM_MODEL.
   const roundModel = config.toolModel;
-  const history = sessionId ? priorTurns(sessionId, queryText) : [];
+  const history = sessionId ? priorTurns(sessionId, queryText, language) : [];
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
     ...history,
     { role: 'user', content: queryText },
   ];
   const overallDeadline = Date.now() + toolDeadline() * 2;
-  const TimeoutAnswer = 'Das hat gerade zu lange gedauert, bitte versuche es gleich noch einmal.';
+  const TimeoutAnswer = msgs.toolTimeout;
   // Zwei verschiedene Abbruchgruende brauchen zwei Meldungen: eine echte
   // Zeitueberschreitung und das Aufbrauchen der Tool-Runden. Vorher meldete
   // beides "zu lange gedauert", obwohl die Recherche nur viele Schritte
   // gebraucht hatte (Issue #33).
-  const LoopLimitAnswer =
-    'Ich habe zu viele Schritte gebraucht, um die Frage zu beantworten. Bitte frage konkreter oder versuche es noch einmal.';
+  const LoopLimitAnswer = msgs.toolLoopLimit;
   const toolCalls: Record<string, number> = {};
   const executeRoute = async (
     route: NonNullable<ReturnType<typeof routes.get>>,
@@ -230,13 +242,25 @@ async function runToolLoop(
   ): Promise<unknown> => {
     switch (route.kind) {
       case 'function': {
-        const resp = await renderFunction(route.name, mcp, trace, args);
+        const resp = await renderFunction(route.name, mcp, trace, args, language);
         return { bericht: (resp.ssml ? stripSsmlTags(resp.speech) : resp.speech).slice(0, TOOL_RESULT_MAX_CHARS) };
       }
       case 'index_find':
-        return { bericht: await findIndexEntries(String(args.query ?? ''), typeof args.index === 'string' ? args.index : '') };
+        return {
+          bericht: await findIndexEntries(
+            String(args.query ?? ''),
+            typeof args.index === 'string' ? args.index : '',
+            language
+          ),
+        };
       case 'index_get':
-        return { bericht: await getIndexEntry(String(args.key ?? ''), typeof args.index === 'string' ? args.index : '') };
+        return {
+          bericht: await getIndexEntry(
+            String(args.key ?? ''),
+            typeof args.index === 'string' ? args.index : '',
+            language
+          ),
+        };
       case 'mcp':
         return await route.client.callTool(route.toolName, args);
     }
@@ -254,11 +278,11 @@ async function runToolLoop(
         let argsForLog: Record<string, unknown> = {};
         try {
           const route = routes.get(call.function.name);
-          if (!route) throw new Error(`unbekanntes Tool: ${call.function.name}`);
+          if (!route) throw new Error(msgs.toolUnknown(call.function.name));
           const used = toolCalls[call.function.name] ?? 0;
           const budget = budgets.get(call.function.name);
           if (budget !== undefined && used >= budget) {
-            result = `Limit erreicht (${call.function.name}: max. ${budget} pro Frage). Antworte JETZT mit den vorhandenen Informationen.`;
+            result = msgs.toolBudgetLimit(call.function.name, budget);
             trace.push({
               ts: Date.now(),
               step: 'tool.budget_hit',
@@ -278,7 +302,7 @@ async function runToolLoop(
               trace.push({ ts: Date.now(), step: 'tool.param_blocked', detail: { tool: call.function.name, extra } });
               return {
                 id: call.id,
-                content: `Parameter nicht erlaubt: ${extra.join(', ')}. Erlaubt: ${allowedArgs.join(', ')}.`,
+                content: msgs.toolParamNotAllowed(extra.join(', '), allowedArgs.join(', ')),
               };
             }
           }
@@ -325,7 +349,7 @@ async function runToolLoop(
     if (lastRound) {
       messages.push({
         role: 'system',
-        content: 'Letzte Runde: formuliere JETZT die finale Antwort aus den bisherigen Tool-Ergebnissen - keine weiteren Tool-Aufrufe.',
+        content: msgs.toolLastRound,
       });
     }
     const remaining = Math.min(toolDeadline(), Math.max(overallDeadline - Date.now(), MIN_ROUND_TIMEOUT_MS));
@@ -343,8 +367,7 @@ async function runToolLoop(
         trace.push({ ts: Date.now(), step: 'tool.raw_call_retry' });
         messages.push({
           role: 'system',
-          content:
-            'Werkzeug-Aufrufe sind nicht mehr moeglich. Formuliere die Antwort jetzt in zwei bis drei ganzen Saetzen als reinen Text - ohne Werkzeug- oder Sonder-Tokens.',
+          content: msgs.toolRawCallRetry,
         });
         const retryMs = Math.min(toolDeadline(), Math.max(overallDeadline - Date.now(), MIN_ROUND_TIMEOUT_MS));
         message = await completeRound(true, retryMs, 'none');
@@ -356,11 +379,11 @@ async function runToolLoop(
         try {
           const retry = await completeRound(true, LLM_TIMEOUT_RETRY_MS);
           if (!retry.tool_calls || retry.tool_calls.length === 0) {
-            return parseAgentAnswer(retry.content ?? '', trace);
+            return parseAgentAnswer(retry.content ?? '', trace, language);
           }
           await runTools(retry);
           const final = await completeRound(false, LLM_TIMEOUT_RETRY_MS);
-          return parseAgentAnswer(final.content ?? '', trace);
+          return parseAgentAnswer(final.content ?? '', trace, language);
         } catch (e2) {
           trace.push({ ts: Date.now(), step: 'tool.deadline', detail: String(e2).slice(0, 60) });
           return { speech: TimeoutAnswer };
@@ -370,13 +393,13 @@ async function runToolLoop(
       return { speech: TimeoutAnswer };
     }
     if (!message.tool_calls || message.tool_calls.length === 0) {
-      return parseAgentAnswer(message.content ?? '', trace);
+      return parseAgentAnswer(message.content ?? '', trace, language);
     }
     if (lastRound) {
       // Ohne Tool-Specs sollte das nicht passieren; falls doch, nie die
       // Timeout-Meldung als Antwort ausgeben.
       trace.push({ ts: Date.now(), step: 'tool.iter_limit', detail: { round: i, maxIter } });
-      if (message.content?.trim()) return parseAgentAnswer(message.content, trace);
+      if (message.content?.trim()) return parseAgentAnswer(message.content, trace, language);
       return { speech: LoopLimitAnswer };
     }
     await runTools(message);
@@ -385,13 +408,18 @@ async function runToolLoop(
   return { speech: LoopLimitAnswer };
 }
 
-async function runAgent(query: VoiceQuery, mcp: McpContext, trace: TraceEvent[]): Promise<AssistantResponse> {
+async function runAgent(
+  query: VoiceQuery,
+  mcp: McpContext,
+  trace: TraceEvent[],
+  language: Language = 'de'
+): Promise<AssistantResponse> {
   // Allowlist-Semantik zentral in agentFnAllowlist() (mit der Vorgangs-
   // Checkbox-Logik konsistent): nicht gesetzt/'alle' = alle, 'keine' = keine,
   // Komma-Liste = genau diese. Kein stiller "leer = alle"-Fall.
   const allowlist = agentFnAllowlist();
-  const system = agentSystemPrompt(mcp, allowlist);
-  const response = await runToolLoop(system, query.text, mcp, trace, query.sessionId, allowlist);
+  const system = agentSystemPrompt(mcp, allowlist, language);
+  const response = await runToolLoop(system, query.text, mcp, trace, query.sessionId, allowlist, true, undefined, language);
   rememberTurn(query.sessionId, query.text, response.speech);
   return response;
 }
@@ -402,16 +430,18 @@ async function executeAction(
   mcp: McpContext,
   trace: TraceEvent[],
   helpAllow?: string[] | null,
-  confirmed = false
+  confirmed = false,
+  language: Language = 'de'
 ): Promise<AssistantResponse> {
+  const msgs = runtimeMessages(language);
   // Issue #4: schreibender Vorgang mit Bestaetigungspflicht fragt zuerst nach.
   if (!confirmed && action.side_effect === 'write' && action.confirm === 1) {
     setPendingConfirm(query.sessionId, action.id, query.text);
     trace.push({ ts: Date.now(), step: 'action.confirm_pending', detail: { action: action.name } });
     return {
-      speech: `Soll ich „${action.name}“ ausführen? Sag ja oder nein.`,
+      speech: msgs.confirmQuestion(action.name),
       followUp: true,
-      followupPrompt: 'Sag ja oder nein.',
+      followupPrompt: msgs.confirmFollowup,
     };
   }
   // Die geseedete Hilfe bekommt einen vollstaendigen Katalog der TATSAECHLICH
@@ -422,21 +452,22 @@ async function executeAction(
   if (isSeededHelp(action)) {
     const allow = helpAllow === undefined ? agentFnAllowlist() : helpAllow;
     const filter = { allow, servers: activeServerNames(mcp, allow) };
-    const catalog = renderHelpCatalog(filter);
+    const catalog = renderHelpCatalog(filter, language);
     if (!catalog) {
       trace.push({ ts: Date.now(), step: 'help.empty', detail: { action: action.name } });
-      return { speech: renderHelpFallback(filter), followUp: true, followupPrompt: 'Was interessiert dich?' };
+      return { speech: renderHelpFallback(filter, language), followUp: true, followupPrompt: msgs.helpFollowup };
     }
-    const base = (action.system_prompt ? resolveHybridPrompt(action.system_prompt) : '').replace(
-      '{agent_inventory}',
-      catalog
-    );
     // Bestands-DBs kennen {channel_hint} nicht: dann als Zusatzzeile anhaengen.
-    const hint = helpChannelHint(query.channel);
-    const system = base.includes('{channel_hint}') ? base.replace('{channel_hint}', hint) : `${base}\n\n${hint}`;
+    const hint = helpChannelHint(query.channel, language);
+    const raw = action.system_prompt ?? '';
+    const withCatalog = raw.replace('{agent_inventory}', catalog);
+    const withHint = withCatalog.includes('{channel_hint}')
+      ? withCatalog.replace('{channel_hint}', hint)
+      : `${withCatalog}\n\n${hint}`;
+    const system = resolveHybridPrompt(withHint, language);
     trace.push({ ts: Date.now(), step: 'help.catalog', detail: { action: action.name } });
     try {
-      const history = query.sessionId ? priorTurns(query.sessionId, query.text) : [];
+      const history = query.sessionId ? priorTurns(query.sessionId, query.text, language) : [];
       const result = await chatCompletion(
         [{ role: 'system', content: system }, ...history, { role: 'user', content: query.text }],
         undefined,
@@ -445,13 +476,13 @@ async function executeAction(
         HELP_MAX_TOKENS
       );
       traceUsage(trace, config.llm.model, result);
-      const parsed = parseAgentAnswer(result.message.content ?? '', trace);
-      if (parsed.speech?.trim()) return { ...parsed, followUp: true, followupPrompt: 'Was interessiert dich?' };
+      const parsed = parseAgentAnswer(result.message.content ?? '', trace, language);
+      if (parsed.speech?.trim()) return { ...parsed, followUp: true, followupPrompt: msgs.helpFollowup };
       trace.push({ ts: Date.now(), step: 'help.empty_answer' });
     } catch (e) {
       trace.push({ ts: Date.now(), step: 'help.error', detail: String(e) });
     }
-    return { speech: renderHelpFallback(filter), followUp: true, followupPrompt: 'Was interessiert dich?' };
+    return { speech: renderHelpFallback(filter, language), followUp: true, followupPrompt: msgs.helpFollowup };
   }
   if (action.mode === 'llm') {
     // Das Inventory wird nur in Prompts eingefuegt, die den Marker tragen. Ein
@@ -460,24 +491,38 @@ async function executeAction(
     const showsCatalog = action.system_prompt?.includes('{agent_inventory}') ?? false;
     const noTools = !action.toolList || action.toolList.length === 0;
     const inventoryScope = showsCatalog && noTools ? null : activeServerNames(mcp, action.toolList);
-    const system = (action.system_prompt ? resolveHybridPrompt(action.system_prompt) : agentSystemPrompt(mcp, action.toolList))
-      .replace('{agent_inventory}', buildInventoryPrompt(inventoryScope));
-    return runToolLoop(system, query.text, mcp, trace, query.sessionId, action.toolList, false, action.toolParams);
+    const system = (action.system_prompt
+      ? resolveHybridPrompt(action.system_prompt, language)
+      : agentSystemPrompt(mcp, action.toolList, language)
+    ).replace('{agent_inventory}', buildInventoryPrompt(inventoryScope, language));
+    return runToolLoop(
+      system,
+      query.text,
+      mcp,
+      trace,
+      query.sessionId,
+      action.toolList,
+      false,
+      action.toolParams,
+      language
+    );
   }
   // deterministic/hybrid: Daten kommen ausschliesslich aus einer Funktion
   if (!action.function_ref) {
     trace.push({ ts: Date.now(), step: 'action.error', detail: { action: action.name, reason: 'keine Funktion zugewiesen' } });
-    return { speech: 'Dieser Vorgang ist nicht richtig eingerichtet: Es ist keine Funktion zugewiesen.' };
+    return { speech: msgs.actionNoFunction };
   }
-  const rendered = await renderFunction(action.function_ref, mcp, trace, action.functionArgs ?? {});
+  const rendered = await renderFunction(action.function_ref, mcp, trace, action.functionArgs ?? {}, language);
   // Auch ein direkter Funktionsaufruf (deterministic/hybrid) kann via mcp.call
   // den Index-Zustand veraendern - schreibende Funktionen verwerfen den Cache.
   if (getFunctionByName(action.function_ref)?.side_effect === 'write') invalidateIndex();
   if (action.mode === 'deterministic') return rendered;
-  const system = action.system_prompt ? resolveHybridPrompt(action.system_prompt) : agentSystemPrompt(mcp, action.toolList);
+  const system = action.system_prompt
+    ? resolveHybridPrompt(action.system_prompt, language)
+    : agentSystemPrompt(mcp, action.toolList, language);
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
-    { role: 'user', content: hybridUserMessage(rendered.speech, query.text) },
+    { role: 'user', content: hybridUserMessage(rendered.speech, query.text, language) },
   ];
   let result: Awaited<ReturnType<typeof chatCompletion>>;
   try {
@@ -492,13 +537,23 @@ async function executeAction(
     }
     throw e;
   }
-  return parseAgentAnswer(result.message.content ?? '', trace);
+  return parseAgentAnswer(result.message.content ?? '', trace, language);
 }
 
 // Die geseedete Hilfe (Name 'hilfe' + Referenz-Marker "Hilfe-Anfrage") wird
 // deterministisch beantwortet; eigene Hilfe-Texte bleiben beim LLM.
 function isSeededHelp(action: ParsedAction): boolean {
   return action.name === 'hilfe' && (action.system_prompt?.includes('Hilfe-Anfrage') ?? false);
+}
+
+// EN-Hilfe-Trigger nur in-memory im EN-Routing ergaenzen (DB-Trigger bleiben
+// unveraendert); nur die geseedete Hilfe (Name+Marker), eigene Hilfe bleibt LLM.
+const EN_HELP_TRIGGERS = ['help', 'what can you do', 'what can you do for me', 'capabilities', 'commands', 'help me'];
+
+function withEnglishHelpTriggers(actions: ParsedAction[]): ParsedAction[] {
+  return actions.map((action) =>
+    isSeededHelp(action) ? { ...action, triggers: [...action.triggers, ...EN_HELP_TRIGGERS] } : action
+  );
 }
 
 // MCP-Kontext nur laden, wenn der Weg ihn tatsaechlich braucht: der Agent und
@@ -513,16 +568,6 @@ function actionNeedsMcp(action: ParsedAction, helpAllow?: string[] | null): bool
   const lit = extractLiterals(fn?.template ?? '');
   return lit.calls.length > 0 || lit.mcpCallDyn.length > 0 || lit.usesIndex || lit.fns.length > 0;
 }
-
-const CHAT_ON_RE = /(chat[-\s]?modus|chatmodus|unterhaltung[-\s]?modus|gespraechs?[-\s]?modus|im gespraech bleiben)/i;
-const CHAT_OFF_RE = /(one[-\s]?shot|einzelmodus|alltag[-\s]?modus|beende.*chat|chat[-\s]?beenden|wechsle.*one[-\s]?shot)/i;
-// Issue #34: Versionsfrage deterministisch beantworten (ohne LLM). Der
-// Kurzschluss greift nur bei einer echten Selbstfrage oder bei einem eindeutig
-// benannten Subjekt (Paket, MCP-Server); "Welche Version hat Python" bleibt
-// beim Agenten. Reine Praeposition-Formen ("version von X") sind bewusst nicht
-// dabei - sonst faengt die Regel fremde Subjekte ab.
-const VERSION_RE =
-  /\b(?:deine|eure)\s+version\b|\bversion\s+(?:hast du|habt ihr|läuft|laeuft|ist das)\b|^\s*version\s*\??\s*$/i;
 
 /** Normalisiert Subjektnamen fuer den Vergleich (MQTT-Broker == mqtt broker). */
 function versionSubject(text: string): string {
@@ -562,27 +607,24 @@ function mcpNameIn(text: string): string | null {
  * Ebene, Version wird nicht erfasst), installiertes Paket, sonst Gateway mit
  * Paketliste. Fremde Subjekte liefern null und gehen an den Agenten.
  */
-export function versionAnswer(qLower: string): string | null {
+export function versionAnswer(qLower: string, language: Language = 'de'): string | null {
+  const msgs = runtimeMessages(language);
   if (!/\bversion(en)?\b/.test(qLower)) return null;
   if (/\bmcp\b/.test(qLower)) {
     const mcp = mcpNameIn(qLower);
-    if (mcp) return `Die Version des MCP-Servers ${mcp} erfasse ich nicht.`;
+    if (mcp) return msgs.versionMcpUnknown(mcp);
   }
   const pkg = packageVersionIn(qLower);
-  if (pkg) return `Das SmartPilot-Paket ${pkg.id} ist in Version ${pkg.version} installiert.`;
+  if (pkg) return msgs.versionPackage(pkg.id, pkg.version);
   const mcp = mcpNameIn(qLower);
-  if (mcp) return `Die Version des MCP-Servers ${mcp} erfasse ich nicht.`;
-  if (!VERSION_RE.test(qLower)) return null;
+  if (mcp) return msgs.versionMcpUnknown(mcp);
+  if (!isSelfVersionQuery(qLower, language)) return null;
   const pkgs = listInstalledPackages();
-  if (pkgs.length === 0) return `Ich bin SmartPilot, Version ${GATEWAY_VERSION}. Es sind keine Pakete installiert.`;
+  if (pkgs.length === 0) return msgs.versionSelfNone(GATEWAY_VERSION);
   const shown = pkgs.slice(0, 5).map((p) => `${p.id} ${p.version}`).join(', ');
-  const rest = pkgs.length > 5 ? ` und ${pkgs.length - 5} weitere` : '';
-  return `Ich bin SmartPilot, Version ${GATEWAY_VERSION}. Installiert: ${shown}${rest}.`;
+  const rest = pkgs.length > 5 ? msgs.versionMore(pkgs.length - 5) : '';
+  return msgs.versionSelfList(GATEWAY_VERSION, shown, rest);
 }
-// Issue #4: Antworten auf "Sag ja oder nein." - bewusst eng gefasst, damit
-// "ja, aber ..." nicht versehentlich einen schreibenden Vorgang startet.
-const CONFIRM_YES_RE = /^(ja|jawohl|ja bitte|ja gerne|bestätigen|bestaetigen|ausführen|ausfuehren|mach das|mach es|okay|ok)$/i;
-const CONFIRM_NO_RE = /^(nein|nein danke|abbrechen|stop|stopp|lass es|nichts)$/i;
 
 export function isChatSession(sessionId: string): boolean {
   return sessionIsChat(sessionId);
@@ -654,11 +696,13 @@ function originCapabilityId(route: string, actionId: number | undefined, trace: 
 function finalizeResponse(
   query: VoiceQuery,
   response: AssistantResponse,
-  capabilityId: string | null = null
+  capabilityId: string | null = null,
+  language: Language = 'de'
 ): AssistantResponse {
+  const msgs = runtimeMessages(language);
   let out = withDisplay(withSsmlBreaks(response));
   if (sessionIsChat(query.sessionId)) {
-    out = { ...out, followUp: true, followupPrompt: 'Was möchtest du noch wissen?' };
+    out = { ...out, followUp: true, followupPrompt: msgs.chatFollowup };
   } else if (!out.followUp) {
     const { mode, keywords } = effectiveFollowupConfig(capabilityId);
     let keepOpen = mode === 'yes';
@@ -667,7 +711,7 @@ function finalizeResponse(
       keepOpen = response.keepOpen === true || kwHit;
     }
     if (keepOpen) {
-      out = { ...out, followUp: true, followupPrompt: 'Was kann ich noch für Sie tun?' };
+      out = { ...out, followUp: true, followupPrompt: msgs.followupPrompt };
     }
   }
   return out;
@@ -708,18 +752,20 @@ function finishResult(
 // Der Hilfetext nennt Beispielkommandos; je nach Kanal muss er anders
 // formuliert sein (Monitor: Eingabefeld, Alexa: Sprachbefehl). Ohne Kanal
 // bleiben die Beispiele kanalneutral.
-export function helpChannelHint(channel?: QueryChannel): string {
-  if (channel === 'monitor') {
-    return 'Der Nutzer tippt im Eingabefeld des Monitors. Beispiele als reinen Befehl nennen, ohne Anrede und ohne Wake-Word.';
-  }
-  if (channel === 'alexa') {
-    return 'Der Nutzer spricht ueber Alexa; der Skill-Aufruf steht ohnehin davor. Beispiele als reinen Befehl nennen, ohne Anrede und ohne Wake-Word.';
-  }
-  return 'Beispiele als reinen Befehl nennen, ohne Anrede und ohne Wake-Word.';
+export function helpChannelHint(channel?: QueryChannel, language: Language = 'de'): string {
+  const msgs = runtimeMessages(language);
+  if (channel === 'monitor') return msgs.channelHintMonitor;
+  if (channel === 'alexa') return msgs.channelHintAlexa;
+  return msgs.channelHintNeutral;
 }
 
 export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
   const start = Date.now();
+  // Sprache einmal pro Request aufloesen (Request > assistant_language) und
+  // explizit durch alle Pfade reichen - kein Modul-Global, kein Zuruecklesen
+  // pro Unterfunktion. Ein Mid-flight-Sprachwechsel aendert diesen Call nicht.
+  const language: Language = query.language ?? getAssistantLanguage();
+  const msgs = runtimeMessages(language);
   const trace: TraceEvent[] = [
     { ts: start, step: 'query', detail: { sessionId: query.sessionId, text: query.text } },
   ];
@@ -736,19 +782,19 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
     trace.push({ ts: Date.now(), step: 'action.confirm_foreign' });
   } else if (pending) {
     const answer = qLower.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
-    if (CONFIRM_NO_RE.test(answer)) {
+    if (isConfirmNo(answer, language)) {
       trace.push({ ts: Date.now(), step: 'action.cancelled', detail: { actionId: pending.actionId } });
-      const response: AssistantResponse = { speech: 'Okay, ich mache nichts.' };
+      const response: AssistantResponse = { speech: msgs.confirmCancelled };
       rememberTurn(query.sessionId, query.text, response.speech);
       return finishResult(query, trace, start, response, { route: 'action', actionId: pending.actionId });
     }
-    if (CONFIRM_YES_RE.test(answer)) {
+    if (isConfirmYes(answer, language)) {
       const action = getAction(pending.actionId);
       // Zwischen Nachfrage und "ja" kann der Vorgang deaktiviert (Spalte oder
       // Paket) oder geloescht worden sein: dann nicht ausfuehren.
       if (!action || !action.enabled || !isItemPackageActive('action', action.name)) {
         trace.push({ ts: Date.now(), step: 'action.confirm_missing', detail: { actionId: pending.actionId } });
-        const response: AssistantResponse = { speech: 'Der Vorgang existiert nicht mehr.' };
+        const response: AssistantResponse = { speech: msgs.confirmMissing };
         rememberTurn(query.sessionId, query.text, response.speech);
         return finishResult(query, trace, start, response, { route: 'action', actionId: pending.actionId });
       }
@@ -761,9 +807,9 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
           })
         : ({ servers: [] } as McpContext);
       try {
-        let response = await executeAction(action, { ...query, text: pending.text }, mcp, trace, helpAllow, true);
+        let response = await executeAction(action, { ...query, text: pending.text }, mcp, trace, helpAllow, true, language);
         rememberTurn(query.sessionId, query.text, response.speech);
-        response = finalizeResponse(query, response, originCapabilityId('action', action.id, trace));
+        response = finalizeResponse(query, response, originCapabilityId('action', action.id, trace), language);
         return finishResult(query, trace, start, response, {
           route: 'action',
           actionId: action.id,
@@ -772,7 +818,7 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
         });
       } catch (e) {
         trace.push({ ts: Date.now(), step: 'action.error', detail: String(e) });
-        const response: AssistantResponse = { speech: FallbackError };
+        const response: AssistantResponse = { speech: msgs.fallbackError };
         return finishResult(query, trace, start, response, { route: 'action', actionId: action.id });
       }
     }
@@ -781,7 +827,7 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
 
   // Issue #34: Versionsfrage ohne LLM beantworten. Nach der Bestaetigungs-
   // Behandlung, damit eine offene Rueckfrage wie jede andere Aeusserung endet.
-  const versionSpeech = versionAnswer(qLower);
+  const versionSpeech = versionAnswer(qLower, language);
   if (versionSpeech) {
     trace.push({ ts: Date.now(), step: 'version.shortcut' });
     const response: AssistantResponse = { speech: versionSpeech };
@@ -789,24 +835,24 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
     return finishResult(query, trace, start, response, { route: 'chat' });
   }
 
-  if (CHAT_OFF_RE.test(qLower)) {
+  if (isChatOff(qLower, language)) {
     setChatMode(query.sessionId, false);
     trace.push({ ts: Date.now(), step: 'chat.off', detail: { sessionId: query.sessionId } });
     return {
-      response: { speech: 'Okay, ich beantworte die nächsten Fragen wieder einzeln.', followUp: false },
+      response: { speech: msgs.chatOff, followUp: false },
       route: 'chat',
       durationMs: Date.now() - start,
       trace,
     };
   }
-  if (CHAT_ON_RE.test(qLower)) {
+  if (isChatOn(qLower, language)) {
     setChatMode(query.sessionId, true);
     trace.push({ ts: Date.now(), step: 'chat.on', detail: { sessionId: query.sessionId } });
     return {
       response: {
-        speech: 'Gut, ich bleibe im Gespräch. Was möchtest du noch wissen?',
+        speech: msgs.chatOn,
         followUp: true,
-        followupPrompt: 'Was möchtest du noch wissen?',
+        followupPrompt: msgs.chatFollowup,
       },
       route: 'chat',
       durationMs: Date.now() - start,
@@ -815,7 +861,8 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
   }
   const actions = listActions(true);
   const fuzzyGlobal = getSetting('fuzzy_global') !== '0';
-  const match: RouteMatch | null = routeAction(query.text, actions, fuzzyGlobal);
+  const routingActions = language === 'en' ? withEnglishHelpTriggers(actions) : actions;
+  const match: RouteMatch | null = routeAction(query.text, routingActions, fuzzyGlobal, language);
   // Hilfe: Allowlist einmal auswerten - sie entscheidet auch ueber den MCP-Bedarf
   // (nur bei eingeschraenkter Liste; sonst MCP-Kaltstart sparen).
   const helpAllow = match && isSeededHelp(match.action) ? agentFnAllowlist() : undefined;
@@ -837,24 +884,24 @@ export async function processQuery(query: VoiceQuery): Promise<EngineResult> {
       detail: { action: match.action.name, score: match.score, phrase: match.phrase },
     });
     try {
-      response = await executeAction(match.action, query, mcp, trace, helpAllow);
+      response = await executeAction(match.action, query, mcp, trace, helpAllow, false, language);
       rememberTurn(query.sessionId, query.text, response.speech);
     } catch (e) {
       trace.push({ ts: Date.now(), step: 'action.error', detail: String(e) });
-      response = { speech: FallbackError };
+      response = { speech: msgs.fallbackError };
     }
   } else {
     route = 'agent';
     trace.push({ ts: Date.now(), step: 'route.agent' });
     try {
-      response = await runAgent(query, mcp, trace);
+      response = await runAgent(query, mcp, trace, language);
     } catch (e) {
       trace.push({ ts: Date.now(), step: 'agent.error', detail: String(e) });
-      response = { speech: FallbackError };
+      response = { speech: msgs.fallbackError };
     }
   }
 
-  response = finalizeResponse(query, response, originCapabilityId(route, match?.action.id, trace));
+  response = finalizeResponse(query, response, originCapabilityId(route, match?.action.id, trace), language);
   return finishResult(query, trace, start, response, {
     route,
     actionId: match?.action.id,

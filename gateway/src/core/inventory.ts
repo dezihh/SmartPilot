@@ -7,11 +7,10 @@
 import { listFunctions, type ParsedFunction } from '../db/functions.js';
 import { getPrompt, getSetting } from '../db/settings.js';
 import { listMcpServers } from '../db/mcpServers.js';
+import type { Language } from '../language.js';
+import { runtimeMessages } from './runtimeMessages.js';
 
 const FNS_MARKER = '{{AGENT_FNS}}';
-// Klartext, wenn nichts eingerichtet ist - verhindert, dass der rohe Marker im
-// Prompt landet und das LLM Faehigkeiten erfindet (Issue: Hilfe ohne Pakete).
-const EMPTY_INVENTORY_NOTE = 'Zurzeit sind keine Funktionen oder Systeme eingerichtet.';
 
 function toolNameFor(fn: ParsedFunction): string {
   return `fn_${fn.name}`;
@@ -22,10 +21,11 @@ function toolNameFor(fn: ParsedFunction): string {
 export function agentFnAllowlist(): string[] | null {
   const raw = (getSetting('agent_tools') ?? '').trim();
   const lower = raw.toLowerCase();
-  if (!raw || lower === 'alle') return null;
-  if (lower === 'keine') return [];
+  if (!raw || lower === 'alle' || lower === 'all') return null;
+  if (lower === 'keine' || lower === 'none') return [];
   // Werkzeugnamen sind case-sensitiv (MCP-Tools wie 'EndpointList').
-  // Nur die Sonderwerte 'alle'/'keine' werden case-insensitiv erkannt.
+  // Nur die Sonderwerte 'alle'/'keine' (DE) und 'all'/'none' (EN) werden
+  // case-insensitiv erkannt.
   return raw.split(',').map((s) => s.trim()).filter(Boolean);
 }
 
@@ -55,19 +55,20 @@ export function systemLines(only?: string[] | null): string[] {
   return lines;
 }
 
-export function buildInventoryPrompt(activeServers?: string[] | null): string {
+export function buildInventoryPrompt(activeServers?: string[] | null, language: Language = 'de'): string {
+  const msgs = runtimeMessages(language);
   const rules = getPrompt('agent_inventory') ?? '';
   const lines = fnLines(agentFnAllowlist());
   const systems = systemLines(activeServers === undefined ? null : activeServers);
   const blocks: string[] = [];
   if (lines.length > 0) {
-    blocks.push(`## Werkzeuge (aus den registrierten Funktionen)\n${lines.join('\n')}`);
+    blocks.push(`${msgs.inventoryToolsHeading}\n${lines.join('\n')}`);
   }
   if (systems.length > 0) {
-    blocks.push(`## Systeme (Kaskaden und Eigenheiten)\n${systems.join('\n')}`);
+    blocks.push(`${msgs.inventorySystemsHeading}\n${systems.join('\n')}`);
   }
   if (rules.includes(FNS_MARKER)) {
-    const body = blocks.length > 0 ? blocks.join('\n\n') : EMPTY_INVENTORY_NOTE;
+    const body = blocks.length > 0 ? blocks.join('\n\n') : msgs.inventoryEmptyNote;
     return rules.split(FNS_MARKER).join(body);
   }
   if (blocks.length === 0) return rules;

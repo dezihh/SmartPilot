@@ -3,6 +3,7 @@ import { getSetting, getSettings, isItemPackageActive } from '../db.js';
 import { getMcpContext } from '../mcp/registry.js';
 import { logError } from './logger.js';
 import { TEST_HOOKS_ENABLED } from './testEnv.js';
+import type { Language } from '../language.js';
 
 // Generischer Entity-Index: quelle = 1 parametrierter MCP-Call (Settings),
 // Parsing/Scoring/Lookups laufen lokal im RAM (60 s TTL). Kein Systembezug im
@@ -74,33 +75,44 @@ const RELEVANT_ATTRS = new Set([
 // verfuegbar"). Systemspezifisches (Tool, Argumente, Domain-Hints) kommt
 // ausschliesslich aus dem entity_index-Setting - geliefert z. B. vom jeweiligen
 // Installationspaket. Die sprachlichen Helfer (Aliase/Stopwords) sind neutral.
-function defaultConfig(): IndexConfig {
+function defaultConfig(language: Language = 'de'): IndexConfig {
+  const stopwords =
+    language === 'de'
+      ? [
+          'wie', 'ist', 'es', 'im', 'in', 'der', 'den', 'das', 'die', 'von', 'am', 'an', 'um',
+          'mein', 'meine', 'mir', 'bitte', 'sag', 'mal', 'derzeit', 'aktuell', 'aktuelle',
+          'gibt', 'gib', 'dem', 'eine', 'einen', 'und', 'oder', 'fur', 'mit',
+        ]
+      : [
+          'what', 'is', 'the', 'my', 'please', 'tell', 'me', 'and', 'with', 'are', 'of', 'in', 'on',
+          'at', 'for', 'to', 'a', 'an', 'from', 'how', 'where', 'which', 'current', 'currently',
+          'show', 'give', 'it', 'its', 'do', 'does', 'can', 'you', 'this', 'that', 'there', 'here',
+          'or', 'any',
+        ];
   return {
     tool: '',
     args: {},
     ttlMs: 60_000,
-    aliases: { draussen: 'aussen', drausen: 'aussen' },
+    aliases: language === 'de' ? { draussen: 'aussen', drausen: 'aussen' } : {},
     domainHints: [],
-    stopwords: new Set([
-      'wie', 'ist', 'es', 'im', 'in', 'der', 'den', 'das', 'die', 'von', 'am', 'an', 'um',
-      'mein', 'meine', 'mir', 'bitte', 'sag', 'mal', 'derzeit', 'aktuell', 'aktuelle',
-      'gibt', 'gib', 'dem', 'eine', 'einen', 'und', 'oder', 'fur', 'mit',
-    ]),
+    stopwords: new Set(stopwords),
   };
 }
 
-// Geparste Configs je Setting+Rohtext cachen: scoreEntries() laeuft pro Suche
-// und darf JSON/RegExp/Stopwords nicht jedes Mal neu aufbauen. Der Rohtext im
-// Key verhindert veraltete Treffer nach Admin-Aenderungen.
+// Geparste Configs je Setting+Sprache+Rohtext cachen: scoreEntries() laeuft pro
+// Suche und darf JSON/RegExp/Stopwords nicht jedes Mal neu aufbauen. Der
+// Rohtext und die Sprache im Key verhindern veraltete bzw. gemischte Treffer
+// nach Admin-Aenderungen oder einem Sprachwechsel.
 const configCache = new Map<string, { raw: string; cfg: IndexConfig }>();
 
-function loadConfig(key = ''): IndexConfig {
+function loadConfig(key = '', language: Language = 'de'): IndexConfig {
   const settingName = key ? `entity_index_${key}` : 'entity_index';
   const raw = getSetting(settingName);
-  if (!raw) return defaultConfig();
-  const cached = configCache.get(settingName);
+  if (!raw) return defaultConfig(language);
+  const cacheKey = `${settingName}\u0000${language}`;
+  const cached = configCache.get(cacheKey);
   if (cached?.raw === raw) return cached.cfg;
-  const cfg = defaultConfig();
+  const cfg = defaultConfig(language);
   try {
     const parsed = JSON.parse(raw) as {
       tool?: string;
@@ -129,7 +141,7 @@ function loadConfig(key = ''): IndexConfig {
   } catch (e) {
     logError(`${settingName}-Setting ungueltig, nutze Defaults`, e);
   }
-  configCache.set(settingName, { raw, cfg });
+  configCache.set(cacheKey, { raw, cfg });
   return cfg;
 }
 
@@ -359,9 +371,10 @@ export function scoreEntries(
   entries: IndexEntry[],
   query: string,
   maxResults = 8,
-  indexKey = ''
+  indexKey = '',
+  language: Language = 'de'
 ): IndexEntry[] {
-  const cfg = loadConfig(indexKey);
+  const cfg = loadConfig(indexKey, language);
   const terms = query
     .toLowerCase()
     .split(/\s+/)
