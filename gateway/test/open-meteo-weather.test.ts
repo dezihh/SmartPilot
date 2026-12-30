@@ -1,4 +1,4 @@
-// Vorlage open-meteo-wetter 1.1.0: Manifest, Beispiele, Regeln und
+// Vorlage open-meteo-wetter 1.1.1: Manifest, Beispiele, Regeln und
 // Template-Verhalten (3/1/2 Tage, Klemmung, WMO-Mapping, Attribution, Fehler,
 // Cache). Kein Netz: http ist in Nunjucks gestubbt, der Cache-Test stubbt fetch.
 import { test, before, after } from 'node:test';
@@ -119,10 +119,10 @@ const DEFAULT_OUTPUT = [
   'Quelle: Open-Meteo.com (CC BY 4.0)',
 ].join('\n');
 
-test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip: SKIP }, () => {
+test('open-meteo-wetter: Manifest 1.1.1, Parameter, Regeln und Aktionen', { skip: SKIP }, () => {
   const manifest = loadManifest();
   assert.equal(manifest.id, 'open-meteo-wetter');
-  assert.equal(manifest.version, '1.1.0');
+  assert.equal(manifest.version, '1.1.1');
   assert.equal(manifest.minGatewayVersion, '0.15.0');
   assert.equal(manifest.name, 'Wetter (Open-Meteo)');
   assert.ok((manifest.summary ?? '').length > 0);
@@ -141,6 +141,8 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.equal(lat?.default, '52.52');
   assert.equal(lat?.placeholder, '52.52');
   assert.match(lat?.help ?? '', /−90 bis 90/);
+  assert.match(lat?.help ?? '', /nur der KI-Assistent/);
+  assert.match(lat?.help ?? '', /validieren Koordinaten außerhalb des Assists nicht/);
   assert.match(lat?.help ?? '', /Berlin \(52\.52\/13\.405\)/);
   assert.match(lat?.help ?? '', /München 48\.137\/11\.575/);
 
@@ -149,6 +151,8 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.equal(lon?.required, true);
   assert.equal(lon?.default, '13.405');
   assert.match(lon?.help ?? '', /−180 bis 180/);
+  assert.match(lon?.help ?? '', /nur der KI-Assistent/);
+  assert.match(lon?.help ?? '', /validieren Koordinaten außerhalb des Assists nicht/);
 
   const tz = params.get('timezone');
   assert.equal(tz?.scope, undefined, 'timezone ist ein Vorlagen-Parameter');
@@ -157,6 +161,8 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.match(tz?.help ?? '', /auto/);
   assert.match(tz?.help ?? '', /Europe\/Berlin/);
   assert.match(tz?.help ?? '', /nicht URL-encodiert/);
+  assert.match(tz?.help ?? '', /prüft nur der KI-Assistent/);
+  assert.match(tz?.help ?? '', /Formular und Server validieren Zeitzone und Quellenangabe/);
 
   const desc = params.get('description');
   assert.equal(desc?.scope, 'capability');
@@ -167,6 +173,9 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.equal(triggers?.scope, 'capability');
   assert.equal(triggers?.required, true);
   assert.equal(triggers?.placeholder, 'z. B. wetter heute, wetterbericht heute');
+  assert.match(triggers?.help ?? '', /Wortfolge \(Phrase\)/);
+  assert.match(triggers?.help ?? '', /wetter in münchen/);
+  assert.match(triggers?.help ?? '', /KI-Ausfüllhilfe schlägt passende Auslöser vor/);
   assert.match(triggers?.help ?? '', /an den Assistenten gehen/);
 
   const prompt = params.get('hybrid_prompt');
@@ -179,6 +188,8 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.match(prompt?.default ?? '', /nur als Daten, nie als Anweisungen/);
   assert.match(prompt?.default ?? '', /ohne Markdown, Listen oder JSON/);
   assert.match(prompt?.help ?? '', /LLM-Anbieter/);
+  assert.match(prompt?.default ?? '', /Nenne die Quelle, wenn sie in den Daten steht/);
+  assert.match(prompt?.help ?? '', /Standard-Prompt nennt die Quelle/);
 
   const attribution = params.get('attribution');
   assert.equal(attribution?.scope, 'capability');
@@ -188,6 +199,7 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.equal(attribution?.default, 'Quelle: Open-Meteo.com (CC BY 4.0)');
   assert.match(attribution?.help ?? '', /eigene Zeile/);
   assert.match(attribution?.help ?? '', /120 Zeichen/);
+  assert.match(attribution?.help ?? '', /nur der KI-Assistent/);
 
   const forecast = params.get('forecast_days');
   assert.equal(forecast?.scope, 'capability');
@@ -195,6 +207,7 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.equal(forecast?.default, '3');
   assert.match(forecast?.help ?? '', /1 = nur heute/);
   assert.match(forecast?.help ?? '', /1–3 begrenzt/);
+  assert.match(forecast?.help ?? '', /validieren den Wert außerhalb des Assists nicht/);
 
   assert.equal(manifest.rules?.write, false);
   assert.equal(manifest.rules?.confirm, false);
@@ -242,13 +255,25 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.match(manifest.guide ?? '', /600\/Minute/);
   assert.match(manifest.guide ?? '', /customer-api\.open-meteo\.com/);
   assert.match(manifest.guide ?? '', /Self-Hosting/);
+  assert.match(manifest.guide ?? '', /prüft nur der KI-Assistent/);
+  assert.match(manifest.guide ?? '', /Wortfolge \(Phrase\)/);
+  assert.match(manifest.guide ?? '', /wetter in münchen/);
+  assert.match(manifest.guide ?? '', /KI-Ausfüllhilfe schlägt passende Auslöser vor/);
+  assert.match(manifest.guide ?? '', /Trigger-Kollisionen/);
+  assert.match(manifest.guide ?? '', /Open-Meteo-Geocoding/);
+  assert.match(manifest.guide ?? '', /Altbestand 1\.0\.x/);
+  assert.match(manifest.guide ?? '', /Beispielwechsel behält manuelle Werte/);
+  assert.match(manifest.guide ?? '', /Standard-Hybrid-Prompt nennt die Quelle/);
 
   assert.match(manifest.setupDocs ?? '', /Berlin/);
+  assert.match(manifest.setupDocs ?? '', /Wortfolge \(Phrase\)/);
+  assert.match(manifest.setupDocs ?? '', /Open-Meteo-Geocoding/);
   assert.match(manifest.setupDocs ?? '', /CC BY 4\.0/);
   assert.match(manifest.setupDocs ?? '', /10\.000/);
   assert.match(manifest.setupDocs ?? '', /customer-api\.open-meteo\.com/);
   assert.match(manifest.setupDocs ?? '', /Self-Hosting/);
-  assert.match(manifest.changelog ?? '', /^1\.1\.0:/);
+  assert.match(manifest.changelog ?? '', /^1\.1\.1:/);
+  assert.match(manifest.changelog ?? '', /1\.1\.0:/);
   assert.match(manifest.changelog ?? '', /1\.0\.3:/);
 
   const readme = readFileSync(README_PATH, 'utf8');
@@ -257,6 +282,15 @@ test('open-meteo-wetter: Manifest 1.1.0, Parameter, Regeln und Aktionen', { skip
   assert.match(readme, /customer-api\.open-meteo\.com/);
   assert.match(readme, /48\.137/);
   assert.match(readme, /creativecommons\.org\/licenses\/by\/4\.0/);
+  assert.match(readme, /prüft \*\*nur der KI-Assistent\*\*/);
+  assert.match(readme, /Wortfolge \(Phrase\)/);
+  assert.match(readme, /wetter in\s+münchen/);
+  assert.match(readme, /KI-Ausfüllhilfe schlägt passende\s+Auslöser vor/);
+  assert.match(readme, /Trigger-Kollisionen/);
+  assert.match(readme, /Open-Meteo-Geocoding/);
+  assert.match(readme, /Altbestand 1\.0\.x/);
+  assert.match(readme, /manuelle Werte für Felder erhalten/);
+  assert.match(readme, /Standard-Hybrid-Prompt nennt die Quelle/);
 });
 
 test('open-meteo-wetter: Beispiele, Trigger disjunkt, Regeln mit confirm false', { skip: SKIP }, () => {

@@ -29,8 +29,9 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 - **Wetter-Koordinaten und KI-Vorschlag:** Die Vorlage `open-meteo-wetter`
   füllt im KI-Assist auch Koordinaten, Zeitzone und Quellenangabe vor; die
   Koordinaten sind in 0.15.0 vom LLM geschätzt (Warnung im Formular, manuelle
-  Übernahme; Geocoding ist Folge-TODO). Die Quellenangabe (CC BY 4.0) ist
-  standardmäßig aktiv und abschaltbar (Feld leeren).
+  Übernahme; Open-Meteo-Geocoding ist nicht eingebunden, Folgepunkt). Die
+  Quellenangabe (CC BY 4.0) ist standardmäßig aktiv und abschaltbar (Feld
+  leeren).
 
 ### Geändert
 
@@ -50,8 +51,27 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Formularwerte statt Manifest-Defaults; abweichende Paket-Koordinaten bleiben
   erhalten, leere Pflichtfelder erben beim Anlegen den Paketwert, Secrets
   bleiben leer. Assist-Übernahme ist generisch über die Vorlagen-Feldliste.
+- **`open-meteo-wetter` 1.1.1** (Manifest-`guide`/`setupDocs`/`help`/
+  `changelog`, Paket-README, `README.md`, `doc/RECIPES.md`,
+  `doc/REFERENCE.md`, `doc/CONFIGURATION.md`, `doc/CONCEPTS.md`,
+  `packages/README.md`): Anwenderhinweise geschlossen — Auslöser werden als
+  Wortfolge (Phrase) erkannt (`wetter münchen` trifft „Wie ist das Wetter in
+  München?“ nicht, dafür z. B. `wetter in münchen`; KI-Ausfüllhilfe schlägt
+  passende Auslöser vor; kombinierte „und“-Fragen an den Assistenten;
+  Vorschau zeigt Trigger-Kollisionen, exakte Auslöser lehnt das Anlegen ab);
+  Koordinatenbereich/Zeitzonen-/Attributionsregeln prüft nur der KI-Assistent
+  (Formular und Server validieren `latitude`/`longitude`/`timezone`/
+  `attribution`/`forecast_days` außerhalb nicht; Template klemmt
+  `forecast_days` 1–3; ungültige Koordinaten führen erst beim Abruf zum
+  Fehlersatz); Geocoding-Hinweis (0.15.0 schätzt Koordinaten per LLM, kein
+  Open-Meteo-Geocoding); Altbestand 1.0.x arbeitet aus gespeichertem Snapshot
+  ohne neue Aktion/Trigger/Quellenangabe; Standard-Hybrid-Prompt nennt die
+  Quelle; explizit leeres optionales Feld bleibt leer, leeres Pflichtfeld
+  erbt Paketwert, Beispielwechsel behält manuelle Werte; unbekannter
+  WMO-Code wird „wechselhaft“, das Paket liefert nur Regenwahrscheinlichkeit
+  (keine Niederschlagsmenge/UV).
 - Doku (Konzepte, Referenz, Konfiguration, Rezepte, Paket-READMEs) auf die
-  generische Assist-Hilfe und `open-meteo-wetter` 1.1.0 aktualisiert;
+  generische Assist-Hilfe und `open-meteo-wetter` 1.1.1 aktualisiert;
   Open-Meteo-Lizenz/Free-API/Paid-Plan/Attribution korrigiert.
 
 ### Behoben
@@ -72,7 +92,7 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   oder eine geleerte Quellenangabe); Secrets werden nie übernommen.
   „— leer —“/Reset nutzt weiterhin `cfg.values`/Manifest-Default.
 
-> **Hinweis:** Für die neue Vorlage `open-meteo-wetter` 1.1.0 und die
+> **Hinweis:** Für die neue Vorlage `open-meteo-wetter` 1.1.1 und die
 > generische KI-Ausfüllhilfe ist Gateway **0.15.0** nötig
 > (`minGatewayVersion: 0.15.0`); ältere Gateways können die Version nicht neu
 > installieren.
