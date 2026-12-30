@@ -39,6 +39,13 @@ import { getMcpContext } from '../mcp/registry.js';
 import { isLanguage, LANGUAGE_SETTING_KEYS, LANGUAGE_SETTING_ERROR } from '../language.js';
 export const adminRoutes = Router();
 
+// Admin-API responses carry per-user state (bootstrap/settings) and must never
+// be served from the browser cache.
+adminRoutes.use('/admin/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
 const INDEX_KEY_RE = /^[a-z0-9_-]{1,30}$/;
 const INDEX_KEY_ERROR = 'Ungültiger Key (a-z 0-9 _ -, max. 30)';
 

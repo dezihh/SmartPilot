@@ -188,6 +188,7 @@ test('api(): DE-Fehler behaelt bisherige Meldung und Properties', async () => {
     assert.deepEqual(err.data, { error: 'kaputt', code: 'some_code' });
     assert.equal(err.rawText, raw);
     assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.init?.cache, 'no-store', 'api() must bypass the browser cache');
     const headers = calls[0]!.init?.headers as Record<string, string>;
     assert.equal(Object.hasOwn(headers, 'Accept-Language'), false);
   });

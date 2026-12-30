@@ -9,6 +9,16 @@ export function normalizeUiLanguage(value: unknown): 'de' | 'en';
 export function readStoredUiLanguage(storage?: unknown): 'de' | 'en';
 export function writeStoredUiLanguage(lang: unknown, storage?: unknown): 'de' | 'en';
 export function uiLanguageChanged(previous: unknown, next: unknown): boolean;
+export function resolveUiLanguageSave(
+  previous: unknown,
+  requested: unknown,
+  response: unknown
+): { language: 'de' | 'en'; changed: boolean };
+export function createLatestLoader<T>(options: {
+  load: () => Promise<T>;
+  apply: (value: T) => void;
+  onError: (error: unknown) => void;
+}): () => Promise<boolean>;
 export function esc(value: unknown): string;
 export function brandTitle(settings?: Record<string, unknown> | null): string;
 export function logout(options?: {

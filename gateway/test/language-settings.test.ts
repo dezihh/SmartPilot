@@ -312,6 +312,27 @@ test('PUT /admin/api/settings speichert gueltige de/en-Werte', async () => {
   assert.equal(getUiLanguage(), 'de');
 });
 
+test('PUT /admin/api/settings ui_language=en: Response und folgendes Bootstrap liefern en, beide no-store', async () => {
+  ensureApiDb();
+  const before = getSetting('ui_language');
+  try {
+    const put = await call('PUT', '/admin/api/settings', { settings: { ui_language: 'en' } }, ADMIN);
+    assert.equal(put.status, 200);
+    assert.equal(put.headers['cache-control'], 'no-store');
+    const putJson = put.json as { settings: Record<string, string> };
+    assert.equal(putJson.settings.ui_language, 'en');
+
+    const boot = await call('GET', '/admin/api/bootstrap', undefined, ADMIN);
+    assert.equal(boot.status, 200);
+    assert.equal(boot.headers['cache-control'], 'no-store');
+    const bootJson = boot.json as { settings: Record<string, string> };
+    assert.equal(bootJson.settings.ui_language, 'en');
+  } finally {
+    if (before === undefined) deleteSetting('ui_language');
+    else setSetting('ui_language', before);
+  }
+});
+
 test('PUT /admin/api/settings lehnt ungueltige Sprach-Werte mit 400 invalid_language ab', async () => {
   const invalidValues: unknown[] = ['fr', 'EN', 'DE', ' de', 'de ', '', 1, null];
   for (const key of LANG_KEYS) {

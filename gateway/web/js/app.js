@@ -1,4 +1,4 @@
-import { $, api, esc, token, logout, brandTitle, readStoredUiLanguage, writeStoredUiLanguage, normalizeUiLanguage, uiLanguageChanged } from './lib.js';
+import { $, api, esc, token, logout, brandTitle, readStoredUiLanguage, writeStoredUiLanguage, normalizeUiLanguage, uiLanguageChanged, resolveUiLanguageSave, createLatestLoader } from './lib.js';
 import { t, setUiLanguage, applyI18n } from './i18n.js';
 import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
 import { loadCapabilities } from './capabilities.js';
@@ -44,9 +44,10 @@ function renderPromptHelp() {
   }
 }
 
-async function loadBootstrap() {
-  try {
-    state.bootstrap = await api('/bootstrap');
+const runBootstrapLoad = createLatestLoader({
+  load: () => api('/bootstrap'),
+  apply: (bootstrap) => {
+    state.bootstrap = bootstrap;
     applyUiLanguageFromSettings(state.bootstrap.settings);
     applyBrand();
     renderPromptHelp();
@@ -59,9 +60,14 @@ async function loadBootstrap() {
     void loadLlmCheck();
     const version = state.bootstrap.version;
     if (typeof version === 'string' && version) $('app-version').textContent = t('app.version', { version });
-  } catch (e) {
+  },
+  onError: (e) => {
     alert(t('app.bootstrapFailed', { message: e.message }));
-  }
+  },
+});
+
+async function loadBootstrap() {
+  await runBootstrapLoad();
 }
 
 function replaceHash(hash) {
@@ -901,9 +907,10 @@ async function saveSettingsSection(section) {
   });
   const previousUi = state.bootstrap.settings?.ui_language;
   const nextUi = Object.hasOwn(settings, 'ui_language') ? settings.ui_language : previousUi;
-  await api('/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
-  if (uiLanguageChanged(previousUi, nextUi)) {
-    writeStoredUiLanguage(nextUi);
+  const res = await api('/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+  const savedUi = resolveUiLanguageSave(previousUi, nextUi, res);
+  if (savedUi.changed) {
+    writeStoredUiLanguage(savedUi.language);
     reloadPage();
     return;
   }
@@ -983,9 +990,9 @@ async function init() {
   document.querySelectorAll('.sidebar nav a').forEach((a) => (a.onclick = () => showTab(a.dataset.tab)));
   $('llm-check-run').onclick = runLlmCheckUi;
   $('token').value = token();
-  $('token-save').onclick = () => {
+  $('token-save').onclick = async () => {
     document.body.dataset.token = $('token').value;
-    loadBootstrap();
+    await loadBootstrap();
   };
   $('logout').onclick = () => logout();
   $('settings-save-basic').onclick = () => saveSettingsSection('basic');
