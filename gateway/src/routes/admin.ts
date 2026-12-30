@@ -30,7 +30,7 @@ import { SEED_AGENT_SYSTEM, SEED_AGENT_INVENTORY } from '../db/seeds.js';
 import { normalizeActionInput, normalizeFunctionInput } from '../core/normalize.js';
 import { HTTP_BODY_CAP, HTTP_TIMEOUT_MS } from '../core/http.js';
 import { parseHttpHeaders, parsePrivateAllow } from '../core/httpHeaders.js';
-import { MASKED_SETTING } from '../db/settings.js';
+import { MASKED_SETTING, getAssistantLanguage } from '../db/settings.js';
 import { renderActionTemplate } from '../core/template.js';
 import { assistIndex, applyDraft, type IndexDraft } from '../core/indexAssistant.js';
 import { invalidateIndex } from '../core/entityIndex.js';
@@ -207,7 +207,9 @@ adminRoutes.post('/admin/api/functions/preview', requireAdminAuth, async (req, r
         : {};
     const mcp = await getMcpContext();
     const trace: TraceEvent[] = [];
-    const rendered = await renderActionTemplate(template, mcp, trace, args);
+    // Gleiche Sprache wie der echte Lauf (assistant_language), damit
+    // Vorschau und Ausfuehrung dieselben Sprachtexte/Marker erzeugen.
+    const rendered = await renderActionTemplate(template, mcp, trace, args, getAssistantLanguage());
     res.json({ rendered, trace });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });
