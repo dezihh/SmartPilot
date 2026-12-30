@@ -12,6 +12,32 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Behoben
+
+- **Index-Quelle speichern:** `saveIndexUi()` liest die Konfiguration korrekt
+  aus dem Editorfeld (`$('idx-config').value` statt eines Klammerfehlers);
+  gültiges JSON wird gesendet, statt immer mit „Config ist kein gültiges JSON“
+  zu scheitern.
+- **Defaults wiederherstellen erhält `seed_profile`:** „Defaults
+  wiederherstellen“ setzt `assistant_language`/`ui_language` und die übrigen
+  Einstellungen auf Defaults, lässt `entity_index*` und den internen
+  Seed-Marker `seed_profile` unangetastet (kein erneuter Erstseed bei
+  Neustart).
+- **Backup-Restore validiert Sprachwerte:** `assistant_language`/`ui_language`
+  aus einer Sicherung werden vor jeglicher Änderung strikt auf exakt `de`/`en`
+  geprüft; ungültige Werte (z. B. `fr`, `EN`, leer, `null`, Zahl) liefern
+  atomar HTTP 400 `code: 'invalid_language'` ohne Teilanwendung. Alte
+  Sicherungen ohne die Keys bleiben erlaubt (Reader-Fallback `de` bleibt für
+  Altbestand/direkte DB-Manipulation), gültige Werte werden wiederhergestellt.
+
+### Geändert
+
+- **EN-Fehlerkatalog erweitert:** 68 zusätzliche verankerte Muster (jetzt 378)
+  für häufige Wrapper/Validierungsdetails (`Vorlage: ...`,
+  `ruleDefaults: ...`, `Beispiel "...": ...`, `param "...": default ...`,
+  `Manifest nicht ladbar (...)`); unbekannte oder mehrfach verschachtelte
+  Wrapper bleiben generische EN-Statusmeldung, `rawText` bleibt erhalten.
+
 ## [0.17.0] – 2026-12-30
 
 ### Hinzugefügt

@@ -103,7 +103,8 @@ Eintrag `open-meteo-wetter` deinstallieren. Alternativ
 `data/` leeren und mit `SEED_PROFILE=none` neu starten (löscht alle Daten).
 
 **Marker:** Nach dem Seed steht `seed_profile` in den Einstellungen; ein
-zweiter Start legt nichts doppelt an.
+zweiter Start legt nichts doppelt an. Der Marker bleibt auch bei
+„Defaults wiederherstellen“ erhalten.
 
 **Sprache des Erstseeds:** Standard ist Deutsch. Mit
 `SEED_ASSISTANT_LANGUAGE=en` (Default `de`; nur exakt `en` → `en`) legt der
