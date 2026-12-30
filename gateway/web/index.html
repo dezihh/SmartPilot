@@ -36,11 +36,13 @@
       <header>
         <h1 id="tab-title" data-i18n="markup.nav.monitor">Monitor / Test</h1>
         <div class="header-actions">
-          <div class="token-box">
+          <div class="header-group header-logout">
+            <button id="logout" type="button" class="btn" data-i18n="common.logout">Abmelden</button>
+          </div>
+          <div class="header-group token-box">
             <input id="token" type="password" placeholder="Admin-Token" data-i18n-placeholder="markup.header.tokenPlaceholder">
             <button id="token-save" class="btn" data-i18n="common.save">Speichern</button>
           </div>
-          <button id="logout" type="button" class="btn" data-i18n="common.logout">Abmelden</button>
         </div>
       </header>
       <div id="expert-target-hint" class="field-help hidden" role="status"></div>

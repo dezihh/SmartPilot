@@ -12,12 +12,39 @@ const WEB_DIR = join(process.cwd(), 'web');
 const INDEX_HTML = readFileSync(join(WEB_DIR, 'index.html'), 'utf8');
 const APP_JS = readFileSync(join(WEB_DIR, 'js', 'app.js'), 'utf8');
 const LIB_JS = readFileSync(join(WEB_DIR, 'js', 'lib.js'), 'utf8');
+const STYLE_CSS = readFileSync(join(WEB_DIR, 'css', 'style.css'), 'utf8');
 
-test('Header: Abmelden-Button neben der Token-Box, data-i18n common.logout, DE-Fallback', () => {
+test('Header: Abmelden links und Token-Box rechts in zwei getrennten Containern, data-i18n common.logout, DE-Fallback', () => {
   const header = /<header>([\s\S]*?)<\/header>/.exec(INDEX_HTML)?.[1] ?? '';
-  assert.ok(header.includes('id="token-save"'), 'Token-Box im Header');
-  assert.ok(header.indexOf('id="logout"') > header.indexOf('id="token-save"'), 'Logout-Button neben der Token-Box');
-  assert.match(header, /<button id="logout" type="button" class="btn" data-i18n="common\.logout">Abmelden<\/button>/);
+  const actions = /<div class="header-actions">([\s\S]*?)<\/header>/.exec(INDEX_HTML)?.[1] ?? '';
+  assert.ok(actions, 'header-actions im Header');
+  assert.ok(actions.indexOf('class="header-group header-logout"') < actions.indexOf('class="header-group token-box"'),
+    'Abmelden-Container steht vor dem Token-Container');
+  assert.match(actions, /<div class="header-group header-logout">\s*<button id="logout" type="button" class="btn" data-i18n="common\.logout">Abmelden<\/button>\s*<\/div>/);
+  assert.match(actions, /<div class="header-group token-box">\s*<input id="token" type="password" placeholder="Admin-Token" data-i18n-placeholder="markup\.header\.tokenPlaceholder">\s*<button id="token-save" class="btn" data-i18n="common\.save">Speichern<\/button>\s*<\/div>/);
+  assert.ok(header.indexOf('id="logout"') < header.indexOf('id="token-save"'), 'Logout-Button links der Token-Box');
+});
+
+test('Header-CSS: Flex-Reihe mit Gap, Buttons ohne Versatz, mobiler Umbruch', () => {
+  const headerRule = /header \{([^}]*)\}/.exec(STYLE_CSS)?.[1] ?? '';
+  assert.match(headerRule, /display:\s*flex/);
+  assert.match(headerRule, /flex-wrap:\s*wrap/);
+  assert.match(headerRule, /gap:/);
+  const actionsRule = /\.header-actions \{([^}]*)\}/.exec(STYLE_CSS)?.[1] ?? '';
+  assert.match(actionsRule, /display:\s*flex/);
+  assert.match(actionsRule, /justify-content:\s*flex-end/);
+  assert.match(actionsRule, /flex-wrap:\s*wrap/);
+  assert.match(actionsRule, /gap:/);
+  const groupRule = /\.header-group \{([^}]*)\}/.exec(STYLE_CSS)?.[1] ?? '';
+  assert.match(groupRule, /display:\s*flex/);
+  assert.match(groupRule, /gap:/);
+  const groupBtnRule = /\.header-group \.btn \{([^}]*)\}/.exec(STYLE_CSS)?.[1] ?? '';
+  assert.match(groupBtnRule, /margin-top:\s*0/);
+  const tokenRule = /\.token-box \{([^}]*)\}/.exec(STYLE_CSS)?.[1] ?? '';
+  assert.match(tokenRule, /display:\s*flex/);
+  const mobile = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(STYLE_CSS)?.[1] ?? '';
+  assert.match(mobile, /\.header-actions \{[^}]*width:\s*100%/);
+  assert.match(mobile, /\.token-box \{[^}]*flex-wrap:\s*wrap/);
 });
 
 test('common.logout: DE/EN-Paar', () => {

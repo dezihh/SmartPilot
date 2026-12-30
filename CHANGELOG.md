@@ -12,6 +12,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Behoben
+
+- **Header-Layout der Admin-UI:** Abmelden sowie Passwortfeld und Speichern sind
+  jetzt in zwei nebeneinanderliegenden Containern angeordnet (Abmelden links,
+  Passwort/Speichern rechts); auf schmalen Bildschirmen brechen sie sauber um.
+
 ## [0.18.0] – 2026-12-30
 
 ### Hinzugefügt

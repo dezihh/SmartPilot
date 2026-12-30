@@ -85,12 +85,14 @@ body {
 
 main { flex: 1; padding: 1.5rem 2rem; max-width: 1100px; }
 
-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
 header h1 { font-size: 1.4rem; font-weight: 600; }
 
-.header-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.token-box { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.token-box input { width: 220px; }
+.header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; margin-left: auto; min-width: 0; }
+.header-group { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.header-group .btn { margin-top: 0; white-space: nowrap; }
+.token-box { display: flex; align-items: center; gap: 0.5rem; flex: 1 1 300px; min-width: 0; }
+.token-box input { width: 220px; max-width: 100%; min-width: 0; flex: 1 1 220px; }
 
 .card {
   background: var(--card);
@@ -449,6 +451,8 @@ main a:visited { color: #7fb5f7; }
   .sidebar-version { padding: 0.5rem 1rem 0; }
   main { padding: 1rem; max-width: none; }
   header { flex-wrap: wrap; gap: 0.75rem; }
-  .header-actions { width: 100%; }
+  .header-actions { width: 100%; margin-left: 0; justify-content: space-between; }
+  .token-box { flex: 1 1 100%; flex-wrap: wrap; }
+  .token-box input { width: auto; flex: 1 1 140px; }
   .pkg-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }
