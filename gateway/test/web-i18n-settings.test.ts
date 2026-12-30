@@ -368,12 +368,12 @@ async function withStubbedApiFetch(
   }
 }
 
-test('Header-Markup: EN uebersetzt Logout, Token-Platzhalter und Speichern, DE zurueck', () => {
+test('Header- und Admin-Token-Markup: EN/DE fuer Logout, Token-Block und Token speichern', () => {
   const html = readFileSync(join(process.cwd(), 'web', 'index.html'), 'utf8');
   const header = /<header>([\s\S]*?)<\/header>/.exec(html)?.[1] ?? '';
-  const tagFor = (id: string): string => {
-    const match = new RegExp(`<[^>]*\\bid="${id}"[^>]*>`).exec(header);
-    assert.ok(match, `Element #${id} im Header`);
+  const tagFor = (markup: string, id: string): string => {
+    const match = new RegExp(`<[^>]*\\bid="${id}"[^>]*>`).exec(markup);
+    assert.ok(match, `Element #${id} im Markup`);
     return match[0];
   };
   const attrsFor = (tag: string): Record<string, string> => {
@@ -381,13 +381,18 @@ test('Header-Markup: EN uebersetzt Logout, Token-Platzhalter und Speichern, DE z
     for (const m of tag.matchAll(/([a-z0-9-]+)="([^"]*)"/g)) attrs[m[1]!] = m[2]!;
     return attrs;
   };
-  const logoutEl = makeEl(attrsFor(tagFor('logout')));
-  const tokenEl = makeEl(attrsFor(tagFor('token')));
-  const saveEl = makeEl(attrsFor(tagFor('token-save')));
+  const tokenCard = /<div class="card" id="settings-token-card">([\s\S]*?)<\/div>\s*<\/div>/.exec(html)?.[0] ?? '';
+  assert.ok(tokenCard, 'Admin-Token-Block in den Basiseinstellungen');
+  const tokenTitleEl = makeEl({
+    'data-i18n': /<(?:h2)[^>]*data-i18n="([^"]*)"[^>]*>/.exec(tokenCard)?.[1] ?? '',
+  });
+  const logoutEl = makeEl(attrsFor(tagFor(header, 'logout')));
+  const tokenEl = makeEl(attrsFor(tagFor(tokenCard, 'token')));
+  const saveEl = makeEl(attrsFor(tagFor(tokenCard, 'token-save')));
   const root = {
     documentElement: { setAttribute() {} },
     querySelectorAll(selector: string) {
-      if (selector === '[data-i18n]') return [logoutEl, saveEl].filter((el) => el.getAttribute('data-i18n'));
+      if (selector === '[data-i18n]') return [logoutEl, tokenTitleEl, saveEl].filter((el) => el.getAttribute('data-i18n'));
       if (selector === '[data-i18n-placeholder]') {
         return [tokenEl].filter((el) => el.getAttribute('data-i18n-placeholder'));
       }
@@ -398,13 +403,15 @@ test('Header-Markup: EN uebersetzt Logout, Token-Platzhalter und Speichern, DE z
   setUiLanguage('en');
   applyI18n(root);
   assert.equal(logoutEl.textContent, 'Sign out');
-  assert.equal(saveEl.textContent, 'Save');
+  assert.equal(tokenTitleEl.textContent, 'Admin token');
+  assert.equal(saveEl.textContent, 'Save token');
   assert.equal(tokenEl.placeholder, 'Admin token');
 
   setUiLanguage('de');
   applyI18n(root);
   assert.equal(logoutEl.textContent, 'Abmelden');
-  assert.equal(saveEl.textContent, 'Speichern');
+  assert.equal(tokenTitleEl.textContent, 'Admin-Token');
+  assert.equal(saveEl.textContent, 'Token speichern');
   assert.equal(tokenEl.placeholder, 'Admin-Token');
 });
 

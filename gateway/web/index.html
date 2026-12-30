@@ -39,10 +39,6 @@
           <div class="header-group header-logout">
             <button id="logout" type="button" class="btn" data-i18n="common.logout">Abmelden</button>
           </div>
-          <div class="header-group token-box">
-            <input id="token" type="password" placeholder="Admin-Token" data-i18n-placeholder="markup.header.tokenPlaceholder">
-            <button id="token-save" class="btn" data-i18n="common.save">Speichern</button>
-          </div>
         </div>
       </header>
       <div id="expert-target-hint" class="field-help hidden" role="status"></div>
@@ -52,6 +48,13 @@
           <h2 data-i18n="markup.settings.title">Basiseinstellungen</h2>
           <div id="settings-form-basic" class="form-grid"></div>
           <button id="settings-save-basic" class="btn primary" data-i18n="markup.settings.save">Einstellungen speichern</button>
+        </div>
+        <div class="card" id="settings-token-card">
+          <h2 data-i18n="markup.settings.tokenTitle">Admin-Token</h2>
+          <div class="settings-token-box">
+            <input id="token" type="password" placeholder="Admin-Token" data-i18n-placeholder="markup.settings.tokenPlaceholder">
+            <button id="token-save" type="button" class="btn" data-i18n="markup.settings.tokenSave">Token speichern</button>
+          </div>
         </div>
         <div class="card" id="llm-check-card">
           <div class="field-head">

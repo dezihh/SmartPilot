@@ -22,8 +22,6 @@ export const MARKUP_MESSAGES = {
   'markup.nav.tools': { de: 'Tool-Registry', en: 'Tool registry' },
   'markup.nav.logs': { de: 'Logs', en: 'Logs' },
 
-  'markup.header.tokenPlaceholder': { de: 'Admin-Token', en: 'Admin token' },
-
   'markup.table.name': { de: 'Name', en: 'Name' },
   'markup.table.mode': { de: 'Modus', en: 'Mode' },
   'markup.table.trigger': { de: 'Trigger', en: 'Trigger' },
@@ -34,6 +32,9 @@ export const MARKUP_MESSAGES = {
 
   'markup.settings.title': { de: 'Basiseinstellungen', en: 'Basic settings' },
   'markup.settings.save': { de: 'Einstellungen speichern', en: 'Save settings' },
+  'markup.settings.tokenTitle': { de: 'Admin-Token', en: 'Admin token' },
+  'markup.settings.tokenPlaceholder': { de: 'Admin-Token', en: 'Admin token' },
+  'markup.settings.tokenSave': { de: 'Token speichern', en: 'Save token' },
   'markup.settings.llmTestTitle': { de: 'KI-Akzeptanztest', en: 'AI acceptance test' },
   'markup.settings.llmStatusIdle': { de: '○ Nicht geprüft', en: '○ Not checked' },
   'markup.settings.llmHelp': {

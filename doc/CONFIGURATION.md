@@ -7,7 +7,8 @@ und Grenzen stehen in [Referenz](REFERENCE.md).
 
 ## Empfohlene Reihenfolge
 
-1. Admin-Token im Browser speichern.
+1. **Admin-Token** in den **Basiseinstellungen** eintragen und **Token speichern**
+   (getrennt von **Einstellungen speichern**).
 2. **Basiseinstellungen** (Assistentenname, Anzeigename, Nachfrage,
    Gedächtnis) und bei Bedarf **Erweiterte Einstellungen** (Laufzeitwerte)
    prüfen.
@@ -26,8 +27,10 @@ und Grenzen stehen in [Referenz](REFERENCE.md).
 Beim ersten Start werden Standardwerte angelegt (`assistant_language` folgt
 dabei `SEED_ASSISTANT_LANGUAGE`, sonst `de`; `ui_language` startet `de`).
 Bestehende Datenbankwerte werden dabei nicht überschrieben. Jeder Tab hat ein
-eigenes **Speichern**; **Defaults wiederherstellen** (Tab „Erweiterte
-Einstellungen“) setzt alle Einstellungen außer der Index-Konfiguration
+eigenes **Speichern**; der Block **Admin-Token** in den Basiseinstellungen
+speichert das Token dagegen separat über **Token speichern**.
+**Defaults wiederherstellen** (Tab „Erweiterte Einstellungen“) setzt alle
+Einstellungen außer der Index-Konfiguration
 (`entity_index*`) und dem internen Seed-Marker `seed_profile` zurück und damit
 beide Sprach-Settings auf `de`.
 
