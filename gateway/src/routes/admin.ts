@@ -22,9 +22,9 @@ import {
   maskSettings,
   secretSettingFlags,
   SECRET_SETTING_KEYS,
-  updateAction,
   updateFunction,
 } from '../db.js';
+import { ActionModeForRulesError, updateActionWithModeSync } from '../db/actions.js';
 import { SEED_SETTINGS } from '../db/schema.js';
 import { SEED_AGENT_SYSTEM, SEED_AGENT_INVENTORY } from '../db/seeds.js';
 import { normalizeActionInput, normalizeFunctionInput } from '../core/normalize.js';
@@ -281,9 +281,13 @@ adminRoutes.put('/admin/api/actions/:id', requireAdminAuth, (req, res) => {
     return;
   }
   try {
-    const updated = updateAction(id, normalizeActionInput(req.body as Record<string, unknown>));
-    res.json({ action: updated });
+    const result = updateActionWithModeSync(id, normalizeActionInput(req.body as Record<string, unknown>));
+    res.json({ action: result.action, rulesSynced: result.rulesSynced });
   } catch (e) {
+    if (e instanceof ActionModeForRulesError) {
+      res.status(400).json({ error: errMsg(e), code: e.code });
+      return;
+    }
     res.status(400).json({ error: errMsg(e) });
   }
 });

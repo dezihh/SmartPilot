@@ -13,6 +13,10 @@
 // bestehenden DE-Bestand und werden nicht als Ersatz fuer Codes erweitert.
 export const API_ERROR_CODE_MESSAGES = Object.assign(Object.create(null), {
   invalid_language: "Invalid language. Use 'de' or 'en'.",
+  invalid_param_value: 'Parameter value is out of range or not a valid number.',
+  name_conflict_exact: 'Name conflicts with an existing entry.',
+  name_conflict_similar: 'Similar entries exist - confirmation required (confirmSimilar).',
+  invalid_action_mode_for_rules: 'Action mode is not allowed by the capability rules (mode_from_rules).',
   dangerous_ack: 'Dangerous action: confirmation required (dangerous_ack).',
   preview_stale: 'Command not found in the current preview - please run the preview again.',
   hybrid_unavailable: 'Hybrid formulation is not available for this command.',

@@ -1,5 +1,14 @@
 import { getDb } from './schema.js';
 import { itemPackageActiveSql } from './packageFilter.js';
+import {
+  normalizeRules,
+  substituteTemplateCap,
+  validateStoredManifest,
+  type PackageAction,
+  type PackageManifest,
+  type PackageRuleMode,
+  type PackageRules,
+} from '../core/packages.js';
 import type { ActionMode, ActionRow, ParsedAction, SideEffect } from '../types.js';
 
 export function parseAction(row: ActionRow): ParsedAction {
@@ -88,6 +97,151 @@ export function updateAction(id: number, input: ActionInput): ParsedAction | und
      WHERE id = @id`
   ).run({ ...data, id });
   return getAction(id);
+}
+
+export class ActionModeForRulesError extends Error {
+  readonly code = 'invalid_action_mode_for_rules';
+  constructor(message: string) {
+    super(message);
+    this.name = 'ActionModeForRulesError';
+  }
+}
+
+interface RuleActionCandidate {
+  action: PackageAction;
+  manifest: PackageManifest;
+}
+
+// Gespeicherter Snapshot der Faehigkeit: genau eine Aktion mit diesem Namen
+// (${cap} mit dem Faehigkeits-Slug aufgeloest). Fehlend/mehrdeutig -> null.
+function findRuleActionCandidate(
+  capabilityId: string,
+  manifestRaw: string | null,
+  actionName: string
+): RuleActionCandidate | null {
+  if (!manifestRaw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(manifestRaw);
+  } catch {
+    return null;
+  }
+  const valid = validateStoredManifest(parsed);
+  if (!valid.ok) return null;
+  const manifest = valid.manifest;
+  const slug = capabilityId.startsWith('cap_') ? capabilityId.slice('cap_'.length) : capabilityId;
+  const matches = (manifest.actions ?? []).filter(
+    (a) => substituteTemplateCap(a.name, slug) === actionName
+  );
+  if (matches.length !== 1) return null;
+  return { action: matches[0]!, manifest };
+}
+
+type ModeSyncPlan =
+  | { kind: 'none' }
+  | { kind: 'reject'; message: string }
+  | { kind: 'sync'; capabilityId: string; rules: string };
+
+function planModeSync(existing: ParsedAction, input: ActionInput): ModeSyncPlan {
+  // Umbenennen loest die Zuordnung zum Snapshot-Namen -> kein Sync.
+  if (input.name !== existing.name) return { kind: 'none' };
+  const db = getDb();
+  const owners = db
+    .prepare(
+      `SELECT DISTINCT p.id AS id FROM package_items pi
+       JOIN packages p ON p.id = pi.package_id
+       WHERE p.kind = 'capability' AND pi.kind = 'action' AND pi.name = ?
+       ORDER BY p.id`
+    )
+    .all(existing.name) as { id: string }[];
+  if (owners.length !== 1) return { kind: 'none' };
+  const capabilityId = owners[0]!.id;
+  const pkg = db
+    .prepare("SELECT manifest, rules FROM packages WHERE id = ? AND kind = 'capability'")
+    .get(capabilityId) as { manifest: string | null; rules: string | null } | undefined;
+  if (!pkg) return { kind: 'none' };
+  const candidate = findRuleActionCandidate(capabilityId, pkg.manifest, existing.name);
+  if (!candidate || candidate.action.mode_from_rules !== true) return { kind: 'none' };
+
+  if (input.mode === 'llm') {
+    return {
+      kind: 'reject',
+      message:
+        'Diese Aktion folgt den Faehigkeitsregeln (mode_from_rules); erlaubt sind nur deterministic oder hybrid.',
+    };
+  }
+
+  let rawRules: Record<string, unknown> = {};
+  let current: PackageRules;
+  if (pkg.rules !== null && pkg.rules.trim() !== '') {
+    let parsedRules: unknown;
+    try {
+      parsedRules = JSON.parse(pkg.rules);
+    } catch {
+      return { kind: 'none' };
+    }
+    if (!parsedRules || typeof parsedRules !== 'object' || Array.isArray(parsedRules)) {
+      return { kind: 'none' };
+    }
+    const normalized = normalizeRules(parsedRules);
+    if (!normalized.ok) return { kind: 'none' };
+    current = normalized.rules;
+    rawRules = parsedRules as Record<string, unknown>;
+  } else {
+    const normalized = normalizeRules(undefined);
+    if (!normalized.ok) return { kind: 'none' };
+    current = normalized.rules;
+  }
+
+  const templateRules = normalizeRules(candidate.manifest.rules);
+  if (!templateRules.ok) return { kind: 'none' };
+  const allowedModes = templateRules.rules.modes;
+  const currentModes = [...new Set(current.modes)];
+  let nextModes: PackageRuleMode[];
+  if (input.mode === 'hybrid') {
+    nextModes = currentModes.includes('hybrid') ? currentModes : [...currentModes, 'hybrid'];
+  } else {
+    nextModes = currentModes.filter((m) => m !== 'hybrid');
+    if (!nextModes.includes('deterministic')) nextModes = ['deterministic', ...nextModes];
+  }
+  if (nextModes.some((m) => !allowedModes.includes(m))) {
+    const mode = input.mode === 'hybrid' ? 'hybrid' : 'deterministic';
+    return {
+      kind: 'reject',
+      message: `Modus ${mode} ist von den Regeln der Faehigkeit nicht erlaubt (${allowedModes.join(', ')}).`,
+    };
+  }
+  const updatedRules = normalizeRules({ ...rawRules, modes: nextModes });
+  if (!updatedRules.ok) {
+    return { kind: 'reject', message: updatedRules.errors.join('; ') };
+  }
+  return { kind: 'sync', capabilityId, rules: JSON.stringify({ ...rawRules, modes: nextModes }) };
+}
+
+// Action-Update mit Modus-Sync fuer mode_from_rules-Aktionen einer Faehigkeit:
+// Aktion und packages.rules.modes werden atomar in einer Transaktion
+// geschrieben; unzuordenbare/ungueltige Faelle laufen wie updateAction.
+export function updateActionWithModeSync(
+  id: number,
+  input: ActionInput
+): { action: ParsedAction | undefined; rulesSynced: boolean } {
+  const existing = getAction(id);
+  if (!existing) return { action: undefined, rulesSynced: false };
+  const plan = planModeSync(existing, input);
+  if (plan.kind === 'reject') throw new ActionModeForRulesError(plan.message);
+  if (plan.kind === 'none') return { action: updateAction(id, input), rulesSynced: false };
+  const db = getDb();
+  let updated: ParsedAction | undefined;
+  db.transaction(() => {
+    updated = updateAction(id, input);
+    const info = db
+      .prepare("UPDATE packages SET rules = ? WHERE id = ? AND kind = 'capability'")
+      .run(plan.rules, plan.capabilityId);
+    if (info.changes !== 1) {
+      throw new Error(`Faehigkeit "${plan.capabilityId}" konnte nicht aktualisiert werden`);
+    }
+  })();
+  return { action: updated, rulesSynced: true };
 }
 
 export function deleteAction(id: number): void {

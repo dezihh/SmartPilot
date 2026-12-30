@@ -673,6 +673,7 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
     if (ev.conflicts.length) {
       return res.status(409).json({
         error: ev.conflicts.join('; '),
+        code: 'name_conflict_exact',
         collisions: ev.conflicts,
         exact: ev.exact,
         similar: ev.similar,
@@ -681,6 +682,7 @@ capabilitiesRoutes.post('/admin/api/capabilities', requireAdminAuth, (req, res) 
     if (ev.similar.length && body.confirmSimilar !== true) {
       return res.status(409).json({
         error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+        code: 'name_conflict_similar',
         needsConfirmation: true,
         similar: ev.similar,
       });
@@ -743,6 +745,25 @@ capabilitiesRoutes.get('/admin/api/capabilities', requireAdminAuth, (_req, res) 
 
 function titleCheck(id: string, title: string) {
   return checkCapabilityNames([{ kind: 'capability', value: title, id }], existingNameCandidates(id));
+}
+
+function nameMatchKey(m: NameMatch): string {
+  return [
+    m.kind,
+    normalize(m.value),
+    m.owner ?? '',
+    m.existingKind,
+    normalize(m.existingValue),
+    m.existingOwner ?? '',
+  ].join('\u0000');
+}
+
+function paramValuesDiffer(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if ((a[key] ?? '') !== (b[key] ?? '')) return true;
+  }
+  return false;
 }
 
 // Zeilen-/Art-Pruefung ohne Manifest (fuer DELETE, ACK und PATCH-Einstieg).
@@ -937,7 +958,8 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       title = body.title.trim();
     }
     const slug = id.startsWith('cap_') ? id.slice('cap_'.length) : id;
-    let rules = parseCapabilityRules(pkg.rules);
+    const storedRules = parseCapabilityRules(pkg.rules);
+    let rules = storedRules;
     if (body.rules !== undefined) {
       const rulesRes = validateCapabilityRules(snapshot.rules, body.rules, snapshot.ruleDefaults);
       if (!rulesRes.ok) return res.status(400).json({ error: rulesRes.errors.join('; '), errors: rulesRes.errors });
@@ -1030,6 +1052,64 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
           similar: check.similar,
         });
       }
+    }
+
+    // Trigger-/Namenskollision gegen fremde Eintraege: nur neu hinzugekommene
+    // exakte oder aehnliche Kandidaten blockieren (Grossvater fuer Bestand).
+    let appliedForNames: PackageManifest;
+    try {
+      const resolved = resolveRuleActions(applied, rules ?? undefined);
+      const valid = validateManifest(resolved);
+      if (!valid.ok) return res.status(400).json({ error: valid.errors.join('; '), errors: valid.errors });
+      appliedForNames = valid.manifest;
+    } catch (e) {
+      return res.status(400).json({ error: errMsg(e) });
+    }
+    let previousResolved: PackageManifest | null = null;
+    if (previousApplied) {
+      try {
+        const resolved = resolveRuleActions(previousApplied, storedRules ?? undefined);
+        const valid = validateManifest(resolved);
+        if (valid.ok) previousResolved = valid.manifest;
+      } catch {
+        previousResolved = null;
+      }
+    }
+    const existingCandidates = existingNameCandidates(id);
+    const newCheck = checkCapabilityNames(
+      capabilityNameCandidates(title, appliedForNames, id),
+      existingCandidates
+    );
+    let addedExact = newCheck.exact;
+    let addedSimilar = newCheck.similar;
+    if (previousResolved) {
+      const previousCheck = checkCapabilityNames(
+        capabilityNameCandidates(oldTitle, previousResolved, id),
+        existingCandidates
+      );
+      const oldExact = new Set(previousCheck.exact.map(nameMatchKey));
+      const oldSimilar = new Set(previousCheck.similar.map(nameMatchKey));
+      addedExact = newCheck.exact.filter((m) => !oldExact.has(nameMatchKey(m)));
+      addedSimilar = newCheck.similar.filter((m) => !oldSimilar.has(nameMatchKey(m)));
+    } else if (!paramValuesDiffer(values, currentParams)) {
+      addedExact = [];
+      addedSimilar = [];
+    }
+    if (addedExact.length) {
+      return res.status(409).json({
+        error: addedExact.map(describeMatch).join('; '),
+        code: 'name_conflict_exact',
+        exact: addedExact,
+        similar: addedSimilar,
+      });
+    }
+    if (addedSimilar.length && body.confirmSimilar !== true) {
+      return res.status(409).json({
+        error: 'Aehnliche Eintraege vorhanden - Bestaetigung erforderlich (confirmSimilar)',
+        code: 'name_conflict_similar',
+        needsConfirmation: true,
+        similar: addedSimilar,
+      });
     }
 
     let report;
