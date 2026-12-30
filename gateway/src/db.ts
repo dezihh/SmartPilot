@@ -5,7 +5,6 @@ export {
   listActions,
   getAction,
   createAction,
-  updateAction,
   deleteAction,
 } from './db/actions.js';
 export {
