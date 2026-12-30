@@ -1,0 +1,4 @@
+Paket: shell-command
+Quelle: selbst erstellt (neutrales Symbol, keine fremde Marke)
+Datei: logo.svg
+Hinweis: Marke des jeweiligen Herstellers, keine Verbindung zu SmartPilot.

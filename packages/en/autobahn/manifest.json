@@ -1,0 +1,52 @@
+{
+  "id": "autobahn",
+  "version": "1.0.3",
+  "name": "Autobahn Traffic",
+  "summary": "Roadworks and traffic reports on the autobahns (public Autobahn App API, no key) with geo filter.",
+  "description": "Recipe for an autobahn function: traffic jams, roadworks and warnings per autobahn from the public Autobahn App API of the federal government (keyless), filtered to a geo box around home. The highways list and the geo box are set to the reference region and must be adapted to your own region after creating the capability according to the README (function UI, template).",
+  "author": "dezihh",
+  "license": "MIT",
+  "language": "en",
+  "homepage": "https://github.com/dezihh/SmartPilot",
+  "requires": "Internet access from the gateway container to verkehr.autobahn.de. Public API, no key.",
+  "minGatewayVersion": "0.1.0",
+  "params": [],
+  "functions": [
+    {
+      "name": "${cap}",
+      "description": "Traffic jams, roadworks and traffic reports on the home autobahns (A1, A7, A20, A24, A25) in the Hamburg area/surroundings (public Autobahn App API of the federal government, keyless). Optional args.road for a single autobahn.",
+      "template": "{%- set a1rw = http('https://verkehr.autobahn.de/o/autobahn/A1/services/roadworks') -%}\n{%- set a7rw = http('https://verkehr.autobahn.de/o/autobahn/A7/services/roadworks') -%}\n{%- set a20rw = http('https://verkehr.autobahn.de/o/autobahn/A20/services/roadworks') -%}\n{%- set a24rw = http('https://verkehr.autobahn.de/o/autobahn/A24/services/roadworks') -%}\n{%- set a25rw = http('https://verkehr.autobahn.de/o/autobahn/A25/services/roadworks') -%}\n{%- set a1w = http('https://verkehr.autobahn.de/o/autobahn/A1/services/warning') -%}\n{%- set a7w = http('https://verkehr.autobahn.de/o/autobahn/A7/services/warning') -%}\n{%- set a20w = http('https://verkehr.autobahn.de/o/autobahn/A20/services/warning') -%}\n{%- set a24w = http('https://verkehr.autobahn.de/o/autobahn/A24/services/warning') -%}\n{%- set a25w = http('https://verkehr.autobahn.de/o/autobahn/A25/services/warning') -%}\n{%- macro block(road, rw, w) -%}{% if rw and w and rw.roadworks is defined and w.warning is defined %}{% set lines %}{% for x in rw.roadworks %}{% if not x.future and x.coordinate and x.coordinate.lat >= 53.3 and x.coordinate.lat <= 53.95 and x.coordinate.long >= 9.75 and x.coordinate.long <= 10.8 %}Roadworks {{x.title}}{% if x.subtitle %} ({{x.subtitle | trim}}){% endif %}{% if x.isBlocked %} CLOSED{% endif %}~~{% endif %}{% endfor %}{% for x in w.warning %}{% if x.coordinate and x.coordinate.lat >= 53.3 and x.coordinate.lat <= 53.95 and x.coordinate.long >= 9.75 and x.coordinate.long <= 10.8 %}Warning {{x.title}}{% if x.subtitle %} ({{x.subtitle | trim}}){% endif %}{% if x.abnormalTrafficType == 'SLOW_TRAFFIC' %} heavy traffic{% elif x.abnormalTrafficType %} - {{x.abnormalTrafficType | replace('_',' ') | lower}}{% endif %}~~{% endif %}{% endfor %}{% endset %}{% set parts = lines.split('~~') | reject('equalto','') | list %}{% for p in parts %}{% if loop.index <= 3 %}\n{{road}}: {{p}}{% endif %}{% endfor %}{% endif %}{%- endmacro -%}\n{%- macro pick(road, rw, w) -%}{% if road == args.road or not args.road %}{{block(road, rw, w)}}{% endif %}{%- endmacro -%}\n{%- set b1 = pick('A1', a1rw, a1w) -%}\n{%- set b7 = pick('A7', a7rw, a7w) -%}\n{%- set b20 = pick('A20', a20rw, a20w) -%}\n{%- set b24 = pick('A24', a24rw, a24w) -%}\n{%- set b25 = pick('A25', a25rw, a25w) -%}\n{%- set hits = [b1.val, b7.val, b20.val, b24.val, b25.val] | reject('equalto','') | list -%}\n{%- set f1 = not (a1rw and a1w and a1rw.roadworks is defined and a1w.warning is defined) -%}\n{%- set f7 = not (a7rw and a7w and a7rw.roadworks is defined and a7w.warning is defined) -%}\n{%- set f20 = not (a20rw and a20w and a20rw.roadworks is defined and a20w.warning is defined) -%}\n{%- set f24 = not (a24rw and a24w and a24rw.roadworks is defined and a24w.warning is defined) -%}\n{%- set f25 = not (a25rw and a25w and a25rw.roadworks is defined and a25w.warning is defined) -%}\n{%- set fail = '' -%}\n{%- if f1 and (not args.road or args.road == 'A1') -%}{%- set fail = fail + 'A1,' -%}{%- endif -%}\n{%- if f7 and (not args.road or args.road == 'A7') -%}{%- set fail = fail + 'A7,' -%}{%- endif -%}\n{%- if f20 and (not args.road or args.road == 'A20') -%}{%- set fail = fail + 'A20,' -%}{%- endif -%}\n{%- if f24 and (not args.road or args.road == 'A24') -%}{%- set fail = fail + 'A24,' -%}{%- endif -%}\n{%- if f25 and (not args.road or args.road == 'A25') -%}{%- set fail = fail + 'A25,' -%}{%- endif -%}\n{%- set failed = fail.split(',') | reject('equalto','') | join(', ') -%}\n{%- if hits | length > 0 -%}\n{{ hits | join('') | trim }}\n{%- endif -%}\n{%- if failed -%}\n{%- if hits | length > 0 %}\n{% endif -%}\n{%- if hits | length > 0 -%}The traffic situation for {{ failed }} could not be checked.{%- else -%}The traffic situation could not be checked for {{ failed }}.{%- endif -%}\n{%- elif hits | length == 0 -%}\nNo incidents reported in the area right now - all home autobahns clear.{% if args.road %} {{ args.road }}{% endif %}\n{%- endif -%}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "road": {
+            "type": "string",
+            "description": "Autobahn (optional); omitted = all home autobahns"
+          }
+        }
+      },
+      "budget": 2,
+      "inventory_prompt": "Traffic on the home autobahns (roadworks, traffic jams, closures): fn_${cap} (public API). Optional args.road for a single autobahn.",
+      "sideEffect": "read"
+    }
+  ],
+  "allowTools": [
+    "fn_${cap}"
+  ],
+  "setupDocs": "No other side needed - the federal Autobahn App API is public (https://verkehr.autobahn.de). ADAPT TO YOUR OWN REGION (after creating the capability in the Functions editor): (1) the autobahn numbers in the http() URLs and pick() calls, (2) the geo box (lat/long bounds) in the block() macro to your own region. Defaults: Hamburg area (A1, A7, A20, A24, A25). Technical limit: max. 3 reports per autobahn, budget 2.",
+  "changelog": "1.0.3: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.2: Failed http() fetches (null) are no longer reported as \"clear\" but per autobahn as \"could not be checked\" (also on partial success); texts switched to recipe character. 1.0.1: Registry layout packages/en/<id>/; manifest extended with trust/language fields (author, license, language, homepage, minGatewayVersion) and sideEffect.\n1.0.0: First version (autobahn function, reference region Hamburg).",
+  "guide": "Notes for using this capability:\n- Answer traffic questions with the autobahn function; optional args.road for a single autobahn.\n- Default assumption: configured home autobahns and geo box (reference region Hamburg) - for another region point out the adjustment in the function template.\n- Only name the reported roadworks/warnings; do not invent traffic jams when nothing is reported (then 'clear').\n- If a fetch fails, report it as 'could not be checked' and do not present it as clear; mention partial success for the other autobahns.\n- Name the source [Autobahn App API]; on errors briefly say that the query failed.",
+  "rules": {
+    "write": false,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": false,
+    "internet": true,
+    "shell": false,
+    "modes": [
+      "deterministic",
+      "hybrid"
+    ]
+  }
+}

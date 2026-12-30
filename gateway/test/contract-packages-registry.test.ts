@@ -128,11 +128,11 @@ function shippedById(id: string): Shipped[] {
 // AP2 erweitert die EN-Erwartungen auf die volle 15er-Menge (analog DE).
 const DANGEROUS_BY_LANG: Record<string, string[]> = {
   de: ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command'],
-  en: ['searxng'],
+  en: ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command'],
 };
 const SHELL_BY_LANG: Record<string, string[]> = {
   de: ['shell-command'],
-  en: [],
+  en: ['shell-command'],
 };
 
 const t = (name: string, fn: () => void): void => {
@@ -622,8 +622,12 @@ t('Paritaet: Pakete anderer Sprachen entsprechen ihren DE-Gegenstuecken', () => 
 
   for (const lang of languages()) {
     if (lang === 'de') continue;
-    // AP1: vorhandene EN-IDs muessen in DE existieren. AP2 schaltet hier die
-    // exakte 15er-Gleichheit scharf (gleiche ID-Menge de === en).
+    // Exakte Paritaet: die ID-Menge jeder Sprache entspricht DE.
+    assert.deepEqual(
+      shippedIn(lang).map((s) => s.id).sort(),
+      shippedIn('de').map((s) => s.id).sort(),
+      `${lang}: Paket-IDs weichen von de ab`,
+    );
     for (const s of shippedIn(lang)) {
       const prefix = `${lang}/${s.id}`;
       const de = ALL.find((x) => x.lang === 'de' && x.id === s.id);

@@ -1,0 +1,168 @@
+{
+  "id": "portainer",
+  "version": "1.0.3",
+  "name": "Portainer",
+  "summary": "Read containers, stacks, images and system status directly from Portainer.",
+  "description": "Recipe for direct read access to the Portainer REST API (without MCP sidecar): creating a capability creates a named HTTP connection with URL and API key; all functions are read-only. The connection is explicitly allowed into the private network because Portainer typically runs on the LAN.",
+  "author": "dezihh",
+  "license": "MIT",
+  "language": "en",
+  "homepage": "https://github.com/dezihh/SmartPilot",
+  "requires": "Reachable Portainer instance (REST API, port 9000/9443) and an API key with read access. The gateway container must be able to reach the instance.",
+  "minGatewayVersion": "0.6.0",
+  "changelog": "1.0.3: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.2: Texts switched to recipe character (questions when creating a capability, editing the capability instead of a new installation). 1.0.1 - Containers/Images/Inspect optionally take an endpoint ID (default from configuration); portainer_endpoints names the ID; unreachable environments are named; all Portainer functions are in the agent allowlist.\n1.0.0 - First release: direct Portainer REST integration via a named HTTP connection (without MCP sidecar).",
+  "category": "function",
+  "params": [
+    {
+      "key": "base_url",
+      "label": "Portainer URL",
+      "placeholder": "http://192.168.1.10:9000",
+      "help": "Without /api; the connection appends the paths itself.",
+      "required": true
+    },
+    {
+      "key": "api_key",
+      "label": "Portainer API-Key",
+      "type": "password",
+      "secret": true,
+      "help": "X-API-Key from Portainer (My account -> Access tokens). Stored masked and sent only to this connection.",
+      "required": true
+    },
+    {
+      "key": "endpoint_id",
+      "label": "Endpoint-ID",
+      "default": "1",
+      "help": "Local environment, usually 1. The available IDs are shown by the endpoint function."
+    }
+  ],
+  "httpConnections": [
+    {
+      "name": "${cap}_api",
+      "baseUrl": "${base_url}",
+      "headers": {
+        "X-API-Key": "${api_key}"
+      },
+      "allowPrivate": true,
+      "description": "Portainer REST API (direct, without MCP sidecar)"
+    }
+  ],
+  "allowTools": [
+    "fn_${cap}_system",
+    "fn_${cap}_endpoints",
+    "fn_${cap}_containers",
+    "fn_${cap}_stacks",
+    "fn_${cap}_images",
+    "fn_${cap}_container_inspect"
+  ],
+  "functions": [
+    {
+      "name": "${cap}_system",
+      "description": "Portainer system status (version, instance ID) directly from the server.",
+      "template": "{%- set d = http('${cap}_api:/api/system/status') -%}\n{%- if d and d.Version -%}Portainer {{ d.Version }}{% if d.InstanceID %} (instance {{ d.InstanceID }}){% endif %}.{%- else -%}Portainer is not reachable.{%- endif -%}",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "budget": 1,
+      "inventory_prompt": "Portainer system status: fn_${cap}_system (version and reachability).",
+      "sideEffect": "read"
+    },
+    {
+      "name": "${cap}_endpoints",
+      "description": "Portainer environments (endpoints) with name, URL and status.",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints') -%}\n{%- if d and d.length -%}{%- for e in d -%}#{{ e.Id }}: {{ e.Name }} ({{ e.URL }}, {{ 'online' if e.Status == 1 else 'offline' }}){% if not loop.last %}; {% endif %}{%- endfor -%}{%- else -%}No endpoints found.{%- endif -%}",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "budget": 1,
+      "inventory_prompt": "Portainer endpoints: fn_${cap}_endpoints (name, URL, status; returns the endpoint IDs).",
+      "sideEffect": "read"
+    },
+    {
+      "name": "${cap}_containers",
+      "description": "Containers on the selected Portainer environment, including stopped ones.",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/json?all=1') -%}\n{%- if d and d.length -%}{%- for c in d -%}{{ (c.Names[0] or c.Id) | replace('/', '') }} ({{ c.State }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}No containers found on endpoint {{ args.endpoint or ${endpoint_id} }} (or environment not reachable).{%- endif -%}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "number",
+            "description": "Portainer endpoint ID (see endpoint function); empty = configured ID"
+          }
+        }
+      },
+      "budget": 1,
+      "inventory_prompt": "Portainer containers: fn_${cap}_containers (name and state, including stopped; optional endpoint ID from fn_${cap}_endpoints).",
+      "sideEffect": "read"
+    },
+    {
+      "name": "${cap}_stacks",
+      "description": "Portainer stacks with name and status.",
+      "template": "{%- set d = http('${cap}_api:/api/stacks') -%}\n{%- if d and d.length -%}{%- for s in d -%}{{ s.Name }} ({{ s.Status }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}No stacks found.{%- endif -%}",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "budget": 1,
+      "inventory_prompt": "Portainer stacks: fn_${cap}_stacks (name and status).",
+      "sideEffect": "read"
+    },
+    {
+      "name": "${cap}_images",
+      "description": "Docker images on the selected Portainer environment.",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/images/json') -%}\n{%- if d and d.length -%}{%- for i in d -%}{{ i.RepoTags[0] if i.RepoTags else i.Id }}{% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}No images found on endpoint {{ args.endpoint or ${endpoint_id} }} (or environment not reachable).{%- endif -%}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "number",
+            "description": "Portainer endpoint ID (see endpoint function); empty = configured ID"
+          }
+        }
+      },
+      "budget": 1,
+      "inventory_prompt": "Portainer images: fn_${cap}_images (repo tags; optional endpoint ID from fn_${cap}_endpoints).",
+      "sideEffect": "read"
+    },
+    {
+      "name": "${cap}_container_inspect",
+      "description": "Details for a container (ID or name) on the selected environment.",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/' ~ (args.id | urlencode) ~ '/json') -%}\n{%- if d and d.Id -%}Container {{ d.Name }}: status {{ d.State.Status }}, image {{ d.Config.Image }} (endpoint {{ args.endpoint or ${endpoint_id} }}).{%- else -%}Container not found on endpoint {{ args.endpoint or ${endpoint_id} }} (or environment not reachable).{%- endif -%}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Container ID or name"
+          },
+          "endpoint": {
+            "type": "number",
+            "description": "Portainer endpoint ID (see endpoint function); empty = configured ID"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "budget": 1,
+      "inventory_prompt": "Container details: fn_${cap}_container_inspect with id (ID or name); optional endpoint ID from fn_${cap}_endpoints.",
+      "sideEffect": "read"
+    }
+  ],
+  "guide": "Notes for using this capability:\n- Read access: answer questions about containers, stacks, images and system status first via the Portainer functions; name the source [Portainer].\n- Default assumption: local environment (endpoint ID from the configuration) unless another endpoint ID is mentioned.\n- Before write actions (start/stop/restart) always ask; this package itself is read-only.\n- Unsure about endpoint, container name or stack assignment: ask briefly instead of guessing.\n- Never output API keys, tokens or internal URLs in answers.",
+  "rules": {
+    "write": false,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": false,
+    "internet": true,
+    "shell": false,
+    "modes": [
+      "deterministic",
+      "llm",
+      "hybrid"
+    ]
+  }
+}
