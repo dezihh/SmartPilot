@@ -12,6 +12,8 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+## [0.17.1] – 2026-12-30
+
 ### Behoben
 
 - **Index-Quelle speichern:** `saveIndexUi()` liest die Konfiguration korrekt
@@ -2177,7 +2179,8 @@ AWS-Lambda. Grundlage ist der Architektur-Review vom 2026-09-06
   Dokumentations-Lernpfad, Status); `CONTRIBUTING.md` und
   `CODE_OF_CONDUCT.md` (zweisprachig) ergänzt
 
-[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/dezihh/SmartPilot/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/dezihh/SmartPilot/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/dezihh/SmartPilot/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/dezihh/SmartPilot/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/dezihh/SmartPilot/compare/v0.14.0...v0.15.0
