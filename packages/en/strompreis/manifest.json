@@ -1,0 +1,47 @@
+{
+  "id": "strompreis",
+  "version": "1.0.2",
+  "name": "Electricity price in Germany (aWATTar/EPEX)",
+  "summary": "Current wholesale electricity price and cheapest and most expensive slot of the next 24 hours (aWATTar, no key).",
+  "description": "Recipe for an electricity price function: current EPEX spot price for Germany and cheapest and most expensive slot of the next 24 hours in ct/kWh (local time Europe/Berlin). Source aWATTar, no key, fair use 100 requests/day; the function caches for 15 minutes.",
+  "author": "dezihh",
+  "license": "MIT",
+  "language": "en",
+  "homepage": "https://github.com/dezihh/SmartPilot",
+  "requires": "Internet access from the gateway container to api.awattar.de. No key, no account. Fair use 100 requests/day; the function caches for 15 minutes.",
+  "minGatewayVersion": "0.3.0",
+  "params": [],
+  "functions": [
+    {
+      "name": "${cap}",
+      "description": "Electricity price in Germany (EPEX Spot via aWATTar) for the next 24 hours; current price and cheapest and most expensive slot in ct/kWh.",
+      "template": "{%- set p = http('https://api.awattar.de/v1/marketdata', 900000) -%}\n{%- macro last_sunday_utc(year, month) -%}\n{%- set yy = year - (1 if month <= 2 else 0) -%}\n{%- set era = (yy / 400) | int -%}\n{%- set yoe = yy - era * 400 -%}\n{%- set mp = month + (-3 if month > 2 else 9) -%}\n{%- set doy = ((153 * mp + 2) / 5) | int + 30 -%}\n{%- set doe = yoe * 365 + ((yoe / 4) | int) - ((yoe / 100) | int) + doy -%}\n{%- set days = era * 146097 + doe - 719468 -%}\n{%- set wd = (days + 4) % 7 -%}\n{{ (days - wd) * 86400 + 3600 }}\n{%- endmacro -%}\n{%- macro offset(ts) -%}\n{%- set days = (ts / 86400) | int -%}\n{%- set z = days + 719468 -%}\n{%- set era = (z / 146097) | int -%}\n{%- set doe = z - era * 146097 -%}\n{%- set yoe = ((doe - ((doe / 1460) | int) + ((doe / 36524) | int) - ((doe / 146096) | int)) / 365) | int -%}\n{%- set y = yoe + era * 400 -%}\n{%- set doy = doe - (365 * yoe + ((yoe / 4) | int) - ((yoe / 100) | int)) -%}\n{%- set mp = ((5 * doy + 2) / 153) | int -%}\n{%- set mon = mp + (3 if mp < 10 else -9) -%}\n{%- set y = y + (1 if mon <= 2 else 0) -%}\n{%- set start = last_sunday_utc(y, 3) | int -%}\n{%- set end = last_sunday_utc(y, 10) | int -%}\n{{ 7200 if ts >= start and ts < end else 3600 }}\n{%- endmacro -%}\n{%- set out = 'Electricity price in Germany (aWATTar): the price is currently not available.' -%}\n{%- if p and p.data and p.data | length > 0 and p.data[0].marketprice is defined -%}\n{%- set cur = p.data[0].marketprice -%}\n{%- set mn = 999999 -%}{%- set mx = -999999 -%}{%- set mnt = 0 -%}{%- set mxt = 0 -%}\n{%- for s in p.data -%}\n{%- if s.marketprice is defined and s.start_timestamp is defined -%}\n{%- set v = s.marketprice -%}\n{%- if v < mn -%}{%- set mn = v -%}{%- set mnt = s.start_timestamp / 1000 -%}{%- endif -%}\n{%- if v > mx -%}{%- set mx = v -%}{%- set mxt = s.start_timestamp / 1000 -%}{%- endif -%}\n{%- endif -%}\n{%- endfor -%}\n{%- if mn < 999999 -%}\n{%- set lmn = mnt + (offset(mnt) | int) -%}\n{%- set lmx = mxt + (offset(mxt) | int) -%}\n{%- set hmn = ((lmn % 86400) / 3600) | int -%}\n{%- set mmn = (((lmn % 3600) / 60) | int) -%}\n{%- set hmx = ((lmx % 86400) / 3600) | int -%}\n{%- set mmx = (((lmx % 3600) / 60) | int) -%}\n{%- set out -%}Electricity price in Germany (aWATTar): current {{ (cur / 10) | round(1) }} ct/kWh; cheapest slot at {{ hmn }}:{% if mmn < 10 %}0{% endif %}{{ mmn }} with {{ (mn / 10) | round(1) }} ct/kWh, most expensive slot at {{ hmx }}:{% if mmx < 10 %}0{% endif %}{{ mmx }} with {{ (mx / 10) | round(1) }} ct/kWh.{%- endset -%}\n{%- endif -%}\n{%- endif -%}\n{{ out }}",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "budget": 1,
+      "inventory_prompt": "Electricity price in Germany (aWATTar/EPEX): current price and cheapest and most expensive slot of the next 24 h in ct/kWh.",
+      "sideEffect": "read"
+    }
+  ],
+  "allowTools": [
+    "fn_${cap}"
+  ],
+  "setupDocs": "No other side needed. After creating the capability, check it in the Functions editor and test with \"How expensive is electricity right now?\". Important: the value is the wholesale price (EPEX Spot, EUR/MWh -> ct/kWh), not the retail price including grid fees, taxes and levies. On 429 (Too Many Requests) use the 15-minute cache and do not query again at short intervals.",
+  "changelog": "1.0.2: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.1: Slot times are converted to Europe/Berlin DST-aware (CET/CEST instead of fixed +1 h); empty/failed fetches yield a clear message (currently not available) instead of an exception; texts switched to recipe character. 1.0.0: First version (aWATTar/EPEX price retrieval, current price plus cheapest/most expensive slot of the next 24 h).",
+  "guide": "Notes for using this capability:\n- Answer electricity price questions with the electricity price function; state values in ct/kWh and highlight the cheapest/most expensive slot of the next 24 h (local time Europe/Berlin).\n- Important: this is the wholesale price (EPEX Spot), not the retail price including grid fees, taxes and levies - mention this difference.\n- No price forecast beyond 24 h; do not calculate consumption costs without asking for consumption.\n- If data is empty/missing, honestly say that the price is currently not available.",
+  "rules": {
+    "write": false,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": false,
+    "internet": true,
+    "shell": false,
+    "modes": [
+      "deterministic",
+      "hybrid"
+    ]
+  }
+}

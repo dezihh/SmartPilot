@@ -47,11 +47,36 @@ Einstellungen außer der Index-Konfiguration zurück.
 | Tool-Runden (`max_tool_iterations`) | Standard beibehalten |
 | Tool-Deadline (`tool_deadline_ms`) | innerhalb des verfügbaren Antwortfensters halten |
 | Agent-Tool-Auswahl (`agent_tools`, `agent_tool_limit`) | nur tatsächlich benötigte Werkzeuge erlauben |
-| Paketsprache (`registry_language`) | Standard `de`; bestimmt die Sprache der Paket-Registry |
+| Paketsprache (`registry_language`) | `de` (Standard) oder `en`; wählt den Sprachkanal der Paket-Registry (`packages/<lang>/`) |
 | Session-Keywords (`session_keywords`) | Fallback im Modus `llm`: enthält die Frage ein Keyword, bleibt die Session offen. Gilt nur für Fähigkeiten ohne eigene Weiter-Wörter (`followUpKeywords`), z. B. im freien Agenten oder bei Fähigkeiten ohne eigene Liste |
 | Verbatim-Logs (`log_verbatim`) | `1` (Standard) speichert Frage/Antwort; `0` speichert nur Metadaten |
 | Log-Aufbewahrung (`log_retention_days`) | Standard 30 Tage (1–3650) |
 | Agent-Prompt-Karte | systemische Prompts (`agent_system`, `agent_inventory`) |
+
+### Paketsprache (`registry_language`)
+
+Das Setting wählt den Sprachkanal der Registry: `de` (Standard) liest
+`packages/de/`, `en` liest `packages/en/` (dieselben Paket-IDs, englische
+Namen, READMEs, Auslöser und Ausgaben; 15 Pakete). Es gilt immer **ein Kanal
+pro Instanz**; ein ungültiger Wert fällt auf `de` zurück.
+
+- **Umschalten** ändert nur Registry-Liste und Vorschau. Installierte Pakete
+  wechseln **nicht** automatisch und behalten ihr Manifest, bis du sie einzeln
+  neu installierst („Neu installieren" im Detail-Dialog).
+- Das englische Paket startet mit der Version des deutschen Pakets: Bei
+  gleicher Version erscheint **kein Update-Badge** — Reinstall nutzen.
+- Reinstall ist ein Upsert: Bei Vorlagen werden Manifest, Titel und Regeln
+  ersetzt, bei Treibern die Items aktualisiert; lokal geänderte Items bleiben
+  ohne `take` erhalten (`keep`/`take`).
+- **Bestehende Fähigkeiten bleiben Snapshots** (deutsche Titel, Auslöser,
+  Templates); auch der Rückwechsel stellt alte Fähigkeitstexte nicht wieder
+  her. Ein **frischer Erststart-Seed bleibt deutsch**, unabhängig von
+  `registry_language`.
+- Admin-UI, Engine, System-Prompts, KI-Ausfüllhilfe und Alexa bleiben in
+  0.16.0 deutsch; technische IDs und Keys sind in beiden Kanälen gleich.
+- Für paralleles DE/EN zwei Instanzen nutzen (z. B. Dev und `testinstall`).
+  Details: [packages/README.md](../packages/README.md),
+  [packages/README.en.md](../packages/README.en.md).
 
 Ein separates kleines Tool-Modell ist eine spätere Optimierung. Zuerst sollte
 der gesamte Ablauf mit einem Modell zuverlässig funktionieren.
@@ -284,7 +309,11 @@ ohne `scope` erben weiterhin den Paketwert. Beim Wählen eines konkreten
 Beispiels bleiben aktuelle nicht-geheime Formularwerte für Parameter erhalten,
 die das Beispiel nicht setzt (z. B. manuelle Koordinaten oder eine geleerte
 Quellenangabe); „— leer —“/Reset übernimmt `cfg.values` bzw. den
-Manifest-Default. Secrets bleiben leer.
+Manifest-Default. Secrets bleiben leer. Vererbung und Reset gelten innerhalb
+des installierten Pakets (Sprachkanal, in dem es installiert wurde): Ein
+Wechsel von `registry_language` ändert weder Paket- noch Fähigkeitswerte; ein
+EN-Reinstall ersetzt Manifest, Titel und Regeln der Vorlage, bestehende
+Fähigkeiten bleiben Snapshots (siehe „Paketsprache (`registry_language`)“).
 
 **KI-Ausfüllhilfe pro Vorlage:** „Mit der KI vorschlagen“ kennt die
 Feldliste der jeweiligen Vorlage (`GET /admin/api/packages/:id/config` →
@@ -297,6 +326,11 @@ KI schätzt Koordinaten aus dem genannten Ort (0.15.0: vom LLM, Warnung
 nicht eingebunden.
 
 ## Wetter-Fähigkeit (Open-Meteo)
+
+Die hier genannten deutschen Namen, Auslöser und Texte gelten für den Kanal
+`de`; im Kanal `en` liefert dieselbe Vorlage englische Namen („Weather
+(Open-Meteo)“), Auslöser und Ausgaben (siehe
+[packages/README.en.md](../packages/README.en.md)).
 
 Die Vorlage `open-meteo-wetter` 1.1.1 („Wetter (Open-Meteo)“) legt pro
 Fähigkeit die Funktion `${cap}_run` und den Vorgang `${cap}` an. Der Ort ist

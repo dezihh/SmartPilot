@@ -12,8 +12,10 @@ Fertige Erweiterungen liegen als **Installationspakete** bereit (Tab
 und **„Verfügbar"**, oben Suche und der Filter **„Updates (n)"**. Ein Paket
 legt Registry-Einträge, Index-Quellen und/oder Funktionen an — teils mit
 Parameterformular (Host/Port/Token) und Vorschau. Die Registry wird aus
-`packages/` im Repository geladen; Grundgedanke, Parametrierung und
-Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md).
+`packages/<lang>/` im Repository geladen; das Setting `registry_language`
+(Standard `de`, auch `en`) wählt den Sprachkanal. Grundgedanke, Parametrierung
+und Vertrauensmodell stehen in [`packages/README.md`](../packages/README.md),
+der englische Kanal in [`packages/README.en.md`](../packages/README.en.md).
 
 | Paket | Liefert | Gegenseite nötig |
 |---|---|---|
@@ -48,7 +50,8 @@ Vorgehen:
    `shell-command`, `beispiel-http`) wird ohne Installationsbestätigung
    installiert; die Bestätigung mit vollständiger Befehlsanzeige erfolgt erst
    beim Anlegen einer Fähigkeit.
-2. Die Gegenseiten-Schritte aus `packages/de/<id>/README.md` ausführen.
+2. Die Gegenseiten-Schritte aus `packages/<lang>/<id>/README.md` ausführen
+   (Standard `de`; im englischen Kanal `packages/en/<id>/README.md`).
 3. Betroffene Artefakte prüfen: **Tool-Registry** → **Tools abfragen**,
    **Index-Quellen** → Probe, **Funktionen** → **Ausführen**.
 4. Erst danach einen **Vorgang** oder Trigger darauf setzen.

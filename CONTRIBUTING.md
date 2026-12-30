@@ -36,6 +36,17 @@ Kurzfassung:
   aber klar als Beispiel markiert sein.
 - Beitrag per Pull Request gegen `packages/de/<id>/` — inklusive Eintrag in
   `packages/de/index.json`.
+- **Sprachkanäle:** Es gibt `packages/de/` (Standard) und `packages/en/` mit
+  denselben Paket-IDs; Referenz für den englischen Kanal ist
+  [`packages/README.en.md`](packages/README.en.md).
+- **Paritätspflicht:** Jede funktionale Änderung an `packages/de/<id>` braucht
+  einen EN-Port in `packages/en/<id>` mit gleicher technischer Struktur
+  (technische IDs/Keys, `rules`, `ruleDefaults`, `uses`, `allowTools`,
+  Parameter-Keys/-Metadaten, Funktions-/Aktions-/Verbindungs-/Index-Namen,
+  `function_ref`, Example-IDs/-`functions`, Server-Transport/Befehl/URL/Env-Keys,
+  `minGatewayVersion`) sowie einen englischen `changelog`-Eintrag (beginnt mit
+  der Version); Paritätstests und Index (`packages/en/index.json`) bleiben
+  synchron.
 
 ## 3. Code beitragen
 
@@ -93,7 +104,7 @@ Zwei unabhängige Versionen, beide nach
 | Achse | Ort | Wirkung |
 |---|---|---|
 | Gateway | `gateway/package.json` | wird beim Paket-Install gegen `minGatewayVersion` geprüft (erzwungen) |
-| Paket | `manifest.json` **und** Eintrag in `packages/de/index.json` (müssen übereinstimmen) | nur das jeweilige Paket |
+| Paket | `manifest.json` **und** Eintrag in `packages/<lang>/index.json` (müssen übereinstimmen) | nur das jeweilige Paket im jeweiligen Sprachkanal |
 
 Stufen:
 
@@ -120,8 +131,10 @@ Ablauf Paket-Änderung: Manifest und Paket-README anpassen, danach
 und Hash aus den Manifesten) und einen Pull Request gegen den Branch
 `pkg-next` stellen. Dort wird getestet; die Manifest-Version bleibt während des
 Iterierens stehen. Erst bei der Übernahme nach `main` einmal `version` und
-`changelog` heben (neueste Zeile oben) und den Index neu erzeugen. Details:
-`packages/README.md`.
+`changelog` heben (neueste Zeile oben) und den Index neu erzeugen. Funktionale
+Änderungen an `packages/de/<id>` immer mit EN-Port in `packages/en/<id>`
+(inklusive englischem `changelog`-Eintrag) einreichen. Details:
+`packages/README.md` und `packages/README.en.md`.
 
 Solange die Version unter `1.0.0` liegt: Features und Breaking Changes als
 MINOR, Fixes als PATCH (siehe Grundsätze oben). `1.0.0` setzt
@@ -132,7 +145,9 @@ dass bestehende Setups Updates überleben.
 
 Doku-Änderungen sind ebenfalls Beiträge. Konventionen:
 
-- Sprache: (aktuell)Deutsch.
+- Sprache: Deutsch. **Ausnahme:** `packages/en/**` und ausdrücklich englische
+  Dateien (`*.en.md`, z. B. `README.en.md`, `packages/README.en.md`) werden auf
+  Englisch geschrieben; die übrige Anwender- und Repo-Doku bleibt deutsch.
 - Schreibprinzip: Ziel → Einrichtung → Prüfung → Hintergrund; jeder Schritt
   mit Prüfschritt.
 - Code-Fakten vor Behauptungen: Was die Doku über Verhalten sagt, sollte im

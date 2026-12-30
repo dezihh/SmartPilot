@@ -1,0 +1,97 @@
+{
+  "id": "aufgabenliste",
+  "version": "1.0.6",
+  "name": "Task list (Home Assistant)",
+  "summary": "Read, add, complete and remove task and shopping lists from Home Assistant.",
+  "description": "Recipe for task and shopping lists from Home Assistant via the ha-mcp server (ha_get_todo, ha_set_todo_item, ha_remove_todo_item): read open and completed items, add new ones, complete, rename and remove - always on an explicitly chosen list. Creating a capability creates the action; the template does not bring its own server and extends the existing Home Assistant connection with the todo tools.",
+  "author": "dezihh",
+  "license": "MIT",
+  "language": "en",
+  "homepage": "https://github.com/dezihh/SmartPilot",
+  "requires": "Installed Home Assistant connection (ha-mcp). Its server provides ha_get_todo, ha_set_todo_item and ha_remove_todo_item. At least one todo list (e.g. the 'Local To-do' integration or a shopping list integration) must exist in Home Assistant. Tested with ha-mcp 9.0.0: the three todo tools are present.",
+  "minGatewayVersion": "0.6.0",
+  "params": [],
+  "allowTools": [
+    "ha_get_todo",
+    "ha_set_todo_item",
+    "ha_remove_todo_item"
+  ],
+  "actions": [
+    {
+      "name": "${cap}",
+      "mode": "llm",
+      "trigger_phrases": [
+        "shopping list",
+        "task list",
+        "todo list",
+        "to-do list",
+        "what is on the list",
+        "what is on the shopping list",
+        "add to the list",
+        "to the shopping list",
+        "add to shopping list",
+        "check off",
+        "mark as done",
+        "remove from the list",
+        "completed tasks",
+        "clear the list"
+      ],
+      "fuzzy_threshold": 0.82,
+      "tools": [
+        "ha_get_todo",
+        "ha_set_todo_item",
+        "ha_remove_todo_item"
+      ],
+      "enabled": true,
+      "system_prompt": "Task lists via Home Assistant (todo entities). Work exclusively with ha_get_todo, ha_set_todo_item and ha_remove_todo_item.\n\n1) Determine the list: ha_get_todo() without entity_id returns all todo lists with entity_id and friendly_name. Choose the matching one by name (e.g. 'Shopping List' -> todo.einkaufsliste). If there is exactly one plausible list, use it without asking; if there is no plausible list or several, ask briefly and name the candidates - never invent an entity_id.\n2) Read: ha_get_todo(entity_id, status='needs_action') for open items, status='completed' for completed, without status all. Only read the summaries, not the uids.\n3) Add: ha_set_todo_item(entity_id, summary='<item>') creates a new entry (without item). Add multiple items individually. due_date (YYYY-MM-DD) only if explicitly mentioned.\n4) Complete: ha_set_todo_item(entity_id, item='<uid or exact summary>', status='completed'); reopen with status='needs_action'. If the item is not unambiguous, ask.\n5) Rename: ha_set_todo_item(entity_id, item='<old>', rename='<new>').\n6) Remove: ha_remove_todo_item(entity_id, item='<uid or exact summary>'). Deletion is final.\n7) Answer: keep it short and spoken, name the list and confirm the change ('Milk is now on the shopping list'). Do not read out tool names or uids. Never change several lists at once.",
+      "side_effect": "write",
+      "confirm": true,
+      "tool_params": {
+        "ha_get_todo": [
+          "entity_id",
+          "status"
+        ],
+        "ha_set_todo_item": [
+          "entity_id",
+          "summary",
+          "item",
+          "status",
+          "description",
+          "due_date",
+          "due_datetime",
+          "rename"
+        ],
+        "ha_remove_todo_item": [
+          "entity_id",
+          "item"
+        ]
+      }
+    }
+  ],
+  "setupDocs": "Prerequisite: the 'home-assistant' package (ha-mcp server). Nothing else to do there - the same server provides the todo tools.\n\nServer side (only if not present yet): see the setup docs of the Home Assistant connection (ha-mcp as a container in HTTP mode or as an HA-MCP Custom Component).\n\nHome Assistant side: create at least one todo list, e.g. Settings -> Devices & Services -> Add Integration -> 'Local To-do' (entity_id todo.einkaufsliste) or a suitable shopping list integration. The entity_id then appears in ha_get_todo().\n\nNote: When creating a capability, the template extends the global tool allowlist (agent_tools) with the three todo tools so that free agent questions can also read and write lists.",
+  "changelog": "1.0.6: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.5: README corrected (no non-existent parameter remove_completed anymore; safety note names the template without installation confirmation, confirmation when creating the capability and in the action, and free agent questions without action confirmation); texts switched to recipe character. 1.0.4: Parameter allowlist for the three todo tools added - the gateway rejects additional arguments at runtime. 1.0.3: Tested against real ha-mcp 9.0.0 - non-existent parameters (remove_completed, move_after) removed from docs and prompt, version note updated to the tested state. 1.0.2: Action marked as writing with confirmation - the gateway asks before running. 1.0.1: Marked as dangerous - the action removes and changes todo entries (ha_remove_todo_item, ha_set_todo_item); the question only depends on the prompt. 1.0.0: First version - reading, adding, completing, renaming and removing Home Assistant todo lists via ha_get_todo, ha_set_todo_item and ha_remove_todo_item (action 'Task list').",
+  "dangerousItems": [
+    "Action \"Task list\" removes and changes todo items via ha_remove_todo_item and ha_set_todo_item - the gateway asks before running."
+  ],
+  "guide": "Notes for using this capability:\n- Edit task and shopping lists via the Task list action (Home Assistant todo).\n- First determine the matching list via ha_get_todo(); if there are several plausible lists, ask briefly and name candidates.\n- Default assumption: exactly one plausible list is used without asking; never invent an entity_id.\n- Changes (add, complete, rename, remove) always on one list and only with an unambiguous reference; deletion is final, so confirm briefly beforehand unless explicitly requested.\n- Formulate the answer short and spoken, do not read out tool names or uids.",
+  "rules": {
+    "write": true,
+    "confirm": true,
+    "ssml": false,
+    "askWhenUnsure": true,
+    "index": false,
+    "internet": false,
+    "shell": false,
+    "modes": [
+      "llm"
+    ],
+    "followUp": "yes",
+    "followUpKeywords": [
+      "aufgaben",
+      "liste",
+      "einkaufsliste",
+      "erledigt",
+      "offen"
+    ]
+  }
+}

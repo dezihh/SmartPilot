@@ -1,0 +1,5 @@
+Paket: music-assistant
+Quelle: https://music-assistant.io/favicon.svg
+Datei: logo.svg
+Hinweis: Marke des jeweiligen Herstellers, keine Verbindung zu SmartPilot.
+Lizenz: Offizielles Favicon der Music-Assistant-Website; Markenrechte beim Music-Assistant-Projekt

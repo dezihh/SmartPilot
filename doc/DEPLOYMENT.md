@@ -76,7 +76,7 @@ Ohne diese beiden Secrets laufen `sync-manifest.yml`, `sync-model.yml` und
   nichts installiert); läuft bei Änderungen unter `alexa/lambda/**` und
   manuell.
 - `registry-ci.yml` — prüft die Paket-Registry: Manifeste gegen das Schema,
-  Version/Hash in `packages/de/index.json` konsistent
+  Version/Hash in `packages/<lang>/index.json` konsistent
   (`node scripts/build-registry-index.mjs --check`); läuft bei Änderungen unter
   `packages/**`.
 - `docker-image.yml` — baut das Gateway-Image nativ für `amd64`

@@ -1,0 +1,39 @@
+# Portainer
+
+Recipe for reading containers, stacks, images and system status directly
+from Portainer - without MCP sidecar. Creating a capability creates the
+named HTTP connection `${cap}_api`; all functions are read-only.
+
+## Questions when creating a capability
+
+| Question | Meaning |
+|---|---|
+| `base_url` | Portainer URL without `/api`, e.g. `http://192.168.10.3:9000` |
+| `api_key` | API key from Portainer (My account -> Access tokens) |
+| `endpoint_id` | Environment ID, usually `1` (see `${cap}_endpoints`) |
+
+## Security
+
+- The API key is stored masked and sent only to the connection.
+- `allowPrivate` is set because Portainer typically runs on the LAN. The
+  connection may only reach the configured base URL; paths cannot leave the
+  host.
+- On rotation, renew the key in Portainer and edit or recreate the capability with the
+  new parameter.
+
+## Functions
+
+| Function | Content |
+|---|---|
+| `${cap}_system` | Version and reachability |
+| `${cap}_endpoints` | Environments with name, URL, status |
+| `${cap}_containers` | Containers including stopped ones |
+| `${cap}_stacks` | Stacks with status |
+| `${cap}_images` | Docker images |
+| `${cap}_container_inspect` | Details for a container (`id`) |
+
+## After creating the capability
+
+1. Run `${cap}_endpoints` and check the matching `endpoint_id`.
+2. Query `${cap}_containers` or `${cap}_stacks`.
+3. If needed, edit the parameters in the capability.

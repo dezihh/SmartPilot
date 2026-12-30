@@ -666,7 +666,7 @@ alle Hybrid-Vorgänge.
 | `MCP_NPM_ALLOW_SCRIPTS` | leer | `1` = Lifecycle-Skripte beim Provisionieren erlauben; Standard aus |
 | `MCP_INIT_TIMEOUT_MS` | `15000` | Zeitlimit für den stdio-MCP-Init (`initialize`/`tools/list`) |
 | `MCP_MODULES_DIR` | `<DB-Verzeichnis>/mcp_modules` | Ablage für provisionierte stdio-MCP-Artefakte (Default neben der DB, z. B. `./data/mcp_modules`) |
-| `PACKAGES_REGISTRY_URL` | `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages` | Basis-URL der Paket-Registry (Sprache wird angehängt; z. B. für Test-Branches) |
+| `PACKAGES_REGISTRY_URL` | `https://raw.githubusercontent.com/dezihh/SmartPilot/main/packages` | Basis-URL der Paket-Registry (Sprache aus `registry_language` — `de`/`en` — wird angehängt; z. B. für Test-Branches) |
 | `SEED_DIR` | `/app/seed` | Verzeichnis der mitgelieferten Beispiel-Manifeste im Image |
 | `SEED_PROFILE` | `example` | Beispieldaten beim Erststart: `example` installiert die Vorlage `open-meteo-wetter` (Berlin `52.52`/`13.405`/`auto`; Fähigkeit entsteht im Tab „Fähigkeiten“), `none` startet leer; wirkt nur, solange keine Datenbank existiert |
 | `TZ` | `Europe/Berlin` | Zeitzone fuer `now.hour`/`now.date`/`now.time` im Template-Kontext |

@@ -2,6 +2,8 @@
 
 **Ein Router für Fragen: beliebige Quellen rein, Antwort per Sprache raus.**
 
+English overview and quick start: [README.en.md](README.en.md).
+
 SmartPilot nimmt eine Frage entgegen, entscheidet, woher die Antwort kommt, und
 gibt sie aus — heute per **Alexa** oder in der **Weboberfläche**. Weitere
 Kanäle (auch Open-Source-Speaker) sind als Adapter vorgesehen. Alles läuft
@@ -129,6 +131,15 @@ sind Baupläne, aus denen du im Tab „Fähigkeiten" eine Fähigkeit mit eigenen
 Parametern und Regeln anlegst. Eigene Pakete:
 [packages/README.md](packages/README.md).
 
+Die Registry hat zwei **Sprachkanäle**: `packages/de/` und `packages/en/` mit
+denselben Paket-IDs. Das Setting `registry_language` (Standard `de`, erlaubt
+`de` und `en`) wählt den Kanal; es gilt immer ein Kanal pro Instanz. Beim
+Umschalten ändern sich nur Registry-Liste und Vorschau (EN-Namen und
+EN-Paket-READMEs); installierte Pakete bleiben bis zur Einzel-Reinstall
+(`Neu installieren`). Die Admin-UI, Engine, Seeds, KI-Ausfüllhilfe und Alexa
+bleiben in 0.16.0 deutsch. Kanonische Referenz:
+[packages/README.en.md](packages/README.en.md).
+
 In den **Basiseinstellungen** prüft der **KI-Akzeptanztest** das konfigurierte
 Modell deterministisch für künftige Komfortfunktionen (im produktiven Betrieb
 automatisch beim Start); normale Funktionen bleiben ohne Test nutzbar.
@@ -156,8 +167,8 @@ Details: [doc/DEPLOYMENT.md](doc/DEPLOYMENT.md) ·
 - [Alexa anbinden](doc/ALEXA.md) — Skill, Lambda, Härtung (optional)
 - [Referenz](doc/REFERENCE.md) · [Fehlersuche](doc/TROUBLESHOOTING.md) ·
   [Architektur](doc/ARCHITECTURE.md)
-- [Paket-Registry](packages/README.md) · [Beitragen](CONTRIBUTING.md) ·
-  [Changelog](CHANGELOG.md)
+- [Paket-Registry](packages/README.md) · [English package registry](packages/README.en.md) ·
+  [Beitragen](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 ## Status
 

@@ -1,0 +1,5 @@
+Paket: open-meteo-wetter
+Quelle: https://raw.githubusercontent.com/open-meteo/open-meteo/main/Public/android-chrome-192x192.png
+Datei: logo.png
+Hinweis: Marke des jeweiligen Herstellers, keine Verbindung zu SmartPilot.
+Lizenz: Offizielles Icon des Open-Meteo-Projekts (Repository open-meteo/open-meteo, Public/); Markenrechte beim Open-Meteo-Projekt

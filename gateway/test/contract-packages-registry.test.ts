@@ -113,6 +113,28 @@ function placeholders(value: unknown, out: Set<string>): void {
 }
 
 const ALL = shipped();
+
+function shippedIn(lang: string): Shipped[] {
+  return ALL.filter((s) => s.lang === lang);
+}
+
+function shippedById(id: string): Shipped[] {
+  return ALL.filter((s) => s.id === id);
+}
+
+// Bewusste Entscheidung je Sprachkanal: aendert sich eine dieser Listen, muss
+// ein Review sie bestaetigen - neue Shell-Nutzung oder neue stdio-Server fallen
+// sonst auf. Getrennt pro Sprache, weil IDs kanalweit dieselben sind.
+// AP2 erweitert die EN-Erwartungen auf die volle 15er-Menge (analog DE).
+const DANGEROUS_BY_LANG: Record<string, string[]> = {
+  de: ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command'],
+  en: ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command'],
+};
+const SHELL_BY_LANG: Record<string, string[]> = {
+  de: ['shell-command'],
+  en: ['shell-command'],
+};
+
 const t = (name: string, fn: () => void): void => {
   test(name, { skip: SKIP }, fn);
 };
@@ -289,22 +311,35 @@ t('Vorlagen: keine Server, ${cap} ist Namensbasis und gueltige rules', () => {
 });
 
 t('Vorlagen: Beispiel-Slugs erzeugen keine doppelten Namen', () => {
-  const wetter = ALL.find((s) => s.id === 'open-meteo-wetter');
-  assert.ok(wetter, 'open-meteo-wetter fehlt');
-  const berlin = JSON.parse(JSON.stringify(wetter!.manifest).split('${cap}').join('wetter_berlin'));
-  const hamburg = JSON.parse(JSON.stringify(wetter!.manifest).split('${cap}').join('wetter_hamburg'));
-  assert.deepEqual((berlin.functions ?? []).map((f: { name: string }) => f.name), ['wetter_berlin_run']);
-  assert.deepEqual((hamburg.functions ?? []).map((f: { name: string }) => f.name), ['wetter_hamburg_run']);
-  const portainer = ALL.find((s) => s.id === 'portainer');
-  assert.ok(portainer, 'portainer fehlt');
-  const port = JSON.parse(JSON.stringify(portainer!.manifest).split('${cap}').join('portainer_homelab'));
-  for (const f of port.functions ?? []) {
-    assert.equal(f.name.includes('portainer_portainer'), false, f.name);
-    assert.ok(f.name.startsWith('portainer_homelab_'), f.name);
+  // Fuer jede Sprache pruefen, in der das Paket existiert (AP2: Vollparitaet).
+  const wetter = shippedById('open-meteo-wetter');
+  assert.ok(wetter.some((s) => s.lang === 'de'), 'open-meteo-wetter fehlt in de');
+  for (const s of wetter) {
+    const berlin = JSON.parse(JSON.stringify(s.manifest).split('${cap}').join('wetter_berlin'));
+    const hamburg = JSON.parse(JSON.stringify(s.manifest).split('${cap}').join('wetter_hamburg'));
+    assert.deepEqual(
+      (berlin.functions ?? []).map((f: { name: string }) => f.name),
+      ['wetter_berlin_run'],
+      `${s.lang}/${s.id}: Berlin-Funktion`,
+    );
+    assert.deepEqual(
+      (hamburg.functions ?? []).map((f: { name: string }) => f.name),
+      ['wetter_hamburg_run'],
+      `${s.lang}/${s.id}: Hamburg-Funktion`,
+    );
   }
-  for (const c of port.httpConnections ?? []) {
-    assert.equal(c.name.includes('portainer_portainer'), false, c.name);
-    assert.equal(c.name.startsWith('portainer_homelab'), true, c.name);
+  const portainer = shippedById('portainer');
+  assert.ok(portainer.some((s) => s.lang === 'de'), 'portainer fehlt in de');
+  for (const s of portainer) {
+    const port = JSON.parse(JSON.stringify(s.manifest).split('${cap}').join('portainer_homelab'));
+    for (const f of port.functions ?? []) {
+      assert.equal(f.name.includes('portainer_portainer'), false, `${s.lang}/${s.id}: ${f.name}`);
+      assert.ok(f.name.startsWith('portainer_homelab_'), `${s.lang}/${s.id}: ${f.name}`);
+    }
+    for (const c of port.httpConnections ?? []) {
+      assert.equal(c.name.includes('portainer_portainer'), false, `${s.lang}/${s.id}: ${c.name}`);
+      assert.equal(c.name.startsWith('portainer_homelab'), true, `${s.lang}/${s.id}: ${c.name}`);
+    }
   }
 });
 
@@ -368,21 +403,30 @@ t('version und changelog sind konsistent', () => {
 });
 
 t('Sicherheitswirkung der ausgelieferten Pakete ist bekannt', () => {
-  // Bewusste Entscheidung: aendert sich diese Liste, muss ein Review sie
-  // bestaetigen - neue Shell-Nutzung oder neue stdio-Server fallen sonst auf.
-  const dangerous = ALL.filter((s) => manifestDangerous(s.manifest).dangerous)
-    .map((s) => s.id)
-    .sort();
-  assert.deepEqual(dangerous, ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command']);
+  // Erwartungen je Sprache, damit gleiche IDs in DE und EN nicht doppelt
+  // gezaehlt werden und unbekannte Kanaele einen Review erzwingen.
+  for (const lang of languages()) {
+    const inLang = shippedIn(lang);
+    const expectedDangerous = DANGEROUS_BY_LANG[lang];
+    assert.ok(expectedDangerous, `${lang}: Sicherheitserwartung fehlt`);
+    const dangerous = inLang
+      .filter((s) => manifestDangerous(s.manifest).dangerous)
+      .map((s) => s.id)
+      .sort();
+    assert.deepEqual(dangerous, expectedDangerous, `${lang}: gefaehrliche Pakete weichen von der Freigabe ab`);
 
-  const shells = ALL.filter((s) => /(?<![\w.])shell\s*\(/.test(JSON.stringify(s.manifest)))
-    .map((s) => s.id)
-    .sort();
-  assert.deepEqual(shells, ['shell-command'], 'shell() darf nur shell-command nutzen');
+    const expectedShell = SHELL_BY_LANG[lang];
+    assert.ok(expectedShell, `${lang}: Shell-Erwartung fehlt`);
+    const shells = inLang
+      .filter((s) => /(?<![\w.])shell\s*\(/.test(JSON.stringify(s.manifest)))
+      .map((s) => s.id)
+      .sort();
+    assert.deepEqual(shells, expectedShell, `${lang}: shell() weicht von der Freigabe ab`);
+  }
 
   for (const s of ALL) {
     for (const tool of s.manifest.allowTools ?? []) {
-      assert.doesNotMatch(tool, /\*/, `${s.id}: Wildcard in allowTools (${tool})`);
+      assert.doesNotMatch(tool, /\*/, `${s.lang}/${s.id}: Wildcard in allowTools (${tool})`);
     }
   }
 });
@@ -443,8 +487,8 @@ t('Vorlagen: jedes Beispiel ist instanziierbar und erzeugt genau seine Items', (
 });
 
 t('beispiel-http: jedes Beispiel erzeugt genau seine Funktionen, Verbindung und Allowlist', () => {
-  const pkg = ALL.find((s) => s.id === 'beispiel-http');
-  assert.ok(pkg, 'beispiel-http fehlt');
+  const pkgs = shippedById('beispiel-http');
+  assert.ok(pkgs.some((s) => s.lang === 'de'), 'beispiel-http fehlt in de');
   const expected: Record<string, { functions: string[]; connection: string; actions: string[] }> = {
     ip: { functions: ['demo_meine_ip'], connection: 'demo_ip', actions: ['demo_meine_ip'] },
     luftqualitaet: {
@@ -459,44 +503,51 @@ t('beispiel-http: jedes Beispiel erzeugt genau seine Funktionen, Verbindung und 
     },
     'eigene-url': { functions: ['demo_abruf'], connection: 'demo_url', actions: [] },
   };
-  const examples = pkg!.manifest.examples ?? [];
-  assert.deepEqual(examples.map((e) => e.id).sort(), Object.keys(expected).sort());
-  for (const example of examples) {
-    const want = expected[example.id];
-    assert.ok(want, `unerwartetes Beispiel ${example.id}`);
-    const applied = resolvedExample(pkg!, example);
+  for (const pkg of pkgs) {
+    const prefix = `${pkg.lang}/${pkg.id}`;
+    const examples = pkg.manifest.examples ?? [];
     assert.deepEqual(
-      (applied.functions ?? []).map((f) => f.name).sort(),
-      [...want!.functions].sort(),
-      `${example.id}: Funktionen`
+      examples.map((e) => e.id).sort(),
+      Object.keys(expected).sort(),
+      `${prefix}: Beispiel-IDs`,
     );
-    assert.deepEqual(
-      (applied.httpConnections ?? []).map((c) => c.name),
-      [want!.connection],
-      `${example.id}: genau eine Verbindung`
-    );
-    assert.deepEqual(
-      (applied.actions ?? []).map((a) => a.name).sort(),
-      [...want!.actions].sort(),
-      `${example.id}: Vorgaenge`
-    );
-    assert.deepEqual(
-      (applied.allowTools ?? []).filter((tool) => tool.startsWith('fn_')).sort(),
-      want!.functions.map((name) => `fn_${name}`).sort(),
-      `${example.id}: allowTools`
-    );
-    for (const fn of applied.functions ?? []) {
-      assert.ok(
-        fn.template.includes(`'${want!.connection}'`),
-        `${example.id}/${fn.name}: nutzt nicht die geteilte Verbindung ${want!.connection}`
+    for (const example of examples) {
+      const want = expected[example.id];
+      assert.ok(want, `${prefix}: unerwartetes Beispiel ${example.id}`);
+      const applied = resolvedExample(pkg, example);
+      assert.deepEqual(
+        (applied.functions ?? []).map((f) => f.name).sort(),
+        [...want!.functions].sort(),
+        `${prefix}/${example.id}: Funktionen`
       );
+      assert.deepEqual(
+        (applied.httpConnections ?? []).map((c) => c.name),
+        [want!.connection],
+        `${prefix}/${example.id}: genau eine Verbindung`
+      );
+      assert.deepEqual(
+        (applied.actions ?? []).map((a) => a.name).sort(),
+        [...want!.actions].sort(),
+        `${prefix}/${example.id}: Vorgaenge`
+      );
+      assert.deepEqual(
+        (applied.allowTools ?? []).filter((tool) => tool.startsWith('fn_')).sort(),
+        want!.functions.map((name) => `fn_${name}`).sort(),
+        `${prefix}/${example.id}: allowTools`
+      );
+      for (const fn of applied.functions ?? []) {
+        assert.ok(
+          fn.template.includes(`'${want!.connection}'`),
+          `${prefix}/${example.id}/${fn.name}: nutzt nicht die geteilte Verbindung ${want!.connection}`
+        );
+      }
     }
+    const demo = resolvedExample(pkg, examples.find((e) => e.id === 'demo-api')!);
+    const conn = demo.httpConnections?.[0];
+    assert.ok(conn, `${prefix}: demo-api Verbindung fehlt`);
+    assert.equal(conn!.baseUrl, 'https://jsonplaceholder.typicode.com', `${prefix}: demo-api baseUrl`);
+    assert.equal(demo.functions?.length, 2, `${prefix}: GET und POST teilen sich die eine Verbindung`);
   }
-  const demo = resolvedExample(pkg!, examples.find((e) => e.id === 'demo-api')!);
-  const conn = demo.httpConnections?.[0];
-  assert.ok(conn);
-  assert.equal(conn!.baseUrl, 'https://jsonplaceholder.typicode.com');
-  assert.equal(demo.functions?.length, 2, 'GET und POST teilen sich die eine Verbindung');
 });
 
 t('Vorlagen: url-Parameter nur in beispiel-http, Defaults und Beispielwerte oeffentlich', () => {
@@ -532,4 +583,294 @@ t('Vorlagen: url-Parameter nur in beispiel-http, Defaults und Beispielwerte oeff
       }
     }
   }
+});
+
+// ---- Paritaet DE/EN ----
+
+t('Paritaet: Pakete anderer Sprachen entsprechen ihren DE-Gegenstuecken', () => {
+  const paramMeta = (m: PackageManifest): unknown[] =>
+    (m.params ?? [])
+      .map((p) => ({
+        key: p.key,
+        type: p.type,
+        scope: p.scope,
+        required: p.required,
+        multiline: p.multiline,
+        showWhenMode: p.showWhenMode,
+        secret: p.secret,
+      }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+  const actionSig = (m: PackageManifest): unknown[] =>
+    (m.actions ?? [])
+      .map((a) => ({ name: a.name, function_ref: a.function_ref }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  const exampleSig = (m: PackageManifest): unknown[] =>
+    (m.examples ?? [])
+      .map((e) => ({ id: e.id, functions: [...(e.functions ?? [])].sort() }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  const serverSig = (m: PackageManifest): string[] =>
+    (m.servers ?? [])
+      .map((srv) =>
+        JSON.stringify({
+          transport: srv.transport,
+          command: srv.command,
+          url: srv.url,
+          envKeys: Object.keys(srv.env ?? {}).sort(),
+        }),
+      )
+      .sort();
+
+  for (const lang of languages()) {
+    if (lang === 'de') continue;
+    // Exakte Paritaet: die ID-Menge jeder Sprache entspricht DE.
+    assert.deepEqual(
+      shippedIn(lang).map((s) => s.id).sort(),
+      shippedIn('de').map((s) => s.id).sort(),
+      `${lang}: Paket-IDs weichen von de ab`,
+    );
+    for (const s of shippedIn(lang)) {
+      const prefix = `${lang}/${s.id}`;
+      const de = ALL.find((x) => x.lang === 'de' && x.id === s.id);
+      assert.ok(de, `${prefix}: ID existiert nicht in de`);
+      if (!de) continue;
+      assert.equal(s.manifest.id, s.id, `${prefix}: id passt nicht zum Ordner`);
+      assert.equal(s.manifest.language, lang, `${prefix}: language === Ordner`);
+      assert.equal(s.manifest.minGatewayVersion, de.manifest.minGatewayVersion, `${prefix}: minGatewayVersion`);
+      assert.deepEqual(s.manifest.rules, de.manifest.rules, `${prefix}: rules`);
+      assert.deepEqual(s.manifest.ruleDefaults, de.manifest.ruleDefaults, `${prefix}: ruleDefaults`);
+      assert.deepEqual(s.manifest.uses, de.manifest.uses, `${prefix}: uses`);
+      assert.deepEqual(
+        [...(s.manifest.allowTools ?? [])].sort(),
+        [...(de.manifest.allowTools ?? [])].sort(),
+        `${prefix}: allowTools`,
+      );
+      assert.deepEqual(paramMeta(s.manifest), paramMeta(de.manifest), `${prefix}: Param-Keys/Metadaten`);
+      assert.deepEqual(
+        (s.manifest.functions ?? []).map((f) => f.name).sort(),
+        (de.manifest.functions ?? []).map((f) => f.name).sort(),
+        `${prefix}: Funktionsnamen`,
+      );
+      assert.deepEqual(actionSig(s.manifest), actionSig(de.manifest), `${prefix}: Aktionsnamen/function_ref`);
+      assert.deepEqual(
+        (s.manifest.httpConnections ?? []).map((c) => c.name).sort(),
+        (de.manifest.httpConnections ?? []).map((c) => c.name).sort(),
+        `${prefix}: Verbindungsnamen`,
+      );
+      assert.deepEqual(
+        (s.manifest.indexes ?? []).map((ix) => ix.key || '(Standard)').sort(),
+        (de.manifest.indexes ?? []).map((ix) => ix.key || '(Standard)').sort(),
+        `${prefix}: Index-Namen`,
+      );
+      assert.deepEqual(exampleSig(s.manifest), exampleSig(de.manifest), `${prefix}: Beispiele`);
+      assert.deepEqual(serverSig(s.manifest), serverSig(de.manifest), `${prefix}: servers`);
+      assert.ok(
+        (s.manifest.changelog ?? '').startsWith(s.manifest.version),
+        `${prefix}: changelog beginnt nicht mit Version ${s.manifest.version}`,
+      );
+    }
+  }
+});
+
+// ---- EN-Qualitaetsheuristik ----
+
+const UMLAUT = /[äöüÄÖÜß]/;
+// Typische deutsche Restwoerter; zusammen mit URL-/Platzhalter-Entfernung, damit
+// technische Keys und Adressen nicht treffen. "Name"/"Parameter" sind bewusst
+// nicht enthalten, weil sie auch im Englischen gelten.
+const GERMAN_RESIDUE =
+  /\b(?:und|oder|nicht|keine?n?|wird|werden|wurde|sind|ist|für|über|ohne|beim|zum|zur|vom|eine|einen|einem|dieser|diese|dieses|wenn|dann|aber|auch|nur|sich|bitte|hinweis|hinweise|quelle|quellenangabe|vorlage|faehigkeit|vorgang|ausloeser|funktion|funktionen|aktion|aktionen|beschreibung|einstellung|einstellungen|beispiel|beispiele|werkzeug|regel|regeln|strompreis|temperatur|verfuegbar|verfügbar|abrufbar|ermitteln|pruefung|prüfung|bruecke|brücke|legt|anlegen|antwort|anfrage|fehler|schalter)\b/i;
+const GERMAN_MIT = /\bmit\b/;
+
+function visibleTexts(m: PackageManifest): { where: string; text: string }[] {
+  const out: { where: string; text: string }[] = [];
+  const add = (where: string, value: unknown): void => {
+    if (typeof value === 'string') out.push({ where, text: value });
+  };
+  add('name', m.name);
+  add('summary', m.summary);
+  add('description', m.description);
+  add('requires', m.requires);
+  add('guide', m.guide);
+  add('setupDocs', m.setupDocs);
+  add('changelog', m.changelog);
+  for (const p of m.params ?? []) {
+    add(`param ${p.key}.label`, p.label);
+    add(`param ${p.key}.help`, p.help);
+    add(`param ${p.key}.placeholder`, p.placeholder);
+    add(`param ${p.key}.default`, p.default);
+  }
+  for (const f of m.functions ?? []) {
+    add(`function ${f.name}.description`, f.description);
+    add(`function ${f.name}.inventory_prompt`, f.inventory_prompt);
+  }
+  for (const a of m.actions ?? []) {
+    add(`action ${a.name}.system_prompt`, a.system_prompt);
+    for (const phrase of a.trigger_phrases ?? []) add(`action ${a.name}.trigger`, phrase);
+  }
+  for (const srv of m.servers ?? []) add(`server ${srv.name}.inventory_prompt`, srv.inventory_prompt);
+  for (const ex of m.examples ?? []) {
+    add(`example ${ex.id}.label`, ex.label);
+    add(`example ${ex.id}.description`, ex.description);
+    add(`example ${ex.id}.title`, ex.title);
+    for (const [key, value] of Object.entries(ex.params ?? {})) {
+      add(`example ${ex.id}.params.${key}`, value);
+    }
+  }
+  return out;
+}
+
+function templateCode(m: PackageManifest): { where: string; text: string }[] {
+  const out: { where: string; text: string }[] = [];
+  for (const f of m.functions ?? []) out.push({ where: `function ${f.name}.template`, text: f.template });
+  for (const a of m.actions ?? []) {
+    if (typeof a.template === 'string') out.push({ where: `action ${a.name}.template`, text: a.template });
+  }
+  return out;
+}
+
+function stripTechnical(value: string): string {
+  return value.replace(/https?:\/\/\S+/g, ' ').replace(/\$\{[^}]*\}/g, ' ');
+}
+
+t('EN-Qualitaet: keine Umlaute, Dezimalkommas oder deutschen Restmuster', () => {
+  const REPLACE_DOT_COMMA = /replace(?:All)?\(\s*['"]\.['"]\s*,\s*['"],['"]\s*\)/;
+  for (const lang of languages()) {
+    if (lang === 'de') continue;
+    for (const s of shippedIn(lang)) {
+      const prefix = `${lang}/${s.id}`;
+      for (const { where, text } of visibleTexts(s.manifest)) {
+        assert.doesNotMatch(text, UMLAUT, `${prefix} ${where}: Umlaut/ß`);
+        assert.doesNotMatch(text, GERMAN_RESIDUE, `${prefix} ${where}: deutsches Restmuster`);
+        assert.doesNotMatch(text, GERMAN_MIT, `${prefix} ${where}: deutsches Restmuster "mit"`);
+      }
+      for (const { where, text } of templateCode(s.manifest)) {
+        assert.doesNotMatch(text, UMLAUT, `${prefix} ${where}: Umlaut/ß`);
+        assert.doesNotMatch(text, REPLACE_DOT_COMMA, `${prefix} ${where}: Dezimalkomma-Ersetzung`);
+        const cleaned = stripTechnical(text);
+        assert.doesNotMatch(cleaned, GERMAN_RESIDUE, `${prefix} ${where}: deutsches Restmuster im Template`);
+        assert.doesNotMatch(cleaned, GERMAN_MIT, `${prefix} ${where}: deutsches Restmuster "mit" im Template`);
+      }
+    }
+  }
+});
+
+t('EN-Vorlagen: Beispiel-Trigger sind je Beispiel paarweise disjunkt', () => {
+  for (const s of shippedIn('en').filter((x) => derivePackageKind(x.manifest) === 'template')) {
+    const examples = s.manifest.examples ?? [];
+    if (examples.length === 0) continue;
+    const de = ALL.find((x) => x.lang === 'de' && x.id === s.id);
+    assert.ok(de, `en/${s.id}: DE-Gegenstueck fehlt`);
+    if (!de) continue;
+    const exampleSig = (m: PackageManifest): unknown[] =>
+      (m.examples ?? [])
+        .map((e) => ({ id: e.id, functions: [...(e.functions ?? [])].sort() }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+    assert.deepEqual(exampleSig(s.manifest), exampleSig(de.manifest), `en/${s.id}: Beispiel-IDs/functions`);
+    const perExample = examples.map((example) => {
+      const applied = resolvedExample(s, example);
+      const phrases = new Set<string>();
+      for (const action of applied.actions ?? []) {
+        for (const raw of action.trigger_phrases ?? []) {
+          for (const part of raw.split(/[,\r\n]+/)) {
+            const normalized = part.trim().toLowerCase();
+            if (normalized) phrases.add(normalized);
+          }
+        }
+      }
+      return { id: example.id, phrases };
+    });
+    for (let i = 0; i < perExample.length; i++) {
+      for (let j = i + 1; j < perExample.length; j++) {
+        const a = perExample[i]!;
+        const b = perExample[j]!;
+        const overlap = [...a.phrases].filter((phrase) => b.phrases.has(phrase));
+        assert.deepEqual(
+          overlap,
+          [],
+          `en/${s.id}: Trigger-Ueberschneidung ${a.id}/${b.id}: ${overlap.join(', ')}`
+        );
+      }
+    }
+  }
+});
+
+t('EN: LLM-/Treiber-Prompts und technische Vertraege bleiben unveraendert', () => {
+  const deOf = (id: string): PackageManifest => {
+    const s = ALL.find((x) => x.lang === 'de' && x.id === id);
+    assert.ok(s, `de/${id} fehlt`);
+    return s!.manifest;
+  };
+  const enOf = (id: string): PackageManifest => {
+    const s = ALL.find((x) => x.lang === 'en' && x.id === id);
+    assert.ok(s, `en/${id} fehlt`);
+    return s!.manifest;
+  };
+
+  // beispiel-llm: englischer Prompt, JSON-Vertrag unveraendert.
+  const llmDeAction = deOf('beispiel-llm').actions?.[0];
+  const llmEnAction = enOf('beispiel-llm').actions?.[0];
+  assert.ok(llmDeAction && llmEnAction);
+  assert.equal(llmEnAction.name, llmDeAction.name);
+  assert.equal(llmEnAction.mode, llmDeAction.mode);
+  assert.deepEqual(llmEnAction.tools, llmDeAction.tools);
+  assert.match(llmEnAction.system_prompt ?? '', /"speech"/);
+  assert.match(llmEnAction.system_prompt ?? '', /"keep_open"/);
+  assert.match(llmEnAction.system_prompt ?? '', /in English/);
+  assert.match(llmEnAction.system_prompt ?? '', /\{"speech": "\.\.\.", "keep_open": false\}/);
+
+  // aufgabenliste: englischer Prompt, Tool-/Status-Vertrag unveraendert.
+  const todoDeAction = deOf('aufgabenliste').actions?.[0];
+  const todoEn = enOf('aufgabenliste');
+  const todoEnAction = todoEn.actions?.[0];
+  assert.ok(todoDeAction && todoEnAction);
+  assert.deepEqual(todoEn.allowTools, deOf('aufgabenliste').allowTools);
+  assert.deepEqual(todoEnAction.tools, todoDeAction.tools);
+  assert.deepEqual(todoEnAction.tool_params, todoDeAction.tool_params);
+  assert.equal(todoEnAction.side_effect, todoDeAction.side_effect);
+  assert.equal(todoEnAction.confirm, todoDeAction.confirm);
+  assert.equal(todoEnAction.mode, todoDeAction.mode);
+  for (const tool of ['ha_get_todo', 'ha_set_todo_item', 'ha_remove_todo_item']) {
+    assert.ok((todoEnAction.system_prompt ?? '').includes(tool), `aufgabenliste EN Prompt: ${tool} fehlt`);
+  }
+  for (const status of ['needs_action', 'completed']) {
+    assert.ok((todoEnAction.system_prompt ?? '').includes(status), `aufgabenliste EN Prompt: ${status} fehlt`);
+  }
+  assert.match(todoEnAction.system_prompt ?? '', /Task lists/);
+  assert.match(todoEnAction.system_prompt ?? '', /Work exclusively/);
+
+  // home-assistant: Entity-Index technisch unveraendert, Prompt englisch.
+  const haDe = deOf('home-assistant');
+  const haEn = enOf('home-assistant');
+  const haDeIdx = haDe.indexes?.[0];
+  const haEnIdx = haEn.indexes?.[0];
+  assert.ok(haDeIdx && haEnIdx);
+  assert.equal(haEnIdx.key, haDeIdx.key);
+  assert.equal(haEnIdx.config.tool, haDeIdx.config.tool);
+  assert.deepEqual(haEnIdx.config.args, haDeIdx.config.args);
+  assert.deepEqual(haEnIdx.config.aliases, haDeIdx.config.aliases);
+  assert.deepEqual(haEnIdx.config.domainHints, haDeIdx.config.domainHints);
+  assert.deepEqual(haEn.allowTools, haDe.allowTools);
+  const haPrompt = haEn.servers?.[0]?.inventory_prompt ?? '';
+  assert.match(haPrompt, /Switching/);
+  assert.match(haPrompt, /NEVER/);
+  assert.match(haPrompt, /ask back/);
+
+  // mqtt: Allowlist/Health-Tool unveraendert, Prompt englisch.
+  const mqttDe = deOf('mqtt');
+  const mqttEn = enOf('mqtt');
+  assert.deepEqual(mqttEn.allowTools, mqttDe.allowTools);
+  assert.equal(mqttEn.servers?.[0]?.healthTool, mqttDe.servers?.[0]?.healthTool);
+  const mqttPrompt = mqttEn.servers?.[0]?.inventory_prompt ?? '';
+  assert.match(mqttPrompt, /not allowed/);
+  assert.match(mqttPrompt, /do not guess/);
+
+  // brave-search / music-assistant: Allowlisten unveraendert, Server-Prompts englisch.
+  for (const id of ['brave-search', 'music-assistant']) {
+    const de = deOf(id);
+    const en = enOf(id);
+    assert.deepEqual(en.allowTools, de.allowTools, `${id}: allowTools`);
+    assert.ok((en.servers?.[0]?.inventory_prompt ?? '').length > 0, `${id}: EN inventory_prompt fehlt`);
+  }
+  assert.match(enOf('brave-search').servers?.[0]?.inventory_prompt ?? '', /Search systems/);
+  assert.match(enOf('music-assistant').servers?.[0]?.inventory_prompt ?? '', /Music playback/);
 });
