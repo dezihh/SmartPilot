@@ -1,0 +1,5 @@
+Paket: searxng
+Quelle: https://cdn.simpleicons.org/searxng
+Datei: logo.svg
+Hinweis: Marke des jeweiligen Herstellers, keine Verbindung zu SmartPilot.
+Lizenz: Simple Icons (CC0-1.0), Markenrechte beim Hersteller (SearXNG-Projekt)
