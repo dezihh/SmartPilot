@@ -12,6 +12,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Abmelden in der Admin-UI:** Header-Button „Abmelden“ (`common.logout`,
+  DE/EN) neben der Token-Box. `POST /admin/logout` ist öffentlich und
+  idempotent (kein GET), zerstört die passende `va_session`-Session und löscht
+  das Cookie mit denselben Attributen (`Path`, `HttpOnly`, `SameSite=Lax`,
+  `Secure` nur hinter HTTPS, `Max-Age=0`); Antwort `{ok:true}` mit
+  `Cache-Control: no-store`. Die UI sperrt den Button während der Anfrage,
+  leert Token-Feld und `document.body.dataset.token` und leitet zur
+  Login-Seite um. Ein proxy-injiziertes Bearer-Token bleibt davon unberührt.
+
 ## [0.17.2] – 2026-12-30
 
 ### Behoben

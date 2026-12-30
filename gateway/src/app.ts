@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
   createSession,
+  clearCookieFor,
+  destroySession,
+  isHttpsRequest,
   requestAuthorized,
   bearerToken,
   cookieFor,
@@ -155,10 +158,19 @@ export function createApp(): Express {
     }
     // Secure-Flag nur hinter TLS (Reverse-Proxy meldet X-Forwarded-Proto).
     // Direkter LAN-Zugriff ueber HTTP braucht das Cookie ohne Secure.
-    const secure = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]!.trim() === 'https';
-    res.setHeader('Set-Cookie', cookieFor(sessionId, secure));
+    // Direct LAN access over HTTP needs the cookie without Secure.
+    res.setHeader('Set-Cookie', cookieFor(sessionId, isHttpsRequest(req)));
     // Session-ID nicht im Body spiegeln (kein JS-Zugriff noetig; die HttpOnly-
     // Cookie authentifiziert). Verhindert, dass ein XSS sie auslesen koennte.
+    res.json({ ok: true });
+  });
+
+  // Logout: public and idempotent. Destroys the matching session and clears
+  // the cookie; works under BASE_PATH like the login route.
+  admin.post('/admin/logout', (req, res) => {
+    destroySession(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Set-Cookie', clearCookieFor(isHttpsRequest(req)));
     res.json({ ok: true });
   });
 

@@ -114,11 +114,28 @@ export function createSession(token: string): string | null {
   return id;
 }
 
-export function sessionValid(req: Request): boolean {
+// Read the session ID from the va_session cookie (shared parsing).
+function sessionIdOf(req: Request): string {
   const raw = req.headers.cookie ?? '';
   const match = /(?:^|;\s*)va_session=([^;]+)/.exec(raw);
-  if (!match) return false;
-  const id = match[1];
+  return match?.[1] ?? '';
+}
+
+// Secure flag only behind TLS (reverse proxy reports X-Forwarded-Proto).
+// Direct LAN access over HTTP needs the cookie without Secure.
+export function isHttpsRequest(req: Request): boolean {
+  const proto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0] ?? '';
+  return proto.trim() === 'https';
+}
+
+// Destroy the session belonging to the request cookie, if any (idempotent).
+export function destroySession(req: Request): void {
+  const id = sessionIdOf(req);
+  if (id) sessions.delete(id);
+}
+
+export function sessionValid(req: Request): boolean {
+  const id = sessionIdOf(req);
   if (!id) return false;
   const session = sessions.get(id);
   if (!session) return false;
@@ -137,4 +154,10 @@ export function sessionValid(req: Request): boolean {
 // Browser das Cookie dort verwerfen).
 export function cookieFor(sessionId: string, secure = true): string {
   return `va_session=${sessionId}; HttpOnly; SameSite=Lax; Path=${config.basePath}/admin${secure ? '; Secure' : ''}; Max-Age=${SESSION_TTL_MS / 1000}`;
+}
+
+// Clear-cookie with the same attributes as the login cookie; Max-Age=0 plus
+// an epoch Expires removes it in every browser.
+export function clearCookieFor(secure = true): string {
+  return `va_session=; HttpOnly; SameSite=Lax; Path=${config.basePath}/admin${secure ? '; Secure' : ''}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }

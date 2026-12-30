@@ -46,11 +46,11 @@ interface RouteRes {
 function call(
   method: string,
   path: string,
-  opts: { body?: unknown; cookie?: string; token?: string; accept?: string } = {}
+  opts: { body?: unknown; cookie?: string; token?: string; accept?: string; headers?: Record<string, string> } = {}
 ): Promise<RouteRes> {
   return new Promise((resolve, reject) => {
     const data = opts.body === undefined ? undefined : JSON.stringify(opts.body);
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...(opts.headers ?? {}) };
     if (data) {
       headers['content-type'] = 'application/json';
       headers['content-length'] = String(Buffer.byteLength(data));
@@ -203,6 +203,43 @@ test('login: Rate-Limit greift nach zu vielen Versuchen (429)', async () => {
   }
   assert.equal(last, 429);
   resetRateLimitsForTests();
+});
+
+test('logout: oeffentlich und idempotent, loescht va_session-Cookie, no-store, JSON auch bei HTML-Accept', async () => {
+  const no = await call('POST', '/admin/logout', { accept: 'text/html' });
+  assert.equal(no.status, 200);
+  assert.deepEqual(no.json, { ok: true });
+  assert.match(String(no.headers['content-type'] ?? ''), /application\/json/);
+  assert.equal(no.headers['cache-control'], 'no-store');
+  const sc = String(no.headers['set-cookie']);
+  assert.match(sc, /^va_session=;/);
+  assert.ok(sc.includes('HttpOnly'));
+  assert.ok(sc.includes('SameSite=Lax'));
+  assert.ok(sc.includes('Path=/admin'));
+  assert.ok(sc.includes('Max-Age=0'));
+  assert.ok(sc.includes('Expires=Thu, 01 Jan 1970 00:00:00 GMT'));
+  assert.equal(sc.includes('Secure'), false);
+  const again = await call('POST', '/admin/logout');
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.json, { ok: true });
+  const get = await call('GET', '/admin/logout');
+  assert.equal(get.status, 401, 'GET /admin/logout ist keine Logout-Route');
+});
+
+test('logout: zerstoert die Session (Folge-Bootstrap 401), Cookie hinter HTTPS mit Secure', async () => {
+  resetRateLimitsForTests();
+  const login = await call('POST', '/admin/login', { body: { token: 'test-secret' } });
+  const sessionCookie = String(login.headers['set-cookie']).split(';')[0] ?? '';
+  assert.equal((await call('GET', '/admin/api/bootstrap', { cookie: sessionCookie })).status, 200);
+  const out = await call('POST', '/admin/logout', {
+    cookie: sessionCookie,
+    headers: { 'x-forwarded-proto': 'https' },
+  });
+  assert.equal(out.status, 200);
+  const sc = String(out.headers['set-cookie']);
+  assert.ok(sc.includes('Secure'));
+  assert.ok(sc.includes('Path=/admin'));
+  assert.equal((await call('GET', '/admin/api/bootstrap', { cookie: sessionCookie })).status, 401);
 });
 
 test('bootstrap mit Cookie liefert Settings und Actions', async () => {

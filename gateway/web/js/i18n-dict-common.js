@@ -15,4 +15,5 @@ export const COMMON_MESSAGES = {
   'common.language.en': { de: 'Englisch', en: 'English' },
   'common.assistantLanguage': { de: 'Antwortsprache', en: 'Answer language' },
   'common.uiLanguage': { de: 'Sprache der Oberfläche', en: 'Interface language' },
+  'common.logout': { de: 'Abmelden', en: 'Sign out' },
 };

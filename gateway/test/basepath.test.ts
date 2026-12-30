@@ -95,6 +95,17 @@ test('Login unter Prefix setzt Cookie-Path=/smartpilot/admin', async () => {
   assert.match(String(r.headers['set-cookie']), /Path=\/smartpilot\/admin/);
 });
 
+test('Logout unter Prefix loescht Cookie mit Path=/smartpilot/admin', async () => {
+  const r = await call('POST', '/smartpilot/admin/logout');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { ok: true });
+  const sc = String(r.headers['set-cookie']);
+  assert.match(sc, /^va_session=;/);
+  assert.match(sc, /Path=\/smartpilot\/admin/);
+  assert.match(sc, /Max-Age=0/);
+  assert.equal(String(r.headers['cache-control'] ?? ''), 'no-store');
+});
+
 test('Admin-API unter Prefix: 401 ohne Auth, 200 mit Bearer', async () => {
   const no = await call('GET', '/smartpilot/admin/api/bootstrap');
   assert.equal(no.status, 401);

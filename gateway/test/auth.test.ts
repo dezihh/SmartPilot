@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { requireAdminAuth, requestAuthorized, bearerToken, createSession, sessionValid, cookieFor } from '../src/auth.js';
+import { requireAdminAuth, requestAuthorized, bearerToken, createSession, sessionValid, cookieFor, clearCookieFor, destroySession, isHttpsRequest } from '../src/auth.js';
 import { config } from '../src/config.js';
 
 interface Captured {
@@ -124,4 +124,38 @@ test('bearerToken liest nur die Praefix-Form (F-D4)', () => {
   assert.equal(bearerToken(authHeaders('Bearer abc') as never), 'abc');
   assert.equal(bearerToken(authHeaders('abc') as never), '');
   assert.equal(bearerToken(authHeaders() as never), '');
+});
+
+test('destroySession: vorhandene Session wird ungueltig, ohne Cookie idempotent', () => {
+  const keep = createSession(config.adminToken)!;
+  const id = createSession(config.adminToken)!;
+  const req = { headers: { cookie: `other=1; va_session=${id}; more=2` } } as never;
+  assert.equal(sessionValid(req), true);
+  destroySession(req);
+  assert.equal(sessionValid(req), false);
+  assert.equal(sessionValid({ headers: { cookie: `va_session=${keep}` } } as never), true, 'fremde Session bleibt');
+  destroySession(req);
+  destroySession({ headers: {} } as never);
+  destroySession({ headers: { cookie: 'other=1' } } as never);
+});
+
+test('clearCookieFor: leert va_session mit denselben Attributen und Max-Age=0', () => {
+  const secure = clearCookieFor();
+  assert.ok(secure.startsWith('va_session=;'));
+  assert.ok(secure.includes('HttpOnly'));
+  assert.ok(secure.includes('SameSite=Lax'));
+  assert.ok(secure.includes('Path=/admin'));
+  assert.ok(secure.includes('Secure'));
+  assert.ok(secure.includes('Max-Age=0'));
+  assert.ok(secure.includes('Expires=Thu, 01 Jan 1970 00:00:00 GMT'));
+  const plain = clearCookieFor(false);
+  assert.equal(plain.includes('Secure'), false);
+  assert.ok(plain.includes('Max-Age=0'));
+});
+
+test('isHttpsRequest: nur https im ersten X-Forwarded-Proto-Wert', () => {
+  assert.equal(isHttpsRequest({ headers: { 'x-forwarded-proto': 'https' } } as never), true);
+  assert.equal(isHttpsRequest({ headers: { 'x-forwarded-proto': 'https, http' } } as never), true);
+  assert.equal(isHttpsRequest({ headers: { 'x-forwarded-proto': 'http' } } as never), false);
+  assert.equal(isHttpsRequest({ headers: {} } as never), false);
 });

@@ -39,6 +39,33 @@ export async function api(path, options = {}) {
   return res.json();
 }
 
+// Logout: destroys the server session and clears the UI token, then returns
+// to the login page. Relative URLs keep BASE_PATH working. On request errors
+// the local token is still cleared and the login page shown.
+export async function logout({
+  doc = globalThis.document,
+  fetchImpl = globalThis.fetch,
+  location = globalThis.location,
+} = {}) {
+  const find = (id) => (doc && typeof doc.getElementById === 'function' ? doc.getElementById(id) : null);
+  const button = find('logout');
+  if (button) button.disabled = true;
+  try {
+    await fetchImpl(new URL('logout', location.href), {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+  } catch {
+    // Offline/server error: the session cookie expires on its own.
+  } finally {
+    if (button) button.disabled = false;
+  }
+  if (doc && doc.body && doc.body.dataset) doc.body.dataset.token = '';
+  const input = find('token');
+  if (input && input.value) input.value = '';
+  location.href = new URL('login.html', location.href).href;
+}
+
 export const $ = (id) => document.getElementById(id);
 
 // Sprache der Admin-UI als Komfort-Cache (kein Token, nur exakt de/en).
