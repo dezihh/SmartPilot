@@ -12,6 +12,14 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Englischer Paket-Registry-Kanal:** `packages/en/` mit englischen
+  Paketmanifesten, READMEs und eigenem Index (`packages/en/index.json`). Die
+  Einstellung `registry_language` (Standard `de`) wählt den Kanal; Paket-IDs
+  bleiben gleich, bestehende Installationen wechseln nicht automatisch.
+  Start mit den Pilot-Paketen `open-meteo-wetter` und `searxng`.
+
 ## [0.15.0] – 2026-12-30
 
 ### Hinzugefügt
