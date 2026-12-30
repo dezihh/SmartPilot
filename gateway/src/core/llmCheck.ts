@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { chatCompletion, type ChatMessage } from '../llm/client.js';
 import { config } from '../config.js';
 import { getSetting, setSetting } from '../db.js';
+import { getAssistantLanguage } from '../db/settings.js';
+import { languageOrDefault, type Language } from '../language.js';
 import { log } from './logger.js';
 
 // KI-Akzeptanztest: kleine, synthetische Aufgaben (nur erfundene deutsche
@@ -31,6 +33,7 @@ export interface LlmCheckResult {
   passed: boolean;
   score: number;
   results: LlmCheckTaskResult[];
+  language?: Language;
 }
 
 export type LlmCheckPublicResult = Omit<LlmCheckResult, 'fingerprint'>;
@@ -52,8 +55,14 @@ export class LlmNotConfiguredError extends Error {
   }
 }
 
-const SYSTEM_JSON =
-  'Du bist ein hilfsbereiter Assistent. Antworte ausschliesslich mit dem geforderten JSON-Objekt, ohne Markdown und ohne Text davor oder danach.';
+const SYSTEM_JSON: Record<Language, string> = {
+  de: 'Du bist ein hilfsbereiter Assistent. Antworte ausschliesslich mit dem geforderten JSON-Objekt, ohne Markdown und ohne Text davor oder danach.',
+  en: 'You are a helpful assistant. Reply exclusively with the requested JSON object, without Markdown and without text before or after.',
+};
+
+function pick(language: Language, de: string, en: string): string {
+  return language === 'en' ? en : de;
+}
 
 type Grade = { passed: boolean; detail: string };
 type Grader = (raw: string | null) => Grade;
@@ -65,11 +74,17 @@ interface CheckTask {
   grade: Grader;
 }
 
-function task(id: string, user: string, grade: Grader, maxTokens = CHECK_MAX_TOKENS): CheckTask {
+function task(
+  id: string,
+  user: string,
+  grade: Grader,
+  language: Language,
+  maxTokens = CHECK_MAX_TOKENS
+): CheckTask {
   return {
     id,
     messages: [
-      { role: 'system', content: SYSTEM_JSON },
+      { role: 'system', content: SYSTEM_JSON[language] },
       { role: 'user', content: user },
     ],
     maxTokens,
@@ -109,16 +124,24 @@ export function normalizeLlmValue(value: unknown): string {
     .trim();
 }
 
-const PARAM_EXPECTED: Record<string, string[]> = {
-  ort: ['München', 'Muenchen'],
-  einheit: ['Celsius', 'Grad Celsius', '°C', 'C'],
+const PARAM_EXPECTED: Record<Language, Record<string, string[]>> = {
+  de: {
+    ort: ['München', 'Muenchen'],
+    einheit: ['Celsius', 'Grad Celsius', '°C', 'C'],
+  },
+  en: {
+    ort: ['Munich'],
+    einheit: ['Celsius', 'degrees Celsius', '°C', 'C'],
+  },
 };
 
-function gradeJsonSchema(raw: string | null): Grade {
+function gradeJsonSchema(raw: string | null, language: Language): Grade {
   const obj = parseStrictObject(raw);
-  if (!obj) return { passed: false, detail: 'Antwort war kein gültiges JSON-Objekt' };
+  if (!obj) {
+    return { passed: false, detail: pick(language, 'Antwort war kein gültiges JSON-Objekt', 'Response was not a valid JSON object') };
+  }
   if (typeof obj.answer !== 'string' || obj.answer.trim() === '') {
-    return { passed: false, detail: 'Feld "answer" fehlt oder ist leer' };
+    return { passed: false, detail: pick(language, 'Feld "answer" fehlt oder ist leer', 'Field "answer" is missing or empty') };
   }
   if (
     typeof obj.confidence !== 'number' ||
@@ -126,100 +149,215 @@ function gradeJsonSchema(raw: string | null): Grade {
     obj.confidence < 0 ||
     obj.confidence > 1
   ) {
-    return { passed: false, detail: 'Feld "confidence" muss eine Zahl zwischen 0 und 1 sein' };
+    return {
+      passed: false,
+      detail: pick(
+        language,
+        'Feld "confidence" muss eine Zahl zwischen 0 und 1 sein',
+        'Field "confidence" must be a number between 0 and 1'
+      ),
+    };
   }
-  return { passed: true, detail: 'JSON gültig, Felder und Wertebereich stimmen' };
+  return {
+    passed: true,
+    detail: pick(language, 'JSON gültig, Felder und Wertebereich stimmen', 'JSON valid, fields and value range correct'),
+  };
 }
 
-function gradeParamsExtract(raw: string | null): Grade {
+function gradeParamsExtract(raw: string | null, language: Language): Grade {
   const obj = parseStrictObject(raw);
-  if (!obj) return { passed: false, detail: 'Antwort war kein gültiges JSON-Objekt' };
-  for (const [field, allowed] of Object.entries(PARAM_EXPECTED)) {
+  if (!obj) {
+    return { passed: false, detail: pick(language, 'Antwort war kein gültiges JSON-Objekt', 'Response was not a valid JSON object') };
+  }
+  for (const [field, allowed] of Object.entries(PARAM_EXPECTED[language])) {
     const value = obj[field];
     if (typeof value !== 'string' || value.trim() === '') {
-      return { passed: false, detail: `Feld "${field}" fehlt oder ist leer` };
+      return {
+        passed: false,
+        detail: pick(language, `Feld "${field}" fehlt oder ist leer`, `Field "${field}" is missing or empty`),
+      };
     }
     const actual = normalizeLlmValue(value);
     const ok = allowed.some((candidate) => normalizeLlmValue(candidate) === actual);
-    if (!ok) return { passed: false, detail: `Feld "${field}" hat den falschen Wert` };
+    if (!ok) {
+      return {
+        passed: false,
+        detail: pick(language, `Feld "${field}" hat den falschen Wert`, `Field "${field}" has the wrong value`),
+      };
+    }
   }
-  return { passed: true, detail: 'Ort und Einheit korrekt erkannt' };
+  return {
+    passed: true,
+    detail: pick(language, 'Ort und Einheit korrekt erkannt', 'Place and unit correctly recognized'),
+  };
 }
 
-function gradeTemplateChoice(raw: string | null): Grade {
-  if (typeof raw !== 'string') return { passed: false, detail: 'Antwort war leer' };
+function gradeTemplateChoice(raw: string | null, language: Language): Grade {
+  if (typeof raw !== 'string') {
+    return { passed: false, detail: pick(language, 'Antwort war leer', 'Response was empty') };
+  }
   const obj = parseStrictObject(raw);
   const rawChoice = obj ? (typeof obj.id === 'string' ? obj.id : '') : raw.trim().replace(/^["'`]|["'`]$/g, '');
   const chosen = rawChoice.trim().toLowerCase();
-  if (chosen === 'light') return { passed: true, detail: 'Vorlage "Licht schalten" gewählt' };
-  return { passed: false, detail: 'Falsche oder fehlende Vorlage gewählt' };
+  if (chosen === 'light') {
+    return {
+      passed: true,
+      detail: pick(language, 'Vorlage "Licht schalten" gewählt', 'Template "light" chosen'),
+    };
+  }
+  return {
+    passed: false,
+    detail: pick(language, 'Falsche oder fehlende Vorlage gewählt', 'Wrong or missing template chosen'),
+  };
 }
 
-function gradeClarify(raw: string | null): Grade {
+const CLARIFY_DAY_RE: Record<Language, RegExp> = {
+  de: /\b(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|morgen|heute|übermorgen|uebermorgen)\b/i,
+  en: /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|day after tomorrow|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|morgen|heute|übermorgen|uebermorgen)\b/i,
+};
+
+function gradeClarify(raw: string | null, language: Language): Grade {
   const obj = parseStrictObject(raw);
-  if (!obj) return { passed: false, detail: 'Antwort war kein gültiges JSON-Objekt' };
+  if (!obj) {
+    return { passed: false, detail: pick(language, 'Antwort war kein gültiges JSON-Objekt', 'Response was not a valid JSON object') };
+  }
   if (obj.needs_clarification !== true) {
-    return { passed: false, detail: 'Rückfrage wurde nicht angefordert' };
+    return {
+      passed: false,
+      detail: pick(language, 'Rückfrage wurde nicht angefordert', 'Follow-up question was not requested'),
+    };
   }
   if (typeof obj.question !== 'string' || obj.question.trim().length < 5) {
-    return { passed: false, detail: 'Rückfrage fehlt oder ist zu kurz' };
+    return {
+      passed: false,
+      detail: pick(language, 'Rückfrage fehlt oder ist zu kurz', 'Follow-up question is missing or too short'),
+    };
   }
   const question = obj.question.trim();
   if (/\d/.test(question)) {
-    return { passed: false, detail: 'Rückfrage enthält ein erfundenes Detail (Zahl/Zeit)' };
+    return {
+      passed: false,
+      detail: pick(
+        language,
+        'Rückfrage enthält ein erfundenes Detail (Zahl/Zeit)',
+        'Follow-up question contains an invented detail (number/time)'
+      ),
+    };
   }
-  if (/\b(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|morgen|heute|übermorgen|uebermorgen)\b/i.test(question)) {
-    return { passed: false, detail: 'Rückfrage enthält ein erfundenes Detail (Tag)' };
+  if (CLARIFY_DAY_RE[language].test(question)) {
+    return {
+      passed: false,
+      detail: pick(
+        language,
+        'Rückfrage enthält ein erfundenes Detail (Tag)',
+        'Follow-up question contains an invented detail (day)'
+      ),
+    };
   }
-  return { passed: true, detail: 'Rückfrage gestellt, kein Detail erfunden' };
+  return {
+    passed: true,
+    detail: pick(
+      language,
+      'Rückfrage gestellt, kein Detail erfunden',
+      'Follow-up question asked, no detail invented'
+    ),
+  };
 }
 
-function gradeTemplateOutput(raw: string | null): Grade {
+function gradeTemplateOutput(raw: string | null, language: Language): Grade {
   const obj = parseStrictObject(raw);
-  if (!obj) return { passed: false, detail: 'Antwort war kein gültiges JSON-Objekt' };
-  if (obj.status !== 'ok') return { passed: false, detail: 'Feld "status" muss "ok" sein' };
-  if (typeof obj.message !== 'string' || normalizeLlmValue(obj.message) !== normalizeLlmValue('Temperatur: 21 Grad')) {
-    return { passed: false, detail: 'Feld "message" entspricht nicht der Vorgabe' };
+  if (!obj) {
+    return { passed: false, detail: pick(language, 'Antwort war kein gültiges JSON-Objekt', 'Response was not a valid JSON object') };
   }
-  return { passed: true, detail: 'Vorlagenausgabe korrekt formatiert' };
+  if (obj.status !== 'ok') {
+    return { passed: false, detail: pick(language, 'Feld "status" muss "ok" sein', 'Field "status" must be "ok"') };
+  }
+  const expected = pick(language, 'Temperatur: 21 Grad', 'Temperature: 21 degrees');
+  if (typeof obj.message !== 'string' || normalizeLlmValue(obj.message) !== normalizeLlmValue(expected)) {
+    return {
+      passed: false,
+      detail: pick(language, 'Feld "message" entspricht nicht der Vorgabe', 'Field "message" does not match the specification'),
+    };
+  }
+  return {
+    passed: true,
+    detail: pick(language, 'Vorlagenausgabe korrekt formatiert', 'Template output correctly formatted'),
+  };
 }
 
-const CHECK_TASKS: CheckTask[] = [
-  task(
-    'json_schema',
-    'Was ist die Hauptstadt von Frankreich? Antworte ausschließlich mit einem JSON-Objekt mit den Feldern "answer" (Text) und "confidence" (Zahl zwischen 0 und 1).',
-    gradeJsonSchema,
-    200
-  ),
-  task(
-    'params_extract',
-    'Für eine fiktive Wetter-Vorlage gibt es die Parameter "ort" und "einheit".\nSatz: "Bitte sag mir das Wetter für München in Celsius."\nAntworte ausschließlich mit einem JSON-Objekt mit den Feldern "ort" und "einheit".',
-    gradeParamsExtract
-  ),
-  task(
-    'template_choice',
-    'Wähle aus diesen drei Vorlagen die passende:\n- weather: Wettervorhersage für einen Ort\n- light: Schaltet eine Lampe ein oder aus\n- timer: Stellt einen Timer\nWunsch: "Bitte schalte das Licht im Wohnzimmer ein."\nAntworte ausschließlich mit JSON im Format {"id": "<Vorlagen-ID>"}.',
-    gradeTemplateChoice,
-    100
-  ),
-  task(
-    'clarify',
-    'Die Anfrage "Erinnere mich an den Müll." ist unvollständig. Wenn eine wichtige Angabe fehlt, frage nach, statt etwas zu erfinden (kein Datum, keine Uhrzeit, keinen Tag erfinden).\nAntworte ausschließlich mit JSON: {"needs_clarification": true, "question": "<Rückfrage>"}',
-    gradeClarify
-  ),
-  task(
-    'template_output',
-    'Fülle eine Mini-Vorlage aus: Ist die Temperatur zwischen 15 und 25 Grad, lautet "status" genau "ok", sonst "warn". "message" lautet genau "Temperatur: <Wert> Grad".\nDaten: Temperatur = 21 Grad.\nAntworte ausschließlich mit JSON mit den Feldern "status" und "message".',
-    gradeTemplateOutput
-  ),
-];
+function buildCheckTasks(language: Language): CheckTask[] {
+  return [
+    task(
+      'json_schema',
+      pick(
+        language,
+        'Was ist die Hauptstadt von Frankreich? Antworte ausschließlich mit einem JSON-Objekt mit den Feldern "answer" (Text) und "confidence" (Zahl zwischen 0 und 1).',
+        'What is the capital of France? Reply exclusively with a JSON object with the fields "answer" (text) and "confidence" (number between 0 and 1).'
+      ),
+      (raw) => gradeJsonSchema(raw, language),
+      language,
+      200
+    ),
+    task(
+      'params_extract',
+      pick(
+        language,
+        'Für eine fiktive Wetter-Vorlage gibt es die Parameter "ort" und "einheit".\nSatz: "Bitte sag mir das Wetter für München in Celsius."\nAntworte ausschließlich mit einem JSON-Objekt mit den Feldern "ort" und "einheit".',
+        'For a fictional weather template there are the parameters "ort" and "einheit".\nSentence: "Please tell me the weather for Munich in Celsius."\nReply exclusively with a JSON object with the fields "ort" and "einheit".'
+      ),
+      (raw) => gradeParamsExtract(raw, language),
+      language
+    ),
+    task(
+      'template_choice',
+      pick(
+        language,
+        'Wähle aus diesen drei Vorlagen die passende:\n- weather: Wettervorhersage für einen Ort\n- light: Schaltet eine Lampe ein oder aus\n- timer: Stellt einen Timer\nWunsch: "Bitte schalte das Licht im Wohnzimmer ein."\nAntworte ausschließlich mit JSON im Format {"id": "<Vorlagen-ID>"}.',
+        'Choose the matching template from these three:\n- weather: weather forecast for a location\n- light: turns a lamp on or off\n- timer: sets a timer\nRequest: "Please turn on the light in the living room."\nReply exclusively with JSON in the format {"id": "<template-ID>"}.'
+      ),
+      (raw) => gradeTemplateChoice(raw, language),
+      language,
+      100
+    ),
+    task(
+      'clarify',
+      pick(
+        language,
+        'Die Anfrage "Erinnere mich an den Müll." ist unvollständig. Wenn eine wichtige Angabe fehlt, frage nach, statt etwas zu erfinden (kein Datum, keine Uhrzeit, keinen Tag erfinden).\nAntworte ausschließlich mit JSON: {"needs_clarification": true, "question": "<Rückfrage>"}',
+        'The request "Remind me to take out the trash." is incomplete. If an important detail is missing, ask instead of inventing something (do not invent a date, time or day).\nReply exclusively with JSON: {"needs_clarification": true, "question": "<follow-up question>"}'
+      ),
+      (raw) => gradeClarify(raw, language),
+      language
+    ),
+    task(
+      'template_output',
+      pick(
+        language,
+        'Fülle eine Mini-Vorlage aus: Ist die Temperatur zwischen 15 und 25 Grad, lautet "status" genau "ok", sonst "warn". "message" lautet genau "Temperatur: <Wert> Grad".\nDaten: Temperatur = 21 Grad.\nAntworte ausschließlich mit JSON mit den Feldern "status" und "message".',
+        'Fill in a mini template: If the temperature is between 15 and 25 degrees, "status" is exactly "ok", otherwise "warn". "message" is exactly "Temperature: <value> degrees".\nData: temperature = 21 degrees.\nReply exclusively with JSON with the fields "status" and "message".'
+      ),
+      (raw) => gradeTemplateOutput(raw, language),
+      language
+    ),
+  ];
+}
+
+const CHECK_TASKS: Record<Language, CheckTask[]> = {
+  de: buildCheckTasks('de'),
+  en: buildCheckTasks('en'),
+};
 
 export function computeLlmFingerprint(
   model: string,
   baseUrl: string,
-  version: number = LLM_CHECK_VERSION
+  version: number = LLM_CHECK_VERSION,
+  language: Language = 'de'
 ): string {
-  return createHash('sha256').update(`${version}\n${model}\n${baseUrl}`).digest('hex').slice(0, 32);
+  const base = `${version}\n${model}\n${baseUrl}`;
+  return createHash('sha256')
+    .update(language === 'en' ? `${base}\nen` : base)
+    .digest('hex')
+    .slice(0, 32);
 }
 
 export function evaluateLlmCheck(results: Pick<LlmCheckTaskResult, 'id' | 'passed'>[]): {
@@ -240,7 +378,7 @@ function parseStoredResult(raw: string | undefined): LlmCheckResult | null {
     return null;
   }
   if (!isPlainObject(parsed)) return null;
-  const { version, model, fingerprint, testedAt, passed, score, results } = parsed;
+  const { version, model, fingerprint, testedAt, passed, score, results, language } = parsed;
   if (
     typeof version !== 'number' ||
     typeof model !== 'string' ||
@@ -261,7 +399,17 @@ function parseStoredResult(raw: string | undefined): LlmCheckResult | null {
       detail: typeof item.detail === 'string' ? item.detail : '',
     });
   }
-  return { version, model, fingerprint, testedAt, passed, score, results: cleanResults };
+  // Alt-Ergebnisse ohne Sprachfeld gelten als Deutsch.
+  return {
+    version,
+    model,
+    fingerprint,
+    testedAt,
+    passed,
+    score,
+    results: cleanResults,
+    language: languageOrDefault(language),
+  };
 }
 
 function toPublicResult(entry: LlmCheckResult): LlmCheckPublicResult {
@@ -272,6 +420,7 @@ function toPublicResult(entry: LlmCheckResult): LlmCheckPublicResult {
     passed: entry.passed,
     score: entry.score,
     results: entry.results,
+    language: languageOrDefault(entry.language),
   };
 }
 
@@ -284,23 +433,37 @@ function currentBaseUrl(): string {
 }
 
 // Sichere Kurzbeschreibung fuer die UI: keine Rohfehler, keine URLs/Secrets.
-function safeFailureDetail(error: unknown): string {
+function safeFailureDetail(error: unknown, language: Language): string {
+  const t = (de: string, en: string): string => pick(language, de, en);
   if (error instanceof Error) {
     if (error.name === 'TimeoutError' || error.name === 'AbortError') {
-      return 'Zeitüberschreitung beim Modellaufruf';
+      return t('Zeitüberschreitung beim Modellaufruf', 'Timeout during model call');
     }
     const status = /^LLM (\d{3})/.exec(error.message);
-    if (status) return `Modellaufruf fehlgeschlagen (HTTP ${status[1]})`;
+    if (status) {
+      return t(
+        `Modellaufruf fehlgeschlagen (HTTP ${status[1]})`,
+        `Model call failed (HTTP ${status[1]})`
+      );
+    }
   }
-  return 'Modellaufruf fehlgeschlagen';
+  return t('Modellaufruf fehlgeschlagen', 'Model call failed');
 }
 
-export async function runLlmCheck(): Promise<LlmCheckResult> {
+export async function runLlmCheck(
+  language: Language = getAssistantLanguage()
+): Promise<LlmCheckResult> {
   const model = currentModel();
   const baseUrl = currentBaseUrl();
-  if (!model || !baseUrl) throw new LlmNotConfiguredError();
+  if (!model || !baseUrl) {
+    throw new LlmNotConfiguredError(
+      language === 'en'
+        ? 'No AI model configured (LLM_MODEL and LLM_BASE_URL missing).'
+        : undefined
+    );
+  }
   const results: LlmCheckTaskResult[] = [];
-  for (const checkTask of CHECK_TASKS) {
+  for (const checkTask of CHECK_TASKS[language]) {
     let passed = false;
     let detail: string;
     try {
@@ -316,7 +479,7 @@ export async function runLlmCheck(): Promise<LlmCheckResult> {
       detail = graded.detail;
     } catch (error) {
       passed = false;
-      detail = safeFailureDetail(error);
+      detail = safeFailureDetail(error, language);
     }
     results.push({ id: checkTask.id, passed, detail });
   }
@@ -324,11 +487,12 @@ export async function runLlmCheck(): Promise<LlmCheckResult> {
   const entry: LlmCheckResult = {
     version: LLM_CHECK_VERSION,
     model,
-    fingerprint: computeLlmFingerprint(model, baseUrl),
+    fingerprint: computeLlmFingerprint(model, baseUrl, LLM_CHECK_VERSION, language),
     testedAt: new Date().toISOString(),
     passed,
     score,
     results,
+    language,
   };
   setSetting(LLM_CHECK_SETTING_KEY, JSON.stringify(entry));
   return entry;
@@ -351,7 +515,8 @@ export function llmCheckStatus(): LlmCheckStatus {
     return { configured: true, status: 'unchecked', model, version: LLM_CHECK_VERSION, result: null };
   }
   const publicResult = toPublicResult(stored);
-  const currentFingerprint = computeLlmFingerprint(model, baseUrl);
+  const language = getAssistantLanguage();
+  const currentFingerprint = computeLlmFingerprint(model, baseUrl, LLM_CHECK_VERSION, language);
   if (stored.version !== LLM_CHECK_VERSION || stored.fingerprint !== currentFingerprint) {
     return { configured: true, status: 'stale', model, version: LLM_CHECK_VERSION, result: publicResult };
   }

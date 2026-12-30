@@ -38,6 +38,7 @@ import {
   type PackageManifest,
 } from '../db.js';
 import { invalidateMcpCache } from '../mcp/registry.js';
+import { getUiLanguage } from '../db/settings.js';
 import { invalidateIndex } from '../core/entityIndex.js';
 import { llmCheckStatus } from '../core/llmCheck.js';
 import {
@@ -610,7 +611,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
         ? {
             assist: {
               status: llmCheckStatus().status,
-              fields: (getCapabilityAssistSpec(id)?.fields ?? []).map((field) => ({
+              fields: (getCapabilityAssistSpec(id, getUiLanguage())?.fields ?? []).map((field) => ({
                 key: field.key,
                 label: field.label,
               })),

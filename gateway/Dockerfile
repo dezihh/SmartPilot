@@ -26,6 +26,7 @@ RUN npm ci --omit=dev --ignore-scripts
 # Beispieldaten fuer den Erststart (SEED_PROFILE=example): nur die Manifeste,
 # installiert wird ueber den normalen Paketpfad (Herkunft 'seed').
 COPY packages/de/open-meteo-wetter/manifest.json /app/seed/open-meteo-wetter.manifest.json
+COPY packages/en/open-meteo-wetter/manifest.json /app/seed/open-meteo-weather.manifest.json
 COPY --from=build /app/dist ./dist
 COPY gateway/web ./web
 COPY gateway/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

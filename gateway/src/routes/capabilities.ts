@@ -5,7 +5,9 @@ import { config } from '../config.js';
 import { requireAdminAuth } from '../auth.js';
 import { errMsg } from './helpers.js';
 import { getDb } from '../db.js';
+import { getAssistantLanguage, getUiLanguage } from '../db/settings.js';
 import { addLog } from '../db/logs.js';
+import type { Language } from '../language.js';
 import { chatCompletion, type ChatMessage } from '../llm/client.js';
 import { parseAgentAnswer } from '../core/response.js';
 import { traceUsage, sumUsageFromTrace } from '../core/usage.js';
@@ -403,18 +405,19 @@ interface HybridTestResult {
 async function formulateHybridTestAnswer(
   systemPrompt: string,
   output: string,
-  testQuestion: string
+  testQuestion: string,
+  language: Language
 ): Promise<{ hybrid: HybridTestResult; promptTokens?: number; completionTokens?: number }> {
   const started = Date.now();
   const trace: TraceEvent[] = [];
   const messages: ChatMessage[] = [
-    { role: 'system', content: resolveHybridPrompt(systemPrompt) },
-    { role: 'user', content: hybridUserMessage(output, testQuestion) },
+    { role: 'system', content: resolveHybridPrompt(systemPrompt, language) },
+    { role: 'user', content: hybridUserMessage(output, testQuestion, language) },
   ];
   try {
     const result = await chatCompletion(messages);
     traceUsage(trace, config.llm.model, result);
-    const parsed = parseAgentAnswer(result.message.content ?? '', trace);
+    const parsed = parseAgentAnswer(result.message.content ?? '', trace, language);
     const usage = sumUsageFromTrace(trace);
     const durationMs = Date.now() - started;
     const usageEvents = trace.filter((e) => e.step === 'llm.usage');
@@ -528,6 +531,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
       hybridSystemPrompt = action.system_prompt;
     }
 
+    const language = getAssistantLanguage();
     const trace: TraceEvent[] = [];
     const started = Date.now();
     const output = await runShell(match.command, trace);
@@ -553,7 +557,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
           error: ok ? 'Ausgabe leer - keine Hybrid-Formulierung' : 'Befehl fehlgeschlagen - keine Hybrid-Formulierung',
         };
       } else {
-        const formulated = await formulateHybridTestAnswer(hybridSystemPrompt, output, testQuestion);
+        const formulated = await formulateHybridTestAnswer(hybridSystemPrompt, output, testQuestion, language);
         hybrid = formulated.hybrid;
         promptTokens = formulated.promptTokens;
         completionTokens = formulated.completionTokens;
@@ -600,14 +604,15 @@ capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, asyn
   let code = 'ok';
   let calls = 0;
   try {
-    const parsed = parseAssistRequest(req.body);
+    const uiLanguage = getUiLanguage();
+    const parsed = parseAssistRequest(req.body, uiLanguage);
     if (!parsed.ok) {
       code = 'assist_bad_request';
       res.status(400).json({ error: parsed.error, code });
       return;
     }
     templateId = parsed.value.templateId;
-    const spec = getCapabilityAssistSpec(templateId);
+    const spec = getCapabilityAssistSpec(templateId, uiLanguage);
     if (!spec) {
       code = 'assist_unsupported_template';
       res.status(422).json({ error: `Vorlage "${templateId}" wird nicht unterstuetzt`, code });
