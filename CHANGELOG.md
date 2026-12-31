@@ -12,10 +12,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Entfernt
+
+- **Paketvorlage `autobahn` entfernt:** Die Vorlage (`packages/de|en/autobahn/`),
+  ihre Registry-Einträge, der zugehörige Titel-Platzhalter sowie Paket- und
+  Testbezüge wurden entfernt. Bestehende Fähigkeiten und Snapshots bleiben
+  unverändert.
+
 ### Behoben
 
 - **Vorlagenabhängige Platzhalter im Fähigkeiten-Dialog:** Titel-Platzhalter
-  sind für alle zehn Vorlagen konkret (Deutsch/Englisch) statt „sonst neutral“;
+  sind für alle neun Vorlagen konkret (Deutsch/Englisch) statt „sonst neutral“;
   KI-Wunsch-Platzhalter bleiben für Shell und Wetter vorlagenspezifisch, sonst
   neutral. Der Selbst-Hinweis nennt keine einzelnen Felder mehr; ohne
   Server-Feldliste leckt die Shell-Feldliste (`command`) nicht mehr in die

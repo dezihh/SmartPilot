@@ -91,7 +91,7 @@ block startup. `SEED_PROFILE`, `seed_profile` and the Berlin example values
 stay unchanged. Details: [doc/CONFIGURATION.md](doc/CONFIGURATION.md).
 
 - **English package registry channel:** `registry_language=en` reads
-  `packages/en/`, which holds all **15 packages** with the same IDs as
+  `packages/en/`, which holds all **14 packages** with the same IDs as
   `packages/de/`, English names, summaries, prompts, triggers, template
   outputs and package READMEs, plus its own index `packages/en/index.json`.
 - **One channel per instance:** switching `registry_language` changes only the

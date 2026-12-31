@@ -1097,10 +1097,9 @@ test('GET config: assist nur bei unterstuetzter Vorlage, mit status und fields (
   assert.equal(passedAssist.fields.length, 4);
 });
 
-test('Boundary: 8 nicht assist-faehige Vorlagen ohne assist in Config und 422 assist_unsupported_template', async () => {
+test('Boundary: 7 nicht assist-faehige Vorlagen ohne assist in Config und 422 assist_unsupported_template', async () => {
   const unsupported = [
     'aufgabenliste',
-    'autobahn',
     'beispiel-home-assistant',
     'beispiel-http',
     'beispiel-llm',

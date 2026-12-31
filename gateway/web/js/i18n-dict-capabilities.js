@@ -116,7 +116,6 @@ export const CAPABILITIES_MESSAGES = {
   'capabilities.title.placeholder.http': { de: 'z. B. Öffentliche IP', en: 'e.g. Public IP' },
   'capabilities.title.placeholder.metrics': { de: 'z. B. Server-Status', en: 'e.g. Server status' },
   'capabilities.title.placeholder.todo': { de: 'z. B. Einkaufsliste', en: 'e.g. Shopping list' },
-  'capabilities.title.placeholder.traffic': { de: 'z. B. Verkehr auf der A1', en: 'e.g. Traffic on the A1' },
   'capabilities.title.placeholder.home': { de: 'z. B. Hausstatus', en: 'e.g. Home status' },
   'capabilities.title.placeholder.llm': { de: 'z. B. Allgemeine Frage', en: 'e.g. General question' },
   'capabilities.title.placeholder.portainer': { de: 'z. B. Container-Status', en: 'e.g. Container status' },

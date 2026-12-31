@@ -29,7 +29,7 @@ Meta-Regeln für ein Paket.
 
 Kurzfassung:
 
-- Vor dem eigenen Paket ein bestehendes als Muster lesen: `autobahn`
+- Vor dem eigenen Paket ein bestehendes als Muster lesen: `strompreis`
   (schlank) oder `home-assistant` (vollständig).
 - Installations-spezifische Werte (Hosts, Tokens, Pfade) gehören in
   Parameter (`params` + `${key}`); nötige Beispielwerte sind erlaubt, müssen

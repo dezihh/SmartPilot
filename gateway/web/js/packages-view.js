@@ -398,7 +398,6 @@ const CAPABILITY_TITLE_PLACEHOLDER_KEYS = {
   'beispiel-http': 'capabilities.title.placeholder.http',
   'victoriametrics-telegraf': 'capabilities.title.placeholder.metrics',
   'aufgabenliste': 'capabilities.title.placeholder.todo',
-  'autobahn': 'capabilities.title.placeholder.traffic',
   'beispiel-home-assistant': 'capabilities.title.placeholder.home',
   'beispiel-llm': 'capabilities.title.placeholder.llm',
   'portainer': 'capabilities.title.placeholder.portainer',

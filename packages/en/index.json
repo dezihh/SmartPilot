@@ -35,17 +35,6 @@
       "sha256": "296229812a45d6b676edfea438856328cde0a7d947ecefc6e10361e9eabd926a"
     },
     {
-      "id": "autobahn",
-      "name": "Autobahn Traffic",
-      "summary": "Roadworks and traffic reports on the autobahns (public Autobahn App API, no key) with geo filter.",
-      "version": "1.0.3",
-      "kind": "template",
-      "category": "function",
-      "minGatewayVersion": "0.1.0",
-      "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9ImF1dG9iYWhuIj4KICA8cmVjdCB4PSIyIiB5PSIyIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHJ4PSIxNCIgZmlsbD0iIzQ3NTU2OSIvPgogIDx0ZXh0IHg9IjMyIiB5PSIzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9ImNlbnRyYWwiIGZvbnQtZmFtaWx5PSJzeXN0ZW0tdWksIC1hcHBsZS1zeXN0ZW0sICdTZWdvZSBVSScsIFJvYm90bywgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSIyNCIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI0Y4RkFGQyIgbGV0dGVyLXNwYWNpbmc9IjAuNSI+QUI8L3RleHQ+Cjwvc3ZnPgo=",
-      "sha256": "99d0922a70f0f2b9b85742180697ea7d4d2d3fafd7bdfdd3e743d826402cac91"
-    },
-    {
       "id": "beispiel-home-assistant",
       "name": "Example: Home Assistant",
       "summary": "Example recipe: generic home status from sun.sun and zone.home.",

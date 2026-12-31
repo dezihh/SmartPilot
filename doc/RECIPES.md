@@ -29,7 +29,6 @@ Grundgedanke, Parametrierung und Vertrauensmodell stehen in
 | `mqtt` | MQTT-Broker (stdio, interner Server) + `mqtt_get`/`mqtt_snapshot`/`mqtt_set` | MQTT-Broker (z. B. Mosquitto) |
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
 | `open-meteo-wetter` (Wetter (Open-Meteo), 1.2.0) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
-| `autobahn` | `${cap}` (Verkehr; Region anpassen!) | keine (öffentliche API) |
 | `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
 | `victoriametrics-telegraf` (1.1.0) | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln; `metrics_url` als URL-Feld über `${cap}_api`) | VictoriaMetrics/Prometheus mit Telegraf |
 | `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |

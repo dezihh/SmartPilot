@@ -436,7 +436,6 @@ test('Titel-Platzhalter: alle Vorlagen-Keys DE/EN vorhanden, vollstaendig und ni
     ['http', 'z. B. Öffentliche IP', 'e.g. Public IP'],
     ['metrics', 'z. B. Server-Status', 'e.g. Server status'],
     ['todo', 'z. B. Einkaufsliste', 'e.g. Shopping list'],
-    ['traffic', 'z. B. Verkehr auf der A1', 'e.g. Traffic on the A1'],
     ['home', 'z. B. Hausstatus', 'e.g. Home status'],
     ['llm', 'z. B. Allgemeine Frage', 'e.g. General question'],
     ['portainer', 'z. B. Container-Status', 'e.g. Container status'],

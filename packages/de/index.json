@@ -57,17 +57,6 @@
       "sha256": "e18cb33f19656ccdf0a9170d3d135872f4118acf38b153bfac9373791403eac3"
     },
     {
-      "id": "autobahn",
-      "name": "Autobahn-Verkehr",
-      "summary": "Baustellen und Verkehrsmeldungen der Autobahnen (oeffentliche Autobahn-App-API, ohne Key) mit Geo-Filter.",
-      "version": "1.0.3",
-      "kind": "template",
-      "category": "function",
-      "minGatewayVersion": "0.1.0",
-      "logo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9ImF1dG9iYWhuIj4KICA8cmVjdCB4PSIyIiB5PSIyIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHJ4PSIxNCIgZmlsbD0iIzQ3NTU2OSIvPgogIDx0ZXh0IHg9IjMyIiB5PSIzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9ImNlbnRyYWwiIGZvbnQtZmFtaWx5PSJzeXN0ZW0tdWksIC1hcHBsZS1zeXN0ZW0sICdTZWdvZSBVSScsIFJvYm90bywgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSIyNCIgZm9udC13ZWlnaHQ9IjcwMCIgZmlsbD0iI0Y4RkFGQyIgbGV0dGVyLXNwYWNpbmc9IjAuNSI+QUI8L3RleHQ+Cjwvc3ZnPgo=",
-      "sha256": "dc4bc2d83d0d6dcf5a16a711bafc9fd0d2b7493c1ccaf2b5fd63ccf2a377e068"
-    },
-    {
       "id": "beispiel-home-assistant",
       "name": "Beispiel: Home Assistant",
       "summary": "Beispiel-Rezept: generischer Hausstatus aus sun.sun und zone.home.",

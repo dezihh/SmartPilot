@@ -18,8 +18,8 @@ packages/
     <id>/SOURCE.txt       origin and licence of the logo
 ```
 
-- `packages/en/` mirrors `packages/de/` with the **same package IDs** (15
-  packages: 5 drivers, 10 templates). `language` in the manifest is `"en"`.
+- `packages/en/` mirrors `packages/de/` with the **same package IDs** (14
+  packages: 5 drivers, 9 templates). `language` in the manifest is `"en"`.
 - `language` is an optional manifest field (`de`/`en`, default `de`); every
   shipped manifest sets it to match its channel (`de` under `packages/de/`,
   `en` under `packages/en/`). It is stored in the installed snapshot and

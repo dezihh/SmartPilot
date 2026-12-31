@@ -111,7 +111,6 @@ test('manifestUsesShell: erkennt shell() in Funktions-/Vorgangs-Templates, nicht
   assert.equal(manifestUsesShell(shipped('open-meteo-wetter')), false);
   for (const id of [
     'aufgabenliste',
-    'autobahn',
     'beispiel-home-assistant',
     'beispiel-http',
     'beispiel-llm',

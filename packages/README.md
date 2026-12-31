@@ -583,7 +583,7 @@ erst das Anlegen oder Ändern einer Fähigkeit. Ein Gefahrenhinweis mit
 Bestätigungs-Checkbox erscheint im Konfigurationsdialog erst, wenn das
 Speichern ohne Bestätigung abgelehnt wird.
 
-Was bewusst kein Parameter ist (z. B. die Region im `autobahn`-Paket), wird
+Was bewusst kein Parameter ist (etwa eine im Template hinterlegte Region), wird
 nach dem Install direkt im Editor angepasst — die Paket-README sagt, wo und
 wie. Alternativ kann ein Manifest auch offline importiert werden; Vorschau
 und Bestätigung gelten unverändert.
@@ -617,8 +617,8 @@ Zusammenfuehren. Das optionale Manifest-Feld `language` (`de`/`en`, Default
 API/DB gesetzter Fremdwert (z. B. `fr`) bleibt serverseitig aktiv, das Select
 zeigt `de` und normalisiert beim Speichern der erweiterten Einstellungen auf
 `de`.
-`packages/en/` enthaelt alle **15 Pakete** mit denselben IDs wie `packages/de/`
-(5 Treiber, 10 Vorlagen) und englischen Namen, Zusammenfassungen, Prompts,
+`packages/en/` enthaelt alle **14 Pakete** mit denselben IDs wie `packages/de/`
+(5 Treiber, 9 Vorlagen) und englischen Namen, Zusammenfassungen, Prompts,
 Ausloesern, Template-Ausgaben und Paket-READMEs. Kanonische Referenz fuer den
 englischen Kanal: [packages/README.en.md](README.en.md).
 
@@ -869,7 +869,7 @@ Verstoesse im Klartext:
 `guide` ist ein optionaler, mehrzeiliger Text für die spätere KI: welche
 Entscheidungen und Rückfragen es gibt, welche Standardannahmen gelten und
 welche Sicherheits-/Nutzungshinweise zu beachten sind. Die Rezept-Pakete
-(`portainer`, `open-meteo-wetter`, `autobahn`, `strompreis`,
+(`portainer`, `open-meteo-wetter`, `strompreis`,
 `victoriametrics-telegraf`, `aufgabenliste`, `shell-command`) füllen das Feld;
 Beispiele (z. B. `beispiel-http`) und Treiber können es leer lassen.
 
@@ -979,14 +979,14 @@ Install:
 ## Eigene Pakete beitragen
 
 Neue Pakete folgen demselben Muster wie die bestehenden — am besten vor dem
-eigenen Paket eines davon nebenbei lesen: `autobahn` als schlankes Beispiel
-(Funktion + Parameter + Anpasshinweis), `home-assistant` als vollständigstes
+eigenen Paket eines davon nebenbei lesen: `strompreis` als schlankes Beispiel
+(Funktion ohne Parameter), `home-assistant` als vollständigstes
 (Server + Index + Allowlist).
 
 - **Generisch halten, Beispiele erlauben**: Installations-spezifische Werte
   (Hosts, Tokens, Pfade) gehoeren in Parameter (`params` + `${key}`). Wo
   die Funktion aber Beispielwerte braucht, um ueberhaupt zu laufen (etwa
-  die Referenz-Region im Autobahn-Paket), duerfen sie drinstehen — dann
+  eine Referenz-Region), duerfen sie drinstehen — dann
   aber klar als Beispiel markiert („bitte anpassen!") und mit
   Anpasshinweis in der Paket-README.
 - **Vorlagen-Rahmen nutzen**: Für Vorlagen `examples` mit sinnvollen

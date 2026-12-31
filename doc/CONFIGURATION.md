@@ -66,7 +66,7 @@ beide Sprach-Settings auf `de`.
 Das Setting ist in den **Erweiterten Einstellungen** ein Auswahlfeld mit `de`
 (Deutsch, Standard) und `en` (English) und wählt den Sprachkanal der Registry:
 `de` liest `packages/de/`, `en` liest `packages/en/` (dieselben Paket-IDs,
-englische Namen, READMEs, Auslöser und Ausgaben; 15 Pakete). Es gilt immer
+englische Namen, READMEs, Auslöser und Ausgaben; 14 Pakete). Es gilt immer
 **ein Kanal pro Instanz**.
 
 - **Tolerantes Lesen im Backend:** Akzeptiert wird das Muster

@@ -1,8 +1,7 @@
 // Rendern der Fehler-/Grenzfaelle ausgelieferter Paket-Templates:
 // strompreis (CET/CEST + leerer Abruf), victoriametrics-telegraf (normal,
-// leer, partiell), autobahn (ok, null, leer, gemischt), beispiel-http
-// (alle Funktionen über http.request, fehlendes pm2_5) und
-// music-assistant/ma_players (Spielerliste aus JSON).
+// leer, partiell), beispiel-http (alle Funktionen über http.request,
+// fehlendes pm2_5) und music-assistant/ma_players (Spielerliste aus JSON).
 // Kein Netz: http()/http.request()/mcp sind als Nunjucks-Funktionen gestubbt
 // (gleiche Umgebung wie src/core/template.ts), Zeitstempel sind feste Fixtures.
 import { test } from 'node:test';
@@ -307,69 +306,6 @@ test('victoriametrics: 4 Abfragen ueber benannte Verbindung, PromQL unveraendert
     assert.match(call.encoded, /%22/);
   }
   assert.equal(out, '[VictoriaMetrics] hotel: CPU 1 %, RAM 1 %, Disk / 1 %, Uptime 0 Tage');
-});
-
-// ---- autobahn ----
-
-const EMPTY_RW = { roadworks: [] };
-const EMPTY_W = { warning: [] };
-
-function autobahnHandler(overrides: Record<string, unknown> = {}): (url: string) => unknown {
-  return (url) => {
-    const road = /\/autobahn\/(A\d+)\//.exec(url)?.[1] ?? '';
-    const kind = url.endsWith('/roadworks') ? 'rw' : 'w';
-    const key = `${road}:${kind}`;
-    if (key in overrides) return overrides[key];
-    return kind === 'rw' ? EMPTY_RW : EMPTY_W;
-  };
-}
-
-const A1_ROADWORKS = {
-  roadworks: [
-    {
-      title: 'Sperrung A1',
-      subtitle: '',
-      future: false,
-      isBlocked: false,
-      coordinate: { lat: 53.5, long: 10.0 },
-    },
-  ],
-};
-
-test('autobahn: alle Abrufe ok mit Meldung', { skip: SKIP_MANIFEST('de', 'autobahn') }, () => {
-  const tpl = templateOf('de', 'autobahn', '${cap}');
-  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS }));
-  assert.equal(out, 'A1: Baustelle Sperrung A1');
-});
-
-test('autobahn: alle Abrufe leer -> frei', { skip: SKIP_MANIFEST('de', 'autobahn') }, () => {
-  const tpl = templateOf('de', 'autobahn', '${cap}');
-  assert.equal(
-    render(tpl, autobahnHandler()),
-    'Im Umland ist aktuell nichts gemeldet - alle Heimautobahnen frei.',
-  );
-});
-
-test('autobahn: fehlgeschlagene Abrufe (null) -> konnte nicht geprüft werden', { skip: SKIP_MANIFEST('de', 'autobahn') }, () => {
-  const tpl = templateOf('de', 'autobahn', '${cap}');
-  assert.equal(
-    render(tpl, () => null),
-    'Die Verkehrslage konnte für A1, A7, A20, A24, A25 nicht geprüft werden.',
-  );
-});
-
-test('autobahn: Teilerfolg mit Fehler -> Meldung plus nicht geprüft', { skip: SKIP_MANIFEST('de', 'autobahn') }, () => {
-  const tpl = templateOf('de', 'autobahn', '${cap}');
-  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS, 'A7:rw': null }));
-  assert.match(out, /A1: Baustelle Sperrung A1/);
-  assert.match(out, /Für A7 konnte die Verkehrslage nicht geprüft werden\./);
-  assert.equal(out.includes('frei'), false);
-});
-
-test('autobahn: args.road grenzt auch die Fehlermeldung ein', { skip: SKIP_MANIFEST('de', 'autobahn') }, () => {
-  const tpl = templateOf('de', 'autobahn', '${cap}');
-  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS, 'A7:rw': null }), { road: 'A7' });
-  assert.equal(out, 'Die Verkehrslage konnte für A7 nicht geprüft werden.');
 });
 
 // ---- beispiel-http ----
@@ -1176,67 +1112,6 @@ test('strompreis EN: leerer/fehlerhafter Abruf -> englische Meldung', {
   }
 });
 
-// ---- EN: autobahn ----
-
-const A1_ROADWORKS_EN = {
-  roadworks: [
-    {
-      title: 'Closure A1',
-      subtitle: '',
-      future: false,
-      isBlocked: false,
-      coordinate: { lat: 53.5, long: 10.0 },
-    },
-  ],
-};
-
-test('autobahn EN: alle Abrufe ok mit Meldung', {
-  skip: skipUnlessEn('autobahn'),
-}, () => {
-  const tpl = enFunctionTemplate('autobahn', '${cap}');
-  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS_EN }));
-  assert.equal(out, 'A1: Roadworks Closure A1');
-  assertEnglishOutput(out, 'autobahn EN Meldung');
-});
-
-test('autobahn EN: alle Abrufe leer -> frei', {
-  skip: skipUnlessEn('autobahn'),
-}, () => {
-  const tpl = enFunctionTemplate('autobahn', '${cap}');
-  const out = render(tpl, autobahnHandler());
-  assert.equal(out, 'No incidents reported in the area right now - all home autobahns clear.');
-  assertEnglishOutput(out, 'autobahn EN frei');
-});
-
-test('autobahn EN: fehlgeschlagene Abrufe -> could not be checked statt frei', {
-  skip: skipUnlessEn('autobahn'),
-}, () => {
-  const tpl = enFunctionTemplate('autobahn', '${cap}');
-  const out = render(tpl, () => null);
-  assert.equal(out, 'The traffic situation could not be checked for A1, A7, A20, A24, A25.');
-  assertEnglishOutput(out, 'autobahn EN Fehler');
-});
-
-test('autobahn EN: Teilerfolg mit Fehler -> Meldung plus nicht geprueft', {
-  skip: skipUnlessEn('autobahn'),
-}, () => {
-  const tpl = enFunctionTemplate('autobahn', '${cap}');
-  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS_EN, 'A7:rw': null }));
-  assert.match(out, /A1: Roadworks Closure A1/);
-  assert.match(out, /The traffic situation for A7 could not be checked\./);
-  assert.equal(out.includes('clear'), false);
-  assertEnglishOutput(out, 'autobahn EN Teilausfall');
-});
-
-test('autobahn EN: args.road grenzt auch die Fehlermeldung ein', {
-  skip: skipUnlessEn('autobahn'),
-}, () => {
-  const tpl = enFunctionTemplate('autobahn', '${cap}');
-  const out = render(tpl, autobahnHandler({ 'A1:rw': A1_ROADWORKS_EN, 'A7:rw': null }), { road: 'A7' });
-  assert.equal(out, 'The traffic situation could not be checked for A7.');
-  assertEnglishOutput(out, 'autobahn EN road=A7');
-});
-
 // ---- EN: victoriametrics-telegraf ----
 
 function vmTemplateEn(): string {
@@ -1462,7 +1337,6 @@ test('ma_players EN: abweichende Formatierung und fehlende Felder -> unknown', {
 
 const EN_ALL_PKGS = [
   'aufgabenliste',
-  'autobahn',
   'beispiel-home-assistant',
   'beispiel-http',
   'beispiel-llm',
