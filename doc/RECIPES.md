@@ -32,7 +32,7 @@ Grundgedanke, Parametrierung und Vertrauensmodell stehen in
 | `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
 | `victoriametrics-telegraf` (1.2.0) | `${cap}` (CPU, RAM, Disk, Uptime; Profil `telegraf` mit `host` oder `node-exporter` mit `job`/optional `instance`/`mountpoint`; fehlende Werte einzeln; `metrics_url` als URL-Feld über `${cap}_api`; Beispiel `playground`) | VictoriaMetrics/Prometheus mit Telegraf- oder node-exporter-Metriken |
 | `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |
-| `portainer` (1.4.0) | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` sowie LLM-Vorgang `${cap}` (nur lesend, ohne Bestätigung; beantwortet freie Fragen wie „Welche Container laufen?“ ausschließlich über die sechs Funktionen); `base_url`, `api_key` und `endpoint_id` sind Fähigkeits-Parameter (URL-Feld mit LAN-Haken + Bestätigung bzw. Loopback-Sperre); Vorlage speichert keine Verbindungsdaten; Beispiele `system-status`, `containers`, `container-details`, `images` (ohne Secrets/`params`; Endpoint-Hinweis für offline/Edge) | Portainer + API-Key |
+| `portainer` (1.5.0) | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` sowie LLM-Vorgang `${cap}` (fest `mode: "llm"`, nur lesend, ohne Bestätigung; beantwortet freie Fragen wie „Welche Container laufen?“ ausschließlich über die sechs Funktionen); `base_url`, `api_key`, `endpoint_id` und `triggers` (Auslöser kommagetrennt) sind Fähigkeits-Parameter (URL-Feld mit LAN-Haken + Bestätigung bzw. Loopback-Sperre); Vorlage speichert keine Verbindungsdaten; Beispiele `system-status`, `containers`, `container-details`, `images` (ohne Secrets/`params`; Endpoint-Hinweis für offline/Edge) | Portainer + API-Key |
 | `shell-command` (Shell-Aufrufe) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) und Vorgang `${cap}` mit Auslöser (deterministisch oder hybrid; Beispiele ohne Rückfrage, eigene Befehle mit Rückfrage) | keine |
 | `beispiel-home-assistant` | `${cap}` (deterministisch, `sun.sun` + `zone.home`; Name aus dem Fähigkeits-Titel abgeleitet) | `home-assistant` |
 | `beispiel-http` (HTTP-Abruf) | `${cap}_meine_ip` (deterministisch), `${cap}_luftqualitaet` (hybrid), `${cap}_posts` (GET), `${cap}_neuer_post` (POST, Demo-API speichert nicht), `${cap}_abruf` (eigene URL als Text) — alle über benannte Verbindungen mit freien URL-Feldern und Beispielen | keine (öffentliche API) |
@@ -54,22 +54,29 @@ private LAN-Ziele nur per Checkbox „Ziel liegt im lokalen Netz“ + Bestätigu
 Bestehende Fähigkeiten mit älterem Snapshot (literale `http()`-URL) laufen
 weiter, sind aber ungehärtet; zum Härten neu anlegen.
 
-**Hinweis zu `portainer` (1.4.0):** Die Vorlage bringt einen LLM-Vorgang
-`${cap}` mit (`mode: "llm"`, nur lesend, ohne Bestätigung), der freie Fragen
-zu Systemstatus, Umgebungen, Containern, Stacks und Images ausschließlich über
-die sechs freigegebenen Funktionen `fn_${cap}_*` beantwortet (Standard-Endpoint
-`${endpoint_id}`; Beispielanfragen „Welche Container laufen?“, „Welche Images
-gibt es?“, „Wie ist der Portainer-Status?“ / „Ask Portainer which containers
-are running“). Die LLM-Auslöser sind fest in der Vorlage; eine zweite Fähigkeit
-derselben Vorlage kollidiert an diesen Auslösern. Die Fallback-Texte der
-Funktionen nennen mögliche Ursachen (Portainer antwortet nicht oder verweigert
-den Zugriff; URL, LAN-Haken und API-Key prüfen) ohne URLs oder Keys. Im
-Vorschau-Bereich des Fähigkeiten-Dialogs prüft **„Verbindung testen“** die
-Verbindung per reinem GET mit den aktuellen Formularwerten (kein Speichern,
-kein Cache, LAN-Haken/Ack nötig); die reinen Lese-Funktionen werden dafür in
-der Vorschau als `testableFunctions` angeboten. Bestehende Fähigkeiten und
-Snapshots bleiben unverändert; für die LLM-Abfrage die Vorlage aktualisieren
-und eine neue Fähigkeit anlegen.
+**Hinweis zu `portainer` (1.5.0):** Die Vorlage bringt einen LLM-Vorgang
+`${cap}` mit (fest `mode: "llm"`, keine Moduswahl pro Fähigkeit; nur lesend,
+ohne Bestätigung), der freie Fragen zu Systemstatus, Umgebungen, Containern,
+Stacks und Images ausschließlich über die sechs freigegebenen Funktionen
+`fn_${cap}_*` beantwortet (Standard-Endpoint `${endpoint_id}`; Beispielanfragen
+„Welche Container laufen?“, „Welche Images gibt es?“, „Wie ist der
+Portainer-Status?“ / „Ask Portainer which containers are running“). Die
+Auslöser sind pro Fähigkeit über den Pflicht-Parameter `triggers`
+(`scope: "capability"`, einzeilig, kommagetrennt) konfigurierbar; Standard sind
+die bisherigen festen Auslöser je Sprache. Eine zweite Portainer-Instanz ist
+mit eigenen, disjunkten Auslösern möglich; exakt gleiche Auslöser einer anderen
+Fähigkeit verhindern das Anlegen (409). Die Fallback-Texte der Funktionen
+nennen mögliche Ursachen (Portainer antwortet nicht oder verweigert den
+Zugriff; URL, LAN-Haken und API-Key prüfen) ohne URLs oder Keys. Die
+KI-Ausfüllhilfe unterstützt Portainer und schlägt nur Titel und Auslöser vor
+(ungeprüft); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben (keine
+Verbindungsdaten im Vorschlag). Im Vorschau-Bereich des Fähigkeiten-Dialogs
+prüft **„Verbindung testen“** die Verbindung per reinem GET mit den aktuellen
+Formularwerten (kein Speichern, kein Cache, LAN-Haken/Ack nötig); die reinen
+Lese-Funktionen werden dafür in der Vorschau als `testableFunctions`
+angeboten. Bestehende Fähigkeiten und Snapshots bleiben unverändert; für die
+konfigurierbaren Auslöser die Vorlage aktualisieren und eine neue Fähigkeit
+anlegen.
 
 **Hinweis zu `web_url_read`:** Das Lesen konkreter Seiten/Feeds läuft über das
 MCP-Werkzeug `web_url_read`. Es gehört zur `searxng`-Brücke (`mcp-searxng`) und

@@ -28,10 +28,12 @@ vorlagenabhängig und generisch: Die KI-Ausfüllhilfe kennt je Vorlage eine
 serverseitige Feldliste (`GET /admin/api/packages/:id/config` liefert
 `assist.fields`), für `shell-command` Titel, Beschreibung, Befehl und Auslöser,
 für `open-meteo-wetter` Titel, Beschreibung, Auslöser, Breitengrad, Längengrad,
-Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus). Die
+Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus), für
+`portainer` nur Titel und Auslöser (URL, API-Key und Endpoint-ID bleiben
+manuell). Die
 Titel-Platzhalter im Dialog sind für alle Vorlagen konkret (DE/EN); die
 KI-Wunsch-Platzhalter sind auf die unterstützten Vorlagen (`shell-command`,
-`open-meteo-wetter`) zugeschnitten. Bei
+`open-meteo-wetter`, `portainer`) zugeschnitten. Bei
 Wetter-Koordinaten ist der Vorschlag geschätzt; ein Open-Meteo-Geocoding ist in
 0.15.0 nicht eingebunden (Folgepunkt). Der Server ergänzt die Warnung
 „Koordinaten … geschätzt“ und der Admin prüft die Werte im Formular. Paket-
@@ -120,7 +122,11 @@ ist.
 **Vorgang und Auslöser bei Fähigkeiten:** Eine Fähigkeit kann einen Vorgang
 anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
 `shell-command` 1.2.1 und `open-meteo-wetter` 1.2.0 sind die Auslöser ein
-Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile). Auslöser werden
+Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile); bei `portainer`
+1.5.0 ebenso über `triggers` (einzeilig, kommagetrennt), hier für die feste
+LLM-Abfrage `${cap}` (`mode: "llm"`, keine Moduswahl pro Fähigkeit). Mehrere
+Portainer-Instanzen brauchen eigene, disjunkte Auslöser; exakt gleiche
+Auslöser einer anderen Fähigkeit verhindern das Anlegen. Auslöser werden
 als Wortfolge (Phrase) erkannt — ganze Wörter in Reihenfolge; ein Stichwort
 wie „speicherplatz“ trifft „Wie viel Speicherplatz ist frei?“, „wetter
 münchen“ trifft „Wie ist das Wetter in München?“ dagegen nicht (dafür z. B.
@@ -326,7 +332,9 @@ begründete Ablehnung). Die Feldliste kommt aus der serverseitigen Vorlagen-Spec
 (`assist.fields`): bei `shell-command` **Titel, Beschreibung, Befehl und
 Auslöser**, bei `open-meteo-wetter` **Titel, Beschreibung, Auslöser,
 Breitengrad, Längengrad, Zeitzone und Quellenangabe** (Quellenangabe darf leer
-sein = aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Assists).
+sein = aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Assists),
+bei `portainer` **nur Titel und Auslöser** (ungeprüft; URL, API-Key und
+Endpoint-ID bleiben manuell).
 Koordinaten werden vom LLM aus dem genannten Ort geschätzt (dezimal mit Punkt,
 Breitengrad −90 bis 90, Längengrad −180 bis 180); der Server ergänzt die
 Warnung „Koordinaten … geschätzt“ und die UI bittet um Prüfung im Formular.
@@ -349,7 +357,7 @@ der bestandene KI-Akzeptanztest (`passed`); sonst ist der Abschnitt gesperrt.
 Es gelten die Grenzen: keine Secrets/Passwörter in den Freitext (Hinweis in
 der UI, Werte gehen an den Provider), keine Zusage „nur lesen“ (ohne Sandbox
 nicht erzwingbar), keine Secrets in den Befehl, keine anderen Vorlagen als die
-unterstützten (`shell-command`, `open-meteo-wetter`). Weitere Vorlagen und das
+unterstützten (`shell-command`, `open-meteo-wetter`, `portainer`). Weitere Vorlagen und das
 harte „nur lesen“ bleiben offen. Details: `doc/REFERENCE.md`,
 `packages/README.md`.
 
@@ -443,7 +451,7 @@ Dev-/Testbetrieb bleibt sie manuell. Nach einem Wechsel von Modell, Endpoint
 oder Prüfversion ist das Ergebnis „veraltet“ und muss neu getestet werden.
 
 Der Test ist das Gate der **KI-Ausfüllhilfe** für die unterstützten Vorlagen
-(`shell-command`, `open-meteo-wetter`): nur bei Status `passed` ist „Mit der
+(`shell-command`, `open-meteo-wetter`, `portainer`): nur bei Status `passed` ist „Mit der
 KI vorschlagen“ bedienbar und der Endpunkt `POST /admin/api/capabilities/assist`
 erreichbar (sonst HTTP 422 `llm_check_required`). Geprüft wird nur das
 konfigurierte `LLM_MODEL`, nicht `TOOL_MODEL`. Der Endpunkt lädt die

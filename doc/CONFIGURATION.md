@@ -181,7 +181,8 @@ Seit 0.17.0 steuern zwei getrennte Einstellungen (jeweils `de`/`en`, Standard
   gleiche Task-IDs und Schwellen). Dialogtexte und Platzhalter im
   Fähigkeiten-Dialog folgen ebenfalls `ui_language`; Titel-Platzhalter sind für
   alle Vorlagen konkret (DE/EN), KI-Wunsch-Platzhalter nur für die
-  unterstützten Vorlagen (`shell-command`, `open-meteo-wetter`) spezifisch.
+  unterstützten Vorlagen (`shell-command`, `open-meteo-wetter`, `portainer`)
+  spezifisch.
   Der LLM-Check-Fingerprint enthält die
   Sprache: DE bleibt bitgleich, EN hat einen eigenen Hash; ein Sprachwechsel
   `de`↔`en` macht das Ergebnis `stale`. Gespeichert wird optional `language`
@@ -308,7 +309,12 @@ Trage mehrere natürliche Nutzerfragen ein, je eine pro Zeile. Teste eine
 wörtliche Phrase und mindestens eine leichte Abwandlung. Bei Fähigkeiten mit
 `mode_from_rules` (`shell-command`, `open-meteo-wetter`) stammen die Trigger
 aus dem Pflicht-Parameter „Auslöser“ (`triggers`): kommagetrennt oder je
-Zeile, getrimmt, leere Einträge entfallen. Auslöser werden als Wortfolge
+Zeile, getrimmt, leere Einträge entfallen; bei `portainer` (feste
+LLM-Abfrage `mode: "llm"`, keine Moduswahl pro Fähigkeit) ebenfalls über den
+Pflicht-Parameter `triggers` (einzeilig, kommagetrennt), der die Aktion
+`${cap}` mit `trigger_phrases: ["${triggers}"]` speist. Mehrere Portainer-
+Instanzen brauchen eigene, disjunkte Auslöser; exakt gleiche Auslöser einer
+anderen Fähigkeit lehnt das Anlegen ab. Auslöser werden als Wortfolge
 (Phrase) erkannt — ganze Wörter in dieser Reihenfolge, Groß-/Kleinschreibung
 und Satzzeichen egal; `wetter münchen` trifft „Wie ist das Wetter in
 München?“ nicht (dazwischen liegt „in“), dafür z. B. `wetter in münchen`
@@ -503,7 +509,10 @@ Feldliste der jeweiligen Vorlage (`GET /admin/api/packages/:id/config` →
 `assist.fields`): `shell-command` füllt Titel, Beschreibung, Befehl und
 Auslöser; `open-meteo-wetter` füllt Titel, Beschreibung, Auslöser, Breitengrad,
 Längengrad, Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben =
-aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Vorschlags). Die
+aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Vorschlags);
+`portainer` füllt nur Titel und Auslöser (ungeprüft) — URL, API-Key und
+Endpoint-ID nimmt die KI nicht entgegen und schlägt sie nicht vor, sie bleiben
+manuelle Eingaben. Die
 KI schätzt Koordinaten aus dem genannten Ort (0.15.0: vom LLM, Warnung
 „Koordinaten … geschätzt“, bitte im Formular prüfen); ein Geocoding-Dienst ist
 nicht eingebunden.

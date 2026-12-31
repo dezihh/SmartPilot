@@ -532,7 +532,7 @@ keine Endpoint-URL im Klartext.
   `params` liefert die Manifest-Parameter, bei Vorlagen ohne
   `scope: "capability"`/`type: "command"`/`type: "url"` in der Konfiguration.
   Bei installierten unterstützten Vorlagen (`kind=template`:
-  `shell-command`, `open-meteo-wetter`) enthält die Antwort zusätzlich
+  `shell-command`, `open-meteo-wetter`, `portainer`) enthält die Antwort zusätzlich
   `assist: { status, fields: [{ key, label }] }`: `status` ist der Status des
   KI-Akzeptanztests (`missing`/`unchecked`/`passed`/`failed`/`stale`), `fields`
   (`assist.fields`) die Feldliste der KI-Ausfüllhilfe (Reihenfolge und
@@ -660,7 +660,7 @@ keine Endpoint-URL im Klartext.
   sendet erst per Klick (mit aktuellem `dangerousAck`).
 - `POST /admin/api/capabilities/assist` — vorlagenabhängige KI-Ausfüllhilfe
   für das Anlegen einer Fähigkeit (Admin-Auth, Admin-Rate-Limit). Unterstützt
-  die Allowlist-Vorlagen `shell-command` und `open-meteo-wetter`, sonst HTTP
+  die Allowlist-Vorlagen `shell-command`, `open-meteo-wetter` und `portainer`, sonst HTTP
   422 `assist_unsupported_template`; die Vorlage muss installiert sein
   (`kind=template`). Gate: `llmCheckStatus().status === 'passed'`, sonst HTTP
   422 `llm_check_required` mit `status` (`missing`/`unchecked`/`failed`/
@@ -682,6 +682,10 @@ keine Endpoint-URL im Klartext.
     darf leer sein = Quellenangabe aus; fehlt das Feld im Vorschlag, gilt
     der aktuelle Wert bzw. `Quelle: Open-Meteo.com (CC BY 4.0)`).
     `hybrid_prompt` und `forecast_days` sind nicht Teil der Assist-Felder.
+  - **`portainer`:** `title` (≤ 60, Pflicht), `triggers` (≤ 300, Pflicht,
+    wie oben). Nur diese beiden Felder; Verbindungsdaten (`base_url`,
+    `api_key`, `endpoint_id`) sind keine Assist-Felder und werden in Request
+    und Antwort abgelehnt.
   Response 200: `{ suggestion: { …Felder der Spec… }, explanation,
   warnings[] }` oder bei begründeter Ablehnung durch das Modell
   `{ suggestion: null, message }`. `triggers` darf vom Modell als String oder
