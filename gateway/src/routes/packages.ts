@@ -47,7 +47,7 @@ import {
   isCapabilityAssistSupported,
 } from '../core/capabilityAssist.js';
 import { packageEffects } from '../db/packageEffects.js';
-import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam, ParamValueError } from '../core/packages.js';
+import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam, manifestUsesShell, ParamValueError } from '../core/packages.js';
 import { extractLiterals } from '../core/extract.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
@@ -262,6 +262,7 @@ function previewDanger(m: PackageManifest) {
     dangerous: danger.dangerous,
     dangerousItems: danger.items,
     infoItems: danger.info,
+    usesShell: manifestUsesShell(m),
     installAckRequired: derivePackageKind(m) !== 'template' && danger.dangerous,
   };
 }
@@ -643,6 +644,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       guide: manifest.guide,
       dangerous: danger.dangerous,
       dangerousItems: danger.items,
+      usesShell: manifestUsesShell(manifest),
     });
   } catch (e) {
     res.status(400).json({ error: errMsg(e) });

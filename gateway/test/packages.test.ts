@@ -1,6 +1,8 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { PackageManifest, PackageParam } from '../src/core/packages.js';
 import { initDb, closeDb, getDb } from '../src/db/schema.js';
@@ -25,6 +27,7 @@ import {
   substituteManifest,
   meetsMinVersion,
   manifestDangerous,
+  manifestUsesShell,
   dangerSignature,
   manifestItems,
   paramValues,
@@ -99,6 +102,49 @@ test('manifestDangerous: shell = gefaehrlich, http = Info', () => {
   const h = manifestDangerous({ id: 'a', version: '1.0.0', name: 'a', summary: 's', description: 'd', functions: [{ name: 'f', template: "{{ http('https://x') }}" }] });
   assert.equal(h.dangerous, false);
   assert.equal(h.info.length, 1);
+});
+
+test('manifestUsesShell: erkennt shell() in Funktions-/Vorgangs-Templates, nicht rules.shell/dangerousItems', () => {
+  const shipped = (id: string): PackageManifest =>
+    JSON.parse(readFileSync(join(process.cwd(), '..', 'packages', 'de', id, 'manifest.json'), 'utf8')) as PackageManifest;
+  assert.equal(manifestUsesShell(shipped('shell-command')), true);
+  assert.equal(manifestUsesShell(shipped('open-meteo-wetter')), false);
+  for (const id of [
+    'aufgabenliste',
+    'autobahn',
+    'beispiel-home-assistant',
+    'beispiel-http',
+    'beispiel-llm',
+    'brave-search',
+    'home-assistant',
+    'mqtt',
+    'music-assistant',
+    'portainer',
+    'searxng',
+    'strompreis',
+    'victoriametrics-telegraf',
+  ]) {
+    assert.equal(manifestUsesShell(shipped(id)), false, `${id} nutzt kein shell()`);
+  }
+  const base = { id: 'a', version: '1.0.0', name: 'a', summary: 's', description: 'd' };
+  // Aktion mit Shell-Template zaehlt ebenfalls.
+  assert.equal(
+    manifestUsesShell({
+      ...base,
+      actions: [{ name: 'act', mode: 'deterministic', template: "{{ shell('echo hi') }}" }],
+    }),
+    true
+  );
+  // rules.shell ist nur die Obergrenze; dangerousItems sind Freitext-Hinweise.
+  assert.equal(
+    manifestUsesShell({
+      ...base,
+      rules: { shell: true },
+      dangerousItems: ['Funktion nutzt shell() laut Hinweistext'],
+      functions: [{ name: 'f', template: "{{ http('https://example.org') }}" }],
+    }),
+    false
+  );
 });
 
 test('#2: manifestDangerous markiert jeden stdio-Server als gefaehrlich', () => {
@@ -1576,6 +1622,104 @@ test('Install expectedVersion: passend ok, Abweichung 409, fehlt kompatibel', as
     assert.match(missingBody.error ?? '', /nicht installiert/);
   } finally {
     try { uninstallPackage('version-pkg'); } catch { /* nicht installiert */ }
+    server.close();
+  }
+});
+
+test('usesShell in Preview, Diff, Manifest und Config (additiv, bestehende Felder unveraendert)', async () => {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(packagesRoutes);
+  const server = app.listen(0);
+  const port = (server.address() as AddressInfo).port;
+  const auth = { Authorization: `Bearer ${config.adminToken}`, 'Content-Type': 'application/json' };
+  const baseUrl = `http://127.0.0.1:${port}/admin/api/packages`;
+  const shellManifest = {
+    id: 'shell-preview',
+    version: '1.0.0',
+    name: 'Shell Preview',
+    summary: 'S',
+    description: 'D',
+    functions: [{ name: 'shell_fn', template: "{{ shell('uptime') }}" }],
+  };
+  const dangerManifest = {
+    id: 'danger-preview',
+    version: '1.0.0',
+    name: 'Danger Preview',
+    summary: 'S',
+    description: 'D',
+    dangerousItems: ['Loescht gespeicherte Eintraege'],
+  };
+  const postJson = (path: string, body: unknown) =>
+    fetch(`${baseUrl}${path}`, { method: 'POST', headers: auth, body: JSON.stringify(body) });
+  const jsonOk = async (res: Response): Promise<Record<string, unknown>> => {
+    const text = await res.text();
+    assert.equal(res.status, 200, text);
+    return JSON.parse(text) as Record<string, unknown>;
+  };
+  const realFetch = globalThis.fetch;
+  try {
+    for (const [manifest, expectedShell, expectedDanger] of [
+      [shellManifest, true, true],
+      [dangerManifest, false, true],
+    ] as const) {
+      const preview = await jsonOk(await postJson('/preview', { manifest }));
+      assert.equal(preview.usesShell, expectedShell, `${manifest.id} preview usesShell`);
+      assert.equal(preview.dangerous, expectedDanger, `${manifest.id} preview dangerous`);
+      assert.ok(Array.isArray(preview.dangerousItems), `${manifest.id} preview dangerousItems bleibt erhalten`);
+
+      const diff = await jsonOk(await postJson(`/${manifest.id}/diff`, { manifest }));
+      assert.equal(diff.usesShell, expectedShell, `${manifest.id} diff usesShell`);
+      assert.equal(diff.dangerous, expectedDanger, `${manifest.id} diff dangerous`);
+      assert.ok(Array.isArray(diff.dangerousItems), `${manifest.id} diff dangerousItems bleibt erhalten`);
+
+      await jsonOk(await postJson(`/${manifest.id}/install`, { manifest }));
+      const cfg = await jsonOk(await fetch(`${baseUrl}/${manifest.id}/config`, { headers: auth }));
+      assert.equal(cfg.usesShell, expectedShell, `${manifest.id} config usesShell`);
+      assert.equal(cfg.dangerous, expectedDanger, `${manifest.id} config dangerous`);
+      assert.ok(Array.isArray(cfg.dangerousItems), `${manifest.id} config dangerousItems bleibt erhalten`);
+
+      // /manifest/:id laedt aus der Registry; fetch-Aufruf auf das Manifest stubben.
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith(`http://127.0.0.1:${port}/`)) return realFetch(input, init);
+        if (url.endsWith('/index.json')) {
+          return new Response(
+            JSON.stringify({
+              registryVersion: 1,
+              packages: [
+                {
+                  id: manifest.id,
+                  name: manifest.name,
+                  summary: manifest.summary,
+                  version: manifest.version,
+                  kind: 'template',
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }) as typeof fetch;
+      try {
+        // Registry-Cache mit dem Stub-Index aktualisieren.
+        await jsonOk(await realFetch(`${baseUrl}/registry?force=1`, { headers: auth }));
+        const manifestBody = await jsonOk(await realFetch(`${baseUrl}/manifest/${manifest.id}`, { headers: auth }));
+        assert.equal(manifestBody.usesShell, expectedShell, `${manifest.id} manifest usesShell`);
+        assert.equal(manifestBody.dangerous, expectedDanger, `${manifest.id} manifest dangerous`);
+        assert.ok(
+          Array.isArray(manifestBody.dangerousItems),
+          `${manifest.id} manifest dangerousItems bleibt erhalten`
+        );
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    try { uninstallPackage('shell-preview'); } catch { /* nicht installiert */ }
+    try { uninstallPackage('danger-preview'); } catch { /* nicht installiert */ }
     server.close();
   }
 });

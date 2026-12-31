@@ -22,7 +22,7 @@ import {
   paramForm,
   syncPackageTexts,
   TEMPLATE_DIALOG_HINT,
-  TEMPLATE_SHELL_HINT,
+  templateDangerHtml,
   restartHint,
   ruleSummary,
   singleLineValue,
@@ -478,11 +478,11 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     : (preview.infoItems ?? []).length
       ? t('packages.dialog.securityShort.info')
       : t('packages.dialog.securityShort.readonly');
-  const dangerHtml = preview.dangerous
-    ? (isTemplate
-      ? `<div class="field-help">${esc(t('packages.dialog.warnPrefix'))} ${esc(TEMPLATE_SHELL_HINT)}</div>`
-      : `<div class="error-text pkg-danger">${esc(t('packages.dialog.dangerConfirm'))}<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`)
-    : '';
+  const dangerHtml = isTemplate
+    ? templateDangerHtml(preview, isTemplate)
+    : preview.dangerous
+      ? `<div class="error-text pkg-danger">${esc(t('packages.dialog.dangerConfirm'))}<ul class="pkg-danger-list">${dangerItems.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`
+      : '';
   const infoHtml = (preview.infoItems ?? []).length
     ? `<p class="field-help">${preview.infoItems.map((i) => esc(i)).join(' · ')}</p>`
     : '';
@@ -619,7 +619,7 @@ async function loadDiffSection(container, ctx) {
         </select></li>`).join('')}</ul>
     </div>` : '';
   const dangerHtml = isTemplate
-    ? (manifestPreview.dangerous ? `<p class="field-help">${esc(t('packages.dialog.warnPrefix'))} ${esc(TEMPLATE_SHELL_HINT)}</p>` : '')
+    ? templateDangerHtml(manifestPreview, isTemplate)
     : (required || newDangers.length) ? `
     <div class="error-text pkg-danger">⚠️ ${newDangers.length
     ? tp('packages.diff.newDanger', newDangers.length)

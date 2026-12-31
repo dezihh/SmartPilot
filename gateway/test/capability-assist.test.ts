@@ -1096,3 +1096,35 @@ test('GET config: assist nur bei unterstuetzter Vorlage, mit status und fields (
   assert.equal(passedAssist.status, 'passed');
   assert.equal(passedAssist.fields.length, 4);
 });
+
+test('Boundary: 8 nicht assist-faehige Vorlagen ohne assist in Config und 422 assist_unsupported_template', async () => {
+  const unsupported = [
+    'aufgabenliste',
+    'autobahn',
+    'beispiel-home-assistant',
+    'beispiel-http',
+    'beispiel-llm',
+    'portainer',
+    'strompreis',
+    'victoriametrics-telegraf',
+  ];
+  seedResult(true);
+  for (const id of unsupported) {
+    installTemplate({ id, version: '1.0.0', name: id, summary: id });
+    const cfg = await call('GET', `/admin/api/packages/${id}/config`);
+    assert.equal(cfg.status, 200, id);
+    assert.equal('assist' in (cfg.json as Record<string, unknown>), false, `${id}: kein assist in Config`);
+    stubLlm([{ content: VALID_CONTENT }]);
+    const r = await call('POST', '/admin/api/capabilities/assist', { templateId: id, wish: 'Etwas tun' });
+    assert.equal(r.status, 422, id);
+    assert.equal((r.json as { code?: string }).code, 'assist_unsupported_template', id);
+    assert.equal(calls.length, 0, `${id}: kein Modellaufruf`);
+  }
+  // Unterstuetzte Vorlagen bleiben unterstuetzt.
+  for (const template of [SHELL_TEMPLATE, WEATHER_TEMPLATE]) {
+    installTemplate(template);
+    const cfg = await call('GET', `/admin/api/packages/${template.id}/config`);
+    assert.equal(cfg.status, 200, template.id);
+    assert.equal(typeof (cfg.json as Record<string, unknown>).assist, 'object', `${template.id}: assist vorhanden`);
+  }
+});

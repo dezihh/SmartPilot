@@ -5,6 +5,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CAPABILITIES_MESSAGES } from '../web/js/i18n-dict-capabilities.js';
 
 type Listener = (event?: { target?: FakeElement }) => unknown;
 
@@ -422,6 +423,34 @@ test('assistFieldLabel: alle bekannten Keys DE/EN, unbekannter Key -> Serverlabe
   assert.equal(assistFieldLabel('unknown_key', ''), 'unknown_key');
   assert.equal(assistFieldLabel('unknown_key'), 'unknown_key');
   assert.equal(assistFieldLabel('', ''), '');
+});
+
+test('Titel-Platzhalter: alle Vorlagen-Keys DE/EN vorhanden, vollstaendig und nicht neutral', () => {
+  const dict = CAPABILITIES_MESSAGES as Record<string, { de?: unknown; en?: unknown }>;
+  const neutral = dict['capabilities.title.placeholder'];
+  assert.equal(typeof neutral?.de, 'string');
+  assert.equal(typeof neutral?.en, 'string');
+  const expected: Array<[string, string, string]> = [
+    ['shell', 'z. B. Speicherplatz prüfen', 'e.g. Check disk space'],
+    ['weather', 'z. B. Wetter Berlin', 'e.g. Weather Berlin'],
+    ['http', 'z. B. Öffentliche IP', 'e.g. Public IP'],
+    ['metrics', 'z. B. Server-Status', 'e.g. Server status'],
+    ['todo', 'z. B. Einkaufsliste', 'e.g. Shopping list'],
+    ['traffic', 'z. B. Verkehr auf der A1', 'e.g. Traffic on the A1'],
+    ['home', 'z. B. Hausstatus', 'e.g. Home status'],
+    ['llm', 'z. B. Allgemeine Frage', 'e.g. General question'],
+    ['portainer', 'z. B. Container-Status', 'e.g. Container status'],
+    ['electricity', 'z. B. Strompreis heute', 'e.g. Electricity price today'],
+  ];
+  for (const [suffix, de, en] of expected) {
+    const key = `capabilities.title.placeholder.${suffix}`;
+    assert.equal(hasKey(key), true, `${key} fehlt`);
+    const entry = dict[key];
+    assert.equal(entry?.de, de, `${key} DE`);
+    assert.equal(entry?.en, en, `${key} EN`);
+    assert.notEqual(entry?.de, neutral?.de, `${key} DE nicht neutral`);
+    assert.notEqual(entry?.en, neutral?.en, `${key} EN nicht neutral`);
+  }
 });
 
 test('EN: Renderpfad nach Modulimport (keine eingefrorene Sprache), Assist-Labels, Escaping', async () => {

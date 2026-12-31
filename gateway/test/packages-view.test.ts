@@ -85,6 +85,7 @@ import {
   similarHints,
   TEMPLATE_DIALOG_HINT,
   TEMPLATE_SHELL_HINT,
+  templateDangerHtml,
   templateParamList,
   testRunButtonLabel,
   testRunResultHtml,
@@ -1203,41 +1204,83 @@ test('Paketdialoge: Vorlagen-Hinweis, kein guide-Block; Faehigkeiten-Dialog beha
   assert.equal(packagesSrc.split('${TEMPLATE_DIALOG_HINT}').length - 1, 2, 'Hinweis in beiden Dialogen');
   assert.match(packagesSrc, /dangerAckRequired\(preview, kindRaw\)/, 'Verfuegbar-Dialog: Art beruecksichtigt');
   assert.match(packagesSrc, /dangerAckRequired\(manifestPreview, kindRaw\)/, 'Diff-Dialog: Art beruecksichtigt');
-  assert.match(packagesSrc, /esc\(TEMPLATE_SHELL_HINT\)/, 'Vorlagen-Hinweis statt Zwangs-Ack');
+  assert.equal(packagesSrc.includes('TEMPLATE_SHELL_HINT'), false, 'Shell-Hinweis nur ueber templateDangerHtml');
+  assert.equal(packagesSrc.split('templateDangerHtml(').length - 1, 2, 'beide Paketdialoge nutzen templateDangerHtml');
   const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
   assert.equal(capabilitiesSrc.split('guideHtml(cfg.guide)').length - 1, 2, 'Faehigkeiten-Dialog zeigt guide weiterhin (default zugeklappt)');
   assert.equal(capabilitiesSrc.includes('guideHtml(cfg.guide, { open: true })'), false, 'Guide nicht mehr aufgeklappt');
 });
 
-test('Vorlagen-Paketdialog: kein dangerItems-Block/unaufgeloestes ${cap}, Treiber und Faehigkeiten behalten ihn', () => {
+test('Vorlagen-Paketdialog: Shell-Hinweis nur bei usesShell, dangerousItems auch ohne Shell', () => {
+  setUiLanguage('de');
   const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
-  const availStart = packagesSrc.indexOf('const dangerHtml = preview.dangerous');
+  const availStart = packagesSrc.indexOf('const dangerHtml = isTemplate');
   const availInfo = packagesSrc.indexOf('const infoHtml =', availStart);
   assert.ok(availStart > 0 && availInfo > availStart, 'Verfuegbar-Dialog: dangerHtml gefunden');
   const availDanger = packagesSrc.slice(availStart, availInfo);
-  const templateStart = availDanger.indexOf('? (isTemplate');
-  const driverStart = availDanger.indexOf(': `<div class="error-text pkg-danger">', templateStart);
-  assert.ok(templateStart >= 0 && driverStart > templateStart, 'Vorlagen- und Treiber-Zweig getrennt');
-  const templateBranch = availDanger.slice(templateStart, driverStart);
-  assert.match(templateBranch, /TEMPLATE_SHELL_HINT/, 'Vorlage zeigt den allgemeinen Sicherheitshinweis');
-  assert.equal(templateBranch.includes('dangerItems'), false, 'Vorlage rendert keine dangerItems-Liste');
-  assert.equal(templateBranch.includes('pkg-danger-list'), false, 'Vorlage rendert keine Gefahrenliste');
-  assert.equal(templateBranch.includes('${cap}'), false, 'keine unaufgeloesten ${cap}-Hinweise');
-  assert.equal(TEMPLATE_SHELL_HINT.includes('${cap}'), false);
-  const driverBranch = availDanger.slice(driverStart);
-  assert.match(driverBranch, /pkg-danger-list/, 'Treiber behalten die Gefahrenliste');
-  assert.match(driverBranch, /dangerItems\.map/, 'Treiber zeigen die konkreten Gefahrenpunkte');
+  assert.match(availDanger, /templateDangerHtml\(preview, isTemplate\)/, 'Vorlage nutzt die abgeleitete Gefahrenanzeige');
+  assert.equal(availDanger.includes('TEMPLATE_SHELL_HINT'), false, 'kein direkter Shell-Hinweis im Dialog');
+  assert.match(availDanger, /pkg-danger-list/, 'Treiber behalten die Gefahrenliste');
+  assert.match(availDanger, /dangerItems\.map/, 'Treiber zeigen die konkreten Gefahrenpunkte');
   assert.match(packagesSrc, /dangerAckRequired\(preview, kindRaw\)/, 'Treiber-Checkbox bleibt artabhaengig');
 
-  const diffStart = packagesSrc.indexOf('const dangerHtml = isTemplate');
+  const diffStart = packagesSrc.indexOf('const dangerHtml = isTemplate', availInfo);
   const diffEnd = packagesSrc.indexOf('const linesHtml =', diffStart);
+  assert.ok(diffStart > availInfo && diffEnd > diffStart, 'Diff-Dialog: dangerHtml gefunden');
   const diffDanger = packagesSrc.slice(diffStart, diffEnd);
-  const diffTemplateBranch = diffDanger.slice(0, diffDanger.indexOf(': (required'));
-  assert.ok(diffTemplateBranch.length > 0, 'Diff-Dialog: Vorlagen-Zweig gefunden');
-  assert.match(diffTemplateBranch, /TEMPLATE_SHELL_HINT/);
-  assert.equal(diffTemplateBranch.includes('dangerItems'), false, 'Diff-Dialog: Vorlage ohne dangerItems');
-  assert.equal(diffTemplateBranch.includes('pkg-danger-list'), false, 'Diff-Dialog: Vorlage ohne Gefahrenliste');
-  assert.match(diffDanger.slice(diffDanger.indexOf(': (required')), /nextDangers\.map/, 'Diff-Dialog: Treiber behalten die Gefahrenliste');
+  assert.match(diffDanger, /templateDangerHtml\(manifestPreview, isTemplate\)/, 'Diff-Dialog nutzt die abgeleitete Gefahrenanzeige');
+  assert.equal(diffDanger.includes('TEMPLATE_SHELL_HINT'), false, 'kein direkter Shell-Hinweis im Diff-Dialog');
+  assert.match(diffDanger, /nextDangers\.map/, 'Diff-Dialog: Treiber behalten die Gefahrenliste');
+
+  assert.equal(TEMPLATE_SHELL_HINT.includes('${cap}'), false);
+
+  // Shell-Vorlage: Shell-Hinweis und konkrete Gefahrenhinweise.
+  const shellHtml = templateDangerHtml({
+    dangerous: true,
+    dangerousItems: ['Funktion "uptime" nutzt shell() - fuehrt Befehle im Gateway-Container aus'],
+    usesShell: true,
+  }, true);
+  assert.match(shellHtml, /Sicherheitshinweis/);
+  assert.match(shellHtml, /Gateway-Container/);
+  assert.match(shellHtml, /pkg-danger-list/);
+  assert.match(shellHtml, /nutzt shell\(\)/);
+
+  // Aufgabenliste (ohne Shell): konkrete Warnung maskiert, kein Shell-Hinweis.
+  const todoHtml = templateDangerHtml({
+    dangerous: true,
+    dangerousItems: ['Vorgang "Aufgabenliste" entfernt und ändert Todo-Einträge <script>'],
+    usesShell: false,
+  }, true);
+  assert.match(todoHtml, /pkg-danger-list/);
+  assert.match(todoHtml, /Aufgabenliste/);
+  assert.match(todoHtml, /&lt;script&gt;/);
+  assert.equal(todoHtml.includes('<script>'), false, 'Gefahrenhinweise werden maskiert');
+  assert.equal(todoHtml.includes('Sicherheitshinweis'), false, 'kein Shell-Hinweis ohne Shell');
+  assert.equal(todoHtml.includes('Gateway-Container'), false, 'kein Shell-Hinweis ohne Shell');
+
+  // Parameterlose/andere Vorlagen ohne Shell: kein Shell-Hinweis, kein Block.
+  assert.equal(templateDangerHtml({ dangerous: false, dangerousItems: [], usesShell: false }, true), '');
+  assert.equal(templateDangerHtml({ dangerous: true, dangerousItems: [], usesShell: false }, true), '');
+  assert.equal(
+    templateDangerHtml({ dangerous: true, dangerousItems: ['x'] }, true).includes('Sicherheitshinweis'),
+    false,
+    'fehlendes usesShell gilt als false',
+  );
+  assert.equal(
+    templateDangerHtml({ dangerous: true, dangerousItems: [], usesShell: 'true' }, true).includes('Sicherheitshinweis'),
+    false,
+    'nur echtes usesShell === true zeigt den Shell-Hinweis',
+  );
+  assert.match(
+    templateDangerHtml({ dangerous: true, dangerousItems: [], usesShell: true }, true),
+    /Sicherheitshinweis/,
+    'Shell-Vorlage mit usesShell zeigt den Hinweis auch ohne Einzelpunkte',
+  );
+  assert.equal(
+    templateDangerHtml({ dangerous: true, dangerousItems: ['x'], usesShell: true }, false),
+    '',
+    'Nicht-Vorlagen nutzen den Treiber-Zweig',
+  );
 
   const capabilitiesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
   assert.match(
@@ -2054,6 +2097,20 @@ test('Platzhalter je Vorlage (DE/EN): Titel und KI-Wunsch, unbekannt neutral', (
   setUiLanguage('de');
   assert.equal(capabilityTitlePlaceholder('shell-command'), 'z. B. Speicherplatz prüfen');
   assert.equal(capabilityTitlePlaceholder('open-meteo-wetter'), 'z. B. Wetter Berlin');
+  const titlePlaceholdersDe: Array<[string, string]> = [
+    ['beispiel-http', 'z. B. Öffentliche IP'],
+    ['victoriametrics-telegraf', 'z. B. Server-Status'],
+    ['aufgabenliste', 'z. B. Einkaufsliste'],
+    ['autobahn', 'z. B. Verkehr auf der A1'],
+    ['beispiel-home-assistant', 'z. B. Hausstatus'],
+    ['beispiel-llm', 'z. B. Allgemeine Frage'],
+    ['portainer', 'z. B. Container-Status'],
+    ['strompreis', 'z. B. Strompreis heute'],
+  ];
+  for (const [id, expected] of titlePlaceholdersDe) {
+    assert.equal(capabilityTitlePlaceholder(id), expected, `DE ${id}`);
+    assert.notEqual(capabilityTitlePlaceholder(id), 'z. B. Titel der Fähigkeit', `DE ${id} nicht neutral`);
+  }
   assert.equal(capabilityTitlePlaceholder('unbekannt'), 'z. B. Titel der Fähigkeit');
   assert.equal(capabilityTitlePlaceholder(), 'z. B. Titel der Fähigkeit');
   assert.equal(assistWishPlaceholder(undefined, 'shell-command'), 'z. B. Zeige den freien Speicherplatz auf /');
@@ -2081,6 +2138,20 @@ test('Platzhalter je Vorlage (DE/EN): Titel und KI-Wunsch, unbekannt neutral', (
   setUiLanguage('en');
   assert.equal(capabilityTitlePlaceholder('shell-command'), 'e.g. Check disk space');
   assert.equal(capabilityTitlePlaceholder('open-meteo-wetter'), 'e.g. Weather Berlin');
+  const titlePlaceholdersEn: Array<[string, string]> = [
+    ['beispiel-http', 'e.g. Public IP'],
+    ['victoriametrics-telegraf', 'e.g. Server status'],
+    ['aufgabenliste', 'e.g. Shopping list'],
+    ['autobahn', 'e.g. Traffic on the A1'],
+    ['beispiel-home-assistant', 'e.g. Home status'],
+    ['beispiel-llm', 'e.g. General question'],
+    ['portainer', 'e.g. Container status'],
+    ['strompreis', 'e.g. Electricity price today'],
+  ];
+  for (const [id, expected] of titlePlaceholdersEn) {
+    assert.equal(capabilityTitlePlaceholder(id), expected, `EN ${id}`);
+    assert.notEqual(capabilityTitlePlaceholder(id), 'e.g. Capability title', `EN ${id} nicht neutral`);
+  }
   assert.equal(capabilityTitlePlaceholder('unbekannt'), 'e.g. Capability title');
   assert.equal(assistWishPlaceholder(undefined, 'shell-command'), 'e.g. Show free disk space on /');
   assert.equal(

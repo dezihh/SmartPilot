@@ -707,6 +707,23 @@ function httpHostsOf(m: PackageManifest): string[] {
   return [...hosts].sort();
 }
 
+// Gemeinsame Shell-Erkennung fuer manifestUsesShell und manifestDangerous
+// (gleiche Regex, damit Anzeige und Gefahrenliste nicht auseinanderlaufen).
+const SHELL_CALL_PATTERN = /\bshell\s*\(/;
+
+// Fuehrt die Vorlage tatsaechlich shell()-Befehle aus? Massgeblich sind die
+// Funktions- und Vorgangs-Templates; rules.shell ist nur die Obergrenze und
+// dangerousItems sind Freitext-Hinweise (z. B. destruktive MCP-Tools).
+export function manifestUsesShell(m: PackageManifest): boolean {
+  for (const f of m.functions ?? []) {
+    if (SHELL_CALL_PATTERN.test(f.template)) return true;
+  }
+  for (const a of m.actions ?? []) {
+    if (a.template && SHELL_CALL_PATTERN.test(a.template)) return true;
+  }
+  return false;
+}
+
 export function manifestDangerous(m: PackageManifest): { dangerous: boolean; items: string[]; info: string[] } {
   const items: string[] = [];
   const info: string[] = [];
@@ -740,7 +757,7 @@ export function manifestDangerous(m: PackageManifest): { dangerous: boolean; ite
     }
   }
   for (const f of m.functions ?? []) {
-    if (/\bshell\s*\(/.test(f.template)) items.push(`Funktion "${f.name}" nutzt shell() - fuehrt Befehle im Gateway-Container aus`);
+    if (SHELL_CALL_PATTERN.test(f.template)) items.push(`Funktion "${f.name}" nutzt shell() - fuehrt Befehle im Gateway-Container aus`);
     if (/\bhttp\s*\(/.test(f.template)) {
       info.push(`Funktion "${f.name}" nutzt http() - ruft externe URLs auf`);
       const hosts = literalHosts(f.template);
@@ -754,7 +771,7 @@ export function manifestDangerous(m: PackageManifest): { dangerous: boolean; ite
     }
   }
   for (const a of m.actions ?? []) {
-    if (a.template && /\bshell\s*\(/.test(a.template)) items.push(`Vorgang "${a.name}" nutzt shell() - fuehrt Befehle im Gateway-Container aus`);
+    if (a.template && SHELL_CALL_PATTERN.test(a.template)) items.push(`Vorgang "${a.name}" nutzt shell() - fuehrt Befehle im Gateway-Container aus`);
     if (a.template && /\bhttp\s*\(/.test(a.template)) {
       info.push(`Vorgang "${a.name}" nutzt http() - ruft externe URLs auf`);
       const hosts = literalHosts(a.template);

@@ -395,6 +395,14 @@ const TEMPLATE_ASSIST_FIELDS = {
 const CAPABILITY_TITLE_PLACEHOLDER_KEYS = {
   'shell-command': 'capabilities.title.placeholder.shell',
   'open-meteo-wetter': 'capabilities.title.placeholder.weather',
+  'beispiel-http': 'capabilities.title.placeholder.http',
+  'victoriametrics-telegraf': 'capabilities.title.placeholder.metrics',
+  'aufgabenliste': 'capabilities.title.placeholder.todo',
+  'autobahn': 'capabilities.title.placeholder.traffic',
+  'beispiel-home-assistant': 'capabilities.title.placeholder.home',
+  'beispiel-llm': 'capabilities.title.placeholder.llm',
+  'portainer': 'capabilities.title.placeholder.portainer',
+  'strompreis': 'capabilities.title.placeholder.electricity',
 };
 const ASSIST_WISH_PLACEHOLDER_KEYS = {
   'shell-command': 'packages.assist.wishPlaceholder.shell',
@@ -880,6 +888,26 @@ export function newDangerItems(installedItems, nextItems) {
   return (Array.isArray(nextItems) ? nextItems : [])
     .map(String)
     .filter((item) => !known.has(item));
+}
+
+// Gefahrenanzeige fuer Vorlagen im Paketdialog: konkrete dangerousItems
+// werden fuer jede Vorlage maskiert aufgelistet; der Shell-Hinweis erscheint
+// nur bei tatsaechlich shell-faehigen Vorlagen (usesShell === true). Kein
+// Rueckfall von usesShell auf dangerous; fehlendes usesShell gilt als false.
+export function templateDangerHtml(preview, isTemplate) {
+  if (isTemplate !== true) return '';
+  const p = preview && typeof preview === 'object' ? preview : {};
+  const items = (Array.isArray(p.dangerousItems) ? p.dangerousItems : [])
+    .map((item) => String(item).trim())
+    .filter(Boolean);
+  const blocks = [];
+  if (items.length) {
+    blocks.push(`<div class="error-text pkg-danger">${esc(t('packages.dialog.warnPrefix'))}<ul class="pkg-danger-list">${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>`);
+  }
+  if (p.usesShell === true) {
+    blocks.push(`<div class="field-help">${esc(t('packages.dialog.warnPrefix'))} ${esc(TEMPLATE_SHELL_HINT)}</div>`);
+  }
+  return blocks.join('');
 }
 
 // Gefahrenhinweis im Konfigurationsdialog: konkrete Manifest-Hinweise als

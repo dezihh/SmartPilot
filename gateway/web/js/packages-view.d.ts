@@ -171,6 +171,7 @@ export function dependentLines(info?: {
 export function dangerAckRequired(danger?: { dangerous?: unknown; dangerousItems?: unknown } | null, kind?: unknown): boolean;
 export function dangerAckSatisfied(required: unknown, checked: unknown): boolean;
 export function newDangerItems(installedItems: unknown, nextItems: unknown): string[];
+export function templateDangerHtml(preview?: { dangerous?: unknown; dangerousItems?: unknown; usesShell?: unknown } | null, isTemplate?: unknown): string;
 export function configDangerHtml(cfg?: { dangerous?: unknown; dangerousItems?: unknown } | null): string;
 export const CONFIG_DANGER_ACK_LABEL: string;
 export function isDangerAckRejection(err?: unknown): boolean;
