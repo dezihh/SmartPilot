@@ -123,7 +123,7 @@ test('GET /admin/api/packages/portainer/config liefert die Beispiel-Liste der Vo
   ) as Record<string, unknown>;
   installPackage(manifest as never, {
     source: 'import',
-    values: { base_url: 'http://example.invalid:9000', api_key: 'synthetic-key', endpoint_id: '1' },
+    values: { base_url: 'http://example.invalid:9000', api_key: 'synthetic-key' },
   });
   const res = await call('GET', '/admin/api/packages/portainer/config');
   assert.equal(res.status, 200, res.text);
@@ -135,5 +135,9 @@ test('GET /admin/api/packages/portainer/config liefert die Beispiel-Liste der Vo
   for (const example of examples) {
     assert.equal(example.params, undefined, `portainer/${example.id}: params darf nicht gesetzt sein`);
   }
-  assert.equal(res.json.version, '1.1.2');
+  assert.equal(res.json.version, '1.2.0');
+  const values = res.json.values as Record<string, string>;
+  assert.equal('endpoint_id' in values, false, 'Vorlagen-Config speichert endpoint_id nicht');
+  const params = res.json.params as { key: string; scope?: string }[];
+  assert.equal(params.find((p) => p.key === 'endpoint_id')?.scope, 'capability');
 });

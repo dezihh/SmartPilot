@@ -938,6 +938,49 @@ test('Arbeitsweise: Portainer-Vorlage mit allen drei Modi (Det gesperrt, Hybrid/
   assert.match(dialogBody.innerHTML, /data-rule-mode="llm"[^>]*> KI</);
 });
 
+test('Create-Formular: Portainer endpoint_id mit Default 1 sichtbar', async () => {
+  calls = [];
+  const portainer = { id: 'portainer', kind: 'template', title: 'Portainer', version: '1.2.0', summary: 'Container' };
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    id: 'portainer',
+    title: 'Portainer',
+    version: '1.2.0',
+    params: [
+      { key: 'base_url', label: 'Portainer-URL', required: true },
+      { key: 'api_key', label: 'Portainer API-Key', type: 'password', secret: true, required: true },
+      {
+        key: 'endpoint_id',
+        label: 'Endpoint-ID',
+        scope: 'capability',
+        required: true,
+        default: '1',
+        placeholder: '1',
+      },
+    ],
+    values: { base_url: 'http://portainer.local:9000', api_key: '(gesetzt)' },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path.startsWith('/packages?kind=template')) {
+      return { json: { installed: [TEMPLATE, portainer] } };
+    }
+    if (call.method === 'GET' && path === '/packages/portainer/config') return { json: cfg };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('portainer');
+  await settle();
+
+  const endpoint = dialogBody.querySelector('[data-param="endpoint_id"]');
+  assert.ok(endpoint, 'endpoint_id im Erstellen-Dialog sichtbar');
+  assert.equal(endpoint.value, '1', 'Default 1 vorbelegt');
+  assert.equal(endpoint.attrs.placeholder, '1');
+  assert.match(dialogBody.innerHTML, /Endpoint-ID \*/);
+  const base = dialogBody.querySelector('[data-param="base_url"]');
+  assert.equal(base?.value, 'http://portainer.local:9000', 'globaler Wert bleibt vorbelegt');
+});
+
 test('Arbeitsweise bearbeiten: Altmodus hybrid wird mit Deterministisch gespeichert, Det-only laesst Hybrid aus', async () => {
   const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
   const openWith = async (modes: string[]) => {

@@ -14,6 +14,13 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Paketvorlage `portainer` 1.2.0 (DE+EN):** `endpoint_id` ist jetzt ein
+  Fähigkeits-Parameter (`scope: "capability"`, Pflicht, Standard `1`) und wird
+  beim Anlegen einer Fähigkeit statt beim Vorlagen-Install abgefragt und pro
+  Fähigkeit gespeichert; `base_url` und `api_key` bleiben global. Bestehende
+  Fähigkeiten und Snapshots bleiben unverändert; neue Fähigkeiten nutzen
+  Standard `1` (ein früherer globaler Wert wird nicht übernommen).
+
 - **Paketvorlage `portainer` 1.1.0 (DE+EN):** Vier credential-freie Beispiele:
   `system-status` („Portainer-Status“, `${cap}_system` + `${cap}_endpoints`),
   `containers` („Container-Übersicht“, `${cap}_containers`),

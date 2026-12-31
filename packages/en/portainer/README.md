@@ -4,13 +4,18 @@ Recipe for reading containers, stacks, images and system status directly
 from Portainer - without MCP sidecar. Creating a capability creates the
 named HTTP connection `${cap}_api`; all functions are read-only.
 
-## Questions when creating a capability
+## Questions during template installation
 
 | Question | Meaning |
 |---|---|
 | `base_url` | Portainer URL without `/api`, e.g. `http://192.168.10.3:9000` |
 | `api_key` | API key from Portainer (My account -> Access tokens) |
-| `endpoint_id` | Environment ID, usually `1` (see "Environments"/endpoints in Portainer) |
+
+## Questions when creating a capability
+
+| Question | Meaning |
+|---|---|
+| `endpoint_id` | Environment ID of the capability, default `1` (see "Environments"/endpoints in Portainer) |
 
 ## Security
 
@@ -41,8 +46,8 @@ named HTTP connection `${cap}_api`; all functions are read-only.
 | `container-details` | Container details | `${cap}_containers`, `${cap}_container_inspect` |
 | `images` | Images | `${cap}_images` |
 
-The examples do not override `base_url`, `api_key` or `endpoint_id`; the
-installed values (endpoint ID defaults to `1`) are kept.
+The examples set neither `base_url`/`api_key` nor `endpoint_id`; the
+capability uses the endpoint selected on creation (default `1`).
 
 ## Endpoint note
 
@@ -53,7 +58,8 @@ be queried via the function `${cap}_endpoints`.
 
 ## After creating the capability
 
-1. Check the matching `endpoint_id` in Portainer under "Environments" (usually
-   `1`); optionally run `${cap}_endpoints`.
+1. Select/check the matching `endpoint_id` when creating the capability (in
+   Portainer under "Environments", usually `1`); after creation optionally
+   run `${cap}_endpoints`.
 2. Query `${cap}_containers` or `${cap}_stacks`.
-3. If needed, edit the parameters in the capability.
+3. If needed, edit the parameters (e.g. `endpoint_id`) in the capability.

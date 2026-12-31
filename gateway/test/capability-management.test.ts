@@ -4,6 +4,8 @@ import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 process.env.ADMIN_TOKEN = 'cap-admin-token';
 process.env.API_TOKEN = 'cap-api-token';
@@ -760,6 +762,54 @@ test('Explizit leere optionale Faehigkeits-Parameter bleiben leer (Create/PATCH)
   });
   assert.equal(noSecret.status, 200, noSecret.text);
   assert.match(header(), /geheim-1/);
+});
+
+test('Portainer: endpoint_id ist Faehigkeits-Parameter (Install, Default, Override, leer)', async () => {
+  const root = resolve(process.env.PACKAGES_DIR ?? '../packages');
+  const manifest = JSON.parse(
+    readFileSync(resolve(root, 'de/portainer/manifest.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  installTemplate(manifest, {
+    base_url: 'http://portainer.local:9000',
+    api_key: 'synthetic-key',
+    endpoint_id: '5',
+  });
+  const pkg = getInstalledPackage('portainer')!;
+  const stored = JSON.parse(pkg.params) as Record<string, string>;
+  assert.equal('endpoint_id' in stored, false, 'Vorlagen-Install speichert endpoint_id nicht');
+  assert.equal(stored.base_url, 'http://portainer.local:9000');
+  assert.match(pkg.manifest ?? '', /\$\{endpoint_id\}/, 'Vorlagen-Manifest behaelt ${endpoint_id} literal');
+
+  const create = async (title: string, params: Record<string, string>) => {
+    const res = await call('POST', '/admin/api/capabilities', {
+      templateId: 'portainer',
+      title,
+      params: { api_key: 'synthetic-key', ...params },
+      dangerousAck: true,
+    });
+    assert.equal(res.status, 200, `${title}: ${res.text}`);
+    const slug = title.toLowerCase().replace(/\s+/g, '_');
+    const row = getInstalledPackage(`cap_${slug}`)!;
+    const values = JSON.parse(row.params) as Record<string, string>;
+    const fn = getDb()
+      .prepare('SELECT template FROM tpl_functions WHERE name = ?')
+      .get(`${slug}_containers`) as { template: string };
+    return { values, template: fn.template };
+  };
+
+  const def = await create('Portainer Default', {});
+  assert.equal(def.values.endpoint_id, '1', 'ohne Angabe greift Default 1');
+  assert.match(def.template, /\(args\.endpoint or 1\)/);
+  assert.doesNotMatch(def.template, /\$\{endpoint_id\}/);
+
+  const custom = await create('Portainer Zwei', { endpoint_id: '2' });
+  assert.equal(custom.values.endpoint_id, '2', 'explizite Endpoint-ID wird gespeichert');
+  assert.match(custom.template, /\(args\.endpoint or 2\)/);
+
+  const empty = await create('Portainer Leer', { endpoint_id: '' });
+  assert.equal(empty.values.endpoint_id, '1', 'leerer Pflichtwert faellt auf Default 1 zurueck');
+  assert.match(empty.template, /\(args\.endpoint or 1\)/);
+  assert.doesNotMatch(empty.template, /\(args\.endpoint or \)/);
 });
 
 test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = Vorlage', async () => {

@@ -1,6 +1,6 @@
 {
   "id": "portainer",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "name": "Portainer",
   "summary": "Container, Stacks, Images und Systemstatus direkt aus Portainer lesen.",
   "description": "Rezept für den direkten Lesezugriff auf die Portainer-REST-API (ohne MCP-Sidecar): Beim Anlegen einer Fähigkeit entsteht eine benannte HTTP-Verbindung mit URL und API-Key; alle Funktionen lesen nur. Die Verbindung darf ausdruecklich ins private Netz, weil Portainer typischerweise im LAN laeuft.",
@@ -10,7 +10,7 @@
   "homepage": "https://github.com/dezihh/SmartPilot",
   "requires": "Erreichbare Portainer-Instanz (REST-API, Port 9000/9443) und ein API-Key mit Lesezugriff. Der Gateway-Container muss die Instanz erreichen.",
   "minGatewayVersion": "0.6.0",
-  "changelog": "1.1.2: Hilfetext, Parameterbeschreibungen, guide und READMEs nennen fuer die Endpoint-ID zuerst Portainer -> Environments (lokal meist 1) statt der erst nach dem Anlegen sichtbaren Funktion ${cap}_endpoints; die Funktion _endpoints unterscheidet nicht erreichbare/fehlerhafte Antwort von einer leeren Liste.\n1.1.1: Hilfetext, Parameterbeschreibungen und guide verweisen auf die Funktion ${cap}_endpoints statt auf eine nicht existierende Endpoint-Funktion.\n1.1.0: Beispiele fuer Portainer-Status, Container-Uebersicht, Container-Details und Images (ohne Secrets, ohne base_url/api_key und ohne Endpoint-Vorgabe; der konfigurierte endpoint_id-Wert bleibt erhalten); Hinweis zu offline/Edge-Endpoints in guide und README; Endpoints-Ausgabe faellt bei fehlender URL auf PublicURL oder neutralen Text zurueck; Images-Ausgabe faellt bei leeren/fehlenden RepoTags oder leerem Tag auf die Image-ID zurueck; Container-Ausgabe zeigt bei fehlendem State einen neutralen Platzhalter.\n1.0.3: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.2: Texte auf Rezept-Charakter umgestellt (Fragen beim Anlegen einer Faehigkeit, Bearbeiten der Faehigkeit statt Neu-Installation). 1.0.1 — Containers/Images/Inspect nehmen optional eine Endpoint-ID (Standard aus der Konfiguration); portainer_endpoints nennt die ID; nicht erreichbare Umgebungen werden benannt; alle Portainer-Funktionen stehen in der Agent-Allowlist.\n1.0.0 — Erstveroeffentlichung: direkte Portainer-REST-Anbindung ueber eine benannte HTTP-Verbindung (ohne MCP-Sidecar).",
+  "changelog": "1.2.0: endpoint_id ist jetzt ein Faehigkeits-Parameter (scope capability, Pflicht, Standard 1) und wird beim Anlegen einer Faehigkeit abgefragt und in der Faehigkeit gespeichert statt beim Vorlagen-Install; bestehende Faehigkeiten und Snapshots bleiben unveraendert, neue Faehigkeiten nutzen Standard 1 (ein frueherer globaler Wert wird nicht uebernommen).\n1.1.2: Hilfetext, Parameterbeschreibungen, guide und READMEs nennen fuer die Endpoint-ID zuerst Portainer -> Environments (lokal meist 1) statt der erst nach dem Anlegen sichtbaren Funktion ${cap}_endpoints; die Funktion _endpoints unterscheidet nicht erreichbare/fehlerhafte Antwort von einer leeren Liste.\n1.1.1: Hilfetext, Parameterbeschreibungen und guide verweisen auf die Funktion ${cap}_endpoints statt auf eine nicht existierende Endpoint-Funktion.\n1.1.0: Beispiele fuer Portainer-Status, Container-Uebersicht, Container-Details und Images (ohne Secrets, ohne base_url/api_key und ohne Endpoint-Vorgabe; der konfigurierte endpoint_id-Wert bleibt erhalten); Hinweis zu offline/Edge-Endpoints in guide und README; Endpoints-Ausgabe faellt bei fehlender URL auf PublicURL oder neutralen Text zurueck; Images-Ausgabe faellt bei leeren/fehlenden RepoTags oder leerem Tag auf die Image-ID zurueck; Container-Ausgabe zeigt bei fehlendem State einen neutralen Platzhalter.\n1.0.3: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.2: Texte auf Rezept-Charakter umgestellt (Fragen beim Anlegen einer Faehigkeit, Bearbeiten der Faehigkeit statt Neu-Installation). 1.0.1 — Containers/Images/Inspect nehmen optional eine Endpoint-ID (Standard aus der Konfiguration); portainer_endpoints nennt die ID; nicht erreichbare Umgebungen werden benannt; alle Portainer-Funktionen stehen in der Agent-Allowlist.\n1.0.0 — Erstveroeffentlichung: direkte Portainer-REST-Anbindung ueber eine benannte HTTP-Verbindung (ohne MCP-Sidecar).",
   "category": "function",
   "params": [
     {
@@ -31,7 +31,10 @@
     {
       "key": "endpoint_id",
       "label": "Endpoint-ID",
+      "scope": "capability",
+      "required": true,
       "default": "1",
+      "placeholder": "1",
       "help": "ID der Portainer-Umgebung (Endpoint), lokal meist 1. Einfach 1 lassen, wenn nur die lokale Umgebung genutzt wird. Welche Umgebungen es gibt und welche ID sie haben, steht in der Portainer-Oberflaeche unter \"Environments\" (Endpunkte)."
     }
   ],
@@ -88,7 +91,7 @@
         "properties": {
           "endpoint": {
             "type": "number",
-            "description": "Portainer-Endpoint-ID (lokal meist 1; Liste in Portainer unter \"Environments\"); leer = konfigurierte ID"
+            "description": "Portainer-Endpoint-ID (lokal meist 1; Liste in Portainer unter \"Environments\"); leer = in der Faehigkeit konfigurierte Endpoint-ID"
           }
         }
       },
@@ -117,7 +120,7 @@
         "properties": {
           "endpoint": {
             "type": "number",
-            "description": "Portainer-Endpoint-ID (lokal meist 1; Liste in Portainer unter \"Environments\"); leer = konfigurierte ID"
+            "description": "Portainer-Endpoint-ID (lokal meist 1; Liste in Portainer unter \"Environments\"); leer = in der Faehigkeit konfigurierte Endpoint-ID"
           }
         }
       },
@@ -138,7 +141,7 @@
           },
           "endpoint": {
             "type": "number",
-            "description": "Portainer-Endpoint-ID (lokal meist 1; Liste in Portainer unter \"Environments\"); leer = konfigurierte ID"
+            "description": "Portainer-Endpoint-ID (lokal meist 1; Liste in Portainer unter \"Environments\"); leer = in der Faehigkeit konfigurierte Endpoint-ID"
           }
         },
         "required": [
@@ -150,7 +153,7 @@
       "sideEffect": "read"
     }
   ],
-  "guide": "Hinweise für die Nutzung dieser Fähigkeit:\n- Lesezugriff: Fragen zu Containern, Stacks, Images und Systemstatus zuerst über die Portainer-Funktionen beantworten; Quelle [Portainer] nennen.\n- Standardannahme: lokale Umgebung (Endpoint-ID aus der Konfiguration), sofern keine andere Endpoint-ID genannt ist.\n- Vor schreibenden Aktionen (Start/Stop/Neustart) immer nachfragen; dieses Paket selbst liest nur.\n- Unsicher bei Endpoint, Container-Name oder Stack-Zuordnung: kurz nachfragen statt raten.\n- Keine API-Keys, Tokens oder internen URLs in Antworten ausgeben.\n- Offline- oder Edge-Endpoints koennen Fehler liefern (z. B. kein Edge-Agent registriert); Endpoint-ID vor Abfragen in Portainer unter \"Environments\" pruefen (lokal meist 1).",
+  "guide": "Hinweise für die Nutzung dieser Fähigkeit:\n- Lesezugriff: Fragen zu Containern, Stacks, Images und Systemstatus zuerst über die Portainer-Funktionen beantworten; Quelle [Portainer] nennen.\n- Standardannahme: lokale Umgebung (Endpoint-ID der Faehigkeit, in Portainer unter \"Environments\"), sofern keine andere Endpoint-ID genannt ist.\n- Vor schreibenden Aktionen (Start/Stop/Neustart) immer nachfragen; dieses Paket selbst liest nur.\n- Unsicher bei Endpoint, Container-Name oder Stack-Zuordnung: kurz nachfragen statt raten.\n- Keine API-Keys, Tokens oder internen URLs in Antworten ausgeben.\n- Offline- oder Edge-Endpoints koennen Fehler liefern (z. B. kein Edge-Agent registriert); Endpoint-ID vor Abfragen in Portainer unter \"Environments\" pruefen (lokal meist 1).",
   "rules": {
     "write": false,
     "confirm": true,

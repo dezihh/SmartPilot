@@ -4,13 +4,18 @@ Rezept für das Lesen von Containern, Stacks, Images und Systemstatus direkt
 aus Portainer — ohne MCP-Sidecar. Beim Anlegen einer Fähigkeit entsteht die
 benannte HTTP-Verbindung `${cap}_api`; alle Funktionen sind lesend.
 
-## Fragen beim Anlegen einer Fähigkeit
+## Fragen bei der Vorlagen-Installation
 
 | Frage | Bedeutung |
 |---|---|
 | `base_url` | Portainer-URL ohne `/api`, z. B. `http://192.168.10.3:9000` |
 | `api_key` | API-Key aus Portainer (My account → Access tokens) |
-| `endpoint_id` | Umgebungs-ID, meist `1` (in Portainer unter „Environments“/Endpunkte nachsehen) |
+
+## Fragen beim Anlegen einer Fähigkeit
+
+| Frage | Bedeutung |
+|---|---|
+| `endpoint_id` | Umgebungs-ID der Fähigkeit, Standard `1` (in Portainer unter „Environments“/Endpunkte nachsehen) |
 
 ## Sicherheit
 
@@ -41,8 +46,8 @@ benannte HTTP-Verbindung `${cap}_api`; alle Funktionen sind lesend.
 | `container-details` | Container-Details | `${cap}_containers`, `${cap}_container_inspect` |
 | `images` | Images | `${cap}_images` |
 
-Die Beispiele überschreiben `base_url`, `api_key` und `endpoint_id` nicht; die
-installierten Werte (Endpoint-ID standardmäßig `1`) bleiben erhalten.
+Die Beispiele setzen weder `base_url`/`api_key` noch `endpoint_id`; die
+Fähigkeit nutzt den beim Anlegen gewählten Endpoint (Standard `1`).
 
 ## Endpoint-Hinweis
 
@@ -53,7 +58,8 @@ die Liste auch über die Funktion `${cap}_endpoints` abfragen.
 
 ## Nach dem Anlegen der Fähigkeit
 
-1. In Portainer unter „Environments“ die passende `endpoint_id` prüfen (meist
-   `1`); optional `${cap}_endpoints` ausführen.
+1. Beim Anlegen der Fähigkeit die passende `endpoint_id` wählen/prüfen (in
+   Portainer unter „Environments“, meist `1`); nach dem Anlegen optional
+   `${cap}_endpoints` ausführen.
 2. `${cap}_containers` oder `${cap}_stacks` abfragen.
-3. Bei Bedarf die Parameter in der Fähigkeit bearbeiten.
+3. Bei Bedarf die Parameter (z. B. `endpoint_id`) in der Fähigkeit bearbeiten.

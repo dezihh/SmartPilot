@@ -1473,6 +1473,19 @@ test('Parameter-Scope: capability-only Parameter werden fuer Vorlagen gefiltert'
   assert.deepEqual(list.map((p) => p.key ?? ''), ['host']);
 });
 
+test('Portainer-Manifest: endpoint_id ist nur Faehigkeits-Parameter (Template-Dialog blendet aus)', () => {
+  const manifest = JSON.parse(
+    readFileSync(join(process.env.PACKAGES_DIR ?? '../packages', 'de/portainer/manifest.json'), 'utf8')
+  ) as { params: { key: string; scope?: string; default?: string; placeholder?: string }[] };
+  const templateParams = templateParamList(manifest.params) as { key: string }[];
+  assert.deepEqual(templateParams.map((p) => p.key), ['base_url', 'api_key']);
+  const endpoint = manifest.params.find((p) => p.key === 'endpoint_id')!;
+  assert.equal(endpoint.scope, 'capability');
+  const html = paramForm({ params: [endpoint] }, {});
+  assert.match(html, /data-param="endpoint_id"/);
+  assert.match(html, /id="param-endpoint_id"[^>]*placeholder="1"[^>]*value="1"/);
+});
+
 test('capabilityPreviewModel: commands werden abgebildet; Create-Body dangerousAck nur explizit', () => {
   const model = capabilityPreviewModel({
     ok: true,

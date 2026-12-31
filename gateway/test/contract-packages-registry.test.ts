@@ -354,7 +354,30 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
   assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
   for (const s of portainer) {
     const prefix = `${s.lang}/portainer`;
-    assert.equal(s.manifest.version, '1.1.2', `${prefix}: Version`);
+    assert.equal(s.manifest.version, '1.2.0', `${prefix}: Version`);
+    const params = (s.manifest.params ?? []) as {
+      key: string;
+      scope?: string;
+      required?: boolean;
+      default?: string;
+      placeholder?: string;
+      secret?: boolean;
+    }[];
+    const endpointParam = params.find((p) => p.key === 'endpoint_id');
+    assert.ok(endpointParam, `${prefix}: endpoint_id fehlt`);
+    assert.equal(endpointParam.scope, 'capability', `${prefix}: endpoint_id scope`);
+    assert.equal(endpointParam.required, true, `${prefix}: endpoint_id required`);
+    assert.equal(endpointParam.default, '1', `${prefix}: endpoint_id default`);
+    assert.equal(endpointParam.placeholder, '1', `${prefix}: endpoint_id placeholder`);
+    const baseParam = params.find((p) => p.key === 'base_url');
+    assert.ok(baseParam, `${prefix}: base_url fehlt`);
+    assert.equal(baseParam.scope, undefined, `${prefix}: base_url bleibt global`);
+    assert.equal(baseParam.required, true, `${prefix}: base_url required`);
+    const keyParam = params.find((p) => p.key === 'api_key');
+    assert.ok(keyParam, `${prefix}: api_key fehlt`);
+    assert.equal(keyParam.scope, undefined, `${prefix}: api_key bleibt global`);
+    assert.equal(keyParam.secret, true, `${prefix}: api_key secret`);
+    assert.equal(keyParam.required, true, `${prefix}: api_key required`);
     const fnNames = new Set((s.manifest.functions ?? []).map((f: { name: string }) => f.name));
     assert.ok(fnNames.has('${cap}_endpoints'), `${prefix}: Funktion ${'${cap}_endpoints'} fehlt`);
     const texts = [
