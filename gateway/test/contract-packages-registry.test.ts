@@ -354,7 +354,7 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
   assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
   for (const s of portainer) {
     const prefix = `${s.lang}/portainer`;
-    assert.equal(s.manifest.version, '1.1.1', `${prefix}: Version`);
+    assert.equal(s.manifest.version, '1.1.2', `${prefix}: Version`);
     const fnNames = new Set((s.manifest.functions ?? []).map((f: { name: string }) => f.name));
     assert.ok(fnNames.has('${cap}_endpoints'), `${prefix}: Funktion ${'${cap}_endpoints'} fehlt`);
     const texts = [
@@ -369,8 +369,19 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
       }),
     ].join('\n');
     assert.doesNotMatch(texts, /Endpoint-Funktion|endpoint function/i, `${prefix}: verweist auf nicht existierende Endpoint-Funktion`);
+    assert.doesNotMatch(
+      texts,
+      /\$\{cap\}_endpoints/,
+      `${prefix}: Hilfe/Guide/Argumentbeschreibungen verweisen auf die unaufgeloeste Funktion`,
+    );
     const endpointHelp = (s.manifest.params ?? []).find((p: { key: string }) => p.key === 'endpoint_id')?.help ?? '';
-    assert.ok(endpointHelp.includes('${cap}_endpoints'), `${prefix}: Hilfe nennt ${'${cap}_endpoints'} nicht`);
+    assert.doesNotMatch(
+      endpointHelp,
+      /\$\{cap\}_endpoints|Funktion|function/i,
+      `${prefix}: Hilfe verweist auf eine Funktion statt auf Portainer`,
+    );
+    assert.match(endpointHelp, /Environments/, `${prefix}: Hilfe nennt Portainer-Environments nicht`);
+    assert.match(endpointHelp, /(meist|usually) 1/, `${prefix}: Hilfe nennt "meist 1" nicht`);
     const examples = s.manifest.examples ?? [];
     assert.deepEqual(
       examples.map((e) => e.id).sort(),

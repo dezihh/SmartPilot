@@ -10,7 +10,7 @@ benannte HTTP-Verbindung `${cap}_api`; alle Funktionen sind lesend.
 |---|---|
 | `base_url` | Portainer-URL ohne `/api`, z. B. `http://192.168.10.3:9000` |
 | `api_key` | API-Key aus Portainer (My account → Access tokens) |
-| `endpoint_id` | Umgebungs-ID, meist `1` (siehe `${cap}_endpoints`) |
+| `endpoint_id` | Umgebungs-ID, meist `1` (in Portainer unter „Environments“/Endpunkte nachsehen) |
 
 ## Sicherheit
 
@@ -47,11 +47,13 @@ installierten Werte (Endpoint-ID standardmäßig `1`) bleiben erhalten.
 ## Endpoint-Hinweis
 
 Offline- oder Edge-Endpoints können Fehler liefern (z. B. „No Edge agent
-registered“ bei Edge-Endpoints ohne Agent). Die Endpoint-ID vor Abfragen mit
-`${cap}_endpoints` prüfen.
+registered“ bei Edge-Endpoints ohne Agent). Die Endpoint-ID in Portainer unter
+„Environments“ (Endpunkte) prüfen; nach dem Anlegen der Fähigkeit lässt sich
+die Liste auch über die Funktion `${cap}_endpoints` abfragen.
 
 ## Nach dem Anlegen der Fähigkeit
 
-1. `${cap}_endpoints` ausführen und die passende `endpoint_id` prüfen.
+1. In Portainer unter „Environments“ die passende `endpoint_id` prüfen (meist
+   `1`); optional `${cap}_endpoints` ausführen.
 2. `${cap}_containers` oder `${cap}_stacks` abfragen.
 3. Bei Bedarf die Parameter in der Fähigkeit bearbeiten.

@@ -10,7 +10,7 @@ named HTTP connection `${cap}_api`; all functions are read-only.
 |---|---|
 | `base_url` | Portainer URL without `/api`, e.g. `http://192.168.10.3:9000` |
 | `api_key` | API key from Portainer (My account -> Access tokens) |
-| `endpoint_id` | Environment ID, usually `1` (see `${cap}_endpoints`) |
+| `endpoint_id` | Environment ID, usually `1` (see "Environments"/endpoints in Portainer) |
 
 ## Security
 
@@ -47,11 +47,13 @@ installed values (endpoint ID defaults to `1`) are kept.
 ## Endpoint note
 
 Offline or Edge endpoints may return errors (e.g. "No Edge agent registered"
-for Edge endpoints without an agent). Check the endpoint ID with
-`${cap}_endpoints` before querying.
+for Edge endpoints without an agent). Check the endpoint ID in Portainer under
+"Environments" (endpoints); after creating the capability the list can also
+be queried via the function `${cap}_endpoints`.
 
 ## After creating the capability
 
-1. Run `${cap}_endpoints` and check the matching `endpoint_id`.
+1. Check the matching `endpoint_id` in Portainer under "Environments" (usually
+   `1`); optionally run `${cap}_endpoints`.
 2. Query `${cap}_containers` or `${cap}_stacks`.
 3. If needed, edit the parameters in the capability.

@@ -49,6 +49,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **Paketvorlage `portainer` 1.1.2 (DE+EN):** Hilfetext zur `endpoint_id`,
+  Argumentbeschreibungen, `guide` und READMEs verweisen für die Endpoint-ID
+  zuerst auf Portainer → Environments/Endpunkte (lokal meist 1) statt auf die
+  erst nach dem Anlegen sichtbare Funktion `${cap}_endpoints`; die Funktion
+  `_endpoints` meldet „nicht erreichbar oder Antwort fehlerhaft“ getrennt von
+  der leeren Liste („Keine Endpunkte gefunden“).
 - **Paketvorlage `portainer` 1.1.1 (DE+EN):** Hilfetext zur `endpoint_id` sowie
   Parameterbeschreibungen und `guide` verweisen auf die tatsächliche Funktion
   `${cap}_endpoints` (Portainer-Umgebungen/Endpunkte) statt auf eine nicht
