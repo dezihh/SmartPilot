@@ -616,7 +616,12 @@ t('Paritaet: Pakete anderer Sprachen entsprechen ihren DE-Gegenstuecken', () => 
       .sort((a, b) => a.name.localeCompare(b.name));
   const exampleSig = (m: PackageManifest): unknown[] =>
     (m.examples ?? [])
-      .map((e) => ({ id: e.id, functions: [...(e.functions ?? [])].sort() }))
+      .map((e) => ({
+        id: e.id,
+        functions: [...(e.functions ?? [])].sort(),
+        // Nur die Param-Keys, nicht die sprachspezifischen Texte/Werte.
+        params: Object.keys(e.params ?? {}).sort(),
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
   const serverSig = (m: PackageManifest): string[] =>
     (m.servers ?? [])
@@ -630,6 +635,8 @@ t('Paritaet: Pakete anderer Sprachen entsprechen ihren DE-Gegenstuecken', () => 
       )
       .sort();
 
+  assert.ok(languages().includes('de'), 'Sprachkanal de fehlt');
+  assert.ok(languages().includes('en'), 'Sprachkanal en fehlt');
   for (const lang of languages()) {
     if (lang === 'de') continue;
     // Exakte Paritaet: die ID-Menge jeder Sprache entspricht DE.
@@ -645,7 +652,10 @@ t('Paritaet: Pakete anderer Sprachen entsprechen ihren DE-Gegenstuecken', () => 
       if (!de) continue;
       assert.equal(s.manifest.id, s.id, `${prefix}: id passt nicht zum Ordner`);
       assert.equal(s.manifest.language, lang, `${prefix}: language === Ordner`);
+      assert.equal(s.manifest.version, de.manifest.version, `${prefix}: version`);
       assert.equal(s.manifest.minGatewayVersion, de.manifest.minGatewayVersion, `${prefix}: minGatewayVersion`);
+      assert.deepEqual(s.manifest.rules?.shell, de.manifest.rules?.shell, `${prefix}: rules.shell`);
+      assert.deepEqual(s.manifest.rules?.write, de.manifest.rules?.write, `${prefix}: rules.write`);
       assert.deepEqual(s.manifest.rules, de.manifest.rules, `${prefix}: rules`);
       assert.deepEqual(s.manifest.ruleDefaults, de.manifest.ruleDefaults, `${prefix}: ruleDefaults`);
       assert.deepEqual(s.manifest.uses, de.manifest.uses, `${prefix}: uses`);
