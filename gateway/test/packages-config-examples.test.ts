@@ -135,5 +135,5 @@ test('GET /admin/api/packages/portainer/config liefert die Beispiel-Liste der Vo
   for (const example of examples) {
     assert.equal(example.params, undefined, `portainer/${example.id}: params darf nicht gesetzt sein`);
   }
-  assert.equal(res.json.version, '1.1.0');
+  assert.equal(res.json.version, '1.1.1');
 });

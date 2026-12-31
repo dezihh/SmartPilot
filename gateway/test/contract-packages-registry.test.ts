@@ -354,7 +354,23 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
   assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
   for (const s of portainer) {
     const prefix = `${s.lang}/portainer`;
-    assert.equal(s.manifest.version, '1.1.0', `${prefix}: Version`);
+    assert.equal(s.manifest.version, '1.1.1', `${prefix}: Version`);
+    const fnNames = new Set((s.manifest.functions ?? []).map((f: { name: string }) => f.name));
+    assert.ok(fnNames.has('${cap}_endpoints'), `${prefix}: Funktion ${'${cap}_endpoints'} fehlt`);
+    const texts = [
+      ...(s.manifest.params ?? []).flatMap((p: { help?: string }) => (p.help ? [p.help] : [])),
+      ...(s.manifest.params ?? []).map((p: { label?: string }) => p.label ?? ''),
+      ...(s.manifest.guide ? [s.manifest.guide] : []),
+      ...(s.manifest.functions ?? []).flatMap((f) => {
+        const params = f.parameters;
+        if (!params || typeof params !== 'object') return [];
+        const props = (params as { properties?: Record<string, { description?: string }> }).properties ?? {};
+        return Object.values(props).map((prop) => prop.description ?? '');
+      }),
+    ].join('\n');
+    assert.doesNotMatch(texts, /Endpoint-Funktion|endpoint function/i, `${prefix}: verweist auf nicht existierende Endpoint-Funktion`);
+    const endpointHelp = (s.manifest.params ?? []).find((p: { key: string }) => p.key === 'endpoint_id')?.help ?? '';
+    assert.ok(endpointHelp.includes('${cap}_endpoints'), `${prefix}: Hilfe nennt ${'${cap}_endpoints'} nicht`);
     const examples = s.manifest.examples ?? [];
     assert.deepEqual(
       examples.map((e) => e.id).sort(),

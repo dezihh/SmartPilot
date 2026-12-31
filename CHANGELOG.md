@@ -49,6 +49,10 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **Paketvorlage `portainer` 1.1.1 (DE+EN):** Hilfetext zur `endpoint_id` sowie
+  Parameterbeschreibungen und `guide` verweisen auf die tatsächliche Funktion
+  `${cap}_endpoints` (Portainer-Umgebungen/Endpunkte) statt auf eine nicht
+  existierende „Endpoint-Funktion“.
 - **Vorlagenabhängige Platzhalter im Fähigkeiten-Dialog:** Titel-Platzhalter
   sind für alle neun Vorlagen konkret (Deutsch/Englisch) statt „sonst neutral“;
   KI-Wunsch-Platzhalter bleiben für Shell und Wetter vorlagenspezifisch, sonst
