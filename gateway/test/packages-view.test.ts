@@ -41,6 +41,9 @@ import {
   configDangerHtml,
   configHasRuleActions,
   configSaveControl,
+  connectionTestErrorText,
+  connectionTestResultHtml,
+  connectionTestSectionHtml,
   confirmSimilarSatisfied,
   dangerAckRequired,
   dangerAckSatisfied,
@@ -1304,6 +1307,12 @@ test('Paketdialog bricht lange Texte/URLs um statt horizontal zu scrollen', () =
   assert.match(rule('.form-grid > *'), /min-width:\s*0/, 'Grid-Kinder schrumpfen koennen');
 });
 
+test('CSS: URL-Eingabefelder nutzen die Basisregel fuer Text-Inputs', () => {
+  const css = readFileSync(join(process.cwd(), 'web', 'css', 'style.css'), 'utf8');
+  const base = css.match(/input\[type="text"\][^{]*\{[^}]*\}/)?.[0] ?? '';
+  assert.match(base, /input\[type="url"\]/, 'URL-Felder erhalten Theme-Breite/Hintergrund/Rahmen/Padding/Schrift');
+});
+
 test('paramForm bleibt ueber das View-Modul verfuegbar (Vorschau-Formular)', () => {
   const html = paramForm({ params: [{ key: 'host', label: 'Host', default: 'a.example' }] }, {});
   assert.match(html, /value="a\.example"/);
@@ -1846,6 +1855,106 @@ test('testRunResultHtml: Erfolg, keine Ausgabe, Fehler, HTTP-Fehler, alles escap
   const http = testRunResultHtml({ httpError: true, command: 'x', error: '<b>kaputt</b>' });
   assert.match(http, /<pre class="preview-result error-text">&lt;b&gt;kaputt&lt;\/b&gt;<\/pre>/);
   assert.equal(testRunResultHtml(null), '');
+});
+
+test('capabilityPreviewModel: testableFunctions werden abgebildet, fehlend = leer', () => {
+  const model = capabilityPreviewModel({
+    ok: true,
+    testableFunctions: [
+      { name: 'portainer_status', title: 'Container-Status', description: 'Listet Container' },
+      { name: '' },
+      { title: 'ohne Name' },
+    ],
+  });
+  assert.deepEqual(model.testableFunctions, [
+    { name: 'portainer_status', title: 'Container-Status', description: 'Listet Container' },
+  ]);
+  assert.deepEqual(capabilityPreviewModel({ ok: true }).testableFunctions, []);
+  assert.deepEqual(capabilityPreviewModel(null).testableFunctions, []);
+});
+
+test('connectionTestSectionHtml: nur bei ok+testableFunctions, Select/Button/Hinweis, Escaping', () => {
+  assert.equal(connectionTestSectionHtml({ ok: false, testableFunctions: [{ name: 'a' }] }), '');
+  assert.equal(connectionTestSectionHtml({ ok: true }), '');
+  assert.equal(connectionTestSectionHtml({ ok: true, testableFunctions: [] }), '');
+  assert.equal(connectionTestSectionHtml(null), '');
+
+  const html = connectionTestSectionHtml({
+    ok: true,
+    commands: [],
+    testableFunctions: [
+      { name: 'portainer_status', title: 'Container <Status>', description: 'desc' },
+      { name: 'portainer_health' },
+    ],
+  });
+  assert.match(html, /<h4>Verbindung testen<\/h4>/);
+  assert.match(html, /Führt eine reine Lese-Anfrage \(GET\) mit den aktuellen Formularwerten aus, ohne etwas zu speichern\./);
+  assert.match(html, /<label for="cap-connection-test-function">Funktion<\/label>/);
+  assert.match(html, /<select id="cap-connection-test-function"[^>]*>/);
+  assert.match(html, /<option value="portainer_status" selected>Container &lt;Status&gt;<\/option>/);
+  assert.match(html, /<option value="portainer_health">portainer_health<\/option>/);
+  assert.match(html, /<button id="cap-connection-test-go"[^>]*>Verbindung testen<\/button>/);
+  assert.match(html, /id="cap-connection-test-result"/);
+  assert.equal(html.includes('<Status>'), false, 'Titel escaped');
+
+  const picked = connectionTestSectionHtml(
+    { ok: true, testableFunctions: [{ name: 'a' }, { name: 'b' }] },
+    { selected: 'b' },
+  );
+  assert.match(picked, /<option value="b" selected>b<\/option>/);
+  assert.doesNotMatch(picked, /<option value="a" selected>/);
+});
+
+test('connectionTestResultHtml: OK-Zeile, Output escaped, Fehlercodes DE/EN, Fallback error.message', () => {
+  const ok = connectionTestResultHtml({
+    ok: true,
+    functionName: 'portainer_status',
+    output: '<script>alert(1)</script>\nfertig',
+    durationMs: 12,
+  });
+  assert.match(ok, /<p>OK · portainer_status · 12 ms<\/p>/);
+  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nfertig<\/pre>/);
+  assert.equal(ok.includes('<script>'), false, 'Output escaped');
+
+  const empty = connectionTestResultHtml({ ok: true, functionName: 'f', output: '', durationMs: 0 });
+  assert.match(empty, /<pre class="preview-result">\(keine Ausgabe\)<\/pre>/);
+
+  const codes = [
+    'lan_or_ssrf_blocked', 'auth_failed', 'not_found', 'http_status', 'timeout',
+    'dns_failed', 'unreachable', 'connection_not_bound', 'function_not_testable', 'dangerous_ack',
+  ];
+  try {
+    for (const code of codes) {
+      setUiLanguage('de');
+      const de = connectionTestResultHtml({ ok: false, functionName: 'f', error: { code, message: 'roh' } });
+      assert.match(de, /<pre class="preview-result error-text">/);
+      assert.notEqual(de, '<pre class="preview-result error-text">roh</pre>', `${code} DE uebersetzt`);
+      assert.equal(de.includes('roh'), false, `${code} DE nutzt nicht die Rohmeldung`);
+      setUiLanguage('en');
+      const en = connectionTestResultHtml({ ok: false, functionName: 'f', error: { code, message: 'raw' } });
+      assert.match(en, /<pre class="preview-result error-text">/);
+      assert.notEqual(en, '<pre class="preview-result error-text">raw</pre>', `${code} EN uebersetzt`);
+      assert.equal(en.includes('raw'), false, `${code} EN nutzt nicht die Rohmeldung`);
+    }
+  } finally {
+    setUiLanguage('de');
+  }
+
+  const unknown = connectionTestResultHtml({
+    ok: false,
+    functionName: 'f',
+    error: { code: 'unbekannt', message: '<b>kaputt</b>' },
+  });
+  assert.match(unknown, /<pre class="preview-result error-text">&lt;b&gt;kaputt&lt;\/b&gt;<\/pre>/);
+  assert.equal(unknown.includes('<b>kaputt</b>'), false, 'Fallback escaped');
+
+  const noMessage = connectionTestResultHtml({ ok: false, functionName: 'f', error: { code: 'unbekannt' } });
+  assert.match(noMessage, /Verbindungstest fehlgeschlagen\./);
+  assert.equal(connectionTestResultHtml(null), '');
+  assert.equal(
+    connectionTestErrorText('timeout'),
+    'Zeitüberschreitung – der Server hat nicht rechtzeitig geantwortet.',
+  );
 });
 
 // ---- KI-Ausfuellhilfe (reine Helfer) ----

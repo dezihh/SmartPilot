@@ -312,6 +312,7 @@ export interface CapabilityPreviewModel {
   dangerousItems: string[];
   infoItems: string[];
   commands: { name: string; command: string }[];
+  testableFunctions: { name: string; title?: string; description?: string }[];
   connections: { name: string; baseUrl: string; allowPrivate: boolean }[];
   urlChanges: { name: string; from: string; to: string }[];
 }
@@ -323,6 +324,12 @@ export function testRunSectionHtml(
   opts?: { ackChecked?: boolean }
 ): string;
 export function testRunResultHtml(result: unknown): string;
+export function connectionTestSectionHtml(
+  model: Partial<CapabilityPreviewModel> | null | undefined,
+  opts?: { selected?: string }
+): string;
+export function connectionTestErrorText(code: unknown, message?: string): string;
+export function connectionTestResultHtml(result: unknown): string;
 export function previewCreateLines(model: Partial<CapabilityPreviewModel> | null | undefined): string[];
 export function visibleParamKeys(params: unknown, functions: unknown, selectedNames: unknown): string[];
 export function exampleFormState(opts?: {

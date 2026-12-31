@@ -291,6 +291,65 @@ export const PACKAGES_MESSAGES = {
     en: 'Hybrid phrasing failed.',
   },
 
+  // ---- Verbindungstest (read-only HTTP-Funktionen) ----
+  'packages.connectionTest.heading': { de: 'Verbindung testen', en: 'Test connection' },
+  'packages.connectionTest.intro': {
+    de: 'Führt eine reine Lese-Anfrage (GET) mit den aktuellen Formularwerten aus, ohne etwas zu speichern.',
+    en: 'Runs a read-only request (GET) with the current form values without saving anything.',
+  },
+  'packages.connectionTest.functionLabel': { de: 'Funktion', en: 'Function' },
+  'packages.connectionTest.button': { de: 'Verbindung testen', en: 'Test connection' },
+  'packages.connectionTest.running': { de: 'Wird getestet …', en: 'Testing …' },
+  'packages.connectionTest.okLine': {
+    de: 'OK · {functionName} · {durationMs} ms',
+    en: 'OK · {functionName} · {durationMs} ms',
+  },
+  'packages.connectionTest.noOutput': { de: '(keine Ausgabe)', en: '(no output)' },
+  'packages.connectionTest.failed': {
+    de: 'Verbindungstest fehlgeschlagen.',
+    en: 'Connection test failed.',
+  },
+  'packages.connectionTest.error.lan_or_ssrf_blocked': {
+    de: 'Zugriff auf lokale oder private Adressen ist blockiert (LAN-Freigabe prüfen).',
+    en: 'Access to local or private addresses is blocked (check LAN permission).',
+  },
+  'packages.connectionTest.error.auth_failed': {
+    de: 'Authentifizierung fehlgeschlagen – API-Schlüssel oder Zugangsdaten prüfen.',
+    en: 'Authentication failed – check API key or credentials.',
+  },
+  'packages.connectionTest.error.not_found': {
+    de: 'Ziel nicht gefunden (HTTP 404).',
+    en: 'Target not found (HTTP 404).',
+  },
+  'packages.connectionTest.error.http_status': {
+    de: 'Der Server hat mit einem Fehlerstatus geantwortet.',
+    en: 'The server responded with an error status.',
+  },
+  'packages.connectionTest.error.timeout': {
+    de: 'Zeitüberschreitung – der Server hat nicht rechtzeitig geantwortet.',
+    en: 'Timeout – the server did not respond in time.',
+  },
+  'packages.connectionTest.error.dns_failed': {
+    de: 'Hostname konnte nicht aufgelöst werden.',
+    en: 'Hostname could not be resolved.',
+  },
+  'packages.connectionTest.error.unreachable': {
+    de: 'Server nicht erreichbar.',
+    en: 'Server unreachable.',
+  },
+  'packages.connectionTest.error.connection_not_bound': {
+    de: 'Die HTTP-Verbindung ist nicht gebunden.',
+    en: 'The HTTP connection is not bound.',
+  },
+  'packages.connectionTest.error.function_not_testable': {
+    de: 'Diese Funktion kann nicht getestet werden (nur reine Lese-Funktionen ohne Pflicht-Parameter).',
+    en: 'This function cannot be tested (read-only functions without required parameters only).',
+  },
+  'packages.connectionTest.error.dangerous_ack': {
+    de: 'Bitte zuerst die Gefahren-Bestätigung oben setzen.',
+    en: 'Please tick the danger confirmation above first.',
+  },
+
   // ---- Gefahren / Konfiguration ----
   'packages.config.dangerIntro': {
     de: '⚠️ Dieses Paket führt Befehle im Container aus. Änderungen an sicherheitsrelevanten Feldern verlangen eine Bestätigung.',

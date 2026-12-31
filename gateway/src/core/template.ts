@@ -7,8 +7,8 @@ import { config } from '../config.js';
 import type { AssistantResponse, TraceEvent } from '../types.js';
 import { extractLiterals, splitTopLevelArgs } from './extract.js';
 import { httpCacheGet, httpCacheSet } from './httpCache.js';
-import { fetchUrl } from './http.js';
-import { runConnectionRequest } from './httpConnections.js';
+import { fetchHttp, fetchUrl } from './http.js';
+import { runConnectionRequest, type ConnectionRunOptions } from './httpConnections.js';
 import { decodeShellCommand, runShell } from './shell.js';
 import type { Language } from '../language.js';
 import { runtimeMessages } from './runtimeMessages.js';
@@ -154,8 +154,10 @@ async function preheat(
   depth: number,
   active: Set<string>,
   args: Record<string, unknown> = {},
-  language: Language = 'de'
+  language: Language = 'de',
+  runOpts?: ConnectionRunOptions
 ): Promise<Record<string, unknown>> {
+  const overrideMode = runOpts?.connections !== undefined;
   const { usesIndex, states, indexKeys, indexAll, calls, mcpCallDyn, httpCalls, httpDyn, httpRequests, shells, fns } =
     extractLiterals(template);
   const stateMap = new Map<string, string | null>();
@@ -174,26 +176,35 @@ async function preheat(
     const conn = /^([a-z0-9_]{2,40}):(\/.*)$/.exec(url);
     if (conn && conn[1] !== 'http' && conn[1] !== 'https') {
       const cacheKey = `conn:${conn[1]}:${conn[2]}`;
-      if (ttl > 0) {
+      if (ttl > 0 && !overrideMode) {
         const hit = httpCacheGet(cacheKey);
         if (hit !== null) {
           trace.push({ ts: Date.now(), step: 'template.http.cache', detail: { url } });
           return hit;
         }
       }
-      const data = await runConnectionRequest(conn[1]!, conn[2]!, {}, trace);
-      if (ttl > 0 && data !== null) httpCacheSet(cacheKey, data, ttl);
+      const data = await runConnectionRequest(conn[1]!, conn[2]!, {}, trace, runOpts);
+      if (ttl > 0 && !overrideMode && data !== null) httpCacheSet(cacheKey, data, ttl);
       return data;
     }
-    if (ttl > 0) {
+    if (ttl > 0 && !overrideMode) {
       const hit = httpCacheGet(url);
       if (hit !== null) {
         trace.push({ ts: Date.now(), step: 'template.http.cache', detail: { url } });
         return hit;
       }
     }
-    const data = await fetchUrl(url, trace, dynamic);
-    if (ttl > 0 && data !== null) httpCacheSet(url, data, ttl);
+    // Vorschau-Testlauf: keine Cache-Nutzung/-Abfrage und SSRF-Pruefung wie
+    // bei dynamischen URLs, damit Testdaten keine Cache-Eintraege vergiften.
+    const data = overrideMode
+      ? await fetchHttp(
+          url,
+          { timeoutMs: runOpts?.maxTimeoutMs },
+          trace,
+          true
+        )
+      : await fetchUrl(url, trace, dynamic);
+    if (ttl > 0 && !overrideMode && data !== null) httpCacheSet(url, data, ttl);
     return data;
   };
 
@@ -249,7 +260,7 @@ async function preheat(
         const method = String(opts.method ?? 'GET').toUpperCase();
         const ttl = Number(opts.ttlMs ?? 0);
         const cacheKey = `request:${name}:${path}:${method}:${JSON.stringify(opts.query ?? {})}`;
-        if (method === 'GET' && ttl > 0) {
+        if (method === 'GET' && ttl > 0 && !overrideMode) {
           const hit = httpCacheGet(cacheKey);
           if (hit !== null) {
             requestMap.set(key, hit);
@@ -257,8 +268,8 @@ async function preheat(
             return;
           }
         }
-        const data = await runConnectionRequest(name, path, opts, trace);
-        if (method === 'GET' && ttl > 0 && data !== null) httpCacheSet(cacheKey, data, ttl);
+        const data = await runConnectionRequest(name, path, opts, trace, runOpts);
+        if (method === 'GET' && ttl > 0 && !overrideMode && data !== null) httpCacheSet(cacheKey, data, ttl);
         requestMap.set(key, data);
       } catch (e) {
         trace.push({ ts: Date.now(), step: 'template.http.expr.error', detail: { expr, error: String(e).slice(0, 200) } });
@@ -307,7 +318,7 @@ async function preheat(
     }
     try {
       active.add(name);
-      const rendered = await renderPlain(row.template, mcp, trace, depth + 1, active, {}, language);
+      const rendered = await renderPlain(row.template, mcp, trace, depth + 1, active, {}, language, runOpts);
       active.delete(name);
       fnMap.set(name, rendered);
       trace.push({ ts: Date.now(), step: 'fn.render', detail: { name, chars: rendered.length } });
@@ -424,9 +435,10 @@ async function renderPlain(
   depth: number,
   active: Set<string>,
   args: Record<string, unknown> = {},
-  language: Language = 'de'
+  language: Language = 'de',
+  runOpts?: ConnectionRunOptions
 ): Promise<string> {
-  const ctx = await preheat(template, mcp, trace, depth, active, args, language);
+  const ctx = await preheat(template, mcp, trace, depth, active, args, language, runOpts);
   return env.renderString(template, ctx).trim();
 }
 
@@ -449,9 +461,10 @@ export async function renderActionTemplate(
   mcp: McpContext,
   trace: TraceEvent[],
   args: Record<string, unknown> = {},
-  language: Language = 'de'
+  language: Language = 'de',
+  runOpts?: ConnectionRunOptions
 ): Promise<AssistantResponse> {
-  const out = await renderPlain(template, mcp, trace, 0, new Set(), args, language);
+  const out = await renderPlain(template, mcp, trace, 0, new Set(), args, language, runOpts);
   if (/^<speak[\s>]/i.test(out)) {
     return { speech: out, ssml: true };
   }

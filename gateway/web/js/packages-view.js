@@ -2,7 +2,7 @@
 // Keine DOM-Zugriffe: alle Funktionen leiten aus den API-Antworten einen
 // testbaren Zustand ab. Die UI setzt spaeter nur noch Markup darauf auf.
 import { cmpVersion, esc } from './lib.js';
-import { getUiLanguage, t } from './i18n.js';
+import { getUiLanguage, hasKey, t } from './i18n.js';
 
 // Zustandslabels als Getter: der Sprachwechsel wirkt ohne Neuimport.
 export const STATE_LABELS = {
@@ -763,6 +763,62 @@ export function testRunResultHtml(result) {
     parts.push(hparts.join(''));
   }
   return parts.join('');
+}
+
+// Abschnitt „Verbindung testen“ im Vorschau-Bereich: nur bei gueltiger
+// Vorschau mit testbaren read-only HTTP-Funktionen. Unabhaengig von
+// Shell-Befehlen (Portainer-Fall ohne commands). Alles HTML-maskiert.
+export function connectionTestSectionHtml(model, opts = {}) {
+  if (!model?.ok) return '';
+  const functions = (Array.isArray(model.testableFunctions) ? model.testableFunctions : [])
+    .map((fn) => ({
+      name: String(fn?.name ?? ''),
+      title: String(fn?.title ?? ''),
+    }))
+    .filter((fn) => fn.name);
+  if (!functions.length) return '';
+  const selected = String(opts?.selected ?? '');
+  const options = functions
+    .map((fn) => {
+      const label = fn.title || fn.name;
+      const isSelected = selected ? fn.name === selected : fn.name === functions[0].name;
+      return `<option value="${esc(fn.name)}"${isSelected ? ' selected' : ''}>${esc(label)}</option>`;
+    })
+    .join('');
+  return `<h4>${esc(t('packages.connectionTest.heading'))}</h4>
+    <p class="field-help">${esc(t('packages.connectionTest.intro'))}</p>
+    <div class="field">
+      <label for="cap-connection-test-function">${esc(t('packages.connectionTest.functionLabel'))}</label>
+      <select id="cap-connection-test-function" data-connection-test-function="1">${options}</select>
+    </div>
+    <div class="pkg-dialog-actions"><button id="cap-connection-test-go" class="btn small" type="button" data-connection-test="1">${esc(t('packages.connectionTest.button'))}</button></div>
+    <div id="cap-connection-test-result"></div>`;
+}
+
+// Lokalisierte Fehlermeldung eines Verbindungstests: bekannter Code aus dem
+// Woerterbuch, sonst Servermeldung, sonst generischer Fehler.
+export function connectionTestErrorText(code, message = '') {
+  const c = String(code ?? '').trim();
+  const key = c ? `packages.connectionTest.error.${c}` : '';
+  if (key && hasKey(key)) return t(key);
+  const fallback = String(message ?? '').trim();
+  return fallback || t('packages.connectionTest.failed');
+}
+
+// Anzeige des Verbindungstest-Ergebnisses (alles maskiert; Ausgabe in <pre>).
+export function connectionTestResultHtml(result) {
+  if (!result || typeof result !== 'object') return '';
+  const functionName = String(result.functionName ?? '');
+  if (result.ok === true) {
+    const duration = Number.isFinite(Number(result.durationMs)) ? Number(result.durationMs) : 0;
+    const line = t('packages.connectionTest.okLine', { functionName, durationMs: duration });
+    const output = String(result.output ?? '');
+    return `<p>${esc(line)}</p><pre class="preview-result">${esc(output || t('packages.connectionTest.noOutput'))}</pre>`;
+  }
+  const error = result.error && typeof result.error === 'object' ? result.error : {};
+  const code = typeof error.code === 'string' ? error.code : '';
+  const message = typeof error.message === 'string' ? error.message : '';
+  return `<pre class="preview-result error-text">${esc(connectionTestErrorText(code, message))}</pre>`;
 }
 
 // Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar,
@@ -1562,6 +1618,13 @@ export function capabilityPreviewModel(preview) {
       name: String(c?.name ?? ''),
       command: String(c?.command ?? ''),
     })),
+    testableFunctions: (Array.isArray(p.testableFunctions) ? p.testableFunctions : [])
+      .map((fn) => ({
+        name: String(fn?.name ?? ''),
+        title: String(fn?.title ?? ''),
+        description: String(fn?.description ?? ''),
+      }))
+      .filter((fn) => fn.name),
     connections: (Array.isArray(p.connections) ? p.connections : []).map((c) => ({
       name: String(c?.name ?? ''),
       baseUrl: String(c?.baseUrl ?? ''),

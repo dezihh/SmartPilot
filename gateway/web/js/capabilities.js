@@ -28,6 +28,8 @@ import {
   clampRulesToTemplate,
   commandRiskHtml,
   configHasRuleActions,
+  connectionTestResultHtml,
+  connectionTestSectionHtml,
   confirmSimilarSatisfied,
   deriveCapabilityTiles,
   exampleFormState,
@@ -962,6 +964,7 @@ function renderPreviewPreview(el, model) {
     parts.push(`<h4>${esc(t('capabilities.preview.note'))}</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
   parts.push(testRunSectionHtml(model));
+  parts.push(connectionTestSectionHtml(model));
   if ((model.infoItems ?? []).length) {
     parts.push(`<p class="field-help">${model.infoItems.map((s) => esc(s)).join(' · ')}</p>`);
   }
@@ -1072,6 +1075,60 @@ function bindTestRun(root, model, payload) {
   syncTestRunState(root);
 }
 
+function connectionTestErrorFromException(e) {
+  const data = e?.data && typeof e.data === 'object' ? e.data : null;
+  const nested = data?.error && typeof data.error === 'object' ? data.error : null;
+  const code = String(data?.code ?? nested?.code ?? e?.code ?? '').trim();
+  const candidates = [
+    nested?.message,
+    typeof data?.error === 'string' ? data.error : '',
+    e?.message,
+  ];
+  const message = candidates.map((value) => (typeof value === 'string' ? value.trim() : '')).find(Boolean) ?? '';
+  return { code, message };
+}
+
+// Bindet den Verbindungstest im Vorschau-Abschnitt: sendet denselben
+// Vorschau-Payload plus functionName und den aktuellen Gefahren-Ack.
+function bindConnectionTest(root, model, payload) {
+  if (!root) return;
+  const functions = Array.isArray(model?.testableFunctions) ? model.testableFunctions : [];
+  const select = root.querySelector('#cap-connection-test-function');
+  const btn = root.querySelector('#cap-connection-test-go');
+  const resultEl = root.querySelector('#cap-connection-test-result');
+  if (!functions.length || !btn) return;
+  const label = t('packages.connectionTest.button');
+  select?.addEventListener('change', () => {
+    if (resultEl) resultEl.innerHTML = '';
+  });
+  btn.addEventListener('click', async () => {
+    if (btn.dataset?.running === '1') return;
+    const functionName = String(select?.value ?? '').trim() || String(functions[0]?.name ?? '');
+    if (!functionName) return;
+    const ack = root.querySelector('#cap-danger-ack');
+    const dangerousAck = ack ? ack.checked === true : false;
+    btn.disabled = true;
+    btn.dataset.running = '1';
+    btn.textContent = t('packages.connectionTest.running');
+    try {
+      const result = await api('/capabilities/preview/function', {
+        method: 'POST',
+        body: { ...payload, functionName, dangerousAck },
+      });
+      if (resultEl) resultEl.innerHTML = connectionTestResultHtml(result);
+    } catch (e) {
+      const error = connectionTestErrorFromException(e);
+      if (resultEl) {
+        resultEl.innerHTML = connectionTestResultHtml({ ok: false, functionName, error });
+      }
+    } finally {
+      delete btn.dataset.running;
+      btn.textContent = label;
+      btn.disabled = false;
+    }
+  });
+}
+
 function similarSignature(model) {
   return JSON.stringify(Array.isArray(model?.similar) ? model.similar.map(String) : []);
 }
@@ -1112,6 +1169,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
       bindCreateDangerAck(previewEl, commandSignature(model));
       bindCreateSimilarAck(previewEl, similarSignature(model));
       bindTestRun(previewEl, model, payload);
+      bindConnectionTest(previewEl, model, payload);
       if (capState.dialog) capState.dialog.previewModel = model;
     }
     if (!model.ok) {

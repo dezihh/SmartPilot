@@ -1,7 +1,7 @@
 // Benannte HTTP-Verbindungen: Base-URL + Header + explizite LAN-Freigabe.
 // Der Host ist durch die Verbindung fixiert; Pfade koennen ihn nicht verlassen.
 // Secrets bleiben in der DB und werden nur fuer den Request selbst gelesen.
-import type { TraceEvent } from '../types.js';
+import type { HttpConnectionRow, TraceEvent } from '../types.js';
 import { getHttpConnectionByName } from '../db/httpConnections.js';
 import { fetchHttp } from './http.js';
 import { normalizeHeaders, parseHeaders } from './normalize.js';
@@ -26,6 +26,18 @@ export interface ConnectionRequestOptions {
   body?: unknown;
   query?: unknown;
   ttlMs?: unknown;
+}
+
+export interface ConnectionRunOptions {
+  /**
+   * Ephemere Verbindungen (Vorschau-Testlauf). Wenn gesetzt, gilt
+   * ausschliesslich diese Map - kein Rueckgriff auf die DB.
+   */
+  connections?: Map<string, HttpConnectionRow>;
+  /** Nur GET zulassen (Vorschau-Testlauf). */
+  getOnly?: boolean;
+  /** Obergrenze fuer den Request-Timeout in ms (Vorschau-Testlauf). */
+  maxTimeoutMs?: number;
 }
 
 export function normalizeHttpConnectionInput(body: Record<string, unknown>): HttpConnectionInput {
@@ -90,12 +102,34 @@ export async function runConnectionRequest(
   name: string,
   path: string,
   opts: ConnectionRequestOptions,
-  trace: TraceEvent[]
+  trace: TraceEvent[],
+  runOpts?: ConnectionRunOptions
 ): Promise<unknown | null> {
   const method = String(opts.method ?? 'GET').toUpperCase();
   try {
-    const row = getHttpConnectionByName(String(name));
-    if (!row) throw new Error(`HTTP-Verbindung "${String(name)}" unbekannt`);
+    if (runOpts?.getOnly && method !== 'GET') {
+      trace.push({
+        ts: Date.now(),
+        step: 'template.http.method_blocked',
+        detail: { connection: String(name), method },
+      });
+      return null;
+    }
+    const overrideMode = runOpts?.connections !== undefined;
+    const row = overrideMode
+      ? runOpts!.connections!.get(String(name))
+      : getHttpConnectionByName(String(name));
+    if (!row) {
+      if (overrideMode) {
+        trace.push({
+          ts: Date.now(),
+          step: 'template.http.connection.not_bound',
+          detail: { connection: String(name), method },
+        });
+        return null;
+      }
+      throw new Error(`HTTP-Verbindung "${String(name)}" unbekannt`);
+    }
     if (!row.enabled) throw new Error(`HTTP-Verbindung "${row.name}" ist deaktiviert`);
     const base = new URL(row.base_url);
     if (isPrivateHost(base.hostname) && !row.allow_private) {
@@ -117,6 +151,12 @@ export async function runConnectionRequest(
     }
     const body = bodyString(opts.body);
     if (body !== undefined && !hasHeader(headers, 'content-type')) headers['Content-Type'] = 'application/json';
+    const timeoutMs =
+      runOpts?.maxTimeoutMs !== undefined
+        ? row.timeout_ms !== null && row.timeout_ms !== undefined
+          ? Math.min(row.timeout_ms, runOpts.maxTimeoutMs)
+          : runOpts.maxTimeoutMs
+        : row.timeout_ms ?? undefined;
     const data = await fetchHttp(
       url.toString(),
       {
@@ -124,7 +164,7 @@ export async function runConnectionRequest(
         headers,
         body,
         sameOrigin: base.origin,
-        timeoutMs: row.timeout_ms ?? undefined,
+        timeoutMs,
         useGlobalHeaders: false,
         // Benannte Verbindung: DNS pinnen (Rebinding-Schutz, F-007);
         // private Ziele nur mit allow_private der Verbindung.

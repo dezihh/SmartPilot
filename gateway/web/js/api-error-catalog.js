@@ -25,6 +25,21 @@ export const API_ERROR_CODE_MESSAGES = Object.assign(Object.create(null), {
   llm_check_required: 'AI check not passed; please run the AI check in the settings first.',
   assist_llm_error: 'The model call failed.',
   assist_invalid_response: 'The model did not return a valid response even after a repair attempt.',
+  preview_invalid: 'The preview is invalid.',
+  function_not_found: 'Function not found in the preview.',
+  function_not_testable: 'Function cannot be tested (read-only GET-only HTTP functions without required arguments only).',
+  invalid_test_args: 'Invalid test arguments (strings only, max. 2 KB total).',
+  preview_test_rate_limited: 'Too many preview tests, please try again later.',
+  method_not_allowed: 'Only GET requests are allowed in the test run.',
+  render_failed: 'The function test failed.',
+  lan_or_ssrf_blocked: 'Target blocked (private network or SSRF protection). Check LAN checkbox and URL target.',
+  auth_failed: 'Authentication failed (HTTP 401/403). Check API key and permissions.',
+  not_found: 'Resource not found (HTTP 404). Check URL and path.',
+  http_status: 'The upstream service returned an error status.',
+  timeout: 'The request timed out.',
+  dns_failed: 'Host could not be resolved (DNS).',
+  unreachable: 'Connection failed (network error).',
+  connection_not_bound: 'HTTP connection is not bound.',
 });
 
 function rule(pattern, message) {
