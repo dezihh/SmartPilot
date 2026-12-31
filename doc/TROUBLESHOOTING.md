@@ -89,6 +89,26 @@ Fähigkeiten bleiben Snapshots; der Reinstall der Vorlage ändert sie nicht).
 Eigene Prompts/Trigger von Hand anpassen; eine automatische Trigger-Übersetzung
 gibt es nicht.
 
+### EN-Vorlagen vollständig prüfen (Checkliste)
+
+Für den finalen Test der englischen Vorlagen sind drei getrennte Schalter nötig:
+
+1. **Paketkanal:** `registry_language=en` (Erweiterte Einstellungen) setzen und
+   die Vorlage aus dem EN-Kanal installieren bzw. bei gleicher ID und Version
+   neu installieren (Reinstall gleicher Version). Registry-Cache (60 s,
+   „Registry prüfen“ umgeht ihn) und die CDN-Kopie von
+   `raw.githubusercontent.com` (bis zu 5 min) beachten.
+2. **Oberfläche:** `ui_language=en` speichern (lädt die Seite neu) und den
+   Browser neu laden; dann Dialogtexte, Feldlabels, Titel-Platzhalter und den
+   KI-Wunsch-Platzhalter prüfen.
+3. **KI-Ausfüllhilfe:** zusätzlich `assistant_language=en` setzen und den
+   **KI-Akzeptanztest erneut laufen lassen**. Der Fingerprint bindet
+   `getAssistantLanguage()`; sonst bleibt das Ergebnis `stale` und der
+   Assist-Aufruf wird mit `llm_check_required` (HTTP 422) abgelehnt.
+4. **Neue Fähigkeit anlegen:** Bestehende Fähigkeiten sind Snapshots und bleiben
+   deutsch; ein Reinstall der Vorlage ändert sie nicht. Die englischen Texte
+   daher an einer neu aus der EN-Vorlage angelegten Fähigkeit prüfen.
+
 ### LLM-Check nach Sprachwechsel stale
 
 Beabsichtigt: Der Fingerprint des KI-Akzeptanztests enthält Modellname,

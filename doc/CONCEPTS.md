@@ -28,7 +28,10 @@ vorlagenabhängig und generisch: Die KI-Ausfüllhilfe kennt je Vorlage eine
 serverseitige Feldliste (`GET /admin/api/packages/:id/config` liefert
 `assist.fields`), für `shell-command` Titel, Beschreibung, Befehl und Auslöser,
 für `open-meteo-wetter` Titel, Beschreibung, Auslöser, Breitengrad, Längengrad,
-Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus). Bei
+Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus). Die
+Titel-Platzhalter im Dialog sind für alle Vorlagen konkret (DE/EN); die
+KI-Wunsch-Platzhalter sind auf die unterstützten Vorlagen (`shell-command`,
+`open-meteo-wetter`) zugeschnitten. Bei
 Wetter-Koordinaten ist der Vorschlag geschätzt; ein Open-Meteo-Geocoding ist in
 0.15.0 nicht eingebunden (Folgepunkt). Der Server ergänzt die Warnung
 „Koordinaten … geschätzt“ und der Admin prüft die Werte im Formular. Paket-
@@ -41,14 +44,19 @@ Formularwerte statt der Manifest-Defaults; ein leeres Pflichtfeld übernimmt
 beim Anlegen den Paketwert, abweichende Koordinaten bleiben bei Beispiel und
 KI-Assist erhalten, Secrets bleiben leer. Eine Vorlage legt nichts
 Funktionierendes an und wird **ohne** Installationsbestätigung installiert.
-Gefährliche Bausteine wie `shell()` oder eine LAN-Freigabe bestätigt erst das
-Anlegen (und bei Befehls-/Zieländerungen das Ändern) einer Fähigkeit mit
-vollständiger Anzeige; Treiber verlangen beim Install/Update weiterhin eine
-Bestätigung. Auf der Seite **Paketmanagement** werden Treiber und Vorlagen
-gemeinsam angezeigt (Art-Chip und Filter „Treiber“/„Vorlagen“); installierte
-Vorlagen lassen sich dort aktualisieren. Fähigkeiten sind Snapshots und
-laufen weiter; installierte Altvorlagen bleiben lokal, bis der Nutzer sie
-entfernt.
+Gefährliche Bausteine wie `shell()` oder eine LAN-Freigabe (sowie explizite
+`dangerousItems`) bestätigt erst das Anlegen (und bei Befehls-/Zieländerungen
+das Ändern) einer Fähigkeit mit vollständiger Anzeige; Treiber verlangen beim
+Install/Update weiterhin eine Bestätigung. Auf der Seite **Paketmanagement**
+werden Treiber und Vorlagen gemeinsam angezeigt (Art-Chip und Filter
+„Treiber“/„Vorlagen“); installierte Vorlagen lassen sich dort aktualisieren.
+Fähigkeiten sind Snapshots und laufen weiter; installierte Altvorlagen bleiben
+lokal, bis der Nutzer sie entfernt. Die drei Sprachschalter sind getrennt:
+`registry_language` wählt den Paketkanal (`de`/`en`), `ui_language` die
+Admin-UI samt Dialogtexten/Platzhaltern und KI-Ausfüllhilfe,
+`assistant_language` Antworten und KI-Akzeptanztest; vorhandene Fähigkeiten
+behalten ihre gespeicherten Texte (Snapshots) und werden nicht rückwirkend
+übersetzt.
 
 Was SmartPilot tatsächlich tut, ist eine **Fähigkeit**: Sie entsteht auf der
 Seite **Fähigkeiten** aus einer installierten Vorlage und trägt einen eigenen

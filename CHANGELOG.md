@@ -14,10 +14,16 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
-- **Vorlagenabhängige Platzhalter im Fähigkeiten-Dialog:** Titel- und
-  KI-Wunsch-Platzhalter sowie der Selbst-Hinweis richten sich nach der Vorlage
-  (Shell, Wetter, sonst neutral); ohne Server-Feldliste leckt die Shell-Feldliste
-  (`command`) nicht mehr in die Wetter-Vorlage.
+- **Vorlagenabhängige Platzhalter im Fähigkeiten-Dialog:** Titel-Platzhalter
+  sind für alle zehn Vorlagen konkret (Deutsch/Englisch) statt „sonst neutral“;
+  KI-Wunsch-Platzhalter bleiben für Shell und Wetter vorlagenspezifisch, sonst
+  neutral. Der Selbst-Hinweis nennt keine einzelnen Felder mehr; ohne
+  Server-Feldliste leckt die Shell-Feldliste (`command`) nicht mehr in die
+  Wetter-Vorlage.
+- **Gefahrenhinweis bei Vorlagen im Paketdialog:** Vorschau und Diff liefern
+  `usesShell`; der Shell-Hinweis erscheint nur noch bei Vorlagen mit echtem
+  `shell()`-Aufruf, und explizite `dangerousItems` werden als konkrete Liste
+  angezeigt.
 - **KI-Ausfüllhilfe:** Bei ungültiger Modellantwort wird der konkrete
   Validierungsgrund (Feldname/Grund, ohne Modellinhalte) serverseitig geloggt.
 

@@ -178,7 +178,11 @@ Seit 0.17.0 steuern zwei getrennte Einstellungen (jeweils `de`/`en`, Standard
   einmal pro Request aufgelöst und explizit durchgereicht.
 - **KI:** KI-Ausfüllhilfe und Index-Assistent folgen `ui_language`,
   KI-Akzeptanztest dem `assistant_language` (DE/EN-Fragen, Grader und Details;
-  gleiche Task-IDs und Schwellen). Der LLM-Check-Fingerprint enthält die
+  gleiche Task-IDs und Schwellen). Dialogtexte und Platzhalter im
+  Fähigkeiten-Dialog folgen ebenfalls `ui_language`; Titel-Platzhalter sind für
+  alle Vorlagen konkret (DE/EN), KI-Wunsch-Platzhalter nur für die
+  unterstützten Vorlagen (`shell-command`, `open-meteo-wetter`) spezifisch.
+  Der LLM-Check-Fingerprint enthält die
   Sprache: DE bleibt bitgleich, EN hat einen eigenen Hash; ein Sprachwechsel
   `de`↔`en` macht das Ergebnis `stale`. Gespeichert wird optional `language`
   (Alt-Ergebnisse ohne Feld gelten als `de`), `LLM_CHECK_VERSION` bleibt `1`.
