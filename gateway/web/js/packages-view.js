@@ -388,9 +388,15 @@ const WEATHER_ASSIST_FIELDS = [
   { key: 'timezone', labelKey: 'packages.assist.field.timezone' },
   { key: 'attribution', labelKey: 'packages.assist.field.attribution' },
 ];
+// Portainer hat kein description-Feld (und keine Verbindungsdaten im Vorschlag).
+const PORTAINER_ASSIST_FIELDS = [
+  { key: 'title', labelKey: 'packages.assist.field.title' },
+  { key: 'triggers', labelKey: 'packages.assist.field.triggers' },
+];
 const TEMPLATE_ASSIST_FIELDS = {
   'shell-command': SHELL_ASSIST_FIELDS,
   'open-meteo-wetter': WEATHER_ASSIST_FIELDS,
+  'portainer': PORTAINER_ASSIST_FIELDS,
 };
 const CAPABILITY_TITLE_PLACEHOLDER_KEYS = {
   'shell-command': 'capabilities.title.placeholder.shell',
@@ -406,6 +412,7 @@ const CAPABILITY_TITLE_PLACEHOLDER_KEYS = {
 const ASSIST_WISH_PLACEHOLDER_KEYS = {
   'shell-command': 'packages.assist.wishPlaceholder.shell',
   'open-meteo-wetter': 'packages.assist.wishPlaceholder.weather',
+  'portainer': 'packages.assist.wishPlaceholder.portainer',
 };
 const ASSIST_FIELD_IDS = {
   title: 'cap-assist-title',

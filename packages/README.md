@@ -173,8 +173,8 @@ dabei vorhandene Paketwerte (`cfg.values`) vor den Manifest-Defaults bzw. die
 aktuellen Formularwerte: Abweichende Paket-Koordinaten (z. B. München statt
 Berlin) bleiben so erhalten; leere Pflichtfelder erben beim Anlegen den
 Paketwert, Secrets bleiben leer. Die KI-Ausfüllhilfe ist generisch und
-vorlagenabhängig (Feldliste aus `assist.fields`, siehe `shell-command` und
-`open-meteo-wetter`).
+vorlagenabhängig (Feldliste aus `assist.fields`, siehe `shell-command`,
+`open-meteo-wetter` und `portainer`).
 
 - **Funktionsauswahl:** Sind mehr als eine Funktion vorhanden, zeigt das
   Formular Checkboxen (Vorgabe: alle). Das optionale Body-Feld `functions`
@@ -348,7 +348,7 @@ Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
   Kindprozesse der Shell weiterlaufen.
 
 - **KI-Ausfüllhilfe (vorlagenabhängig):** Im Anlege-Dialog unterstützter
-  Vorlagen (`shell-command`, `open-meteo-wetter`) erzeugt das Sprachmodell aus
+  Vorlagen (`shell-command`, `open-meteo-wetter`, `portainer`) erzeugt das Sprachmodell aus
   einem Wunsch einen **ungeprüften Vorschlag** für die Felder der Vorlage
   samt Erklärung und Warnungen; der Admin übernimmt oder verwirft ihn
   (Verfeinern per neuem Wunsch, kein Verlauf). Die Feldliste kommt aus der
@@ -359,6 +359,7 @@ Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
   |---|---|
   | `shell-command` | Titel, Beschreibung, Befehl, Auslöser (`triggers`) |
   | `open-meteo-wetter` | Titel, Beschreibung, Auslöser, Breitengrad (`latitude`), Längengrad (`longitude`), Zeitzone (`timezone`), Quellenangabe (`attribution`; darf leer sein = aus); `hybrid_prompt` und `forecast_days` nicht im Assist |
+  | `portainer` | Titel, Auslöser (`triggers`); keine Verbindungsdaten (`base_url`, `api_key`, `endpoint_id` bleiben manuell und werden in Request/Antwort abgelehnt) |
 
   Voraussetzung ist der bestandene KI-Akzeptanztest. Koordinaten werden vom
   LLM aus dem genannten Ort **geschätzt** (dezimale Bereiche −90..90 bzw.

@@ -246,6 +246,11 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
     'e.g. What will the weather be like tomorrow in Berlin?',
   );
   assert.equal(view.assistWishPlaceholder(undefined, 'shell-command'), 'e.g. Show free disk space on /');
+  assert.equal(view.assistWishPlaceholder(undefined, 'portainer'), 'e.g. Show the status of my containers');
+  assert.equal(dict['packages.assist.wishPlaceholder.portainer']!.en, 'e.g. Show the status of my containers');
+  assert.ok(dict['packages.assist.wishPlaceholder.portainer']!.de.trim().length > 0);
+  assert.deepEqual(view.assistFields({ id: 'portainer' }).map((field) => field.key), ['title', 'triggers']);
+  assert.deepEqual(view.assistFields({ id: 'portainer' }).map((field) => field.label), ['Title', 'Triggers']);
   assert.equal(view.capabilityTitlePlaceholder('open-meteo-wetter'), 'e.g. Weather Berlin');
   assert.equal(view.capabilityTitlePlaceholder('shell-command'), 'e.g. Check disk space');
   assert.equal(view.capabilityTitlePlaceholder('unbekannt'), 'e.g. Capability title');
@@ -279,6 +284,11 @@ test('Sprachwechsel wirkt zurueck auf DE (kein Zustand haengen)', () => {
   assert.deepEqual(view.assistFields({}).map((field) => field.key), ['title', 'description']);
   assert.equal(view.assistWishPlaceholder(undefined, 'open-meteo-wetter'), 'z. B. Wie wird das Wetter morgen in Berlin?');
   assert.equal(view.assistWishPlaceholder(undefined, 'shell-command'), 'z. B. Zeige den freien Speicherplatz auf /');
+  assert.equal(view.assistWishPlaceholder(undefined, 'portainer'), 'z. B. Zeige den Status meiner Container');
+  assert.equal(dict['packages.assist.wishPlaceholder.portainer']!.de, 'z. B. Zeige den Status meiner Container');
+  assert.ok(dict['packages.assist.wishPlaceholder.portainer']!.en.trim().length > 0);
+  assert.deepEqual(view.assistFields({ id: 'portainer' }).map((field) => field.key), ['title', 'triggers']);
+  assert.deepEqual(view.assistFields({ id: 'portainer' }).map((field) => field.label), ['Titel', 'Auslöser']);
   assert.equal(view.capabilityTitlePlaceholder('open-meteo-wetter'), 'z. B. Wetter Berlin');
   assert.equal(view.capabilityTitlePlaceholder('shell-command'), 'z. B. Speicherplatz prüfen');
   assert.equal(view.capabilityTitlePlaceholder('unbekannt'), 'z. B. Titel der Fähigkeit');

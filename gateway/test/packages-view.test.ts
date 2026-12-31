@@ -2027,6 +2027,85 @@ test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', 
   );
 });
 
+test('Portainer: Assist-Fallback nur title und triggers, Platzhalter, Uebernehmen ohne Verbindungsdaten', () => {
+  setUiLanguage('de');
+  assert.deepEqual(assistFields({ id: 'portainer' }).map((field) => field.key), ['title', 'triggers']);
+  assert.deepEqual(assistFields({ id: 'portainer' }).map((field) => field.label), ['Titel', 'Auslöser']);
+  assert.deepEqual(
+    assistFields({ id: 'portainer', assist: { status: 'passed' } }).map((field) => field.key),
+    ['title', 'triggers'],
+    'ohne Server-Feldliste gilt der Portainer-Fallback (nicht die neutralen Felder)',
+  );
+  assert.equal(
+    assistSupported({ id: 'portainer', assist: { status: 'passed', fields: [{ key: 'title', label: 'Titel' }, { key: 'triggers', label: 'Auslöser' }] } }),
+    true,
+    'Server-Config mit assist blendet das Radio ein',
+  );
+  assert.match(
+    assistSectionHtml({ id: 'portainer', assist: { status: 'passed' } }),
+    /placeholder="z\. B\. Zeige den Status meiner Container"/,
+  );
+  assert.match(
+    assistSectionHtml({ id: 'portainer', assist: { status: 'passed' } }),
+    /id="cap-assist-wish"/,
+    'ohne assist-Felder im Server-Cfg wird der Assistent trotzdem angeboten',
+  );
+  assert.equal(assistSectionHtml({ id: 'portainer' }), '', 'kein assist ohne Server-Spec');
+
+  const suggestion = {
+    title: 'Container-Status',
+    triggers: 'container, container status',
+    description: 'darf nicht uebernommen werden',
+    base_url: 'http://192.168.1.10:9000',
+    api_key: 'geheim',
+    endpoint_id: '1',
+  };
+  assert.deepEqual(assistApplyValues(suggestion, { templateId: 'portainer' }), {
+    title: 'Container-Status',
+    triggers: 'container, container status',
+  });
+  assert.deepEqual(
+    assistOverwrittenFields({ title: 'Alt', triggers: 'alt', description: 'd' }, suggestion, { templateId: 'portainer' }),
+    ['title', 'triggers'],
+  );
+  assert.deepEqual(
+    buildAssistRequest({
+      templateId: 'portainer',
+      wish: '  Container-Status  ',
+      current: { title: 'T', triggers: 'a, b', base_url: 'http://x', api_key: 'k', endpoint_id: '1' },
+    }),
+    { templateId: 'portainer', wish: 'Container-Status', current: { title: 'T', triggers: 'a, b' } },
+  );
+  const html = paramForm(
+    {
+      params: [
+        { key: 'base_url', type: 'url', scope: 'capability' },
+        { key: 'api_key', type: 'password', secret: true, scope: 'capability' },
+        { key: 'endpoint_id', type: 'text', scope: 'capability' },
+        { key: 'triggers', type: 'text', scope: 'capability' },
+      ],
+    },
+    {},
+  );
+  assert.match(html, /data-param="triggers"/, 'Ziel fuer den Trigger-String beim Uebernehmen');
+  assert.equal(html.includes('data-param="description"'), false);
+  const card = assistSuggestionHtml(
+    { suggestion: { title: 'Container-Status', triggers: 'container' }, explanation: 'E', warnings: [] },
+    { templateId: 'portainer' },
+  );
+  assert.match(card, /id="cap-assist-title"/);
+  assert.match(card, /id="cap-assist-triggers"/);
+  assert.equal(card.includes('id="cap-assist-desc"'), false, 'keine description-Karte');
+  assert.equal(card.includes('api_key'), false);
+
+  setUiLanguage('en');
+  assert.deepEqual(assistFields({ id: 'portainer' }).map((field) => field.key), ['title', 'triggers']);
+  assert.deepEqual(assistFields({ id: 'portainer' }).map((field) => field.label), ['Title', 'Triggers']);
+  assert.equal(assistWishPlaceholder(undefined, 'portainer'), 'e.g. Show the status of my containers');
+  setUiLanguage('de');
+  assert.equal(assistWishPlaceholder(undefined, 'portainer'), 'z. B. Zeige den Status meiner Container');
+});
+
 test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
   const shellFields = [
     { key: 'title', label: 'Titel' },

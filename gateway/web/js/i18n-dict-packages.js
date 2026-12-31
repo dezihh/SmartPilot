@@ -193,6 +193,10 @@ export const PACKAGES_MESSAGES = {
     de: 'z. B. Wie wird das Wetter morgen in Berlin?',
     en: 'e.g. What will the weather be like tomorrow in Berlin?',
   },
+  'packages.assist.wishPlaceholder.portainer': {
+    de: 'z. B. Zeige den Status meiner Container',
+    en: 'e.g. Show the status of my containers',
+  },
   'packages.assist.generate': { de: 'Vorschlag erzeugen', en: 'Generate suggestion' },
   'packages.assist.replacedNote': {
     de: 'Beim Übernehmen werden ersetzt: {labels}.',

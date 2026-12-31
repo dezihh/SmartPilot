@@ -25,6 +25,12 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Reverse-Mapping überspringt `${triggers}`-Aktionen auch ohne
   `mode_from_rules`.
 
+- **KI-Ausfüllhilfe für Vorlage `portainer`:** Die KI-Ausfüllhilfe unterstützt
+  Portainer und schlägt nur Titel und Auslöser vor (DE/EN-Prompt mit
+  Injection-Hinweis, ungeprüft). Verbindungsdaten (`base_url`, `api_key`,
+  `endpoint_id`) sind keine Assist-Felder und werden in Request und Antwort
+  abgelehnt; URL, API-Key und Endpoint-ID bleiben manuelle Eingaben.
+
 - **Paketvorlage `portainer` 1.4.0 (DE+EN):** Eigener LLM-Vorgang `${cap}`
   (`mode: "llm"`, `side_effect: "read"`, `confirm: false`) beantwortet freie
   Fragen zu Systemstatus, Umgebungen, Containern, Stacks und Images (z. B.
