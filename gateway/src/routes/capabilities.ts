@@ -614,6 +614,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, asyn
   let templateId = '';
   let code = 'ok';
   let calls = 0;
+  let reason = '';
   try {
     const uiLanguage = getUiLanguage();
     const parsed = parseAssistRequest(req.body, uiLanguage);
@@ -649,12 +650,19 @@ capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, asyn
     calls = outcome.calls;
     if (!outcome.ok) {
       code = outcome.code;
+      reason = outcome.reason ?? '';
       res.status(502).json({ error: outcome.error, code });
       return;
     }
     res.json(outcome.body);
   } finally {
-    log.info('Capability-Assist', { templateId, durationMs: Date.now() - started, code, calls });
+    log.info('Capability-Assist', {
+      templateId,
+      durationMs: Date.now() - started,
+      code,
+      calls,
+      ...(reason ? { reason } : {}),
+    });
   }
 });
 

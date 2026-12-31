@@ -482,6 +482,35 @@ test('zweimal ungueltig: 502 assist_invalid_response, 2 Aufrufe, kein Modelltext
   assert.equal(calls.length, 2);
 });
 
+test('502 assist_invalid_response loggt Validierungsgrund mit Feldname, aber keinen Modelltext', async () => {
+  installTemplate();
+  seedResult(true);
+  const logLines: string[] = [];
+  setLogSink((line) => logLines.push(line));
+  const bad = JSON.stringify({
+    ok: true,
+    title: 'Titel GEHEIM-TITEL',
+    description: 'Beschreibung',
+    command: `echo ${'x'.repeat(2000)}`,
+    explanation: 'Erklaerung',
+    warnings: [],
+  });
+  stubLlm([{ content: bad }, { content: bad }]);
+  const r = await call('POST', '/admin/api/capabilities/assist', VALID_BODY);
+  assert.equal(r.status, 502);
+  assert.equal((r.json as { code?: string }).code, 'assist_invalid_response');
+  assert.equal(r.text.includes('GEHEIM-TITEL'), false);
+  const logs = logLines.join('\n');
+  assert.match(logs, /Capability-Assist/);
+  assert.match(logs, /code=assist_invalid_response/);
+  assert.match(logs, /reason=/);
+  assert.match(logs, /Feld/);
+  assert.match(logs, /command/);
+  assert.match(logs, /hoechstens 2000 Zeichen/);
+  assert.equal(logs.includes('GEHEIM-TITEL'), false, 'kein Modelltext im Log');
+  assert.equal(logs.includes('Erklaerung'), false, 'kein Modelltext im Log');
+});
+
 test('mehrzeiliger, zu langer oder Bidi-Befehl wird nicht ausgeliefert', async () => {
   installTemplate();
   seedResult(true);

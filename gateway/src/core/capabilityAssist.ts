@@ -99,7 +99,7 @@ export type AssistFailureCode = 'assist_llm_error' | 'assist_invalid_response';
 
 export type AssistOutcome =
   | { ok: true; body: AssistResponseBody; calls: number }
-  | { ok: false; code: AssistFailureCode; error: string; calls: number };
+  | { ok: false; code: AssistFailureCode; error: string; calls: number; reason?: string };
 
 // Steuer-, Format- und unsichtbare Zeichen (Bidi, Zero-Width) wuerden die
 // Anzeige vom ausgefuehrten Befehl abweichen lassen.
@@ -828,6 +828,7 @@ export async function runCapabilityAssist(
     },
   ];
   let calls = 0;
+  let lastReason = '';
   for (let attempt = 0; attempt <= ASSIST_MAX_REPAIR_ATTEMPTS; attempt++) {
     let raw: string | null;
     try {
@@ -854,6 +855,7 @@ export async function runCapabilityAssist(
     }
     const validated = validateAssistResponse(raw, spec, request.current);
     if (validated.ok) return { ok: true, body: validated.body, calls };
+    lastReason = validated.reason;
     if (attempt < ASSIST_MAX_REPAIR_ATTEMPTS) {
       messages.push({ role: 'assistant', content: raw ?? '' });
       messages.push({ role: 'user', content: buildRepairPrompt(validated.reason, spec.language) });
@@ -868,5 +870,6 @@ export async function runCapabilityAssist(
       'The model did not return a valid response even after a repair attempt.'
     ),
     calls,
+    ...(lastReason ? { reason: lastReason } : {}),
   };
 }
