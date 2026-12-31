@@ -814,13 +814,38 @@ test('Portainer: base_url/api_key/endpoint_id sind Faehigkeits-Parameter (Instal
     const conn = getDb()
       .prepare('SELECT base_url, headers, allow_private FROM http_connections WHERE name = ?')
       .get(`${slug}_api`) as { base_url: string; headers: string; allow_private: number };
-    return { values, template: fn.template, conn, snapshot: row.manifest ?? '', res: res.text };
+    const action = getDb()
+      .prepare('SELECT mode, trigger_phrases FROM actions WHERE name = ?')
+      .get(slug) as { mode: string; trigger_phrases: string };
+    return { values, template: fn.template, conn, action, snapshot: row.manifest ?? '', res: res.text };
   };
 
   const def = await create('Portainer Default', {});
   assert.equal(def.values.base_url, base, 'base_url wird in der Faehigkeit gespeichert');
   assert.equal(def.values.api_key, '(gesetzt)', 'api_key wird maskiert gespeichert');
   assert.equal(def.values.endpoint_id, '1', 'ohne Angabe greift Default 1');
+  assert.equal(def.action.mode, 'llm', 'LLM-Vorgang ist fest');
+  assert.deepEqual(
+    JSON.parse(def.action.trigger_phrases) as string[],
+    [
+      'portainer',
+      'portainer status',
+      'portainer systemstatus',
+      'welche container laufen',
+      'welche container gibt es',
+      'container status',
+      'welche images gibt es',
+      'images liste',
+      'welche stacks gibt es',
+      'stacks status',
+      'welche endpoints gibt es',
+      'portainer container',
+      'portainer images',
+      'portainer stacks',
+      'portainer endpoints',
+    ],
+    'ohne Angabe greifen die bisherigen Default-Ausloeser',
+  );
   assert.equal(def.conn.base_url, base, 'Verbindung enthaelt die substituierte URL');
   assert.match(def.conn.headers, /X-API-Key/, 'Verbindung enthaelt den X-API-Key-Header');
   assert.match(def.conn.headers, /synthetic-key/, 'Header enthaelt den substituierten API-Key');
@@ -849,18 +874,40 @@ test('Portainer: base_url/api_key/endpoint_id sind Faehigkeits-Parameter (Instal
     .get('portainer_default_api') as { headers: string };
   assert.equal(connAfter.headers, def.conn.headers, 'leerer Secret-Wert laesst den Header unveraendert');
 
-  // Die Vorlage traegt jetzt eine LLM-Aktion mit festen Triggern; zwei
-  // Faehigkeiten derselben Vorlage wuerden daher legitim an der Trigger-
-  // Kollision scheitern. Vor dem naechsten Anlegen die vorige Faehigkeit
-  // entfernen, um den Endpoint-Override weiter isoliert zu pruefen.
-  const delDefault = await call('DELETE', '/admin/api/capabilities/cap_portainer_default');
-  assert.equal(delDefault.status, 200, delDefault.text);
-  const custom = await create('Portainer Zwei', { endpoint_id: '2' });
+  // Ausloeser sind pro Faehigkeit konfigurierbar: eine zweite Instanz mit
+  // disjunkten Ausloesern ist neben der ersten erlaubt, exakt gleiche
+  // Ausloeser kollidieren (409) und schreiben nichts.
+  const custom = await create('Portainer Zwei', {
+    endpoint_id: '2',
+    triggers: 'portainer zwei, container zwei, images zwei',
+  });
   assert.equal(custom.values.endpoint_id, '2', 'explizite Endpoint-ID wird gespeichert');
+  assert.equal(
+    custom.values.triggers,
+    'portainer zwei, container zwei, images zwei',
+    'eigene Ausloeser werden gespeichert',
+  );
+  assert.deepEqual(
+    JSON.parse(custom.action.trigger_phrases) as string[],
+    ['portainer zwei', 'container zwei', 'images zwei'],
+    'eigene Ausloeser werden fuer den Vorgang getrennt',
+  );
   assert.match(custom.template, /\(args\.endpoint or 2\)/);
 
-  const delCustom = await call('DELETE', '/admin/api/capabilities/cap_portainer_zwei');
-  assert.equal(delCustom.status, 200, delCustom.text);
+  const collision = await call('POST', '/admin/api/capabilities', {
+    templateId: 'portainer',
+    title: 'Portainer Kollision',
+    params: { base_url: base, api_key: 'synthetic-key' },
+  });
+  assert.equal(collision.status, 409, collision.text);
+  assert.equal(getInstalledPackage('cap_portainer_kollision'), undefined, 'Kollision schreibt nichts');
+
+  // Vor dem Default-Ausloeser-Anlegen die bestehende Faehigkeit entfernen,
+  // damit der Endpoint-Default isoliert geprueft wird.
+  for (const slug of ['portainer_default', 'portainer_zwei']) {
+    const del = await call('DELETE', `/admin/api/capabilities/cap_${slug}`);
+    assert.equal(del.status, 200, del.text);
+  }
   const empty = await create('Portainer Leer', { endpoint_id: '' });
   assert.equal(empty.values.endpoint_id, '1', 'leerer Pflichtwert faellt auf Default 1 zurueck');
   assert.match(empty.template, /\(args\.endpoint or 1\)/);

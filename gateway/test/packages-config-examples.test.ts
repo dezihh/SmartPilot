@@ -135,13 +135,14 @@ test('GET /admin/api/packages/portainer/config liefert die Beispiel-Liste der Vo
   for (const example of examples) {
     assert.equal(example.params, undefined, `portainer/${example.id}: params darf nicht gesetzt sein`);
   }
-  assert.equal(res.json.version, '1.4.0');
+  assert.equal(res.json.version, '1.5.0');
   const values = res.json.values as Record<string, string>;
   assert.equal('base_url' in values, false, 'Vorlagen-Config speichert base_url nicht');
   assert.equal('api_key' in values, false, 'Vorlagen-Config speichert api_key nicht');
   assert.equal('endpoint_id' in values, false, 'Vorlagen-Config speichert endpoint_id nicht');
+  assert.equal('triggers' in values, false, 'Vorlagen-Config speichert triggers nicht');
   const params = res.json.params as { key: string; scope?: string; type?: string; secret?: boolean }[];
-  for (const key of ['base_url', 'api_key', 'endpoint_id']) {
+  for (const key of ['base_url', 'api_key', 'endpoint_id', 'triggers']) {
     const param = params.find((p) => p.key === key);
     assert.ok(param, `portainer: ${key} fehlt`);
     assert.equal(param!.scope, 'capability', `portainer: ${key} scope`);

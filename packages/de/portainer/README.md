@@ -2,10 +2,11 @@
 
 Rezept für das Lesen von Containern, Stacks, Images und Systemstatus direkt
 aus Portainer — ohne MCP-Sidecar. Beim Anlegen einer Fähigkeit werden
-Portainer-URL, API-Key und Endpoint-ID pro Fähigkeit gesetzt und die benannte
-HTTP-Verbindung `${cap}_api` erzeugt; alle Funktionen sind lesend. Jede
+Portainer-URL, API-Key, Endpoint-ID und Auslöser pro Fähigkeit gesetzt und die
+benannte HTTP-Verbindung `${cap}_api` erzeugt; alle Funktionen sind lesend,
+die LLM-Abfrage ist fest im LLM-Modus (keine Moduswahl pro Fähigkeit). Jede
 Fähigkeit kann ihre eigene Portainer-Instanz ansprechen. Die Vorlage trägt
-Version 1.4.0.
+Version 1.5.0.
 
 ## Fragen bei der Vorlagen-Installation
 
@@ -19,6 +20,7 @@ Vorlage werden keine Portainer-Parameter abgefragt.
 | `base_url` | Portainer-URL ohne `/api`, z. B. `http://192.168.10.3:9000`; URL-Feld der Fähigkeit (kein Standardwert) |
 | `api_key` | API-Key aus Portainer (My account → Access tokens); maskiert pro Fähigkeit gespeichert |
 | `endpoint_id` | Umgebungs-ID der Fähigkeit, Standard `1` (in Portainer unter „Environments“/Endpunkte nachsehen) |
+| `triggers` | Kommagetrennte Auslöser/Wortfolgen für die LLM-Abfrage, z. B. `portainer, welche container laufen`; Standard sind die bisherigen festen Portainer-Auslöser (Einzeilen-Textfeld) |
 
 ## Sicherheit
 
@@ -32,10 +34,12 @@ Vorlage werden keine Portainer-Parameter abgefragt.
   sind immer gesperrt.
 - Die Verbindung darf nur die konfigurierte Base-URL erreichen; Pfade können
   den Host nicht verlassen.
-- Die Vorlage bringt feste LLM-Auslöser mit; eine zweite Fähigkeit derselben
-  Vorlage kollidiert an diesen Auslösern. Für eine andere Portainer-Instanz die
-  Fähigkeit mit eigener URL und eigenem API-Key bearbeiten oder die bestehende
-  Fähigkeit vorher entfernen.
+- Die Auslöser sind pro Fähigkeit im Feld `triggers` konfigurierbar
+  (kommagetrennt; Standard = die bisherigen festen Auslöser). Eine exakte
+  Kollision mit den Auslösern einer anderen Fähigkeit verhindert das Anlegen.
+  Für eine zweite Portainer-Instanz eigene, disjunkte Auslöser vergeben (z. B.
+  `portainer zwei, container labor`), eine eigene URL und einen eigenen
+  API-Key eintragen.
 - Bei einer Rotation den Key in Portainer erneuern und die Fähigkeit mit dem
   neuen Parameter bearbeiten oder neu anlegen.
 
@@ -58,12 +62,16 @@ Umgebungen (Endpoints), Containern, Stacks und Images ausschließlich über die
 sechs Portainer-Funktionen (`fn_${cap}_system`, `fn_${cap}_endpoints`,
 `fn_${cap}_containers`, `fn_${cap}_stacks`, `fn_${cap}_images`,
 `fn_${cap}_container_inspect`); die Werkzeugliste des Vorgangs ist fest auf
-diese sechs Funktionen begrenzt. Ohne genannte Endpoint-ID nutzt er die in der
-Fähigkeit konfigurierte `${endpoint_id}`. Bei fehlender Verbindung oder
+diese sechs Funktionen begrenzt. Die Arbeitsweise ist fest `llm` (keine
+Moduswahl pro Fähigkeit); die Auslöser kommen aus dem Feld `triggers`
+(kommagetrennt, Standard = bisherige feste Auslöser, z. B.
+`portainer, welche container laufen`). Ohne genannte Endpoint-ID nutzt er die
+in der Fähigkeit konfigurierte `${endpoint_id}`. Bei fehlender Verbindung oder
 Zugriffsfehler antwortet er ehrlich statt zu raten und gibt keine API-Keys,
 Tokens oder internen URLs aus. Beispielanfragen: „Welche Container laufen?“,
 „Wie ist der Portainer-Status?“, „Welche Images gibt es?“, „Welche Stacks gibt
-es?“.
+es?“. Die KI-Ausfüllhilfe schlägt beim Anlegen Titel und Auslöser vor
+(ungeprüfter Vorschlag, im Formular prüfen und übernehmen).
 
 ## Beispiele
 
@@ -75,8 +83,10 @@ es?“.
 | `images` | Images | `${cap}_images` |
 
 Die Beispiele setzen keine `params` (weder `base_url`/`api_key` noch
-`endpoint_id`) und enthalten keine Secrets; die Fähigkeit nutzt die beim
-Anlegen angegebenen Werte (Standard-Endpoint `1`).
+`endpoint_id` oder `triggers`) und enthalten keine Secrets; die Fähigkeit
+nutzt die beim Anlegen angegebenen Werte (Standard-Endpoint `1`, Standard-
+Auslöser). Für eine zweite Portainer-Instanz im Feld `triggers` eigene,
+disjunkte Auslöser eintragen.
 
 ## Endpoint-Hinweis
 
@@ -87,11 +97,12 @@ die Liste auch über die Funktion `${cap}_endpoints` abfragen.
 
 ## Vorlagen-Update
 
-Bestehende Fähigkeiten und Snapshots bleiben unverändert. Für die neue
-LLM-Abfrage die Vorlage aktualisieren und danach eine neue Fähigkeit aus der
-Vorlage anlegen (oder die Fähigkeit aus der aktualisierten Vorlage neu
-erstellen); nur so erhält die Fähigkeit den Vorgang `${cap}` mit den sechs
-freigegebenen Werkzeugen.
+Bestehende Fähigkeiten und Snapshots bleiben unverändert. Für die
+konfigurierbaren Auslöser und die feste LLM-Abfrage die Vorlage aktualisieren
+und danach eine neue Fähigkeit aus der Vorlage anlegen (oder die Fähigkeit aus
+der aktualisierten Vorlage neu erstellen); nur so erhält die Fähigkeit den
+Vorgang `${cap}` mit den sechs freigegebenen Werkzeugen und dem Feld
+`triggers`.
 
 ## Verbindung testen
 
@@ -104,11 +115,13 @@ lokalen Netz“ und die Bestätigung.
 
 ## Nach dem Anlegen der Fähigkeit
 
-1. Beim Anlegen der Fähigkeit `base_url`, `api_key` und die passende
-   `endpoint_id` eintragen/prüfen (in Portainer unter „Environments“, meist
-   `1`); ein LAN-Ziel braucht den Haken „Ziel liegt im lokalen Netz“ und die
-   Bestätigung. Nach dem Anlegen optional `${cap}_endpoints` ausführen.
+1. Beim Anlegen der Fähigkeit `base_url`, `api_key`, die passende
+   `endpoint_id` (in Portainer unter „Environments“, meist `1`) und die
+   `triggers` eintragen/prüfen (für eine zweite Portainer-Instanz eigene
+   Auslöser); ein LAN-Ziel braucht den Haken „Ziel liegt im lokalen Netz“ und
+   die Bestätigung. Nach dem Anlegen optional `${cap}_endpoints` ausführen.
 2. `${cap}_containers` oder `${cap}_stacks` abfragen oder direkt die
    KI-Abfrage `${cap}` nutzen (z. B. „Welche Container laufen?“).
-3. Bei Bedarf die Parameter (z. B. `base_url`, `endpoint_id`) in der
-   Fähigkeit bearbeiten; `api_key` leer lassen behält das gespeicherte Secret.
+3. Bei Bedarf die Parameter (z. B. `base_url`, `endpoint_id`, `triggers`) in
+   der Fähigkeit bearbeiten; `api_key` leer lassen behält das gespeicherte
+   Secret.

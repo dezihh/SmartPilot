@@ -354,7 +354,8 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
   assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
   for (const s of portainer) {
     const prefix = `${s.lang}/portainer`;
-    assert.equal(s.manifest.version, '1.4.0', `${prefix}: Version`);
+    assert.equal(s.manifest.version, '1.5.0', `${prefix}: Version`);
+    assert.equal(s.manifest.minGatewayVersion, '0.19.0', `${prefix}: minGatewayVersion`);
     const params = (s.manifest.params ?? []) as {
       key: string;
       type?: string;
@@ -363,7 +364,21 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
       default?: string;
       placeholder?: string;
       secret?: boolean;
+      multiline?: boolean;
     }[];
+    const triggersParam = params.find((p) => p.key === 'triggers');
+    assert.ok(triggersParam, `${prefix}: triggers fehlt`);
+    assert.equal(triggersParam.type, 'text', `${prefix}: triggers type`);
+    assert.equal(triggersParam.scope, 'capability', `${prefix}: triggers scope`);
+    assert.equal(triggersParam.required, true, `${prefix}: triggers required`);
+    assert.equal(triggersParam.multiline, undefined, `${prefix}: triggers einzeilig`);
+    assert.ok((triggersParam.default ?? '').length > 0, `${prefix}: triggers default fehlt`);
+    const action = (s.manifest.actions ?? []).find((a) => a.name === '${cap}');
+    assert.ok(action, `${prefix}: Vorgang ${'${cap}'} fehlt`);
+    assert.equal(action!.mode, 'llm', `${prefix}: Vorgang mode llm`);
+    assert.equal(action!.mode_from_rules, undefined, `${prefix}: Vorgang ohne mode_from_rules`);
+    assert.deepEqual(action!.trigger_phrases, ['${triggers}'], `${prefix}: trigger_phrases ${'${triggers}'}`);
+    assert.deepEqual(s.manifest.rules?.modes, ['llm'], `${prefix}: rules.modes exakt llm`);
     const endpointParam = params.find((p) => p.key === 'endpoint_id');
     assert.ok(endpointParam, `${prefix}: endpoint_id fehlt`);
     assert.equal(endpointParam.scope, 'capability', `${prefix}: endpoint_id scope`);

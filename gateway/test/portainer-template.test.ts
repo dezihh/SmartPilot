@@ -1,6 +1,7 @@
-// Portainer-Vorlage 1.4.0: DE/EN-Parität, neue LLM-Aktion mit exakt sechs
-// fn_-Werkzeugen, Funktionsauswahl, Platzhalter-Substitution und verständliche
-// Fallback-Texte ohne Secrets/URLs. Kein Netz, kein DB-Zugriff.
+// Portainer-Vorlage 1.5.0: DE/EN-Paritaet, konfigurierbare Ausloeser
+// (triggers, kommagetrennt), feste LLM-Aktion mit exakt sechs fn_-Werkzeugen,
+// Funktionsauswahl, Platzhalter-Substitution und verstaendliche Fallback-Texte
+// ohne Secrets/URLs. Kein Netz, kein DB-Zugriff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -8,12 +9,14 @@ import { resolve } from 'node:path';
 import nunjucks from 'nunjucks';
 import {
   paramValues,
+  resolveRuleActions,
   substituteManifest,
   substituteTemplateCap,
   validateManifest,
   type PackageManifest,
 } from '../src/core/packages.js';
 import { selectFunctions } from '../src/core/functionSelection.js';
+import { capabilityNameCandidates, checkCapabilityNames } from '../src/core/capabilities.js';
 
 const ROOT = resolve(process.env.PACKAGES_DIR ?? '../packages');
 const DE_FILE = resolve(ROOT, 'de', 'portainer', 'manifest.json');
@@ -41,8 +44,73 @@ const TOOL_NAMES = [
   'fn_${cap}_container_inspect',
 ];
 
+// Bisherige feste Ausloeser je Sprache; sie sind jetzt der Default des
+// Parameters triggers und muessen exakt erhalten bleiben.
+const LEGACY_TRIGGERS = {
+  de: [
+    'portainer',
+    'portainer status',
+    'portainer systemstatus',
+    'welche container laufen',
+    'welche container gibt es',
+    'container status',
+    'welche images gibt es',
+    'images liste',
+    'welche stacks gibt es',
+    'stacks status',
+    'welche endpoints gibt es',
+    'portainer container',
+    'portainer images',
+    'portainer stacks',
+    'portainer endpoints',
+  ],
+  en: [
+    'portainer',
+    'portainer status',
+    'portainer system status',
+    'which containers are running',
+    'what containers are running',
+    'list containers',
+    'container status',
+    'list images',
+    'images list',
+    'list stacks',
+    'stack status',
+    'list endpoints',
+    'portainer containers',
+    'portainer images',
+    'portainer stacks',
+    'portainer endpoints',
+  ],
+} as const;
+
+const DEFAULT_TRIGGERS = {
+  de: LEGACY_TRIGGERS.de.join(', '),
+  en: LEGACY_TRIGGERS.en.join(', '),
+} as const;
+
 function readManifest(lang: 'de' | 'en'): PackageManifest {
   return JSON.parse(readFileSync(resolve(ROOT, lang, 'portainer', 'manifest.json'), 'utf8')) as PackageManifest;
+}
+
+function applyCapability(
+  lang: 'de' | 'en',
+  overrides: Record<string, string> = {},
+  cap = 'demo'
+): PackageManifest {
+  const raw = readManifest(lang);
+  const withCap = substituteTemplateCap(raw, cap);
+  const values = paramValues(withCap, {
+    base_url: 'https://portainer.example.com:9443',
+    api_key: 'test-key',
+    endpoint_id: '4',
+    triggers: DEFAULT_TRIGGERS[lang],
+    ...overrides,
+  });
+  return resolveRuleActions(substituteManifest(withCap, values), {
+    confirm: raw.rules?.confirm ?? false,
+    modes: raw.rules?.modes ?? [],
+  });
 }
 
 function resolvedManifest(lang: 'de' | 'en'): PackageManifest {
@@ -56,18 +124,48 @@ function resolvedManifest(lang: 'de' | 'en'): PackageManifest {
   return substituteManifest(withCap, values);
 }
 
+function compareSemver(a: string, b: string): number {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function gatewayVersion(): string {
+  const candidates = [
+    resolve(process.cwd(), 'package.json'),
+    resolve(ROOT, '..', 'gateway', 'package.json'),
+  ];
+  for (const file of candidates) {
+    if (!existsSync(file)) continue;
+    const pkg = JSON.parse(readFileSync(file, 'utf8')) as { name?: string; version?: string };
+    if (pkg.name === 'smartpilot-gateway' && pkg.version) return pkg.version;
+  }
+  throw new Error('Gateway package.json nicht gefunden');
+}
+
 const env = new nunjucks.Environment(null, { autoescape: false });
 
-test('Portainer DE/EN: Version 1.4.0, Parität und neue LLM-Aktion', { skip: SKIP }, () => {
+test('Portainer DE/EN: Version 1.5.0, Paritaet, triggers-Parameter und feste LLM-Aktion', { skip: SKIP }, () => {
   const manifests = { de: readManifest('de'), en: readManifest('en') } as const;
+  const gwVersion = gatewayVersion();
   for (const lang of ['de', 'en'] as const) {
     const raw = manifests[lang];
     const parsed = validateManifest(raw);
     assert.equal(parsed.ok, true, `${lang}: ${parsed.ok ? '' : parsed.errors.join('; ')}`);
     const m = parsed.manifest;
 
-    assert.equal(m.version, '1.4.0', `${lang}: Version`);
-    assert.ok((m.changelog ?? '').startsWith('1.4.0'), `${lang}: Changelog beginnt nicht mit 1.4.0`);
+    assert.equal(m.version, '1.5.0', `${lang}: Version`);
+    assert.ok((m.changelog ?? '').startsWith('1.5.0'), `${lang}: Changelog beginnt nicht mit 1.5.0`);
+    assert.equal(typeof m.minGatewayVersion, 'string', `${lang}: minGatewayVersion fehlt`);
+    assert.match(m.minGatewayVersion!, /^\d+\.\d+\.\d+$/, `${lang}: minGatewayVersion kein Semver`);
+    assert.ok(
+      compareSemver(m.minGatewayVersion!, gwVersion) <= 0,
+      `${lang}: minGatewayVersion ${m.minGatewayVersion} > Gateway ${gwVersion}`
+    );
 
     assert.deepEqual(
       (m.functions ?? []).map((f) => f.name).sort(),
@@ -77,6 +175,31 @@ test('Portainer DE/EN: Version 1.4.0, Parität und neue LLM-Aktion', { skip: SKI
     assert.deepEqual([...(m.allowTools ?? [])].sort(), [...TOOL_NAMES].sort(), `${lang}: allowTools`);
     assert.equal(m.allowTools?.length, 6, `${lang}: allowTools-Anzahl`);
     assert.ok((m.allowTools ?? []).every((tool) => !tool.includes('*')), `${lang}: Wildcard in allowTools`);
+
+    const triggerParam = m.params?.find((p) => p.key === 'triggers');
+    assert.ok(triggerParam, `${lang}: Parameter triggers fehlt`);
+    assert.equal(triggerParam!.type, 'text', `${lang}: triggers type`);
+    assert.equal(triggerParam!.scope, 'capability', `${lang}: triggers scope`);
+    assert.equal(triggerParam!.required, true, `${lang}: triggers required`);
+    assert.equal(triggerParam!.multiline, undefined, `${lang}: triggers darf nicht mehrzeilig sein`);
+    assert.equal(typeof triggerParam!.default, 'string', `${lang}: triggers default fehlt`);
+    assert.deepEqual(
+      triggerParam!.default!.split(',').map((t) => t.trim()),
+      [...LEGACY_TRIGGERS[lang]],
+      `${lang}: triggers default weicht von den bisherigen festen Ausloesern ab`
+    );
+    const triggersText = `${triggerParam!.label ?? ''}\n${triggerParam!.help ?? ''}`;
+    if (lang === 'de') {
+      assert.match(triggersText, /kommagetrennt/, 'de: Label/Help nennt kommagetrennt');
+      assert.match(triggersText, /Kollision/, 'de: Help nennt Kollision');
+      assert.match(triggersText, /zweite Portainer-Instanz/, 'de: Help nennt zweite Portainer-Instanz');
+    } else {
+      assert.match(triggersText, /comma-separated/i, 'en: Label/Help nennt comma-separated');
+      assert.match(triggersText, /collision/i, 'en: Help nennt collision');
+      assert.match(triggersText, /second Portainer instance/i, 'en: Help nennt second Portainer instance');
+    }
+
+    assert.deepEqual(m.rules?.modes, ['llm'], `${lang}: rules.modes exakt llm`);
 
     assert.equal(m.actions?.length, 1, `${lang}: genau ein Vorgang erwartet`);
     const action = m.actions![0]!;
@@ -92,24 +215,14 @@ test('Portainer DE/EN: Version 1.4.0, Parität und neue LLM-Aktion', { skip: SKI
       `${lang}: fuzzy_threshold ausserhalb (0,1]`
     );
 
+    assert.deepEqual(action.trigger_phrases, ['${triggers}'], `${lang}: trigger_phrases exakt ${'${triggers}'}`);
+
     const tools = action.tools ?? [];
     assert.deepEqual([...tools].sort(), [...TOOL_NAMES].sort(), `${lang}: action.tools`);
     assert.equal(tools.length, 6, `${lang}: action.tools-Anzahl`);
     assert.equal(new Set(tools).size, 6, `${lang}: doppelte action.tools`);
     assert.ok(tools.every((tool) => tool.startsWith('fn_${cap}_')), `${lang}: action.tools Praefix`);
     assert.ok(tools.every((tool) => !tool.includes('*')), `${lang}: Wildcard in action.tools`);
-
-    const triggers = action.trigger_phrases ?? [];
-    assert.ok(triggers.length >= 6, `${lang}: zu wenige Trigger`);
-    assert.ok(triggers.every((t) => t.trim().length > 0), `${lang}: leerer Trigger`);
-    assert.ok(triggers.every((t) => !t.includes('${')), `${lang}: Platzhalter im Trigger`);
-    assert.ok(triggers.includes('portainer'), `${lang}: Trigger "portainer" fehlt`);
-    if (lang === 'de') {
-      assert.ok(triggers.some((t) => /welche|gibt es/.test(t)), 'de: deutsche Frage-Trigger fehlen');
-    } else {
-      assert.ok(triggers.some((t) => /which|list /.test(t)), 'en: englische Frage-Trigger fehlen');
-      assert.ok(triggers.every((t) => !/welche|gibt es/.test(t)), 'en: deutsche Trigger');
-    }
 
     const prompt = action.system_prompt ?? '';
     assert.ok(prompt.trim().length > 0, `${lang}: System-Prompt leer`);
@@ -135,11 +248,12 @@ test('Portainer DE/EN: Version 1.4.0, Parität und neue LLM-Aktion', { skip: SKI
   assert.equal(de.actions?.[0]?.mode, en.actions?.[0]?.mode, 'action.mode DE/EN');
   assert.equal(de.actions?.[0]?.side_effect, en.actions?.[0]?.side_effect, 'action.side_effect DE/EN');
   assert.equal(de.actions?.[0]?.confirm, en.actions?.[0]?.confirm, 'action.confirm DE/EN');
-  assert.notDeepEqual(
-    de.actions?.[0]?.trigger_phrases,
-    en.actions?.[0]?.trigger_phrases,
-    'Trigger sind sprachspezifisch'
-  );
+  assert.deepEqual(de.actions?.[0]?.trigger_phrases, en.actions?.[0]?.trigger_phrases, 'trigger_phrases DE/EN');
+  assert.deepEqual(de.rules?.modes, en.rules?.modes, 'rules.modes DE/EN');
+  assert.equal(de.minGatewayVersion, en.minGatewayVersion, 'minGatewayVersion DE/EN');
+  const deDefault = de.params?.find((p) => p.key === 'triggers')?.default;
+  const enDefault = en.params?.find((p) => p.key === 'triggers')?.default;
+  assert.notDeepEqual(deDefault, enDefault, 'triggers-Default ist sprachspezifisch');
 });
 
 test('Portainer DE/EN: Manifest-Validierung nach vollstaendiger Substitution', { skip: SKIP }, () => {
@@ -151,6 +265,64 @@ test('Portainer DE/EN: Manifest-Validierung nach vollstaendiger Substitution', {
     assert.ok(action, `${lang}: Vorgang nach Substitution fehlt`);
     const actionText = JSON.stringify(action);
     assert.equal(/\$\{[a-z0-9_]+\}/i.test(actionText), false, `${lang}: unaufgeloester Platzhalter im Vorgang`);
+  }
+});
+
+test('Portainer DE/EN: triggers wird kommagetrennt aufgeloest (Standard und eigene Werte)', { skip: SKIP }, () => {
+  for (const lang of ['de', 'en'] as const) {
+    const def = applyCapability(lang);
+    assert.deepEqual(
+      def.actions?.[0]?.trigger_phrases,
+      [...LEGACY_TRIGGERS[lang]],
+      `${lang}: Default-Trigger nicht in Einzelphrasen getrennt`
+    );
+    assert.ok(
+      def.actions![0]!.trigger_phrases!.every((t) => t.trim().length > 0 && !t.includes(',')),
+      `${lang}: Default-Trigger enthaelt leere/kommagetrennte Eintraege`
+    );
+
+    const custom = applyCapability(lang, { triggers: 'portainer eins, welche container laufen,  container status ' });
+    assert.deepEqual(
+      custom.actions?.[0]?.trigger_phrases,
+      ['portainer eins', 'welche container laufen', 'container status'],
+      `${lang}: eigene Trigger nicht getrimmt/getrennt`
+    );
+  }
+
+  assert.throws(
+    () => applyCapability('de', { triggers: ',\n' }),
+    /trigger_phrases/,
+    'de: nur Komma/Zeilenumbruch muss einen Fehler ergeben'
+  );
+  assert.throws(
+    () => applyCapability('en', { triggers: ',\n' }),
+    /trigger_phrases/,
+    'en: nur Komma/Zeilenumbruch muss einen Fehler ergeben'
+  );
+});
+
+test('Portainer DE/EN: zwei Instanzen mit disjunkten Triggern kollidieren nicht, geteilte Phrase kollidiert', { skip: SKIP }, () => {
+  for (const lang of ['de', 'en'] as const) {
+    const a = applyCapability(lang, { triggers: 'portainer eins, container eins' }, 'portainer_eins');
+    const b = applyCapability(lang, { triggers: 'portainer zwei, container zwei' }, 'portainer_zwei');
+    const aCandidates = capabilityNameCandidates('Portainer Eins', a, 'cap_portainer_eins');
+    const bCandidates = capabilityNameCandidates('Portainer Zwei', b, 'cap_portainer_zwei');
+    const disjoint = checkCapabilityNames(bCandidates, aCandidates);
+    assert.equal(
+      disjoint.exact.filter((m) => m.kind === 'trigger').length,
+      0,
+      `${lang}: disjunkte Trigger duerfen nicht exakt kollidieren`
+    );
+
+    // Andere Schreibweise, aber eine gemeinsame Einzelphrase (nur nach dem
+    // Trennen sichtbar): exakte Trigger-Kollision.
+    const c = applyCapability(lang, { triggers: 'portainer drei, container eins' }, 'portainer_drei');
+    const cCandidates = capabilityNameCandidates('Portainer Drei', c, 'cap_portainer_drei');
+    const shared = checkCapabilityNames(cCandidates, aCandidates);
+    assert.ok(
+      shared.exact.some((m) => m.kind === 'trigger' && m.value === 'container eins'),
+      `${lang}: geteilte Einzelphrase muss exakt kollidieren`
+    );
   }
 });
 
@@ -184,6 +356,7 @@ test('substituteManifest loest ${cap} und ${endpoint_id} in Aktion, Prompt und T
       endpoint_id: '7',
       base_url: 'http://portainer.local:9000',
       api_key: 'secret-key',
+      triggers: DEFAULT_TRIGGERS[lang],
     });
     const action = applied.actions?.[0];
     assert.ok(action, `${lang}: Vorgang fehlt`);

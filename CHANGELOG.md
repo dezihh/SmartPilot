@@ -31,6 +31,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   `endpoint_id`) sind keine Assist-Felder und werden in Request und Antwort
   abgelehnt; URL, API-Key und Endpoint-ID bleiben manuelle Eingaben.
 
+- **Paketvorlage `portainer` 1.5.0 (DE+EN):** Auslöser pro Fähigkeit
+  konfigurierbar über den neuen Pflicht-Parameter `triggers` (`scope:
+  "capability"`, einzeilig, kommagetrennt; Standard = die bisherigen festen
+  Auslöser je Sprache). Der Vorgang `${cap}` nutzt
+  `trigger_phrases: ["${triggers}"]`; die LLM-Abfrage ist fest (`mode: "llm"`,
+  keine Moduswahl pro Fähigkeit, `rules.modes: ["llm"]`). Eine exakte Kollision
+  mit den Auslösern einer anderen Fähigkeit verhindert das Anlegen; für eine
+  zweite Portainer-Instanz eigene, disjunkte Auslöser wählen. Bestehende
+  Fähigkeiten und Snapshots bleiben unverändert; für die konfigurierbaren
+  Auslöser sind ein Vorlagen-Update und eine neue Fähigkeit nötig.
+
 - **Paketvorlage `portainer` 1.4.0 (DE+EN):** Eigener LLM-Vorgang `${cap}`
   (`mode: "llm"`, `side_effect: "read"`, `confirm: false`) beantwortet freie
   Fragen zu Systemstatus, Umgebungen, Containern, Stacks und Images (z. B.

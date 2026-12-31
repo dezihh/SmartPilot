@@ -2,9 +2,10 @@
 
 Recipe for reading containers, stacks, images and system status directly
 from Portainer - without MCP sidecar. Creating a capability sets the Portainer
-URL, API key and endpoint ID per capability and creates the named HTTP
-connection `${cap}_api`; all functions are read-only. Each capability can
-target its own Portainer instance. The template is version 1.4.0.
+URL, API key, endpoint ID and triggers per capability and creates the named
+HTTP connection `${cap}_api`; all functions are read-only, the LLM query is
+fixed to LLM mode (no mode selection per capability). Each capability can
+target its own Portainer instance. The template is version 1.5.0.
 
 ## Questions during template installation
 
@@ -18,6 +19,7 @@ when installing the template.
 | `base_url` | Portainer URL without `/api`, e.g. `http://192.168.10.3:9000`; URL field of the capability (no default) |
 | `api_key` | API key from Portainer (My account -> Access tokens); stored masked per capability |
 | `endpoint_id` | Environment ID of the capability, default `1` (see "Environments"/endpoints in Portainer) |
+| `triggers` | Comma-separated triggers/phrases for the LLM query, e.g. `portainer, which containers are running`; default is the previous fixed Portainer triggers (single-line text field) |
 
 ## Security
 
@@ -31,10 +33,11 @@ when installing the template.
   `::1`, `169.254.169.254`) are always blocked.
 - The connection may only reach the configured base URL; paths cannot leave
   the host.
-- The template ships fixed LLM trigger phrases; a second capability from the
-  same template collides on these triggers. For another Portainer instance,
-  edit the capability with its own URL and API key or remove the existing
-  capability first.
+- Triggers are configurable per capability in the `triggers` field
+  (comma-separated; default = the previous fixed triggers). An exact collision
+  with the triggers of another capability prevents creation. For a second
+  Portainer instance assign your own disjoint triggers (e.g.
+  `portainer two, lab containers`), enter its own URL and its own API key.
 - On rotation, renew the key in Portainer and edit or recreate the capability with the
   new parameter.
 
@@ -57,11 +60,16 @@ environments (endpoints), containers, stacks and images exclusively via the
 six Portainer functions (`fn_${cap}_system`, `fn_${cap}_endpoints`,
 `fn_${cap}_containers`, `fn_${cap}_stacks`, `fn_${cap}_images`,
 `fn_${cap}_container_inspect`); the action tool list is fixed to these six
-functions. If the user does not name an endpoint ID, it uses the `${endpoint_id}`
-configured in the capability. If the connection is missing or access fails, it
-answers honestly instead of guessing and never outputs API keys, tokens or
-internal URLs. Example requests: "Ask Portainer which containers are running",
-"What is the Portainer status?", "List images", "List stacks".
+functions. The mode is fixed to `llm` (no mode selection per capability); the
+triggers come from the `triggers` field (comma-separated, default = previous
+fixed triggers, e.g. `portainer, which containers are running`). If the user
+does not name an endpoint ID, it uses the `${endpoint_id}` configured in the
+capability. If the connection is missing or access fails, it answers honestly
+instead of guessing and never outputs API keys, tokens or internal URLs.
+Example requests: "Ask Portainer which containers are running", "What is the
+Portainer status?", "List images", "List stacks". The AI autofill suggests a
+title and triggers when creating a capability (unchecked suggestion; review
+and apply it in the form).
 
 ## Examples
 
@@ -72,9 +80,10 @@ internal URLs. Example requests: "Ask Portainer which containers are running",
 | `container-details` | Container details | `${cap}_containers`, `${cap}_container_inspect` |
 | `images` | Images | `${cap}_images` |
 
-The examples set no `params` (neither `base_url`/`api_key` nor `endpoint_id`)
-and contain no secrets; the capability uses the values entered on creation
-(default endpoint `1`).
+The examples set no `params` (neither `base_url`/`api_key` nor `endpoint_id`
+or `triggers`) and contain no secrets; the capability uses the values entered
+on creation (default endpoint `1`, default triggers). For a second Portainer
+instance enter your own disjoint triggers in the `triggers` field.
 
 ## Endpoint note
 
@@ -85,10 +94,11 @@ be queried via the function `${cap}_endpoints`.
 
 ## Template update
 
-Existing capabilities and snapshots remain unchanged. For the new LLM query,
-update the template and then create a new capability from the template (or
-recreate the capability from the updated template); only then does the
-capability receive the action `${cap}` with the six approved tools.
+Existing capabilities and snapshots remain unchanged. For the configurable
+triggers and the fixed LLM query, update the template and then create a new
+capability from the template (or recreate the capability from the updated
+template); only then does the capability receive the action `${cap}` with the
+six approved tools and the `triggers` field.
 
 ## Test connection
 
@@ -101,11 +111,13 @@ checkbox and confirmation.
 
 ## After creating the capability
 
-1. Enter/check `base_url`, `api_key` and the matching `endpoint_id` when
-   creating the capability (in Portainer under "Environments", usually `1`); a
-   LAN target requires the "target is on the local network" checkbox and the
+1. Enter/check `base_url`, `api_key`, the matching `endpoint_id` (in Portainer
+   under "Environments", usually `1`) and the `triggers` when creating the
+   capability (own triggers for a second Portainer instance); a LAN target
+   requires the "target is on the local network" checkbox and the
    confirmation. After creation optionally run `${cap}_endpoints`.
 2. Query `${cap}_containers` or `${cap}_stacks`, or use the LLM query `${cap}`
    directly (e.g. "Ask Portainer which containers are running").
-3. If needed, edit the parameters (e.g. `base_url`, `endpoint_id`) in the
-   capability; leaving `api_key` empty keeps the stored secret.
+3. If needed, edit the parameters (e.g. `base_url`, `endpoint_id`,
+   `triggers`) in the capability; leaving `api_key` empty keeps the stored
+   secret.
