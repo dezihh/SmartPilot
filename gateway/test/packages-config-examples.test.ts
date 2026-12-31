@@ -135,7 +135,7 @@ test('GET /admin/api/packages/portainer/config liefert die Beispiel-Liste der Vo
   for (const example of examples) {
     assert.equal(example.params, undefined, `portainer/${example.id}: params darf nicht gesetzt sein`);
   }
-  assert.equal(res.json.version, '1.3.0');
+  assert.equal(res.json.version, '1.4.0');
   const values = res.json.values as Record<string, string>;
   assert.equal('base_url' in values, false, 'Vorlagen-Config speichert base_url nicht');
   assert.equal('api_key' in values, false, 'Vorlagen-Config speichert api_key nicht');

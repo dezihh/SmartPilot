@@ -849,10 +849,18 @@ test('Portainer: base_url/api_key/endpoint_id sind Faehigkeits-Parameter (Instal
     .get('portainer_default_api') as { headers: string };
   assert.equal(connAfter.headers, def.conn.headers, 'leerer Secret-Wert laesst den Header unveraendert');
 
+  // Die Vorlage traegt jetzt eine LLM-Aktion mit festen Triggern; zwei
+  // Faehigkeiten derselben Vorlage wuerden daher legitim an der Trigger-
+  // Kollision scheitern. Vor dem naechsten Anlegen die vorige Faehigkeit
+  // entfernen, um den Endpoint-Override weiter isoliert zu pruefen.
+  const delDefault = await call('DELETE', '/admin/api/capabilities/cap_portainer_default');
+  assert.equal(delDefault.status, 200, delDefault.text);
   const custom = await create('Portainer Zwei', { endpoint_id: '2' });
   assert.equal(custom.values.endpoint_id, '2', 'explizite Endpoint-ID wird gespeichert');
   assert.match(custom.template, /\(args\.endpoint or 2\)/);
 
+  const delCustom = await call('DELETE', '/admin/api/capabilities/cap_portainer_zwei');
+  assert.equal(delCustom.status, 200, delCustom.text);
   const empty = await create('Portainer Leer', { endpoint_id: '' });
   assert.equal(empty.values.endpoint_id, '1', 'leerer Pflichtwert faellt auf Default 1 zurueck');
   assert.match(empty.template, /\(args\.endpoint or 1\)/);

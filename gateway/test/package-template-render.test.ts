@@ -1432,7 +1432,7 @@ test('portainer EN: System/Endpoints/Stacks/Images Happy Path und Fehlerpfad', {
   assert.equal(urls.at(-1), 'demo_api:/api/system/status');
 
   const systemDown = render(portainerTemplate('${cap}_system'), () => null);
-  assert.equal(systemDown, 'Portainer is not reachable.');
+  assert.equal(systemDown, 'Portainer does not respond or denies access (check URL, LAN checkbox and API key).');
   assertEnglishOutput(systemDown, 'portainer EN system Fehler');
 
   const endpoints = render(portainerTemplate('${cap}_endpoints'), () => [
@@ -1448,17 +1448,17 @@ test('portainer EN: System/Endpoints/Stacks/Images Happy Path und Fehlerpfad', {
   assert.equal(endpointsEmpty, 'No endpoints found.');
   assertEnglishOutput(endpointsEmpty, 'portainer EN endpoints leer');
   const endpointsNull = render(portainerTemplate('${cap}_endpoints'), () => null);
-  assert.equal(endpointsNull, 'Portainer unreachable or invalid response.');
+  assert.equal(endpointsNull, 'Portainer does not respond or denies access (check URL, LAN checkbox and API key).');
   assertEnglishOutput(endpointsNull, 'portainer EN endpoints Fehler');
   const endpointsInvalid = render(portainerTemplate('${cap}_endpoints'), () => ({ message: 'Unauthorized' }));
-  assert.equal(endpointsInvalid, 'Portainer unreachable or invalid response.');
+  assert.equal(endpointsInvalid, 'Portainer does not respond or denies access (check URL, LAN checkbox and API key).');
   assertEnglishOutput(endpointsInvalid, 'portainer EN endpoints ungueltige Antwort');
 
   const stacks = render(portainerTemplate('${cap}_stacks'), () => [{ Name: 'app', Status: 1 }]);
   assert.equal(stacks, 'app (1)');
   assertEnglishOutput(stacks, 'portainer EN stacks');
   const stacksEmpty = render(portainerTemplate('${cap}_stacks'), () => null);
-  assert.equal(stacksEmpty, 'No stacks found.');
+  assert.equal(stacksEmpty, 'Portainer does not respond or denies access (check URL, LAN checkbox and API key).');
   assertEnglishOutput(stacksEmpty, 'portainer EN stacks leer');
 
   const images = render(portainerTemplate('${cap}_images'), () => [
@@ -1468,7 +1468,7 @@ test('portainer EN: System/Endpoints/Stacks/Images Happy Path und Fehlerpfad', {
   assert.equal(images, 'nginx:latest, sha256:2');
   assertEnglishOutput(images, 'portainer EN images');
   const imagesEmpty = render(portainerTemplate('${cap}_images'), () => []);
-  assert.equal(imagesEmpty, 'No images found on endpoint 1 (or environment not reachable).');
+  assert.equal(imagesEmpty, 'No images found on endpoint 1 (or Portainer does not respond/denies access; check URL, LAN checkbox and API key).');
   assertEnglishOutput(imagesEmpty, 'portainer EN images leer');
 
   // Leere/null/fehlende RepoTags fallen auf die Image-ID zurueck.
@@ -1531,7 +1531,7 @@ test('portainer EN: containers und container_inspect mit Endpoint/ID und Fehlerp
   assertEnglishOutput(containersCustom, 'portainer EN containers endpoint=2');
 
   const containersEmpty = render(portainerTemplate('${cap}_containers'), () => [], { endpoint: 2 });
-  assert.equal(containersEmpty, 'No containers found on endpoint 2 (or environment not reachable).');
+  assert.equal(containersEmpty, 'No containers found on endpoint 2 (or Portainer does not respond/denies access; check URL, LAN checkbox and API key).');
   assertEnglishOutput(containersEmpty, 'portainer EN containers leer');
 
   const inspectUrls: string[] = [];
@@ -1552,7 +1552,7 @@ test('portainer EN: containers und container_inspect mit Endpoint/ID und Fehlerp
     () => null,
     { id: 'web' },
   );
-  assert.equal(inspectMissing, 'Container not found on endpoint 1 (or environment not reachable).');
+  assert.equal(inspectMissing, 'Container not found on endpoint 1 (or Portainer does not respond/denies access; check URL, LAN checkbox and API key).');
   assertEnglishOutput(inspectMissing, 'portainer EN container_inspect Fehler');
 });
 
@@ -1589,9 +1589,9 @@ test('portainer DE: Grenzfaelle leere RepoTags, URL/PublicURL null, fehlender St
   const endpointsEmpty = render(portainerDe('${cap}_endpoints'), () => []);
   assert.equal(endpointsEmpty, 'Keine Endpunkte gefunden.');
   const endpointsNull = render(portainerDe('${cap}_endpoints'), () => null);
-  assert.equal(endpointsNull, 'Portainer nicht erreichbar oder Antwort fehlerhaft.');
+  assert.equal(endpointsNull, 'Portainer antwortet nicht oder verweigert den Zugriff (URL, LAN-Haken und API-Key prüfen).');
   const endpointsInvalid = render(portainerDe('${cap}_endpoints'), () => ({ message: 'Unauthorized' }));
-  assert.equal(endpointsInvalid, 'Portainer nicht erreichbar oder Antwort fehlerhaft.');
+  assert.equal(endpointsInvalid, 'Portainer antwortet nicht oder verweigert den Zugriff (URL, LAN-Haken und API-Key prüfen).');
 
   const containers = render(portainerDe('${cap}_containers'), () => [
     { Names: ['/web'], State: 'running', Id: 'a' },

@@ -354,7 +354,7 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
   assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
   for (const s of portainer) {
     const prefix = `${s.lang}/portainer`;
-    assert.equal(s.manifest.version, '1.3.0', `${prefix}: Version`);
+    assert.equal(s.manifest.version, '1.4.0', `${prefix}: Version`);
     const params = (s.manifest.params ?? []) as {
       key: string;
       type?: string;
@@ -928,11 +928,19 @@ t('EN-Vorlagen: Beispiel-Trigger sind je Beispiel paarweise disjunkt', () => {
       }
       return { id: example.id, phrases };
     });
+    // Vorlagenweite LLM-Vorgaenge ohne Funktionsbindung (z. B. Portainer)
+    // gelten fuer jedes Beispiel und teilen ihre Trigger absichtlich; nur die
+    // beispielspezifischen Trigger muessen paarweise disjunkt sein.
+    const shared = perExample.length
+      ? [...perExample[0]!.phrases].filter((phrase) => perExample.every((e) => e.phrases.has(phrase)))
+      : [];
     for (let i = 0; i < perExample.length; i++) {
       for (let j = i + 1; j < perExample.length; j++) {
         const a = perExample[i]!;
         const b = perExample[j]!;
-        const overlap = [...a.phrases].filter((phrase) => b.phrases.has(phrase));
+        const overlap = [...a.phrases].filter(
+          (phrase) => b.phrases.has(phrase) && !shared.includes(phrase)
+        );
         assert.deepEqual(
           overlap,
           [],
