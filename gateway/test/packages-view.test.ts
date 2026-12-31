@@ -1473,15 +1473,29 @@ test('Parameter-Scope: capability-only Parameter werden fuer Vorlagen gefiltert'
   assert.deepEqual(list.map((p) => p.key ?? ''), ['host']);
 });
 
-test('Portainer-Manifest: endpoint_id ist nur Faehigkeits-Parameter (Template-Dialog blendet aus)', () => {
+test('Portainer-Manifest: alle Verbindungsparameter sind Faehigkeits-Parameter (Template-Dialog blendet aus)', () => {
   const manifest = JSON.parse(
     readFileSync(join(process.env.PACKAGES_DIR ?? '../packages', 'de/portainer/manifest.json'), 'utf8')
-  ) as { params: { key: string; scope?: string; default?: string; placeholder?: string }[] };
+  ) as {
+    params: { key: string; type?: string; scope?: string; default?: string; placeholder?: string; secret?: boolean }[];
+    httpConnections: { name: string; baseUrl: string; allowPrivate?: boolean }[];
+  };
   const templateParams = templateParamList(manifest.params) as { key: string }[];
-  assert.deepEqual(templateParams.map((p) => p.key), ['base_url', 'api_key']);
+  assert.deepEqual(templateParams.map((p) => p.key), [], 'Vorlagen-Dialog zeigt keine Portainer-Parameter');
+  const base = manifest.params.find((p) => p.key === 'base_url')!;
+  assert.equal(base.type, 'url');
+  assert.equal(base.scope, 'capability');
+  const key = manifest.params.find((p) => p.key === 'api_key')!;
+  assert.equal(key.secret, true);
+  assert.equal(key.scope, 'capability');
   const endpoint = manifest.params.find((p) => p.key === 'endpoint_id')!;
   assert.equal(endpoint.scope, 'capability');
-  const html = paramForm({ params: [endpoint] }, {});
+  const conn = manifest.httpConnections.find((c) => c.name === '${cap}_api')!;
+  assert.equal(Object.hasOwn(conn, 'allowPrivate'), false, 'kein allowPrivate im Manifest');
+  const html = paramForm({ params: manifest.params }, {});
+  assert.match(html, /data-param="base_url"[^>]*type="url"/);
+  assert.match(html, /data-lan-param="base_url"> Ziel liegt im lokalen Netz/);
+  assert.match(html, /data-param="api_key"[^>]*type="password"/);
   assert.match(html, /data-param="endpoint_id"/);
   assert.match(html, /id="param-endpoint_id"[^>]*placeholder="1"[^>]*value="1"/);
 });

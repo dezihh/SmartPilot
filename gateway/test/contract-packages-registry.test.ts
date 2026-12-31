@@ -127,8 +127,8 @@ function shippedById(id: string): Shipped[] {
 // sonst auf. Getrennt pro Sprache, weil IDs kanalweit dieselben sind.
 // AP2 erweitert die EN-Erwartungen auf die volle 15er-Menge (analog DE).
 const DANGEROUS_BY_LANG: Record<string, string[]> = {
-  de: ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command'],
-  en: ['aufgabenliste', 'brave-search', 'mqtt', 'portainer', 'searxng', 'shell-command'],
+  de: ['aufgabenliste', 'brave-search', 'mqtt', 'searxng', 'shell-command'],
+  en: ['aufgabenliste', 'brave-search', 'mqtt', 'searxng', 'shell-command'],
 };
 const SHELL_BY_LANG: Record<string, string[]> = {
   de: ['shell-command'],
@@ -354,9 +354,10 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
   assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
   for (const s of portainer) {
     const prefix = `${s.lang}/portainer`;
-    assert.equal(s.manifest.version, '1.2.0', `${prefix}: Version`);
+    assert.equal(s.manifest.version, '1.3.0', `${prefix}: Version`);
     const params = (s.manifest.params ?? []) as {
       key: string;
+      type?: string;
       scope?: string;
       required?: boolean;
       default?: string;
@@ -371,13 +372,23 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
     assert.equal(endpointParam.placeholder, '1', `${prefix}: endpoint_id placeholder`);
     const baseParam = params.find((p) => p.key === 'base_url');
     assert.ok(baseParam, `${prefix}: base_url fehlt`);
-    assert.equal(baseParam.scope, undefined, `${prefix}: base_url bleibt global`);
+    assert.equal(baseParam.type, 'url', `${prefix}: base_url type`);
+    assert.equal(baseParam.scope, 'capability', `${prefix}: base_url scope`);
     assert.equal(baseParam.required, true, `${prefix}: base_url required`);
+    assert.notEqual(baseParam.secret, true, `${prefix}: base_url nicht secret`);
+    assert.equal(Object.hasOwn(baseParam, 'default'), false, `${prefix}: base_url kein Default`);
+    assert.equal(baseParam.placeholder, 'http://192.168.1.10:9000', `${prefix}: base_url placeholder`);
     const keyParam = params.find((p) => p.key === 'api_key');
     assert.ok(keyParam, `${prefix}: api_key fehlt`);
-    assert.equal(keyParam.scope, undefined, `${prefix}: api_key bleibt global`);
+    assert.equal(keyParam.type, 'password', `${prefix}: api_key type`);
+    assert.equal(keyParam.scope, 'capability', `${prefix}: api_key scope`);
     assert.equal(keyParam.secret, true, `${prefix}: api_key secret`);
     assert.equal(keyParam.required, true, `${prefix}: api_key required`);
+    const conn = (s.manifest.httpConnections ?? []).find((c) => c.name === '${cap}_api');
+    assert.ok(conn, `${prefix}: Verbindung ${'${cap}_api'} fehlt`);
+    assert.equal(conn!.baseUrl, '${base_url}', `${prefix}: baseUrl`);
+    assert.equal(conn!.headers?.['X-API-Key'], '${api_key}', `${prefix}: Header X-API-Key`);
+    assert.equal(Object.hasOwn(conn!, 'allowPrivate'), false, `${prefix}: kein allowPrivate im Manifest`);
     const fnNames = new Set((s.manifest.functions ?? []).map((f: { name: string }) => f.name));
     assert.ok(fnNames.has('${cap}_endpoints'), `${prefix}: Funktion ${'${cap}_endpoints'} fehlt`);
     const texts = [
@@ -668,14 +679,14 @@ t('beispiel-http: jedes Beispiel erzeugt genau seine Funktionen, Verbindung und 
   }
 });
 
-t('Vorlagen: url-Parameter nur in beispiel-http (Default oeffentlich) und victoriametrics (Pflicht, kein Default)', () => {
+t('Vorlagen: url-Parameter nur in beispiel-http (Default oeffentlich), victoriametrics und portainer (Pflicht, kein Default)', () => {
   const urlParams = ALL.flatMap((s) =>
     (s.manifest.params ?? []).filter((p) => p.type === 'url').map((p) => ({ id: s.id, param: p, manifest: s.manifest }))
   );
   assert.ok(urlParams.length > 0, 'url-Parameter erwartet');
   for (const { id, param, manifest } of urlParams) {
-    if (id === 'victoriametrics-telegraf') {
-      assert.equal(param.key, 'metrics_url', `${id}: url-Parameter key`);
+    if (id === 'victoriametrics-telegraf' || id === 'portainer') {
+      assert.equal(param.key, id === 'portainer' ? 'base_url' : 'metrics_url', `${id}: url-Parameter key`);
       assert.equal(param.scope, 'capability', `${id}/${param.key}: scope`);
       assert.equal(param.required, true, `${id}/${param.key}: required`);
       assert.equal(Object.hasOwn(param, 'default'), false, `${id}/${param.key}: kein Default erlaubt`);
@@ -684,7 +695,7 @@ t('Vorlagen: url-Parameter nur in beispiel-http (Default oeffentlich) und victor
       assert.equal(Object.hasOwn(conn!, 'allowPrivate'), false, `${id}/${param.key}: kein allowPrivate im Manifest`);
       continue;
     }
-    assert.equal(id, 'beispiel-http', `${id}: url-Parameter nur in beispiel-http oder victoriametrics-telegraf`);
+    assert.equal(id, 'beispiel-http', `${id}: url-Parameter nur in beispiel-http, victoriametrics-telegraf oder portainer`);
     assert.ok(param.default, `${id}/${param.key}: Default fehlt`);
     const res = validateUrlValue(param.default);
     assert.equal(res.ok, true, `${id}/${param.key}: Default ungueltig`);

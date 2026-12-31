@@ -764,7 +764,7 @@ test('Explizit leere optionale Faehigkeits-Parameter bleiben leer (Create/PATCH)
   assert.match(header(), /geheim-1/);
 });
 
-test('Portainer: endpoint_id ist Faehigkeits-Parameter (Install, Default, Override, leer)', async () => {
+test('Portainer: base_url/api_key/endpoint_id sind Faehigkeits-Parameter (Install, Pflicht, Default, Override)', async () => {
   const root = resolve(process.env.PACKAGES_DIR ?? '../packages');
   const manifest = JSON.parse(
     readFileSync(resolve(root, 'de/portainer/manifest.json'), 'utf8'),
@@ -776,31 +776,78 @@ test('Portainer: endpoint_id ist Faehigkeits-Parameter (Install, Default, Overri
   });
   const pkg = getInstalledPackage('portainer')!;
   const stored = JSON.parse(pkg.params) as Record<string, string>;
-  assert.equal('endpoint_id' in stored, false, 'Vorlagen-Install speichert endpoint_id nicht');
-  assert.equal(stored.base_url, 'http://portainer.local:9000');
+  assert.deepEqual(stored, {}, 'Vorlagen-Install speichert keine Portainer-Parameter');
+  assert.match(pkg.manifest ?? '', /\$\{base_url\}/, 'Vorlagen-Manifest behaelt ${base_url} literal');
+  assert.match(pkg.manifest ?? '', /\$\{api_key\}/, 'Vorlagen-Manifest behaelt ${api_key} literal');
   assert.match(pkg.manifest ?? '', /\$\{endpoint_id\}/, 'Vorlagen-Manifest behaelt ${endpoint_id} literal');
 
+  // Pflichtfelder base_url und api_key fehlen -> 400, nichts geschrieben.
+  for (const missing of ['base_url', 'api_key'] as const) {
+    const res = await call('POST', '/admin/api/capabilities', {
+      templateId: 'portainer',
+      title: `Portainer Ohne ${missing}`,
+      params:
+        missing === 'base_url'
+          ? { api_key: 'synthetic-key' }
+          : { base_url: 'https://portainer.example.com:9443' },
+    });
+    assert.equal(res.status, 400, `${missing}: ${res.text}`);
+    assert.match(String((res.json as Record<string, unknown>).error), /ist erforderlich/, `${missing}: Pflichtfeldfehler`);
+    assert.equal(getInstalledPackage(`cap_portainer_ohne_${missing}`), undefined, `${missing}: nichts geschrieben`);
+  }
+
+  const base = 'https://portainer.example.com:9443';
   const create = async (title: string, params: Record<string, string>) => {
     const res = await call('POST', '/admin/api/capabilities', {
       templateId: 'portainer',
       title,
-      params: { api_key: 'synthetic-key', ...params },
-      dangerousAck: true,
+      params: { base_url: base, api_key: 'synthetic-key', ...params },
     });
     assert.equal(res.status, 200, `${title}: ${res.text}`);
+    assert.equal(res.text.includes('synthetic-key'), false, `${title}: Antwort leakt kein Secret`);
     const slug = title.toLowerCase().replace(/\s+/g, '_');
     const row = getInstalledPackage(`cap_${slug}`)!;
     const values = JSON.parse(row.params) as Record<string, string>;
     const fn = getDb()
       .prepare('SELECT template FROM tpl_functions WHERE name = ?')
       .get(`${slug}_containers`) as { template: string };
-    return { values, template: fn.template };
+    const conn = getDb()
+      .prepare('SELECT base_url, headers, allow_private FROM http_connections WHERE name = ?')
+      .get(`${slug}_api`) as { base_url: string; headers: string; allow_private: number };
+    return { values, template: fn.template, conn, snapshot: row.manifest ?? '', res: res.text };
   };
 
   const def = await create('Portainer Default', {});
+  assert.equal(def.values.base_url, base, 'base_url wird in der Faehigkeit gespeichert');
+  assert.equal(def.values.api_key, '(gesetzt)', 'api_key wird maskiert gespeichert');
   assert.equal(def.values.endpoint_id, '1', 'ohne Angabe greift Default 1');
+  assert.equal(def.conn.base_url, base, 'Verbindung enthaelt die substituierte URL');
+  assert.match(def.conn.headers, /X-API-Key/, 'Verbindung enthaelt den X-API-Key-Header');
+  assert.match(def.conn.headers, /synthetic-key/, 'Header enthaelt den substituierten API-Key');
+  assert.equal(def.conn.allow_private, 0, 'oeffentliche URL ohne LAN-Freigabe');
   assert.match(def.template, /\(args\.endpoint or 1\)/);
   assert.doesNotMatch(def.template, /\$\{endpoint_id\}/);
+  assert.doesNotMatch(def.snapshot, /synthetic-key/, 'Snapshot enthaelt keinen Klartext-Key');
+  assert.equal(def.res.length > 0, true, 'Anlegen liefert eine Antwort');
+
+  const cfg = await call('GET', '/admin/api/packages/cap_portainer_default/config');
+  assert.equal(cfg.status, 200, cfg.text);
+  assert.equal(cfg.text.includes('synthetic-key'), false, 'Config gibt das Secret nicht preis');
+  const cfgValues = (cfg.json as { values: Record<string, string> }).values;
+  assert.equal(cfgValues.base_url, base);
+  assert.equal(cfgValues.api_key, '(gesetzt)');
+  assert.equal(cfgValues.endpoint_id, '1');
+
+  // Leerer Secret-Wert beim Bearbeiten behaelt das gespeicherte Secret.
+  const patched = await call('PATCH', '/admin/api/capabilities/cap_portainer_default', {
+    params: { api_key: '' },
+  });
+  assert.equal(patched.status, 200, patched.text);
+  assert.equal(patched.text.includes('synthetic-key'), false);
+  const connAfter = getDb()
+    .prepare('SELECT headers FROM http_connections WHERE name = ?')
+    .get('portainer_default_api') as { headers: string };
+  assert.equal(connAfter.headers, def.conn.headers, 'leerer Secret-Wert laesst den Header unveraendert');
 
   const custom = await create('Portainer Zwei', { endpoint_id: '2' });
   assert.equal(custom.values.endpoint_id, '2', 'explizite Endpoint-ID wird gespeichert');
@@ -810,6 +857,105 @@ test('Portainer: endpoint_id ist Faehigkeits-Parameter (Install, Default, Overri
   assert.equal(empty.values.endpoint_id, '1', 'leerer Pflichtwert faellt auf Default 1 zurueck');
   assert.match(empty.template, /\(args\.endpoint or 1\)/);
   assert.doesNotMatch(empty.template, /\(args\.endpoint or \)/);
+});
+
+test('Portainer: LAN-URL braucht Haken und Ack, Loopback ist gesperrt', async () => {
+  const root = resolve(process.env.PACKAGES_DIR ?? '../packages');
+  const manifest = JSON.parse(
+    readFileSync(resolve(root, 'de/portainer/manifest.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  installTemplate(manifest, {});
+
+  // Oeffentliche URL braucht keinen Haken und kein Ack.
+  const publicPreview = await call('POST', '/admin/api/capabilities/preview', {
+    templateId: 'portainer',
+    title: 'Portainer Public',
+    params: { base_url: 'https://portainer.example.com:9443', api_key: 'pub-key' },
+  });
+  assert.equal(publicPreview.status, 200, publicPreview.text);
+  const publicPv = publicPreview.json as Record<string, unknown>;
+  assert.equal(publicPv.ok, true, publicPreview.text);
+  assert.equal(publicPv.dangerous, false);
+  assert.deepEqual(publicPv.connections, [
+    { name: 'portainer_public_api', baseUrl: 'https://portainer.example.com:9443', allowPrivate: false },
+  ]);
+
+  // Private LAN-URL ohne Haken -> abgelehnt, nichts geschrieben.
+  const lan = 'http://192.168.1.10:9000';
+  const lanBase = {
+    templateId: 'portainer',
+    title: 'Portainer Lan',
+    params: { base_url: lan, api_key: 'lan-key' },
+  };
+  const noHaken = await call('POST', '/admin/api/capabilities', lanBase);
+  assert.equal(noHaken.status, 400, noHaken.text);
+  assert.match(String((noHaken.json as Record<string, unknown>).error), /LAN-Freigabe|allowPrivate/);
+  assert.equal(getInstalledPackage('cap_portainer_lan'), undefined, 'ohne Haken nichts geschrieben');
+
+  // Mit Haken ohne Ack -> dangerous_ack, nichts geschrieben.
+  const withHaken = { ...lanBase, allowPrivate: ['base_url'] };
+  const preview = await call('POST', '/admin/api/capabilities/preview', withHaken);
+  assert.equal(preview.status, 200, preview.text);
+  const pv = preview.json as Record<string, unknown>;
+  assert.equal(pv.ok, true, preview.text);
+  assert.equal(pv.dangerous, true);
+  assert.deepEqual(pv.connections, [
+    { name: 'portainer_lan_api', baseUrl: lan, allowPrivate: true },
+  ]);
+  const denied = await call('POST', '/admin/api/capabilities', withHaken);
+  assert.equal(denied.status, 400, denied.text);
+  assert.equal((denied.json as Record<string, unknown>).code, 'dangerous_ack');
+  assert.equal(getInstalledPackage('cap_portainer_lan'), undefined, 'ohne Ack nichts geschrieben');
+
+  // Mit Haken + Ack -> Verbindung allow_private=1, Config kennt die LAN-Freigabe.
+  const created = await call('POST', '/admin/api/capabilities', { ...withHaken, dangerousAck: true });
+  assert.equal(created.status, 200, created.text);
+  assert.equal(created.text.includes('lan-key'), false, 'Antwort leakt kein Secret');
+  const conn = getDb()
+    .prepare('SELECT base_url, headers, allow_private FROM http_connections WHERE name = ?')
+    .get('portainer_lan_api') as { base_url: string; headers: string; allow_private: number };
+  assert.equal(conn.base_url, lan);
+  assert.equal(conn.allow_private, 1);
+  assert.match(conn.headers, /lan-key/);
+  const cfg = await call('GET', '/admin/api/packages/cap_portainer_lan/config');
+  assert.equal(cfg.status, 200, cfg.text);
+  assert.equal(cfg.text.includes('lan-key'), false, 'Config leakt kein Secret');
+  const cfgBody = cfg.json as { allowPrivate?: unknown; values?: Record<string, string> };
+  assert.deepEqual(cfgBody.allowPrivate, ['base_url']);
+  assert.equal((cfgBody.values as Record<string, string>).api_key, '(gesetzt)');
+  assert.equal((cfgBody.values as Record<string, string>).base_url, lan);
+
+  // Leerer Secret-Wert beim Bearbeiten behaelt das gespeicherte Secret.
+  const patched = await call('PATCH', '/admin/api/capabilities/cap_portainer_lan', {
+    params: { api_key: '' },
+  });
+  assert.equal(patched.status, 200, patched.text);
+  assert.equal(patched.text.includes('lan-key'), false);
+  const connAfter = getDb()
+    .prepare('SELECT headers FROM http_connections WHERE name = ?')
+    .get('portainer_lan_api') as { headers: string };
+  assert.equal(connAfter.headers, conn.headers, 'leerer Secret-Wert laesst den Header unveraendert');
+
+  // Loopback/localhost wird auch mit Haken und Ack abgelehnt.
+  for (const [title, url] of [
+    ['Portainer Loopback', 'http://127.0.0.1:9000'],
+    ['Portainer Localhost', 'http://localhost:9000'],
+  ] as const) {
+    const res = await call('POST', '/admin/api/capabilities', {
+      templateId: 'portainer',
+      title,
+      params: { base_url: url, api_key: 'loop-key' },
+      allowPrivate: ['base_url'],
+      dangerousAck: true,
+    });
+    assert.equal(res.status, 400, `${url}: ${res.text}`);
+    assert.match(String((res.json as Record<string, unknown>).error), /Loopback|Metadaten/);
+  }
+  assert.equal(
+    (getDb().prepare('SELECT count(*) c FROM http_connections WHERE base_url LIKE ?').get('http://127.%') as { c: number }).c,
+    0,
+    'Loopback-Verbindung nicht geschrieben',
+  );
 });
 
 test('Regeln per API: einschraenken erlaubt, verbieten/ungueltig 400, fehlend = Vorlage', async () => {

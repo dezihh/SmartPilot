@@ -14,6 +14,16 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Paketvorlage `portainer` 1.3.0 (DE+EN):** `base_url` und `api_key` sind
+  jetzt wie `endpoint_id` Fähigkeits-Parameter (`scope: "capability"`,
+  Pflicht); die Vorlage speichert keine Verbindungsdaten mehr, und jede
+  Fähigkeit kann ihre eigene Portainer-Instanz ansprechen. `base_url` ist ein
+  URL-Feld: Loopback/`localhost` sind immer gesperrt, ein LAN-Ziel braucht pro
+  Fähigkeit den Haken „Ziel liegt im lokalen Netz“ und die Bestätigung
+  (`allowPrivate` entfällt im Manifest). Beispiele bleiben ohne `params`;
+  bestehende Fähigkeiten und Snapshots bleiben unverändert (Vorlagen-Update
+  und neue Fähigkeit für die neue Ablage nötig).
+
 - **Paketvorlage `portainer` 1.2.0 (DE+EN):** `endpoint_id` ist jetzt ein
   Fähigkeits-Parameter (`scope: "capability"`, Pflicht, Standard `1`) und wird
   beim Anlegen einer Fähigkeit statt beim Vorlagen-Install abgefragt und pro

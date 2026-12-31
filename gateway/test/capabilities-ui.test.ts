@@ -938,17 +938,31 @@ test('Arbeitsweise: Portainer-Vorlage mit allen drei Modi (Det gesperrt, Hybrid/
   assert.match(dialogBody.innerHTML, /data-rule-mode="llm"[^>]*> KI</);
 });
 
-test('Create-Formular: Portainer endpoint_id mit Default 1 sichtbar', async () => {
+test('Create-Formular: Portainer zeigt base_url, api_key und endpoint_id mit Default 1', async () => {
   calls = [];
-  const portainer = { id: 'portainer', kind: 'template', title: 'Portainer', version: '1.2.0', summary: 'Container' };
+  const portainer = { id: 'portainer', kind: 'template', title: 'Portainer', version: '1.3.0', summary: 'Container' };
   const cfg = {
     ...TEMPLATE_CONFIG,
     id: 'portainer',
     title: 'Portainer',
-    version: '1.2.0',
+    version: '1.3.0',
     params: [
-      { key: 'base_url', label: 'Portainer-URL', required: true },
-      { key: 'api_key', label: 'Portainer API-Key', type: 'password', secret: true, required: true },
+      {
+        key: 'base_url',
+        label: 'Portainer-URL',
+        type: 'url',
+        scope: 'capability',
+        required: true,
+        placeholder: 'http://192.168.1.10:9000',
+      },
+      {
+        key: 'api_key',
+        label: 'Portainer API-Key',
+        type: 'password',
+        secret: true,
+        scope: 'capability',
+        required: true,
+      },
       {
         key: 'endpoint_id',
         label: 'Endpoint-ID',
@@ -958,7 +972,7 @@ test('Create-Formular: Portainer endpoint_id mit Default 1 sichtbar', async () =
         placeholder: '1',
       },
     ],
-    values: { base_url: 'http://portainer.local:9000', api_key: '(gesetzt)' },
+    values: {},
   };
   handler = baseHandler((call) => {
     const path = pathOf(call.url);
@@ -972,13 +986,25 @@ test('Create-Formular: Portainer endpoint_id mit Default 1 sichtbar', async () =
   openCapabilityCreate('portainer');
   await settle();
 
+  const base = dialogBody.querySelector('[data-param="base_url"]');
+  assert.ok(base, 'base_url im Erstellen-Dialog sichtbar');
+  assert.equal(base.attrs.type, 'url', 'base_url ist ein URL-Feld');
+  assert.equal(base.value, '', 'base_url nicht aus der Vorlage vorbelegt');
+  assert.equal(base.attrs.placeholder, 'http://192.168.1.10:9000');
+  const lan = dialogBody.querySelector('[data-lan-param="base_url"]');
+  assert.ok(lan, 'LAN-Haken fuer base_url sichtbar');
+  assert.equal(lan.checked, false, 'LAN-Haken nicht vorausgewaehlt');
+  const key = dialogBody.querySelector('[data-param="api_key"]');
+  assert.ok(key, 'api_key im Erstellen-Dialog sichtbar');
+  assert.equal(key.attrs.type, 'password', 'api_key ist ein Passwortfeld');
+  assert.equal(key.value, '', 'Passwortfeld leer');
+  assert.match(dialogBody.innerHTML, /Portainer API-Key \*/);
+  assert.doesNotMatch(dialogBody.innerHTML, /\(gesetzt\)/, 'kein gespeichertes Secret vorbelegt');
   const endpoint = dialogBody.querySelector('[data-param="endpoint_id"]');
   assert.ok(endpoint, 'endpoint_id im Erstellen-Dialog sichtbar');
   assert.equal(endpoint.value, '1', 'Default 1 vorbelegt');
   assert.equal(endpoint.attrs.placeholder, '1');
   assert.match(dialogBody.innerHTML, /Endpoint-ID \*/);
-  const base = dialogBody.querySelector('[data-param="base_url"]');
-  assert.equal(base?.value, 'http://portainer.local:9000', 'globaler Wert bleibt vorbelegt');
 });
 
 test('Arbeitsweise bearbeiten: Altmodus hybrid wird mit Deterministisch gespeichert, Det-only laesst Hybrid aus', async () => {
