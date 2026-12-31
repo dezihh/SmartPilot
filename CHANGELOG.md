@@ -12,6 +12,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Behoben
+
+- **Vorlagenabhängige Platzhalter im Fähigkeiten-Dialog:** Titel- und
+  KI-Wunsch-Platzhalter sowie der Selbst-Hinweis richten sich nach der Vorlage
+  (Shell, Wetter, sonst neutral); ohne Server-Feldliste leckt die Shell-Feldliste
+  (`command`) nicht mehr in die Wetter-Vorlage.
+- **KI-Ausfüllhilfe:** Bei ungültiger Modellantwort wird der konkrete
+  Validierungsgrund (Feldname/Grund, ohne Modellinhalte) serverseitig geloggt.
+
 ## [0.19.0] – 2026-12-30
 
 ### Hinzugefügt
