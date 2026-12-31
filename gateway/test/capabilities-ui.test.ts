@@ -1733,6 +1733,126 @@ test('Radio-Umschaltung ändert nur die Sichtbarkeit: keine Felder, Vorschau ode
   assert.equal(previewEl.innerHTML, previewHtml);
 });
 
+test('Regression: Wechsel von Beispiel zu KI/Selbst setzt Beispielwerte, Dropdown und Vorschau zurueck', async () => {
+  calls = [];
+  const example = {
+    id: 'uptime',
+    label: 'Uptime',
+    title: 'System-Uptime',
+    params: { description: 'System-Uptime in Tagen', command: 'cat /proc/uptime' },
+    functions: [],
+    rules: { ...TEMPLATE_CONFIG.rules, write: false },
+  };
+  const cfg = { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SIMILAR_PREVIEW };
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  const title = dialogBody.querySelector('#cap-title')!;
+  const desc = dialogBody.querySelector('[data-param="description"]')!;
+  const command = dialogBody.querySelector('[data-param="command"]')!;
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const panel = (mode: string) => dialogBody.querySelector(mode === 'example' ? '#cap-example-block' : mode === 'assist' ? '#cap-assist' : '#cap-fill-self')!;
+
+  for (const target of ['assist', 'self']) {
+    select.value = 'uptime';
+    select.dispatch('change');
+    assert.equal(title.value, 'System-Uptime');
+    assert.equal(desc.value, 'System-Uptime in Tagen');
+    assert.equal(command.value, 'cat /proc/uptime');
+    assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Beispiel setzt write:false');
+    await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+    await settle();
+    assert.notEqual(previewEl.innerHTML, '', 'Vorschau gerendert');
+
+    const radio = dialogBody.querySelector(`[data-fill-mode="${target}"]`)!;
+    radio.checked = true;
+    radio.dispatch('change');
+    assert.equal(panel(target).hidden, false, `${target}: Panel sichtbar`);
+    assert.equal(panel('example').hidden, true, `${target}: Beispiel-Panel verborgen`);
+    assert.equal(title.value, '', `${target}: Titel geleert`);
+    assert.equal(desc.value, '', `${target}: Beschreibung geleert`);
+    assert.equal(command.value, '', `${target}: Befehl geleert`);
+    assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, `${target}: Regeln auf Vorlagen-Standard`);
+    assert.equal(select.value, '', `${target}: Beispiel-Dropdown auf leer`);
+    assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, '', `${target}: Beispielbeschreibung geleert`);
+    assert.equal(previewEl.innerHTML, '', `${target}: Vorschau geleert`);
+
+    const exampleRadio = dialogBody.querySelector('[data-fill-mode="example"]')!;
+    exampleRadio.checked = true;
+    exampleRadio.dispatch('change');
+    assert.equal(panel('example').hidden, false, 'Beispiel-Panel wieder sichtbar');
+    assert.equal(select.value, '', 'Dropdown bleibt leer bis zur Auswahl');
+  }
+});
+
+test('Regression: Beispiel mit eigenen Aenderungen fragt beim Moduswechsel nach; Abbruch laesst alles, OK setzt zurueck', async () => {
+  calls = [];
+  const example = {
+    id: 'uptime',
+    label: 'Uptime',
+    title: 'System-Uptime',
+    params: { description: 'System-Uptime in Tagen', command: 'cat /proc/uptime' },
+    functions: [],
+  };
+  const cfg = { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example] };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    return null;
+  });
+  await openAssistCreate(cfg);
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  const title = dialogBody.querySelector('#cap-title')!;
+  select.value = 'uptime';
+  select.dispatch('change');
+  title.value = 'Eigener Titel';
+  fireBubbling(title, 'input');
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  const exampleRadio = dialogBody.querySelector('[data-fill-mode="example"]')!;
+  const originalConfirm = (globalThis as unknown as { confirm: () => boolean }).confirm;
+  let asked = 0;
+  try {
+    Object.defineProperty(globalThis, 'confirm', {
+      configurable: true,
+      value: () => {
+        asked += 1;
+        return false;
+      },
+    });
+    assistRadio.checked = true;
+    assistRadio.dispatch('change');
+    assert.equal(asked, 1, 'Rueckfrage gestellt');
+    assert.equal(exampleRadio.checked, true, 'Radio bleibt auf Beispiel');
+    assert.equal(assistRadio.checked, false, 'KI-Radio nicht aktiv');
+    assert.equal(title.value, 'Eigener Titel', 'Titel unveraendert');
+    assert.equal(select.value, 'uptime', 'Beispiel bleibt gewaehlt');
+    assert.equal(dialogBody.querySelector('#cap-example-block')!.hidden, false, 'Beispiel-Panel bleibt sichtbar');
+    assert.equal(dialogBody.querySelector('#cap-assist')!.hidden, true, 'KI-Panel bleibt verborgen');
+
+    Object.defineProperty(globalThis, 'confirm', {
+      configurable: true,
+      value: () => {
+        asked += 1;
+        return true;
+      },
+    });
+    assistRadio.checked = true;
+    assistRadio.dispatch('change');
+    assert.equal(asked, 2, 'zweite Rueckfrage gestellt');
+    assert.equal(assistRadio.checked, true);
+    assert.equal(title.value, '', 'Titel zurueckgesetzt');
+    assert.equal(select.value, '', 'Beispiel geleert');
+    assert.equal(dialogBody.querySelector('#cap-assist')!.hidden, false, 'KI-Panel sichtbar');
+  } finally {
+    Object.defineProperty(globalThis, 'confirm', { configurable: true, value: originalConfirm });
+  }
+});
+
 test('Regression: Create-Dialog bindet Radios, Beispiel, Vorschau und Anlegen bei echter NodeList (ohne Array.find)', async () => {
   calls = [];
   const example = {
@@ -3055,7 +3175,7 @@ test('Wetter: konkretes Beispiel behaelt manuelle Werte und leere attribution; R
   assert.equal(attr.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'Reset nutzt Manifest-Default');
 });
 
-test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder bleiben, Dropdown/Regeln/Vorschau/Acks zurueckgesetzt', async () => {
+test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder auf Paket-/Manifest-Default, Dropdown/Regeln/Vorschau/Acks zurueckgesetzt', async () => {
   calls = [];
   const suggestion = {
     title: 'Wetter Berlin',
@@ -3109,24 +3229,21 @@ test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder bleiben, Dr
   await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
   await settle();
   assert.deepEqual(assistCalls()[0]!.body?.current, {
-    title: 'Wetter München',
-    description: 'Wetter in München',
-    triggers: 'wetter münchen',
     latitude: '48.137',
     longitude: '11.575',
-    timezone: 'Europe/Paris',
-    attribution: 'Eigene Quelle',
-  }, 'current enthaelt die dynamischen Wetter-Spec-Felder');
+    timezone: 'Europe%2FBerlin',
+    attribution: 'Quelle: Open-Meteo.com (CC BY 4.0)',
+  }, 'current enthaelt die dynamischen Wetter-Spec-Felder nach Beispiel-Reset');
 
   const resultEl = dialogBody.querySelector('#cap-assist-result')!;
   resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
   assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter Berlin');
   assert.equal(dialogBody.querySelector('[data-param="latitude"]')!.value, '52.52');
   assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '13.405');
-  assert.equal(attribution.value, 'Eigene Quelle', 'nicht vorgeschlagene attribution bleibt');
-  assert.equal(timezone.value, 'Europe/Paris', 'nicht vorgeschlagene timezone bleibt');
-  assert.equal(forecast.value, '7', 'forecast_days bleibt');
-  assert.equal(hybridPrompt.value, 'Eigener Prompt', 'hybrid_prompt bleibt');
+  assert.equal(attribution.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'nicht vorgeschlagene attribution auf Manifest-Default');
+  assert.equal(timezone.value, 'Europe%2FBerlin', 'nicht vorgeschlagene timezone auf Paketwert');
+  assert.equal(forecast.value, '4', 'forecast_days auf Manifest-Default');
+  assert.equal(hybridPrompt.value, 'Standardprompt', 'hybrid_prompt auf Manifest-Default');
   assert.equal(select.value, '', 'Beispiel-Dropdown auf leer');
   assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, '');
   assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln auf Vorlagen-Standard');
@@ -3134,6 +3251,57 @@ test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder bleiben, Dr
   assert.equal(resultEl.innerHTML, '', 'Karte entfernt');
   assert.equal(dialogBody.querySelector('#cap-assist-command-note'), null, 'kein Befehl-Feld bei Wetter');
   assert.equal(calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length, 0, 'kein POST /capabilities');
+});
+
+test('Regression: Wetter-KI-Uebernahme mit aktivem Beispiel nutzt Paket-/Manifest-Defaults statt Beispielwerte', async () => {
+  calls = [];
+  const suggestion = {
+    title: 'Wetter Berlin',
+    description: 'Wetter in Berlin',
+    triggers: 'wetter berlin',
+    latitude: '52.52',
+    longitude: '13.405',
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: WEATHER_ASSIST_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return { json: { suggestion, explanation: 'Ort Berlin', warnings: [] } };
+    }
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'muenchen';
+  select.dispatch('change');
+  const attribution = dialogBody.querySelector('[data-param="attribution"]')!;
+  const timezone = dialogBody.querySelector('[data-param="timezone"]')!;
+  const forecast = dialogBody.querySelector('[data-param="forecast_days"]')!;
+  const hybridPrompt = dialogBody.querySelector('[data-param="hybrid_prompt"]')!;
+  attribution.value = 'Eigene Quelle';
+  timezone.value = 'Europe/Paris';
+  forecast.value = '7';
+  hybridPrompt.value = 'Eigener Prompt';
+
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Wetter in Berlin';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter Berlin');
+  assert.equal(dialogBody.querySelector('[data-param="latitude"]')!.value, '52.52');
+  assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '13.405');
+  assert.equal(attribution.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'attribution auf Manifest-Default');
+  assert.equal(timezone.value, 'Europe%2FBerlin', 'timezone auf Paketwert');
+  assert.equal(forecast.value, '4', 'forecast_days auf Manifest-Default');
+  assert.equal(hybridPrompt.value, 'Standardprompt', 'hybrid_prompt auf Manifest-Default');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln auf Vorlagen-Standard');
+  assert.equal(select.value, '', 'Beispiel-Dropdown auf leer');
+  assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, '');
 });
 
 test('Wetter-KI ohne Beispiel: attribution:"" leert das Feld, nicht vorgeschlagene Felder bleiben, Vorschau/Acks geleert', async () => {

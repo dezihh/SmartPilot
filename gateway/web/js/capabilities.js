@@ -681,8 +681,8 @@ function bindAssist(body, ctx) {
     const dialogNow = capState.dialog;
     if (!dialogNow || !suggestion || typeof suggestion !== 'object') return;
     if (dialogNow.exampleId) {
-      const fallbackValues = collectFormFallbackValues(body, params, {});
-      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null, fallbackValues, preserveEmptyFallback: true });
+      const fallbackValues = cfg?.values && typeof cfg.values === 'object' ? cfg.values : {};
+      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null, fallbackValues });
       applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
       const select = body.querySelector('[data-example-select]');
       if (select) select.value = '';
@@ -783,10 +783,11 @@ function bindAssist(body, ctx) {
   return { refreshNotes, onCommandChanged, onExampleChanged, discardSuggestion };
 }
 
-// Radio-Gruppe im Abschnitt „Vorlage ausfüllen“: blendet nur die Panels ein/aus
-// und leert keine Felder, Vorschau oder Bestätigungen.
+// Radio-Gruppe im Abschnitt „Vorlage ausfüllen“: blendet die Panels ein/aus.
+// Beim Wechsel weg von „Beispiel“ werden aktive Beispielwerte wie beim
+// Dropdown-Wechsel auf „leer“ zurückgesetzt; rein manuelle Eingaben bleiben.
 function bindFillModes(body, ctx = {}) {
-  const { assist } = ctx;
+  const { assist, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, fallbackValues = {} } = ctx;
   const radios = Array.from(body.querySelectorAll('[data-fill-mode]'));
   const dialog = capState.dialog;
   if (!radios.length || !dialog) return;
@@ -798,9 +799,38 @@ function bindFillModes(body, ctx = {}) {
     }
   };
   sync(initial);
+  const resetExample = () => {
+    const state = exampleFormState({
+      params,
+      functions,
+      templateRules,
+      ruleDefaults,
+      example: null,
+      fallbackValues,
+    });
+    applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
+    clearCreatePreview(body);
+    const select = body.querySelector('[data-example-select]');
+    if (select) select.value = '';
+    const desc = body.querySelector('#cap-example-desc');
+    if (desc) desc.textContent = '';
+    if (capState.dialog) {
+      capState.dialog.exampleId = '';
+      capState.dialog.dirty = false;
+    }
+  };
   for (const radio of radios) {
     radio.addEventListener('change', () => {
       const mode = radio.dataset.fillMode ?? null;
+      const dialogNow = capState.dialog;
+      if (mode !== 'example' && dialogNow?.exampleId) {
+        if (dialogNow.dirty && !confirm(t('capabilities.confirm.discardExample'))) {
+          for (const r of radios) r.checked = r.dataset.fillMode === 'example';
+          return;
+        }
+        resetExample();
+        assist?.onExampleChanged?.();
+      }
       if (capState.dialog) capState.dialog.fillMode = mode;
       sync(mode);
       if (mode !== 'assist') assist?.discardSuggestion?.();
@@ -827,7 +857,16 @@ function bindCreateForm(body, ctx) {
   }
   const syncParams = (opts) => syncParamVisibility(body, params, functions, hasFunctionChoice, opts);
   syncParams();
-  bindFillModes(body, { assist });
+  bindFillModes(body, {
+    assist,
+    params,
+    functions,
+    templateRules,
+    ruleDefaults,
+    hasFunctionChoice,
+    hasRuleActions,
+    fallbackValues,
+  });
   for (const cb of body.querySelectorAll('[data-fn-check]')) {
     cb.addEventListener('change', syncParams);
   }
