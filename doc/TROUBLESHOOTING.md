@@ -324,6 +324,23 @@ In Docker liest `/proc/uptime` möglicherweise die Container- statt der
 Host-Laufzeit. Für Hostdaten ist eine ausdrücklich freigegebene externe Quelle
 nötig.
 
+### Portainer-Verbindung testen (Vorlage 1.4.0)
+
+- Im Vorschau-Bereich des Fähigkeiten-Dialogs prüft **„Verbindung testen“**
+  eine reine Lese-Anfrage (GET) mit den aktuellen Formularwerten über die
+  ephemären Verbindungen der Vorschau; es wird nichts gespeichert und der
+  HTTP-Cache nicht verwendet. Der Block erscheint nur bei testbaren read-only
+  HTTP-Funktionen ohne Pflicht-Argumente.
+- Typische Fehlercodes: `lan_or_ssrf_blocked` (LAN-Haken/Ack bzw. URL-Ziel
+  prüfen), `auth_failed` (API-Key/Rechte), `not_found` (URL/Pfad),
+  `timeout` (≤ 5 s), `dns_failed`, `unreachable`, `connection_not_bound`.
+- Die Portainer-Vorlage 1.4.0 bringt einen LLM-Vorgang `${cap}` (nur lesend,
+  ohne Bestätigung) mit festen Auslösern mit; eine zweite Fähigkeit derselben
+  Vorlage kollidiert an den Auslösern. Bestehende Fähigkeiten bleiben nach
+  einem Vorlagen-Update unverändert — für die LLM-Abfrage eine neue Fähigkeit
+  anlegen; die Fallback-Texte nennen jetzt mögliche Ursachen (URL, LAN-Haken,
+  API-Key prüfen).
+
 ### VictoriaMetrics-Ziel abgelehnt (Loopback/LAN)
 
 - `metrics_url` des Pakets `victoriametrics-telegraf` (1.2.0) ist ein

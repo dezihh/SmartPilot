@@ -14,6 +14,35 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Paketvorlage `portainer` 1.4.0 (DE+EN):** Eigener LLM-Vorgang `${cap}`
+  (`mode: "llm"`, `side_effect: "read"`, `confirm: false`) beantwortet freie
+  Fragen zu Systemstatus, Umgebungen, Containern, Stacks und Images (z. B.
+  „Welche Container laufen?“ / „Ask Portainer which containers are running“)
+  ausschließlich über die sechs freigegebenen Portainer-Funktionen
+  (`fn_${cap}_system`, `fn_${cap}_endpoints`, `fn_${cap}_containers`,
+  `fn_${cap}_stacks`, `fn_${cap}_images`, `fn_${cap}_container_inspect`;
+  feste Werkzeugliste, Standard-Endpoint `${endpoint_id}`). Aussagekräftigere
+  Fallback-Texte nennen die möglichen Ursachen (Portainer antwortet nicht oder
+  verweigert den Zugriff; URL, LAN-Haken und API-Key prüfen) ohne URLs oder
+  Keys. Die LLM-Auslöser sind vorlagenweit fest (eine zweite Fähigkeit
+  derselben Vorlage kollidiert an den Auslösern); bestehende Fähigkeiten und
+  Snapshots bleiben unverändert, für die neue Abfrage sind ein Vorlagen-Update
+  und eine neue Fähigkeit nötig.
+
+- **Live-Verbindungstest in der Fähigkeiten-Vorschau:** Im Vorschau-Bereich
+  (Erstellen/Bearbeiten) erscheint für testbare reine Lese-HTTP-Funktionen der
+  Block **„Verbindung testen“** (auch ohne Shell-`commands`). Ein Klick führt
+  über `POST /admin/api/capabilities/preview/function` eine reine Lese-Anfrage
+  (nur GET) mit den aktuellen Formularwerten und ephemären Verbindungen aus,
+  ohne etwas zu speichern, ohne HTTP-Cache und ohne Trace-/Secret-Ausgabe;
+  LAN-Ack, SSRF-Schutz, Timeout ≤ 5 s und Ausgabe ≤ 4000 Zeichen gelten auch
+  hier. `/preview` liefert dafür `testableFunctions`; neue DE/EN-Fehlercodes
+  u. a. `lan_or_ssrf_blocked`, `auth_failed`, `not_found`, `http_status`,
+  `timeout`, `dns_failed`, `unreachable`, `connection_not_bound`,
+  `method_not_allowed`, `function_not_testable`, `function_not_found`,
+  `invalid_test_args`, `preview_test_rate_limited`, `render_failed` und
+  `preview_invalid`.
+
 - **Paketvorlage `portainer` 1.3.0 (DE+EN):** `base_url` und `api_key` sind
   jetzt wie `endpoint_id` Fähigkeits-Parameter (`scope: "capability"`,
   Pflicht); die Vorlage speichert keine Verbindungsdaten mehr, und jede
@@ -65,6 +94,9 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   unverändert.
 
 ### Behoben
+
+- **URL-Eingabefelder:** `input[type="url"]` nutzt die Basis-Eingabestilregel
+  wie Textfelder, statt ohne Styling zu bleiben.
 
 - **Paketvorlage `portainer` 1.1.2 (DE+EN):** Hilfetext zur `endpoint_id`,
   Argumentbeschreibungen, `guide` und READMEs verweisen für die Endpoint-ID

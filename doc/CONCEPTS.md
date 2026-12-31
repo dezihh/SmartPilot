@@ -73,7 +73,16 @@ Bestätigungshaken führt „Befehl testweise ausführen“ genau den angezeigte
 Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/run`,
 ohne Template-Rendering, ohne Anlegen und ohne Änderung an Fähigkeiten) und
 zeigt „Das hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau
-selbst führt nichts aus und ruft auch bei Hybrid nie das LLM. Bei einer
+selbst führt nichts aus und ruft auch bei Hybrid nie das LLM. Bei Fähigkeiten
+mit testbaren reinen Lese-HTTP-Funktionen (read-only, nur GET, ohne
+Pflicht-Argumente; z. B. Portainer) erscheint im Vorschau-Bereich zusätzlich
+der Abschnitt **„Verbindung testen“**: Ein Klick führt eine reine Lese-Anfrage
+mit den aktuellen Formularwerten und den in der Vorschau erzeugten
+Verbindungen aus (`POST /admin/api/capabilities/preview/function`), ohne etwas
+zu speichern, ohne HTTP-Cache und ohne Trace-/Secret-Ausgabe; es gelten
+dieselbe LAN-/Ack-/SSRF-Prüfung (bei Gefahren-/LAN-Vorschau mit Bestätigungshaken),
+Timeout ≤ 5 s und Ausgabe ≤ 4000 Zeichen. Die Vorschau liefert die testbaren
+Funktionen als `testableFunctions`; Fehlercodes werden im UI DE/EN übersetzt. Bei einer
 Hybrid-Fähigkeit zeigt der Testlauf zusätzlich ein Feld **„Testfrage für die
 Hybrid-Formulierung“** (leer = erster Auslöser) und den Knopf „Befehl testweise
 ausführen + Hybrid-Antwort“: Der Klick führt den Befehl genau einmal aus und

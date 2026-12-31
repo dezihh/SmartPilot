@@ -316,7 +316,11 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
   (`dangerSignature` enthält Verbindungen und `dangerousItems`).
   `http()`-Ziele in Manifesten gelten als vertraut (SSRF-Prüfung nur für
   dynamische, argumentgesteuerte URLs); nur Registries einsetzen, denen man
-  vertraut. Freie URL-Felder (`type: "url"`) stehen demgegenüber nie im
+  vertraut. Der Vorschau-Verbindungstest (`POST
+  /admin/api/capabilities/preview/function`) ist auf Admin-Auth, read-only
+  GET-Funktionen ohne Pflicht-Argumente, ephemere Verbindungen (keine
+  DB-/Cache-Schreibung), GET-Zwang, LAN-/Ack-/SSRF-Prüfung, Timeout ≤ 5 s und
+  Ausgabe ≤ 4000 Zeichen begrenzt und gibt weder Trace noch Secrets aus. Freie URL-Felder (`type: "url"`) stehen demgegenüber nie im
   Template-Code, sondern nur in `httpConnections[].baseUrl`:
   `validateUrlValue` blockt Loopback/Metadaten immer, öffentliche Ziele
   brauchen keinen Ack, ein LAN-Ziel im Formular verlangt Checkbox und Ack

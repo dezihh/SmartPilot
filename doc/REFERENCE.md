@@ -110,7 +110,7 @@ zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
   keinen `localStorage`.
 - Fehlergrenze im Client (`web/js/api-errors.js` +
   `web/js/api-error-catalog.js`): DE bleibt bytegleich beim bisherigen
-  `<status>: <Rohtext>`-Verhalten. EN nutzt zuerst `data.code` (13 stabile
+  `<status>: <Rohtext>`-Verhalten. EN nutzt zuerst `data.code` (28 stabile
   Codes, u. a. `invalid_language` und `invalid_param_value`), dann verankerte
   bekannte Textmuster
   (378 Muster, inklusive häufiger Wrapper wie `Vorlage: ...`,
@@ -127,7 +127,12 @@ zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
   `preview_stale` (409), `hybrid_unavailable` (422),
   `llm_check_required`/`assist_unsupported_template` (422),
   `assist_bad_request` (400), `assist_llm_error`/`assist_invalid_response`
-  (502).
+  (502), `preview_invalid` (400), `function_not_found` (404),
+  `function_not_testable` (422), `invalid_test_args` (400),
+  `preview_test_rate_limited` (429), sowie die Vorschau-Testlauf-Codes
+  `method_not_allowed`, `render_failed`, `lan_or_ssrf_blocked`, `auth_failed`,
+  `not_found`, `http_status`, `timeout`, `dns_failed`, `unreachable` und
+  `connection_not_bound` (im Ergebnis bzw. als UI-Übersetzung).
 
 ## Funktionsfelder
 
@@ -585,7 +590,9 @@ keine Endpoint-URL im Klartext.
   getrennten Triggern und – falls gesetzt – dem aufgelösten System-Prompt;
   nur Admin), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
   `similar`, `confirmRequired`, `dangerous`/`dangerousItems`, `infoItems`,
-  `commands` (`[{ name, command }]`, dekodierte Shell-Befehle), `connections`.
+  `commands` (`[{ name, command }]`, dekodierte Shell-Befehle), `connections`,
+  `testableFunctions` (`[{ name, title, description? }]` der read-only
+  GET-Funktionen ohne Pflicht-Argumente für den Live-Verbindungstest).
   Die Vorschau zeigt Vorgänge mit Modus und Auslösern und bei nichtleeren
   Regeln eine Regelübersicht inklusive `confirm`/`ssml` (z. B. „Regeln: Nur
   lesen · Vorher nachfragen: Ja · …“), neutral formuliert ohne
@@ -630,6 +637,27 @@ keine Endpoint-URL im Klartext.
   Runtime-Hybrid-Testlauf gibt es kein KI-Akzeptanztest-Gate (der explizite
   Klick ist die Einwilligung); Befehlsausgabe und Testfrage gehen an den
   LLM-Anbieter (keine Secrets).
+- `POST /admin/api/capabilities/preview/function` — Live-Verbindungstest für
+  Admins (Vorschau/Erstellen/Bearbeiten): Create-Body wie bei der Vorschau
+  plus optional `functionName`, `args` (nur Strings, zusammen max. 2 KB),
+  `language` (`de`/`en`) und `dangerousAck`. Testbar sind ausschließlich
+  read-only HTTP-Funktionen ohne Pflicht-Argumente (GET-only; Manifeste mit
+  `shell()`/`mcp.call`/`fn()`/`index` sind ausgeschlossen); ohne `functionName`
+  die erste testbare Funktion. Nutzt ephemere Verbindungen und aufgelöste
+  Parameter aus der Vorschau (keine DB-Verbindung, keine DB-/Cache-Schreibung),
+  erzwingt GET, prüft LAN/Ack/SSRF, begrenzt Timeout auf ≤ 5 s und Ausgabe auf
+  ≤ 4000 Zeichen; Trace und Secrets werden nie zurückgegeben. Antwort
+  `{ ok, functionName, output, durationMs, error? }` mit `error: { code,
+  message }`; Fehler außerhalb des Testlaufs HTTP 400 (`preview_invalid`,
+  `invalid_language`, `dangerous_ack`, `invalid_test_args`), 404
+  (`function_not_found`), 422 (`function_not_testable`) oder 429
+  (`preview_test_rate_limited`); Diagnose-Codes im Ergebnis:
+  `lan_or_ssrf_blocked`, `auth_failed`, `not_found`, `http_status`, `timeout`,
+  `dns_failed`, `unreachable`, `connection_not_bound`, `method_not_allowed`
+  und `render_failed` (DE/EN-Text je `language`/`assistant_language`). Loggt
+  nur Vorlagen-ID, Funktionsname, Erfolg, Code und Dauer. Die UI zeigt den
+  Block „Verbindung testen“ nur, wenn `testableFunctions` nicht leer ist, und
+  sendet erst per Klick (mit aktuellem `dangerousAck`).
 - `POST /admin/api/capabilities/assist` — vorlagenabhängige KI-Ausfüllhilfe
   für das Anlegen einer Fähigkeit (Admin-Auth, Admin-Rate-Limit). Unterstützt
   die Allowlist-Vorlagen `shell-command` und `open-meteo-wetter`, sonst HTTP
