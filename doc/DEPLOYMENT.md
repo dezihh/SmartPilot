@@ -326,11 +326,14 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
   fremde Hosts werden geblockt. Antworten einer freien URL-Abfrage
   (`${cap}_abruf`) sind Fremdinhalt an das LLM (Prompt-Injection-Restrisiko).
 
-  **VictoriaMetrics:** `victoriametrics-telegraf` 1.1.0
+  **VictoriaMetrics:** `victoriametrics-telegraf` 1.2.0
   (`minGatewayVersion: 0.12.0`) nutzt `metrics_url` als solches URL-Feld
   (Pflicht, `type: "url"`, `scope: "capability"`, kein Default) über die
   benannte Verbindung `${cap}_api`; die URL wird nicht mehr aus der
-  Paket-Konfiguration geerbt. Loopback-/Metadaten-Ziele sind immer gesperrt
+  Paket-Konfiguration geerbt. Parameter `profile` wählt `telegraf` (Standard)
+  oder `node-exporter` (`job`, optional `instance` und `mountpoint`); `host`
+  ist nicht mehr Pflicht, das Beispiel `playground` nutzt die öffentliche
+  VictoriaMetrics-Playground-Demo. Loopback-/Metadaten-Ziele sind immer gesperrt
   (auch mit LAN-Haken/Ack), private LAN-Ziele nur per Checkbox und
   Bestätigung. Bestehende Snapshots mit literaler `http()`-URL bleiben
   funktionsfähig, sind aber ungehärtet und werden nicht automatisch

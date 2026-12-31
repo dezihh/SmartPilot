@@ -326,9 +326,11 @@ nötig.
 
 ### VictoriaMetrics-Ziel abgelehnt (Loopback/LAN)
 
-- `metrics_url` des Pakets `victoriametrics-telegraf` (1.1.0) ist ein
+- `metrics_url` des Pakets `victoriametrics-telegraf` (1.2.0) ist ein
   URL-Feld (`type: "url"`, Pflicht, kein Default) über die benannte Verbindung
   `${cap}_api`; es wird nicht mehr aus der Paket-Konfiguration geerbt.
+- Parameter `profile` wählt `telegraf` (Standard) oder `node-exporter`
+  (`job`, optional `instance`, `mountpoint`).
 - Loopback-/Metadaten-Ziele sind **immer** gesperrt — auch mit LAN-Haken/Ack.
   Private LAN-Ziele brauchen die Checkbox „Ziel liegt im lokalen Netz“ und
   eine Bestätigung (`allowPrivate` setzt der Nutzer im Fähigkeitsformular).
@@ -438,7 +440,7 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
    Checkbox im Detail-Dialog (`dangerousAck`). Vorlagen werden ohne
    Installations-Ack installiert; ihre Bestätigung erfolgt erst beim Anlegen
    einer Fähigkeit (`dangerous_ack`).
-6. `victoriametrics-telegraf` 1.1.0 verlangt `minGatewayVersion 0.12.0`,
+6. `victoriametrics-telegraf` 1.2.0 verlangt `minGatewayVersion 0.12.0`,
    `open-meteo-wetter` 1.2.0 verlangt `0.17.2`; ältere Gateways aktualisieren.
 
 ### Wetter-Parameter abgelehnt (HTTP 400 `invalid_param_value`)

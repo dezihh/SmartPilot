@@ -35,14 +35,21 @@ const EXPECTED_PROMQL = [
   'system_uptime{host="${host}"}',
 ];
 
+const EXPECTED_NODE_PROMQL = [
+  '100 * (1 - avg(rate(node_cpu_seconds_total{job="\' ~ job ~ \'"\' ~ inst ~ \',mode="idle"}[5m])))',
+  '100 * (1 - avg(node_memory_MemAvailable_bytes{job="\' ~ job ~ \'"\' ~ inst ~ \'}) / avg(node_memory_MemTotal_bytes{job="\' ~ job ~ \'"\' ~ inst ~ \'}))',
+  '100 * (1 - node_filesystem_avail_bytes{job="\' ~ job ~ \'"\' ~ inst ~ \',mountpoint="\' ~ mountpoint ~ \'"} / node_filesystem_size_bytes{job="\' ~ job ~ \'"\' ~ inst ~ \',mountpoint="\' ~ mountpoint ~ \'"})',
+  'time() - avg(node_boot_time_seconds{job="\' ~ job ~ \'"\' ~ inst ~ \'})',
+];
+
 const DE = rawManifest('de');
 const EN = rawManifest('en');
 
 test('victoriametrics Manifest DE/EN: Version, minGatewayVersion, changelog und Paritaet', () => {
   for (const [lang, m] of [['de', DE], ['en', EN]] as const) {
-    assert.equal(m.version, '1.1.0', `${lang}: version`);
+    assert.equal(m.version, '1.2.0', `${lang}: version`);
     assert.equal(m.minGatewayVersion, '0.12.0', `${lang}: minGatewayVersion`);
-    assert.ok((m.changelog ?? '').startsWith('1.1.0'), `${lang}: changelog beginnt mit 1.1.0`);
+    assert.ok((m.changelog ?? '').startsWith('1.2.0'), `${lang}: changelog beginnt mit 1.2.0`);
     assert.equal(validateManifest(m).ok, true, `${lang}: Manifest ungueltig`);
   }
   const paramMeta = (m: PackageManifest): unknown[] =>
@@ -122,24 +129,108 @@ test('victoriametrics Manifest: allowPrivate an der URL-Verbindung wird abgelehn
   }
 });
 
-test('victoriametrics Template: 4x http.request, kein literaler http()-Aufruf, PromQL unveraendert', () => {
+test('victoriametrics Template: 8x http.request (4 Telegraf, 4 node-exporter), kein literaler http()-Aufruf, Telegraf-PromQL unveraendert', () => {
   for (const [lang, m] of [['de', DE], ['en', EN]] as const) {
     const tpl = m.functions?.[0]?.template ?? '';
     assert.equal(/\bhttp\s*\(/.test(tpl), false, `${lang}: literaler http()-Aufruf im Template`);
     assert.equal(
       tpl.split("http.request('${cap}_api', '/api/v1/query', { query: { query: '").length - 1,
-      4,
-      `${lang}: 4 http.request-Aufrufe ueber ${'${cap}'}_api erwartet`
+      8,
+      `${lang}: 8 http.request-Aufrufe ueber ${'${cap}'}_api erwartet (4 Telegraf, 4 node-exporter)`
     );
     assert.equal(/%7B|%22|%3D/.test(tpl), false, `${lang}: PromQL darf nicht vor-kodiert sein`);
-    const promql = [
-      ...tpl.matchAll(
-        /http\.request\('\$\{cap\}_api', '\/api\/v1\/query', \{ query: \{ query: '([^']+)' \} \}\)/g
-      ),
-    ].map((hit) => hit[1]);
-    assert.deepEqual(promql, EXPECTED_PROMQL, `${lang}: PromQL`);
+    for (const q of EXPECTED_PROMQL) {
+      assert.ok(tpl.includes(`query: '${q}'`), `${lang}: Telegraf-PromQL unveraendert: ${q}`);
+    }
+    for (const q of EXPECTED_NODE_PROMQL) {
+      assert.ok(tpl.includes(`query: '${q}'`), `${lang}: node-exporter-PromQL: ${q}`);
+    }
+    for (const needle of [
+      "if profile == 'node-exporter'",
+      "set inst = (',instance=\"' ~ instance ~ '\"') if instance != '' else ''",
+      '${profile}',
+      '${job}',
+      '${instance}',
+      '${mountpoint}',
+      '${host}',
+    ]) {
+      assert.ok(tpl.includes(needle), `${lang}: Template-Teil fehlt: ${needle}`);
+    }
   }
   assert.equal(EN.functions?.[0]?.template !== DE.functions?.[0]?.template, true, 'Ausgabetexte DE/EN verschieden');
+});
+
+test('victoriametrics Template: Profil node-exporter nutzt job/instance/mountpoint, unbekanntes Profil faellt auf Telegraf zurueck', () => {
+  for (const [lang, m] of [['de', DE], ['en', EN]] as const) {
+    const tpl = m.functions?.[0]?.template ?? '';
+    assert.match(tpl, /\{%- if profile == 'node-exporter' -%\}/, `${lang}: Profil-Weiche`);
+    assert.match(tpl, /\{%- else -%\}[\s\S]*cpu_usage_user\{cpu="cpu-total",host="\$\{host\}"\}/, `${lang}: Telegraf-Fallback`);
+    assert.ok(tpl.includes("node-exporter (' ~ (instance if instance != '' else"), `${lang}: Label Aggregat/Instanz`);
+  }
+});
+
+test('victoriametrics Manifest: Profile/Params DE/EN und Beispiel playground', () => {
+  for (const [lang, m] of [['de', DE], ['en', EN]] as const) {
+    const param = (key: string) => {
+      const p = (m.params ?? []).find((x) => x.key === key);
+      assert.ok(p, `${lang}: param ${key} fehlt`);
+      return p!;
+    };
+    const profile = param('profile');
+    assert.equal(profile.type, 'text', `${lang}: profile type`);
+    assert.equal(profile.scope, 'capability', `${lang}: profile scope`);
+    assert.equal(profile.default, 'telegraf', `${lang}: profile default`);
+    assert.equal(profile.required, true, `${lang}: profile required`);
+    assert.equal(profile.placeholder, 'telegraf', `${lang}: profile placeholder`);
+    assert.match(profile.help ?? '', /telegraf/, `${lang}: profile help telegraf`);
+    assert.match(profile.help ?? '', /node-exporter/, `${lang}: profile help node-exporter`);
+    assert.match(profile.help ?? '', /zurück|fall back/i, `${lang}: profile help Fallback`);
+
+    const host = param('host');
+    assert.equal(host.default, 'hotel', `${lang}: host default`);
+    assert.equal(host.placeholder, 'hotel', `${lang}: host placeholder`);
+    assert.notEqual(host.required, true, `${lang}: host nicht mehr Pflicht`);
+
+    const job = param('job');
+    assert.equal(job.type, 'text', `${lang}: job type`);
+    assert.equal(job.scope, 'capability', `${lang}: job scope`);
+    assert.equal(job.default, 'node-exporter', `${lang}: job default`);
+    assert.equal(job.placeholder, 'node-exporter', `${lang}: job placeholder`);
+
+    const instance = param('instance');
+    assert.equal(instance.type, 'text', `${lang}: instance type`);
+    assert.equal(instance.scope, 'capability', `${lang}: instance scope`);
+    assert.equal(instance.default, '', `${lang}: instance default leer`);
+    assert.notEqual(instance.required, true, `${lang}: instance optional`);
+    assert.match(instance.help ?? '', /Aggregat|aggregate/i, `${lang}: instance help Aggregat`);
+
+    const mountpoint = param('mountpoint');
+    assert.equal(mountpoint.type, 'text', `${lang}: mountpoint type`);
+    assert.equal(mountpoint.scope, 'capability', `${lang}: mountpoint scope`);
+    assert.equal(mountpoint.default, '/', `${lang}: mountpoint default`);
+    assert.equal(mountpoint.placeholder, '/home', `${lang}: mountpoint placeholder`);
+
+    const examples = m.examples ?? [];
+    assert.equal(examples.length, 1, `${lang}: ein Beispiel`);
+    const ex = examples[0]!;
+    assert.equal(ex.id, 'playground', `${lang}: Beispiel-ID`);
+    assert.ok(ex.label.trim().length > 0 && ex.title.trim().length > 0, `${lang}: Beispiel label/title`);
+    assert.ok((ex.description ?? '').length > 0, `${lang}: Beispiel description`);
+    assert.deepEqual(ex.functions, ['${cap}'], `${lang}: Beispiel-Funktion`);
+    assert.equal(ex.rules?.write, false, `${lang}: Beispiel write false`);
+    assert.deepEqual(ex.params, {
+      metrics_url: 'https://play.victoriametrics.com/select/0/prometheus',
+      profile: 'node-exporter',
+      job: 'node-exporter',
+      mountpoint: '/home',
+      instance: '',
+    }, `${lang}: Beispiel-Params`);
+  }
+  assert.deepEqual(
+    EN.examples?.map((e) => ({ id: e.id, functions: e.functions, params: Object.keys(e.params ?? {}).sort() })),
+    DE.examples?.map((e) => ({ id: e.id, functions: e.functions, params: Object.keys(e.params ?? {}).sort() })),
+    'Beispiele DE/EN Metadaten'
+  );
 });
 
 test('victoriametrics Texte: alte LAN-Rechtfertigung entfernt, Härtung und Migration dokumentiert', () => {

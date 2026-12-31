@@ -308,11 +308,14 @@ dem Formular landet nie im Template-Code: Ein Manifest-Parameter
 LAN-Sperre zur Laufzeit. Öffentliche Ziele brauchen keinen Ack; ein LAN-Ziel
 verlangt Checkbox „Ziel liegt im lokalen Netz“ und Ack, sensible Hosts
 (Loopback/Metadaten/Broadcast) werden auch mit Haken abgelehnt.
-`victoriametrics-telegraf` 1.1.0 nutzt `metrics_url` als solches URL-Feld über
+`victoriametrics-telegraf` 1.2.0 nutzt `metrics_url` als solches URL-Feld über
 die benannte Verbindung `${cap}_api` (`minGatewayVersion: 0.12.0`); die URL
-wird nicht mehr aus der Paket-Konfiguration geerbt. Bestehende Snapshots mit
-literaler `http()`-URL bleiben funktionsfähig, sind aber ungehärtet und
-werden nicht automatisch umgeschrieben — zum Härten neu anlegen.
+wird nicht mehr aus der Paket-Konfiguration geerbt. Das Profil `profile`
+wählt `telegraf` (Standard, Telegraf-Metriken mit `host`) oder `node-exporter`
+(`job`, optional `instance` und `mountpoint`); `host` ist nicht mehr Pflicht,
+das Beispiel `playground` nutzt die öffentliche VictoriaMetrics-Playground-Demo.
+Bestehende Snapshots mit literaler `http()`-URL bleiben funktionsfähig, sind
+aber ungehärtet und werden nicht automatisch umgeschrieben — zum Härten neu anlegen.
 
 **Benannte Verbindungen** (`http_connections`) bündeln Base-URL, Header und
 eine explizite LAN-Freigabe. Im Template: `http('portainer:/api/endpoints')`

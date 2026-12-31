@@ -1,14 +1,14 @@
 {
   "id": "victoriametrics-telegraf",
-  "version": "1.1.0",
-  "name": "VictoriaMetrics/Telegraf Host-Status",
-  "summary": "CPU, RAM, Root-Disk und Uptime eines Hosts aus VictoriaMetrics (Telegraf-Metriken), inklusive Quellen-Label.",
-  "description": "Rezept für eine Host-Status-Funktion: liest cpu_usage_user, mem_used_percent, disk_used_percent (/) und system_uptime für einen Host aus VictoriaMetrics oder einer Prometheus-kompatiblen TSDB und formatiert einen kurzen Status; fehlende Metriken werden ehrlich als nicht verfügbar gemeldet. Quelle wird als [VictoriaMetrics] ausgewiesen.",
+  "version": "1.2.0",
+  "name": "VictoriaMetrics Host-Status",
+  "summary": "CPU, RAM, Disk und Uptime eines Hosts aus VictoriaMetrics, wahlweise mit Telegraf- oder node-exporter-Metriken (Profil), inklusive Quellen-Label.",
+  "description": "Rezept für eine Host-Status-Funktion: liest je nach Profil Telegraf-Metriken (cpu_usage_user, mem_used_percent, disk_used_percent, system_uptime mit host-Label) oder Prometheus/node_exporter-Metriken (CPU, RAM, Disk je Mountpoint, Uptime) aus VictoriaMetrics oder einer Prometheus-kompatiblen TSDB und formatiert einen kurzen Status; fehlende Metriken werden ehrlich als nicht verfügbar gemeldet. Quelle wird als [VictoriaMetrics] ausgewiesen.",
   "author": "dezihh",
   "license": "MIT",
   "language": "de",
   "homepage": "https://github.com/dezihh/SmartPilot",
-  "requires": "VictoriaMetrics oder Prometheus mit Telegraf-Metriken: cpu_usage_user, mem_used_percent, disk_used_percent, system_uptime. Kein Auth im LAN; der Gateway-Container muss die URL erreichen. Bei Prometheus/node_exporter heißen die Metriken anders und das Template muss angepasst werden.",
+  "requires": "VictoriaMetrics oder Prometheus mit Telegraf- oder node-exporter-Metriken (Profil profile: telegraf oder node-exporter). Kein Auth im LAN; der Gateway-Container muss die URL erreichen. Öffentliche Demo: VictoriaMetrics-Playground (Beispiel playground, HTTPS, keine Auth).",
   "minGatewayVersion": "0.12.0",
   "params": [
     {
@@ -21,18 +21,55 @@
       "required": true
     },
     {
+      "key": "profile",
+      "label": "Profil (telegraf oder node-exporter)",
+      "type": "text",
+      "scope": "capability",
+      "default": "telegraf",
+      "required": true,
+      "placeholder": "telegraf",
+      "help": "Abfrageprofil: telegraf (Standard, Telegraf-Metriken mit host-Label) oder node-exporter (Prometheus/node_exporter-Metriken mit job, optional instance und mountpoint). Unbekannte Werte fallen sicher auf telegraf zurück. Parameterwerte sind Admin-Eingaben und gehen in die PromQL-Abfrage ein; keine Anführungszeichen, Klammern oder Zeilenumbrüche verwenden."
+    },
+    {
       "key": "host",
-      "label": "Hostname im Metrik-Label host",
+      "label": "Hostname im Metrik-Label host (nur Profil telegraf)",
       "placeholder": "hotel",
       "default": "hotel",
-      "required": true
+      "help": "Nur für Profil telegraf; Standard hotel. Für node-exporter nicht nötig."
+    },
+    {
+      "key": "job",
+      "label": "Job-Label (nur Profil node-exporter)",
+      "type": "text",
+      "scope": "capability",
+      "default": "node-exporter",
+      "placeholder": "node-exporter",
+      "help": "Job-Label der node-exporter-Ziele; nur für Profil node-exporter. Keine Anführungszeichen, Klammern oder Zeilenumbrüche verwenden."
+    },
+    {
+      "key": "instance",
+      "label": "Instanz-Label (nur Profil node-exporter, optional)",
+      "type": "text",
+      "scope": "capability",
+      "default": "",
+      "placeholder": "10.0.0.5:9100",
+      "help": "Leer = Aggregat über alle Instanzen des Jobs. Gesetzt = nur diese Instanz (instance-Label). Keine Anführungszeichen, Klammern oder Zeilenumbrüche verwenden."
+    },
+    {
+      "key": "mountpoint",
+      "label": "Mountpoint für Disk (nur Profil node-exporter)",
+      "type": "text",
+      "scope": "capability",
+      "default": "/",
+      "placeholder": "/home",
+      "help": "Mountpoint-Label für die Disk-Abfrage; im Playground z. B. /home (dort existiert / nicht). Keine Anführungszeichen, Klammern oder Zeilenumbrüche verwenden."
     }
   ],
   "functions": [
     {
       "name": "${cap}",
-      "description": "CPU-, RAM-, Root-Disk-Auslastung und Uptime eines Hosts aus VictoriaMetrics/Telegraf. Quelle: [VictoriaMetrics].",
-      "template": "{%- set cpu = http.request('${cap}_api', '/api/v1/query', { query: { query: 'cpu_usage_user{cpu=\"cpu-total\",host=\"${host}\"}' } }) -%}\n{%- set ram = http.request('${cap}_api', '/api/v1/query', { query: { query: 'mem_used_percent{host=\"${host}\"}' } }) -%}\n{%- set disk = http.request('${cap}_api', '/api/v1/query', { query: { query: 'disk_used_percent{host=\"${host}\",path=\"/\"}' } }) -%}\n{%- set up = http.request('${cap}_api', '/api/v1/query', { query: { query: 'system_uptime{host=\"${host}\"}' } }) -%}\n{%- macro val(r) -%}{%- if r and r.data and r.data.result and r.data.result | length and r.data.result[0].value is defined and r.data.result[0].value | length > 1 -%}{{ r.data.result[0].value[1] }}{%- endif -%}{%- endmacro -%}\n{%- set cv = val(cpu) -%}\n{%- set rv = val(ram) -%}\n{%- set dv = val(disk) -%}\n{%- set uv = val(up) -%}\n{%- set has = (cv != '') or (rv != '') or (dv != '') or (uv != '') -%}\n{%- if has -%}\n[VictoriaMetrics] ${host}: {% if cv != '' %}CPU {{ (cv | float) | round(1) | replace('.', ',') }} %{% else %}CPU nicht verfügbar{% endif %}, {% if rv != '' %}RAM {{ (rv | float) | round(1) | replace('.', ',') }} %{% else %}RAM nicht verfügbar{% endif %}, {% if dv != '' %}Disk / {{ (dv | float) | round(0) }} %{% else %}Disk / nicht verfügbar{% endif %}, {% if uv != '' %}Uptime {{ ((uv | float) / 86400) | round(1) | replace('.', ',') }} Tage{% else %}Uptime nicht verfügbar{% endif %}\n{%- else -%}\n[VictoriaMetrics] ${host}: keine Werte verfügbar.\n{%- endif -%}",
+      "description": "CPU-, RAM-, Disk- und Uptime-Auslastung eines Hosts aus VictoriaMetrics; Profil telegraf (Telegraf-Metriken, host-Label) oder node-exporter (job, optional instance und mountpoint). Quelle: [VictoriaMetrics].",
+      "template": "{%- set profile = '${profile}' -%}\n{%- set job = '${job}' -%}\n{%- set instance = '${instance}' -%}\n{%- set mountpoint = '${mountpoint}' -%}\n{%- macro val(r) -%}{%- if r and r.data and r.data.result and r.data.result | length and r.data.result[0].value is defined and r.data.result[0].value | length > 1 -%}{{ r.data.result[0].value[1] }}{%- endif -%}{%- endmacro -%}\n{%- if profile == 'node-exporter' -%}\n{%- set inst = (',instance=\"' ~ instance ~ '\"') if instance != '' else '' -%}\n{%- set cpu = http.request('${cap}_api', '/api/v1/query', { query: { query: '100 * (1 - avg(rate(node_cpu_seconds_total{job=\"' ~ job ~ '\"' ~ inst ~ ',mode=\"idle\"}[5m])))' } }) -%}\n{%- set ram = http.request('${cap}_api', '/api/v1/query', { query: { query: '100 * (1 - avg(node_memory_MemAvailable_bytes{job=\"' ~ job ~ '\"' ~ inst ~ '}) / avg(node_memory_MemTotal_bytes{job=\"' ~ job ~ '\"' ~ inst ~ '}))' } }) -%}\n{%- set disk = http.request('${cap}_api', '/api/v1/query', { query: { query: '100 * (1 - node_filesystem_avail_bytes{job=\"' ~ job ~ '\"' ~ inst ~ ',mountpoint=\"' ~ mountpoint ~ '\"} / node_filesystem_size_bytes{job=\"' ~ job ~ '\"' ~ inst ~ ',mountpoint=\"' ~ mountpoint ~ '\"})' } }) -%}\n{%- set up = http.request('${cap}_api', '/api/v1/query', { query: { query: 'time() - avg(node_boot_time_seconds{job=\"' ~ job ~ '\"' ~ inst ~ '})' } }) -%}\n{%- set cv = val(cpu) -%}\n{%- set rv = val(ram) -%}\n{%- set dv = val(disk) -%}\n{%- set uv = val(up) -%}\n{%- set has = (cv != '') or (rv != '') or (dv != '') or (uv != '') -%}\n{%- set label = 'node-exporter (' ~ (instance if instance != '' else 'Aggregat') ~ ')' -%}\n{%- if has -%}\n[VictoriaMetrics] {{ label }}: {% if cv != '' %}CPU {{ (cv | float) | round(1) | replace('.', ',') }} %{% else %}CPU nicht verfügbar{% endif %}, {% if rv != '' %}RAM {{ (rv | float) | round(1) | replace('.', ',') }} %{% else %}RAM nicht verfügbar{% endif %}, {% if dv != '' %}Disk {{ mountpoint }} {{ (dv | float) | round(0) }} %{% else %}Disk {{ mountpoint }} nicht verfügbar{% endif %}, {% if uv != '' %}Uptime {{ ((uv | float) / 86400) | round(1) | replace('.', ',') }} Tage{% else %}Uptime nicht verfügbar{% endif %}\n{%- else -%}\n[VictoriaMetrics] {{ label }}: keine Werte verfügbar.\n{%- endif -%}\n{%- else -%}\n{%- set cpu = http.request('${cap}_api', '/api/v1/query', { query: { query: 'cpu_usage_user{cpu=\"cpu-total\",host=\"${host}\"}' } }) -%}\n{%- set ram = http.request('${cap}_api', '/api/v1/query', { query: { query: 'mem_used_percent{host=\"${host}\"}' } }) -%}\n{%- set disk = http.request('${cap}_api', '/api/v1/query', { query: { query: 'disk_used_percent{host=\"${host}\",path=\"/\"}' } }) -%}\n{%- set up = http.request('${cap}_api', '/api/v1/query', { query: { query: 'system_uptime{host=\"${host}\"}' } }) -%}\n{%- set cv = val(cpu) -%}\n{%- set rv = val(ram) -%}\n{%- set dv = val(disk) -%}\n{%- set uv = val(up) -%}\n{%- set has = (cv != '') or (rv != '') or (dv != '') or (uv != '') -%}\n{%- if has -%}\n[VictoriaMetrics] ${host}: {% if cv != '' %}CPU {{ (cv | float) | round(1) | replace('.', ',') }} %{% else %}CPU nicht verfügbar{% endif %}, {% if rv != '' %}RAM {{ (rv | float) | round(1) | replace('.', ',') }} %{% else %}RAM nicht verfügbar{% endif %}, {% if dv != '' %}Disk / {{ (dv | float) | round(0) }} %{% else %}Disk / nicht verfügbar{% endif %}, {% if uv != '' %}Uptime {{ ((uv | float) / 86400) | round(1) | replace('.', ',') }} Tage{% else %}Uptime nicht verfügbar{% endif %}\n{%- else -%}\n[VictoriaMetrics] ${host}: keine Werte verfügbar.\n{%- endif -%}\n{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -45,9 +82,9 @@
   "allowTools": [
     "fn_${cap}"
   ],
-  "setupDocs": "Beim Anlegen einer Fähigkeit metrics_url (Basis-URL ohne /api/v1/query) und host eintragen; metrics_url hat keinen Standardwert, host ist ein Beispielwert - beides muss angepasst werden. Die URL kommt aus dem Fähigkeits-Parameter metrics_url (nicht aus der Paket-Konfiguration) und wird über die benannte HTTP-Verbindung ${cap}_api mit http.request aufgerufen: Loopback- und Metadaten-Adressen sind immer gesperrt, ein privates LAN-Ziel nur mit Haken und Bestätigung (allowPrivate setzt der Nutzer im Fähigkeitsformular, nicht das Manifest). Prüfen mit \"Wie geht es dem Server?\" oder \"Wie voll ist die Platte?\". Bestehende Fähigkeiten behalten ihren Snapshot mit literaler http()-URL: sie funktionieren weiter, sind aber ungehärtet - zum Härten die Fähigkeit neu anlegen (kein automatisches Umschreiben). Für Prometheus/node_exporter die Metriknamen im Template anpassen.",
-  "changelog": "1.1.0: SSRF-Härtung: metrics_url ist jetzt ein URL-Feld der Fähigkeit (type url, scope capability, kein Standardwert) und wird über die benannte HTTP-Verbindung ${cap}_api per http.request('${cap}_api', '/api/v1/query', { query: { query: ... } }) abgefragt; Loopback/Metadaten sind immer gesperrt, private LAN-Ziele nur mit Haken und Bestätigung (allowPrivate im Fähigkeitsformular, nicht im Manifest); minGatewayVersion 0.12.0. Bestehende Fähigkeiten behalten ihren ungehärteten Snapshot mit literaler http()-URL und funktionieren weiter; zum Härten neu anlegen (kein automatisches Umschreiben).\n1.0.2: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.1: Fehlende oder leere Metrik-Antworten ergeben \"keine Werte verfügbar\" bzw. einzeln \"nicht verfügbar\" statt 0; konkreten LAN-Default fuer metrics_url entfernt (nur neutraler Platzhalter); Texte auf Rezept-Charakter umgestellt. 1.0.0: Erste Fassung (Funktion vm_host_status, VictoriaMetrics/Telegraf, Quellen-Label [VictoriaMetrics], Parameter metrics_url und host).",
-  "guide": "Hinweise für die Nutzung dieser Fähigkeit:\n- Host-Statusfragen (CPU, RAM, Disk, Uptime) mit der Host-Status-Funktion beantworten; Quelle [VictoriaMetrics] nennen.\n- Standardannahme: der konfigurierte Hostname; bei einem anderen Hostnamen kurz nachfragen.\n- Auslastungen in Prozent und Uptime in Tagen nennen; keine Schwellenwerte oder Alarme erfinden.\n- Nicht mit Home Assistant, MQTT oder anderen Quellen verwechseln; bei fehlenden Metriken ehrlich melden, dass keine Werte vorliegen.",
+  "setupDocs": "Beim Anlegen einer Fähigkeit metrics_url (Basis-URL ohne /api/v1/query) eintragen; metrics_url hat keinen Standardwert. Profil wählen: profile=telegraf (Standard, Telegraf-Metriken cpu_usage_user, mem_used_percent, disk_used_percent, system_uptime mit host-Label, Standard host=hotel) oder profile=node-exporter (Prometheus/node_exporter-Metriken mit job, optional instance und mountpoint; Standard job=node-exporter, instance leer = Aggregat über alle Instanzen, mountpoint=/). Unbekannte profile-Werte fallen sicher auf telegraf zurück. Parameterwerte sind Admin-Eingaben und gehen direkt in die PromQL-Abfrage ein; für host, job, instance und mountpoint keine Anführungszeichen, Klammern oder Zeilenumbrüche verwenden. Die URL kommt aus dem Fähigkeits-Parameter metrics_url (nicht aus der Paket-Konfiguration) und wird über die benannte HTTP-Verbindung ${cap}_api mit http.request aufgerufen: Loopback- und Metadaten-Adressen sind immer gesperrt, ein privates LAN-Ziel nur mit Haken und Bestätigung (allowPrivate setzt der Nutzer im Fähigkeitsformular, nicht das Manifest). Prüfen mit \"Wie geht es dem Server?\" oder \"Wie voll ist die Platte?\". Beispiel playground nutzt die öffentliche VictoriaMetrics-Playground-Demo (node-exporter-Daten, HTTPS, keine Auth, kein LAN-Ack). Bestehende Fähigkeiten behalten ihren Snapshot mit literaler http()-URL: sie funktionieren weiter, sind aber ungehärtet - zum Härten die Fähigkeit neu anlegen (kein automatisches Umschreiben).",
+  "changelog": "1.2.0: Profil-Parameter profile (Standard telegraf, zusätzlich node-exporter) mit job, instance (leer = Aggregat über alle Instanzen) und mountpoint (/); Profil node-exporter nutzt PromQL für CPU, RAM, Disk je mountpoint und Uptime (node_boot_time_seconds); unbekanntes Profil fällt sicher auf telegraf zurück; host ist nicht mehr Pflicht (Standard hotel bleibt, nur Profil telegraf); Beispiel playground (öffentliche VictoriaMetrics-Playground-Demo, node-exporter, /home).\n1.1.0: SSRF-Härtung: metrics_url ist jetzt ein URL-Feld der Fähigkeit (type url, scope capability, kein Standardwert) und wird über die benannte HTTP-Verbindung ${cap}_api per http.request('${cap}_api', '/api/v1/query', { query: { query: ... } }) abgefragt; Loopback/Metadaten sind immer gesperrt, private LAN-Ziele nur mit Haken und Bestätigung (allowPrivate im Fähigkeitsformular, nicht im Manifest); minGatewayVersion 0.12.0. Bestehende Fähigkeiten behalten ihren ungehärteten Snapshot mit literaler http()-URL und funktionieren weiter; zum Härten neu anlegen (kein automatisches Umschreiben).\n1.0.2: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.1: Fehlende oder leere Metrik-Antworten ergeben \"keine Werte verfügbar\" bzw. einzeln \"nicht verfügbar\" statt 0; konkreten LAN-Default fuer metrics_url entfernt (nur neutraler Platzhalter); Texte auf Rezept-Charakter umgestellt. 1.0.0: Erste Fassung (Funktion vm_host_status, VictoriaMetrics/Telegraf, Quellen-Label [VictoriaMetrics], Parameter metrics_url und host).",
+  "guide": "Hinweise für die Nutzung dieser Fähigkeit:\n- Host-Statusfragen (CPU, RAM, Disk, Uptime) mit der Host-Status-Funktion beantworten; Quelle [VictoriaMetrics] nennen.\n- Profil telegraf: Standardannahme ist der konfigurierte Hostname (host); bei einem anderen Hostnamen kurz nachfragen. Profil node-exporter: Aggregat über alle Instanzen oder eine Instanz; kein Hostname nötig.\n- Auslastungen in Prozent und Uptime in Tagen nennen; keine Schwellenwerte oder Alarme erfinden.\n- Nicht mit Home Assistant, MQTT oder anderen Quellen verwechseln; bei fehlenden Metriken ehrlich melden, dass keine Werte vorliegen.\n- Playground-Beispiel: öffentliche Demo-Daten; Werte nicht als eigene Infrastruktur ausgeben.",
   "rules": {
     "write": false,
     "confirm": true,
@@ -66,6 +103,27 @@
       "name": "${cap}_api",
       "baseUrl": "${metrics_url}",
       "description": "VictoriaMetrics-Abfrage-API (/api/v1/query)"
+    }
+  ],
+  "examples": [
+    {
+      "id": "playground",
+      "label": "Playground-Demo",
+      "description": "Öffentliche VictoriaMetrics-Playground-Daten (node-exporter): CPU, RAM, Disk /home und Uptime aggregiert.",
+      "title": "VictoriaMetrics Playground",
+      "params": {
+        "metrics_url": "https://play.victoriametrics.com/select/0/prometheus",
+        "profile": "node-exporter",
+        "job": "node-exporter",
+        "mountpoint": "/home",
+        "instance": ""
+      },
+      "rules": {
+        "write": false
+      },
+      "functions": [
+        "${cap}"
+      ]
     }
   ]
 }

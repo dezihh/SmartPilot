@@ -12,6 +12,19 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Paketvorlage `victoriametrics-telegraf` 1.2.0 (DE+EN):** Parameter
+  `profile` wählt `telegraf` (Standard, bisherige Telegraf-Metriken mit `host`,
+  jetzt optional; Standard `hotel` bleibt) oder `node-exporter` (PromQL für
+  CPU, RAM, Disk je `mountpoint` und Uptime über `node_boot_time_seconds`;
+  `job`, optional `instance` – leer = Aggregat über alle Instanzen).
+  Unbekannte Profile fallen sicher auf `telegraf` zurück. Neues Beispiel
+  `playground` für die öffentliche VictoriaMetrics-Playground-Demo
+  (`node-exporter`, `mountpoint=/home`, HTTPS, keine Auth, kein LAN-Ack);
+  Registry-Index und Doku/READMEs aktualisiert. Bestehende Fähigkeiten und
+  Snapshots bleiben unverändert.
+
 ### Entfernt
 
 - **Paketvorlage `autobahn` entfernt:** Die Vorlage (`packages/de|en/autobahn/`),

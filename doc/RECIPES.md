@@ -30,7 +30,7 @@ Grundgedanke, Parametrierung und Vertrauensmodell stehen in
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
 | `open-meteo-wetter` (Wetter (Open-Meteo), 1.2.0) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
 | `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
-| `victoriametrics-telegraf` (1.1.0) | `${cap}` (CPU, RAM, Disk `/`, Uptime; fehlende Werte einzeln; `metrics_url` als URL-Feld über `${cap}_api`) | VictoriaMetrics/Prometheus mit Telegraf |
+| `victoriametrics-telegraf` (1.2.0) | `${cap}` (CPU, RAM, Disk, Uptime; Profil `telegraf` mit `host` oder `node-exporter` mit `job`/optional `instance`/`mountpoint`; fehlende Werte einzeln; `metrics_url` als URL-Feld über `${cap}_api`; Beispiel `playground`) | VictoriaMetrics/Prometheus mit Telegraf- oder node-exporter-Metriken |
 | `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |
 | `portainer` | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` | Portainer + API-Key |
 | `shell-command` (Shell-Aufrufe) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) und Vorgang `${cap}` mit Auslöser (deterministisch oder hybrid; Beispiele ohne Rückfrage, eigene Befehle mit Rückfrage) | keine |
@@ -38,11 +38,18 @@ Grundgedanke, Parametrierung und Vertrauensmodell stehen in
 | `beispiel-http` (HTTP-Abruf) | `${cap}_meine_ip` (deterministisch), `${cap}_luftqualitaet` (hybrid), `${cap}_posts` (GET), `${cap}_neuer_post` (POST, Demo-API speichert nicht), `${cap}_abruf` (eigene URL als Text) — alle über benannte Verbindungen mit freien URL-Feldern und Beispielen | keine (öffentliche API) |
 | `beispiel-llm` | `${cap}` (reiner LLM-Vorgang, ohne Tools; Name aus dem Fähigkeits-Titel abgeleitet) | keine |
 
-**Hinweis zu `victoriametrics-telegraf` (1.1.0, `minGatewayVersion: 0.12.0`):**
+**Hinweis zu `victoriametrics-telegraf` (1.2.0, `minGatewayVersion: 0.12.0`):**
 `metrics_url` ist Pflicht-URL-Parameter (`type: "url"`, `scope: "capability"`,
 kein Default) und wird über die benannte Verbindung `${cap}_api`
 (`http.request`) aufgerufen; die URL wird nicht mehr aus der Paket-Konfiguration
-geerbt. Loopback-/Metadaten-Ziele sind immer gesperrt (auch mit LAN-Haken/Ack),
+geerbt. Das Profil `profile` wählt `telegraf` (Standard, Telegraf-Metriken mit
+`host`, Standard `hotel`, nicht mehr Pflicht) oder `node-exporter` (Prometheus/
+node_exporter-Metriken mit `job`, optional `instance` – leer = Aggregat – und
+`mountpoint`); unbekannte Profile fallen auf `telegraf` zurück. Das Beispiel
+`playground` nutzt die öffentliche VictoriaMetrics-Playground-Demo
+(`https://play.victoriametrics.com/select/0/prometheus`, HTTPS, keine Auth,
+kein LAN-Ack). Parameterwerte sind Admin-Eingaben für die PromQL-Abfrage.
+Loopback-/Metadaten-Ziele sind immer gesperrt (auch mit LAN-Haken/Ack),
 private LAN-Ziele nur per Checkbox „Ziel liegt im lokalen Netz“ + Bestätigung.
 Bestehende Fähigkeiten mit älterem Snapshot (literale `http()`-URL) laufen
 weiter, sind aber ungehärtet; zum Härten neu anlegen.

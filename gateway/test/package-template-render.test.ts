@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import nunjucks from 'nunjucks';
 import {
+  paramValues,
   substituteManifest,
   substituteTemplateCap,
   type PackageManifest,
@@ -204,10 +205,33 @@ test('strompreis: leerer/fehlerhafter Abruf -> klare Meldung statt Exception', {
 
 // ---- victoriametrics-telegraf ----
 
-function vmTemplate(): string {
-  return templateOf('de', 'victoriametrics-telegraf', '${cap}')
-    .replaceAll('${cap}', 'vm')
-    .replaceAll('${host}', 'hotel');
+function vmTemplate(params: Record<string, string> = {}, lang = 'de', cap = 'vm'): string {
+  const raw = rawManifest(lang, 'victoriametrics-telegraf');
+  const withCap = substituteTemplateCap(raw, cap);
+  const values: Record<string, string> = {};
+  for (const p of withCap.params ?? []) values[p.key] = p.default ?? '';
+  Object.assign(values, { host: 'hotel' }, params);
+  const applied = substituteManifest(withCap, values);
+  const fn = applied.functions?.find((f) => f.name === cap);
+  assert.ok(fn, `${lang}/victoriametrics-telegraf: Funktion ${cap} fehlt`);
+  assert.equal(
+    /\$\{[a-z0-9_]+\}/i.test(fn.template),
+    false,
+    `${lang}/victoriametrics-telegraf: unaufgeloester Platzhalter`
+  );
+  return fn.template;
+}
+
+function vmExampleTemplate(exampleId: string, lang = 'de', cap = 'vm'): string {
+  const raw = rawManifest(lang, 'victoriametrics-telegraf');
+  const example = (raw.examples ?? []).find((e) => e.id === exampleId);
+  assert.ok(example, `${lang}/victoriametrics-telegraf: Beispiel ${exampleId} fehlt`);
+  const withCap = substituteTemplateCap(raw, cap);
+  const values = paramValues(withCap, example.params ?? {});
+  const applied = substituteManifest(withCap, values);
+  const fn = applied.functions?.find((f) => f.name === cap);
+  assert.ok(fn, `${lang}/victoriametrics-telegraf: Funktion ${cap} fehlt`);
+  return fn.template;
 }
 
 function vmMetric(value: string | null): unknown {
@@ -238,6 +262,52 @@ function vmRequestHandler(
     assert.fail(`unerwartete PromQL: ${promql}`);
   };
 }
+
+function nodeRequestHandler(
+  values: { cpu?: string | null; ram?: string | null; disk?: string | null; up?: string | null },
+  calls: string[] = [],
+  connection = 'vm_api'
+): VmRequestHandler {
+  return (name, path, opts) => {
+    assert.equal(name, connection);
+    assert.equal(path, '/api/v1/query');
+    const query = (opts?.query ?? {}) as { query?: unknown };
+    assert.equal(typeof query.query, 'string', 'PromQL muss als query-Objekt uebergeben werden');
+    const promql = String(query.query);
+    calls.push(promql);
+    const url = new URL('http://vm:8428' + path);
+    url.searchParams.set('query', promql);
+    assert.equal(url.searchParams.get('query'), promql);
+    assert.equal(/%25/.test(url.search), false, 'keine doppelte URL-Kodierung');
+    if (promql.startsWith('100 * (1 - avg(rate(node_cpu_seconds_total')) {
+      return values.cpu === undefined ? null : vmMetric(values.cpu);
+    }
+    if (promql.startsWith('100 * (1 - avg(node_memory_MemAvailable_bytes')) {
+      return values.ram === undefined ? null : vmMetric(values.ram);
+    }
+    if (promql.startsWith('100 * (1 - node_filesystem_avail_bytes')) {
+      return values.disk === undefined ? null : vmMetric(values.disk);
+    }
+    if (promql.startsWith('time() - avg(node_boot_time_seconds')) {
+      return values.up === undefined ? null : vmMetric(values.up);
+    }
+    assert.fail(`unerwartete node-exporter-PromQL: ${promql}`);
+  };
+}
+
+const NODE_AGGREGATE_QUERIES = [
+  '100 * (1 - avg(rate(node_cpu_seconds_total{job="node-exporter",mode="idle"}[5m])))',
+  '100 * (1 - avg(node_memory_MemAvailable_bytes{job="node-exporter"}) / avg(node_memory_MemTotal_bytes{job="node-exporter"}))',
+  '100 * (1 - node_filesystem_avail_bytes{job="node-exporter",mountpoint="/"} / node_filesystem_size_bytes{job="node-exporter",mountpoint="/"})',
+  'time() - avg(node_boot_time_seconds{job="node-exporter"})',
+];
+
+const NODE_INSTANCE_QUERIES = [
+  '100 * (1 - avg(rate(node_cpu_seconds_total{job="node-exporter",instance="10.142.0.117:9100",mode="idle"}[5m])))',
+  '100 * (1 - avg(node_memory_MemAvailable_bytes{job="node-exporter",instance="10.142.0.117:9100"}) / avg(node_memory_MemTotal_bytes{job="node-exporter",instance="10.142.0.117:9100"}))',
+  '100 * (1 - node_filesystem_avail_bytes{job="node-exporter",instance="10.142.0.117:9100",mountpoint="/home"} / node_filesystem_size_bytes{job="node-exporter",instance="10.142.0.117:9100",mountpoint="/home"})',
+  'time() - avg(node_boot_time_seconds{job="node-exporter",instance="10.142.0.117:9100"})',
+];
 
 function renderVm(tpl: string, onRequest: VmRequestHandler): string {
   return render(
@@ -279,7 +349,8 @@ test('victoriametrics: partielle Antwort nennt nur vorhandene Werte', { skip: SK
 test('victoriametrics: 4 Abfragen ueber benannte Verbindung, PromQL unveraendert und einmal kodiert', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
   const tpl = vmTemplate();
   assert.equal(/\bhttp\s*\(/.test(tpl), false, 'kein literaler http()-Aufruf mehr');
-  assert.equal((tpl.match(/\bhttp\.request\('vm_api', '\/api\/v1\/query'/g) ?? []).length, 4);
+  // Beide Profilzweige stehen im aufgeloesten Template (8 Aufrufstellen, 4 ausgefuehrt).
+  assert.equal((tpl.match(/\bhttp\.request\('vm_api', '\/api\/v1\/query'/g) ?? []).length, 8);
   const calls: { name: string; path: string; promql: string; encoded: string }[] = [];
   const out = renderVm(tpl, (name, path, opts) => {
     const query = (opts?.query ?? {}) as { query?: unknown };
@@ -306,6 +377,86 @@ test('victoriametrics: 4 Abfragen ueber benannte Verbindung, PromQL unveraendert
     assert.match(call.encoded, /%22/);
   }
   assert.equal(out, '[VictoriaMetrics] hotel: CPU 1 %, RAM 1 %, Disk / 1 %, Uptime 0 Tage');
+});
+
+test('victoriametrics node-exporter: Aggregat-Defaults, Queries und Ausgabe', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
+  const calls: string[] = [];
+  const out = renderVm(
+    vmTemplate({ profile: 'node-exporter' }),
+    nodeRequestHandler({ cpu: '14.83', ram: '19.24', disk: '9.86', up: '1672991.43' }, calls),
+  );
+  assert.equal(
+    out,
+    '[VictoriaMetrics] node-exporter (Aggregat): CPU 14,8 %, RAM 19,2 %, Disk / 10 %, Uptime 19,4 Tage',
+  );
+  assert.equal(out.includes('hotel'), false, 'node-exporter zeigt keinen Telegraf-Host');
+  assert.deepEqual(calls, NODE_AGGREGATE_QUERIES);
+  assert.equal(calls.some((q) => q.includes('instance=')), false, 'Aggregat ohne instance-Filter');
+});
+
+test('victoriametrics node-exporter: Instanz und Mountpoint setzen Label und Queries', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
+  const calls: string[] = [];
+  const out = renderVm(
+    vmTemplate({
+      profile: 'node-exporter',
+      job: 'node-exporter',
+      instance: '10.142.0.117:9100',
+      mountpoint: '/home',
+    }),
+    nodeRequestHandler({ cpu: '14.83', ram: '19.24', disk: '9.86', up: '1672991.43' }, calls),
+  );
+  assert.equal(
+    out,
+    '[VictoriaMetrics] node-exporter (10.142.0.117:9100): CPU 14,8 %, RAM 19,2 %, Disk /home 10 %, Uptime 19,4 Tage',
+  );
+  assert.deepEqual(calls, NODE_INSTANCE_QUERIES);
+});
+
+test('victoriametrics node-exporter: leere und partielle Antworten', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
+  const tpl = vmTemplate({ profile: 'node-exporter', mountpoint: '/home' });
+  const expected = '[VictoriaMetrics] node-exporter (Aggregat): keine Werte verfügbar.';
+  for (const handler of [
+    () => null,
+    () => ({ status: 'error', data: { result: [] } }),
+    nodeRequestHandler({ cpu: null, ram: null, disk: null, up: null }),
+  ]) {
+    assert.equal(renderVm(tpl, handler), expected);
+  }
+  const partial = renderVm(tpl, nodeRequestHandler({ cpu: '14.83', ram: null, disk: null, up: '1672991.43' }));
+  assert.equal(
+    partial,
+    '[VictoriaMetrics] node-exporter (Aggregat): CPU 14,8 %, RAM nicht verfügbar, Disk /home nicht verfügbar, Uptime 19,4 Tage',
+  );
+});
+
+test('victoriametrics: unbekanntes Profil faellt auf Telegraf zurueck', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
+  const calls: string[] = [];
+  const out = renderVm(vmTemplate({ profile: 'unbekannt' }), (_name, _path, opts) => {
+    calls.push(String(((opts?.query ?? {}) as { query?: unknown }).query));
+    return vmMetric('1');
+  });
+  assert.equal(out, '[VictoriaMetrics] hotel: CPU 1 %, RAM 1 %, Disk / 1 %, Uptime 0 Tage');
+  assert.deepEqual(calls, [
+    'cpu_usage_user{cpu="cpu-total",host="hotel"}',
+    'mem_used_percent{host="hotel"}',
+    'disk_used_percent{host="hotel",path="/"}',
+    'system_uptime{host="hotel"}',
+  ]);
+});
+
+test('victoriametrics Beispiel playground: rendert node-exporter-Aggregat mit Disk /home', { skip: SKIP_MANIFEST('de', 'victoriametrics-telegraf') }, () => {
+  const calls: string[] = [];
+  const out = renderVm(
+    vmExampleTemplate('playground'),
+    nodeRequestHandler({ cpu: '14.83', ram: '19.24', disk: '9.86', up: '1672991.43' }, calls),
+  );
+  assert.equal(
+    out,
+    '[VictoriaMetrics] node-exporter (Aggregat): CPU 14,8 %, RAM 19,2 %, Disk /home 10 %, Uptime 19,4 Tage',
+  );
+  assert.equal(calls.length, 4);
+  assert.equal(calls.every((q) => q.includes('job="node-exporter"') && !q.includes('instance=')), true);
+  assert.ok(calls[2]!.includes('mountpoint="/home"'));
 });
 
 // ---- beispiel-http ----
@@ -1161,6 +1312,89 @@ test('victoriametrics EN: partielle Antwort nennt nur vorhandene Werte, keine Fa
   assert.equal(out.includes('RAM 0'), false);
   assert.equal(out.includes('Disk / 0'), false);
   assertEnglishOutput(out, 'victoriametrics EN partiell');
+});
+
+test('victoriametrics EN node-exporter: Aggregat und Instanz mit Dezimalpunkt und Fallback', {
+  skip: skipUnlessEn('victoriametrics-telegraf'),
+}, () => {
+  const calls: string[] = [];
+  const aggregate = renderVm(
+    enFunctionTemplate('victoriametrics-telegraf', '${cap}', { profile: 'node-exporter' }),
+    nodeRequestHandler({ cpu: '14.83', ram: '19.24', disk: '9.86', up: '1672991.43' }, calls, 'demo_api'),
+  );
+  assert.equal(
+    aggregate,
+    '[VictoriaMetrics] node-exporter (aggregate): CPU 14.8 %, RAM 19.2 %, Disk / 10 %, Uptime 19.4 days',
+  );
+  assert.equal(aggregate.includes('hotel'), false);
+  assertEnglishOutput(aggregate, 'victoriametrics EN node aggregate');
+  assert.deepEqual(calls, NODE_AGGREGATE_QUERIES);
+
+  const instanceCalls: string[] = [];
+  const instance = renderVm(
+    enFunctionTemplate('victoriametrics-telegraf', '${cap}', {
+      profile: 'node-exporter',
+      instance: '10.142.0.117:9100',
+      mountpoint: '/home',
+    }),
+    nodeRequestHandler({ cpu: '14.83', ram: '19.24', disk: '9.86', up: '1672991.43' }, instanceCalls, 'demo_api'),
+  );
+  assert.equal(
+    instance,
+    '[VictoriaMetrics] node-exporter (10.142.0.117:9100): CPU 14.8 %, RAM 19.2 %, Disk /home 10 %, Uptime 19.4 days',
+  );
+  assertEnglishOutput(instance, 'victoriametrics EN node instance');
+  assert.deepEqual(instanceCalls, NODE_INSTANCE_QUERIES);
+
+  const fallback = renderVm(
+    enFunctionTemplate('victoriametrics-telegraf', '${cap}', { profile: 'unknown' }),
+    vmRequestHandler({ cpu: '42.3', ram: '63.5', disk: '71.6', up: '216000' }, 'demo_api'),
+  );
+  assert.equal(fallback, '[VictoriaMetrics] hotel: CPU 42.3 %, RAM 63.5 %, Disk / 72 %, Uptime 2.5 days');
+  assertEnglishOutput(fallback, 'victoriametrics EN node fallback');
+});
+
+test('victoriametrics EN node-exporter: leere/partielle Antworten und Beispiel playground', {
+  skip: skipUnlessEn('victoriametrics-telegraf'),
+}, () => {
+  const tpl = enFunctionTemplate('victoriametrics-telegraf', '${cap}', {
+    profile: 'node-exporter',
+    mountpoint: '/home',
+  });
+  const expected = '[VictoriaMetrics] node-exporter (aggregate): no values available.';
+  for (const handler of [
+    () => null,
+    () => ({ status: 'error', data: { result: [] } }),
+    nodeRequestHandler({ cpu: null, ram: null, disk: null, up: null }, [], 'demo_api'),
+  ]) {
+    const out = renderVm(tpl, handler);
+    assert.equal(out, expected);
+    assert.equal(out.includes('0 %'), false);
+    assert.equal(out.includes('0 days'), false);
+    assertEnglishOutput(out, 'victoriametrics EN node leer');
+  }
+  const partial = renderVm(
+    tpl,
+    nodeRequestHandler({ cpu: '14.83', ram: null, disk: null, up: '1672991.43' }, [], 'demo_api'),
+  );
+  assert.equal(
+    partial,
+    '[VictoriaMetrics] node-exporter (aggregate): CPU 14.8 %, RAM not available, Disk /home not available, Uptime 19.4 days',
+  );
+  assertEnglishOutput(partial, 'victoriametrics EN node partiell');
+
+  const calls: string[] = [];
+  const playground = renderVm(
+    vmExampleTemplate('playground', 'en', 'demo'),
+    nodeRequestHandler({ cpu: '14.83', ram: '19.24', disk: '9.86', up: '1672991.43' }, calls, 'demo_api'),
+  );
+  assert.equal(
+    playground,
+    '[VictoriaMetrics] node-exporter (aggregate): CPU 14.8 %, RAM 19.2 %, Disk /home 10 %, Uptime 19.4 days',
+  );
+  assertEnglishOutput(playground, 'victoriametrics EN playground');
+  assert.equal(calls.length, 4);
+  assert.ok(calls[2]!.includes('mountpoint="/home"'));
 });
 
 // ---- EN: portainer ----

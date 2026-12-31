@@ -146,14 +146,14 @@
     },
     {
       "id": "victoriametrics-telegraf",
-      "name": "VictoriaMetrics/Telegraf Host Status",
-      "summary": "CPU, RAM, root disk and uptime of a host from VictoriaMetrics (Telegraf metrics), including source label.",
-      "version": "1.1.0",
+      "name": "VictoriaMetrics Host Status",
+      "summary": "CPU, RAM, disk and uptime of a host from VictoriaMetrics, using either Telegraf or node-exporter metrics (profile), including source label.",
+      "version": "1.2.0",
       "kind": "template",
       "category": "function",
       "minGatewayVersion": "0.12.0",
       "logo": "data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjNjIxNzczIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+VmljdG9yaWFNZXRyaWNzPC90aXRsZT48cGF0aCBkPSJNMS44OTMgMy4wNzhDLjIzOSAxLjUzNyA0Ljg0Ni4wMDkgMTEuOTYzIDBoLjA3NmM3LjExNi4wMDkgMTEuNzIzIDEuNTM3IDEwLjA2NyAzLjA3OCAwIDAtNi4xNjggNS42NTUtOC4zMDEgNy40NzMtLjQwNC4zNDYtMS4wODQuNjA3LTEuNzY2LjYxNmgtLjA3NmMtLjY4Mi0uMDA5LTEuMzYyLS4yNzEtMS43NjctLjYxNi0yLjEzMi0xLjgxOC04LjMwMS03LjQ3My04LjMwMy03LjQ3M1ptMjAuNTQ5IDIuNzcxVjguNThjMCAuMy0uMTE1LjY5OC0uMzE5Ljg4NS0xLjMzMiAxLjIyMi02LjQ3IDUuOTI1LTguMzE5IDcuNTAyLS40MDUuMzQ1LTEuMDg1LjYwNi0xLjc2Ny42MTVoLS4wNzJjLS42ODMtLjAwOS0xLjM2Mi0uMjctMS43NjctLjYxNS0xLjg0OS0xLjU3Ny02Ljk4Ny02LjI4LTguMzItNy41MDItLjIwNC0uMTg3LS4zMTgtLjU4NS0uMzE4LS44ODVWNS44NDljMS45NiAxLjc4OCA3LjE2MyA2LjUwNSA4LjYzOCA3Ljc2NC40MDQuMzQ2IDEuMDg0LjYwNyAxLjc2Ny42MTZoLjA3MmMuNjgyLS4wMDkgMS4zNjItLjI3MSAxLjc2Ny0uNjE2IDEuNDc0LTEuMjU4IDYuNjc4LTUuOTczIDguNjM4LTcuNzY0Wm0wIDYuNDE4djIuNzNjMCAuMzAxLS4xMTUuNjk4LS4zMTkuODg1LTEuMzMyIDEuMjIyLTYuNDcgNS45MjYtOC4zMTkgNy41MDItLjQwNS4zNDYtMS4wODUuNjA3LTEuNzY3LjYxNmgtLjA3MmMtLjY4My0uMDA5LTEuMzYyLS4yNzEtMS43NjctLjYxNi0xLjg0OS0xLjU3Ni02Ljk4Ny02LjI4LTguMzItNy41MDItLjIwNC0uMTg3LS4zMTgtLjU4NS0uMzE4LS44ODV2LTIuNzNjMS45NiAxLjc4OCA3LjE2MyA2LjUwNSA4LjYzOCA3Ljc2NC40MDQuMzQ2IDEuMDg0LjYwNiAxLjc2Ny42MTVoLjA3MmMuNjgyLS4wMDkgMS4zNjItLjI3IDEuNzY3LS42MTUgMS40NzQtMS4yNTggNi42NzgtNS45NzYgOC42MzgtNy43NjRaIi8+PC9zdmc+",
-      "sha256": "c96328eaa7203e1e978f7c93c88b68264444db5338bc6585ed9119e5fa7a572f"
+      "sha256": "39485d5959c329f0e06a0a324b634332ea00f29368ae81cdbf1a9e27a5d6c06a"
     }
   ]
 }
