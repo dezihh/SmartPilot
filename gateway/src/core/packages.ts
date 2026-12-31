@@ -248,7 +248,9 @@ export interface PackageAction {
   /**
    * Arbeitsweise folgt den Regeln der Faehigkeit (deterministic/hybrid),
    * Trigger werden aus dem Param ${triggers} getrennt. Nur mit function_ref
-   * und mode deterministic|hybrid erlaubt.
+   * und mode deterministic|hybrid erlaubt. Die Trigger-Trennung aus
+   * ${triggers} gilt unabhaengig davon fuer jede Aktion mit
+   * trigger_phrases: ["${triggers}"].
    */
   mode_from_rules?: boolean;
 }
@@ -536,11 +538,55 @@ export function validateCapabilityRules(
   return errors.length === 0 ? { ok: true, rules: out } : { ok: false, errors };
 }
 
+export const MAX_TRIGGER_PHRASES = 50;
+const TRIGGERS_PLACEHOLDER = '${triggers}';
+
+// True nur, wenn der rohe Vorgang trigger_phrases exakt ["${triggers}"] traegt
+// (keine gemischten oder festen Arrays).
+export function usesTriggersPlaceholder(
+  action: Pick<PackageAction, 'trigger_phrases'> | undefined | null
+): boolean {
+  const phrases = action?.trigger_phrases;
+  return Array.isArray(phrases) && phrases.length === 1 && phrases[0] === TRIGGERS_PLACEHOLDER;
+}
+
+// Zerlegt Trigger-Listen an Komma/CRLF/LF, trimmt, verwirft Leeres und
+// entfernt Duplikate case-insensitiv (erste Schreibweise bleibt). Nach dem
+// Split muss mindestens eine und hoechstens MAX_TRIGGER_PHRASES Phrase uebrig
+// bleiben.
+export function splitTriggerPhrases(raw: string[]): string[] {
+  if (!Array.isArray(raw) || raw.some((t) => typeof t !== 'string')) {
+    throw new Error('trigger_phrases muss ein String-Array sein');
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.flatMap((t) => t.split(/[,\r\n]+/))) {
+    const phrase = part.trim();
+    if (!phrase) continue;
+    const key = phrase.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(phrase);
+  }
+  if (out.length === 0) {
+    throw new Error('trigger_phrases darf nach dem Trennen nicht leer sein');
+  }
+  if (out.length > MAX_TRIGGER_PHRASES) {
+    throw new Error(`trigger_phrases darf hoechstens ${MAX_TRIGGER_PHRASES} Eintraege enthalten`);
+  }
+  return out;
+}
+
+function actionTriggerError(name: string, error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(`action "${name}": ${message}`);
+}
+
 // Loest Aktionen mit mode_from_rules anhand der Faehigkeits-Regeln auf:
 // mode = hybrid nur wenn gewaehlt, sonst deterministic; confirm aus den Regeln;
 // trigger_phrases an Komma/Zeilenumbruch trennen, trimmen, Leeres entfernen.
-// Aktionen ohne Marker bleiben unveraendert. Reine Funktion (Manifest bleibt
-// unveraendert, Kopie mit neuen Aktionen).
+// Aktionen ohne Marker bleiben in mode/confirm unveraendert. Reine Funktion
+// (Manifest bleibt unveraendert, Kopie mit neuen Aktionen).
 export function resolveRuleActions(
   m: PackageManifest,
   rules: Pick<PackageRules, 'modes' | 'confirm'> | undefined
@@ -552,14 +598,11 @@ export function resolveRuleActions(
     if (a.mode_from_rules !== true) return a;
     let triggerPhrases = a.trigger_phrases;
     if (triggerPhrases !== undefined) {
-      const split = triggerPhrases
-        .flatMap((t) => t.split(/[,\r\n]+/))
-        .map((t) => t.trim())
-        .filter((t) => t.length > 0);
-      if (split.length === 0) {
-        throw new Error(`action "${a.name}": trigger_phrases darf nach dem Trennen nicht leer sein`);
+      try {
+        triggerPhrases = splitTriggerPhrases(triggerPhrases);
+      } catch (e) {
+        throw actionTriggerError(a.name, e);
       }
-      triggerPhrases = split;
     }
     return {
       ...a,
@@ -1165,6 +1208,8 @@ export function validateManifest(
       for (const a of m.actions) {
         if (!a?.name || !/^[a-z0-9_-]{1,60}$/.test(a.name)) errors.push(`action-Name ungueltig: ${a?.name ?? '(leer)'}`);
         if (a && a.mode !== 'deterministic' && a.mode !== 'llm' && a.mode !== 'hybrid') errors.push(`action "${a.name}": mode muss deterministic, llm oder hybrid sein`);
+        // ${triggers} ist als String-Array-Eintrag gueltig; getrennt wird erst
+        // bei der Substitution (substituteManifest).
         if (a?.trigger_phrases !== undefined && (!Array.isArray(a.trigger_phrases) || a.trigger_phrases.some((t) => typeof t !== 'string'))) errors.push(`action "${a?.name}": trigger_phrases muss ein String-Array sein`);
         if (a?.fuzzy_threshold !== undefined && (typeof a.fuzzy_threshold !== 'number' || a.fuzzy_threshold < 0 || a.fuzzy_threshold > 1)) errors.push(`action "${a?.name}": fuzzy_threshold muss zwischen 0 und 1 liegen`);
         if (a?.function_ref !== undefined && (typeof a.function_ref !== 'string' || !/^[a-z0-9_]{1,60}$/.test(a.function_ref))) errors.push(`action "${a?.name}": function_ref ungueltig`);
@@ -1623,6 +1668,7 @@ export function substituteManifest(
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, val]) => [k, sub(val)]));
     return v;
   };
+  const rawActions = m.actions ?? [];
   const copy = JSON.parse(JSON.stringify(m)) as PackageManifest;
   const replaced = sub({
     servers: copy.servers,
@@ -1630,8 +1676,46 @@ export function substituteManifest(
     indexes: copy.indexes,
     actions: copy.actions,
     httpConnections: copy.httpConnections,
-  });
-  return { ...m, ...(replaced as Record<string, unknown>), params: undefined } as PackageManifest;
+  }) as {
+    servers?: PackageManifest['servers'];
+    functions?: PackageManifest['functions'];
+    indexes?: PackageManifest['indexes'];
+    actions?: PackageAction[];
+    httpConnections?: PackageManifest['httpConnections'];
+  };
+  // ${triggers}-Platzhalter generisch fuer alle Aktionen aufloesen (auch
+  // mode "llm" ohne mode_from_rules): nach der Substitution an
+  // Komma/Zeilenumbruch trennen. Bleibt der Platzhalter roh stehen
+  // (Template-Speichern mit keep), nicht splitten. Feste oder gemischte
+  // Arrays bleiben unangetastet.
+  if (Array.isArray(replaced.actions)) {
+    replaced.actions = replaced.actions.map((action, index) => {
+      const rawAction = rawActions[index];
+      if (!rawAction || !usesTriggersPlaceholder(rawAction)) return action;
+      const phrases = action.trigger_phrases;
+      if (phrases === undefined) return action;
+      if (Array.isArray(phrases) && phrases.length === 1 && phrases[0] === TRIGGERS_PLACEHOLDER) {
+        return action;
+      }
+      // Bestandsverhalten fuer mode_from_rules bei leerem Parameterwert:
+      // Pflicht/Leere pruefen paramValues und resolveRuleActions; direkte
+      // Aufrufe (z. B. Funktions-Template-Render) bleiben kompatibel.
+      if (
+        rawAction.mode_from_rules === true &&
+        Array.isArray(phrases) &&
+        phrases.length === 1 &&
+        phrases[0] === ''
+      ) {
+        return action;
+      }
+      try {
+        return { ...action, trigger_phrases: splitTriggerPhrases(phrases) };
+      } catch (e) {
+        throw actionTriggerError(rawAction.name ?? action.name, e);
+      }
+    });
+  }
+  return { ...m, ...replaced, params: undefined } as PackageManifest;
 }
 
 export function manifestHash(m: PackageManifest): string {

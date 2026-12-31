@@ -310,7 +310,9 @@ Der Vorgang `${cap}` trägt `trigger_phrases: ["${triggers}"]`,
 `rules.modes` (`hybrid` angehakt → `hybrid`, sonst `deterministic`; `llm` wird
 ignoriert) und `confirm` aus `rules.confirm`; die Trigger werden an
 Komma/Zeilenumbruch getrennt, getrimmt und leere Einträge entfernt (nur
-Getrenntes leer ergibt einen Fehler). Freie oder kombinierte Fragen beantwortet
+Getrenntes leer ergibt einen Fehler); dieselbe Trennung gilt unabhängig von
+`mode_from_rules` für jede Aktion mit `trigger_phrases: ["${triggers}"]`.
+Freie oder kombinierte Fragen beantwortet
 der Assistent über `${cap}_run`; der Assistent-Pfad fragt nicht nach
 (`confirm` gilt nur für den Vorgang). Bei Hybrid gehen Befehlsausgabe und
 Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
@@ -799,7 +801,7 @@ Felder:
 | --- | --- | --- |
 | `name` | ja | `a-z`, `0-9`, `_`, `-` |
 | `mode` | ja | `deterministic`, `llm` oder `hybrid` |
-| `trigger_phrases` | nein | String-Array der Auslöser |
+| `trigger_phrases` | nein | String-Array der Auslöser; `["${triggers}"]` wird bei der Substitution aus dem gleichnamigen Parameter gefüllt und getrennt (siehe unten) |
 | `fuzzy_threshold` | nein | 0–1 (Ähnlichkeitsschwelle) |
 | `function_ref` | nein | Name einer Funktion (deterministisch/hybrid) |
 | `function_args` | nein | feste Argumente (Objekt oder JSON-String) |
@@ -808,9 +810,20 @@ Felder:
 | `tools` | nein | erlaubte Tools (Array; `[]` = keine) |
 | `side_effect` | nein | `read`/`write` (Default `write`) — deklarierte Wirkung |
 | `confirm` | nein | `true` = vor dem Ausführen nachfragen (nur bei `write`) |
-| `mode_from_rules` | nein | `true` = Modus (`hybrid`, wenn `rules.modes` `hybrid` enthält, sonst `deterministic`; `llm` wird ignoriert) und `confirm` folgen den Fähigkeitsregeln; `trigger_phrases` werden an Komma/Zeilenumbruch getrennt, getrimmt, Leeres entfernt (nur Leeres = Fehler). Nur mit `function_ref` und `mode` `deterministic`/`hybrid` erlaubt; ohne Marker bleibt die Aktion unverändert |
+| `mode_from_rules` | nein | `true` = Modus (`hybrid`, wenn `rules.modes` `hybrid` enthält, sonst `deterministic`; `llm` wird ignoriert) und `confirm` folgen den Fähigkeitsregeln; `trigger_phrases` werden an Komma/Zeilenumbruch getrennt, getrimmt, Leeres entfernt (nur Leeres = Fehler). Nur mit `function_ref` und `mode` `deterministic`/`hybrid` erlaubt; ohne Marker bleiben `mode`/`confirm` unverändert |
 | `tool_params` | nein | Objekt Tool → erlaubte Parameter-Keys (LLM-Modi; das Gateway blockt Extras) |
 | `enabled` | nein | Default `true` |
+
+**Platzhalter `${triggers}` in `trigger_phrases`:** Ein Vorgang mit
+`trigger_phrases: ["${triggers}"]` bezieht seine Auslöser aus dem Parameter
+`triggers` — unabhängig von `mode_from_rules` (also z. B. auch mit
+`mode: "llm"`). Bei der Substitution (Vorschau, Anlegen, Ändern, Install)
+wird der Wert an Komma, CR/LF oder LF getrennt, getrimmt, Leeres verworfen
+und case-insensitiv dedupliziert (erste Schreibweise bleibt); mindestens eine
+und höchstens 50 Phrasen sind erlaubt, nur Trennzeichen ergeben einen Fehler.
+Feste Trigger-Arrays und gemischte Arrays bleiben unangetastet; beim
+Template-Speichern mit `keep` bleibt `["${triggers}"]` roh stehen. Eine leere
+Eingabe wird plattformbedingt durch den Default- bzw. Alt-Wert ersetzt.
 
 **`indexes[]`** — Index-Quelle:
 

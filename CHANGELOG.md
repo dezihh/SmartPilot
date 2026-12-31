@@ -14,6 +14,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Platzhalter `${triggers}` für LLM-Aktionen:** Aktionen mit
+  `trigger_phrases: ["${triggers}"]` beziehen ihre Auslöser aus dem
+  gleichnamigen Parameter — unabhängig von `mode_from_rules` (also z. B. auch
+  mit `mode: "llm"`). Die Trennung an Komma/CRLF/LF, Trimmen, Verwerfen
+  leerer Einträge, case-insensitives Dedupe (erste Schreibweise bleibt),
+  Grenze 50 und Fehler bei nur Trennzeichen gelten bei Vorschau, Anlegen,
+  Ändern und Install; feste und gemischte Trigger-Arrays bleiben unverändert.
+  Beim Speichern mit `keep` bleibt `["${triggers}"]` roh stehen; das
+  Reverse-Mapping überspringt `${triggers}`-Aktionen auch ohne
+  `mode_from_rules`.
+
 - **Paketvorlage `portainer` 1.4.0 (DE+EN):** Eigener LLM-Vorgang `${cap}`
   (`mode: "llm"`, `side_effect: "read"`, `confirm: false`) beantwortet freie
   Fragen zu Systemstatus, Umgebungen, Containern, Stacks und Images (z. B.

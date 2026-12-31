@@ -19,6 +19,7 @@ import {
   isCapabilityOnlyParam,
   normalizeRules,
   resolveRuleActions,
+  usesTriggersPlaceholder,
   type PackageKind,
   type PackageRules,
 } from '../core/packages.js';
@@ -709,10 +710,13 @@ export function existingParams(id: string, m: PackageManifest): Record<string, s
       .prepare('SELECT trigger_phrases, system_prompt, template, function_ref, function_args, tools, tool_params FROM actions WHERE name = ?')
       .get(a.name) as Record<string, string | null> | undefined;
     if (!row) continue;
-    // mode_from_rules-Aktionen: kein Rueckwaerts-Mapping der Trigger (sonst
-    // wuerde ${triggers} auf die erste Phrase gekuerzt); packages.params ist
-    // die Quelle.
-    if (a.mode_from_rules !== true) reverse(a.trigger_phrases, parseJson(row.trigger_phrases));
+    // mode_from_rules-Aktionen und ${triggers}-Aktionen (auch ohne Marker,
+    // z. B. mode llm): kein Rueckwaerts-Mapping der Trigger (sonst wuerde
+    // ${triggers} auf die erste Phrase gekuerzt); packages.params ist die
+    // Quelle.
+    if (a.mode_from_rules !== true && !usesTriggersPlaceholder(a)) {
+      reverse(a.trigger_phrases, parseJson(row.trigger_phrases));
+    }
     reverse(a.system_prompt, row.system_prompt);
     reverse(a.template, row.template);
     reverse(a.function_ref, row.function_ref);
