@@ -118,15 +118,16 @@ function rawManifest(lang: string, pkg: string): PackageManifest {
   return JSON.parse(readFileSync(file, 'utf8')) as PackageManifest;
 }
 
-// Loest eine englische Funktions-Vorlage wie das Gateway auf (cap + params)
-// und stellt sicher, dass kein ${...}-Platzhalter uebrig bleibt.
-function enFunctionTemplate(
+// Loest eine Funktions-Vorlage wie das Gateway auf (cap + params) und stellt
+// sicher, dass kein ${...}-Platzhalter uebrig bleibt.
+function langFunctionTemplate(
+  lang: string,
   pkg: string,
   fnName: string,
   params: Record<string, string> = {},
   cap = 'demo'
 ): string {
-  const raw = rawManifest('en', pkg);
+  const raw = rawManifest(lang, pkg);
   const values: Record<string, string> = {};
   for (const p of raw.params ?? []) values[p.key] = p.default ?? '';
   Object.assign(values, params);
@@ -134,13 +135,22 @@ function enFunctionTemplate(
   const applied = substituteManifest(withCap, values);
   const resolvedName = fnName.split('${cap}').join(cap);
   const fn = applied.functions?.find((f) => f.name === resolvedName);
-  assert.ok(fn, `en/${pkg}: Funktion ${resolvedName} fehlt`);
+  assert.ok(fn, `${lang}/${pkg}: Funktion ${resolvedName} fehlt`);
   assert.equal(
     /\$\{[a-z0-9_]+\}/i.test(fn.template),
     false,
-    `en/${pkg}/${resolvedName}: unaufgeloester Platzhalter`
+    `${lang}/${pkg}/${resolvedName}: unaufgeloester Platzhalter`
   );
   return fn.template;
+}
+
+function enFunctionTemplate(
+  pkg: string,
+  fnName: string,
+  params: Record<string, string> = {},
+  cap = 'demo'
+): string {
+  return langFunctionTemplate('en', pkg, fnName, params, cap);
 }
 
 // Typische deutsche Restwoerter in EN-Ausgaben/Prompt-Defaults. URLs werden
@@ -1454,6 +1464,38 @@ test('portainer EN: System/Endpoints/Stacks/Images Happy Path und Fehlerpfad', {
   const imagesEmpty = render(portainerTemplate('${cap}_images'), () => []);
   assert.equal(imagesEmpty, 'No images found on endpoint 1 (or environment not reachable).');
   assertEnglishOutput(imagesEmpty, 'portainer EN images leer');
+
+  // Leere/null/fehlende RepoTags fallen auf die Image-ID zurueck.
+  const imagesNullTags = render(portainerTemplate('${cap}_images'), () => [
+    { RepoTags: null, Id: 'sha256:a' },
+    { RepoTags: [], Id: 'sha256:b' },
+    { RepoTags: [''], Id: 'sha256:c' },
+    { Id: 'sha256:d' },
+  ]);
+  assert.equal(imagesNullTags, 'sha256:a, sha256:b, sha256:c, sha256:d');
+  assert.doesNotMatch(imagesNullTags, /undefined|null/);
+  assertEnglishOutput(imagesNullTags, 'portainer EN images leere RepoTags');
+
+  // Fehlende URL: Fallback PublicURL, sonst neutraler Text.
+  const endpointsNoUrl = render(portainerTemplate('${cap}_endpoints'), () => [
+    { Id: 1, Name: 'local', URL: null, PublicURL: 'http://public.example:9000', Status: 1 },
+    { Id: 2, Name: 'edge', URL: null, PublicURL: null, Status: 2 },
+  ]);
+  assert.equal(
+    endpointsNoUrl,
+    '#1: local (http://public.example:9000, online); #2: edge (no URL, offline)',
+  );
+  assert.doesNotMatch(endpointsNoUrl, /undefined|null/);
+  assertEnglishOutput(endpointsNoUrl, 'portainer EN endpoints ohne URL');
+
+  // Fehlender State/Name: neutraler Platzhalter bzw. ID-Fallback.
+  const containersMissing = render(portainerTemplate('${cap}_containers'), () => [
+    { Names: ['/web'], State: 'running', Id: 'a' },
+    { Id: 'b' },
+  ]);
+  assert.equal(containersMissing, 'web (running), b (unknown)');
+  assert.doesNotMatch(containersMissing, /undefined|null/);
+  assertEnglishOutput(containersMissing, 'portainer EN containers fehlende Felder');
 });
 
 test('portainer EN: containers und container_inspect mit Endpoint/ID und Fehlerpfad', {
@@ -1506,6 +1548,44 @@ test('portainer EN: containers und container_inspect mit Endpoint/ID und Fehlerp
   );
   assert.equal(inspectMissing, 'Container not found on endpoint 1 (or environment not reachable).');
   assertEnglishOutput(inspectMissing, 'portainer EN container_inspect Fehler');
+});
+
+test('portainer DE: Grenzfaelle leere RepoTags, URL/PublicURL null, fehlender State', {
+  skip: SKIP_MANIFEST('de', 'portainer'),
+}, () => {
+  const portainerDe = (fnName: string): string =>
+    langFunctionTemplate('de', 'portainer', fnName, {
+      base_url: 'http://portainer.local:9000',
+      api_key: 'test-key',
+    });
+
+  const images = render(portainerDe('${cap}_images'), () => [
+    { RepoTags: ['nginx:latest'], Id: 'sha256:1' },
+    { RepoTags: null, Id: 'sha256:a' },
+    { RepoTags: [], Id: 'sha256:b' },
+    { RepoTags: [''], Id: 'sha256:c' },
+    { Id: 'sha256:d' },
+  ]);
+  assert.equal(images, 'nginx:latest, sha256:a, sha256:b, sha256:c, sha256:d');
+  assert.doesNotMatch(images, /undefined|null/);
+
+  const endpoints = render(portainerDe('${cap}_endpoints'), () => [
+    { Id: 1, Name: 'local', URL: 'http://portainer.local:9000', Status: 1 },
+    { Id: 2, Name: 'public', URL: null, PublicURL: 'http://public.example:9000', Status: 1 },
+    { Id: 3, Name: 'edge', URL: null, PublicURL: null, Status: 2 },
+  ]);
+  assert.equal(
+    endpoints,
+    '#1: local (http://portainer.local:9000, online); #2: public (http://public.example:9000, online); #3: edge (keine URL, offline)',
+  );
+  assert.doesNotMatch(endpoints, /undefined|null/);
+
+  const containers = render(portainerDe('${cap}_containers'), () => [
+    { Names: ['/web'], State: 'running', Id: 'a' },
+    { Id: 'b' },
+  ]);
+  assert.equal(containers, 'web (running), b (unbekannt)');
+  assert.doesNotMatch(containers, /undefined|null/);
 });
 
 // ---- EN: music-assistant/ma_players ----

@@ -2,6 +2,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 process.env.ADMIN_TOKEN = 'cfg-examples-admin';
@@ -113,4 +115,25 @@ test('GET /packages/:id/config liefert examples und functions mit Params', async
     { name: '${cap}_extra', description: 'Extra', params: [] },
   ]);
   assert.equal('allowPrivate' in res.json, false, 'nur bei Faehigkeiten');
+});
+test('GET /admin/api/packages/portainer/config liefert die Beispiel-Liste der Vorlage', async () => {
+  const root = resolve(process.env.PACKAGES_DIR ?? '../packages');
+  const manifest = JSON.parse(
+    readFileSync(resolve(root, 'de/portainer/manifest.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  installPackage(manifest as never, {
+    source: 'import',
+    values: { base_url: 'http://example.invalid:9000', api_key: 'synthetic-key', endpoint_id: '1' },
+  });
+  const res = await call('GET', '/admin/api/packages/portainer/config');
+  assert.equal(res.status, 200, res.text);
+  const examples = res.json.examples as { id: string; params?: Record<string, string> }[];
+  assert.deepEqual(
+    examples.map((e) => e.id).sort(),
+    ['container-details', 'containers', 'images', 'system-status'],
+  );
+  for (const example of examples) {
+    assert.equal(example.params, undefined, `portainer/${example.id}: params darf nicht gesetzt sein`);
+  }
+  assert.equal(res.json.version, '1.1.0');
 });

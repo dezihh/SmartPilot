@@ -32,6 +32,24 @@ named HTTP connection `${cap}_api`; all functions are read-only.
 | `${cap}_images` | Docker images |
 | `${cap}_container_inspect` | Details for a container (`id`) |
 
+## Examples
+
+| ID | Title | Functions |
+|---|---|---|
+| `system-status` | Portainer status | `${cap}_system`, `${cap}_endpoints` |
+| `containers` | Container overview | `${cap}_containers` |
+| `container-details` | Container details | `${cap}_containers`, `${cap}_container_inspect` |
+| `images` | Images | `${cap}_images` |
+
+The examples do not override `base_url`, `api_key` or `endpoint_id`; the
+installed values (endpoint ID defaults to `1`) are kept.
+
+## Endpoint note
+
+Offline or Edge endpoints may return errors (e.g. "No Edge agent registered"
+for Edge endpoints without an agent). Check the endpoint ID with
+`${cap}_endpoints` before querying.
+
 ## After creating the capability
 
 1. Run `${cap}_endpoints` and check the matching `endpoint_id`.

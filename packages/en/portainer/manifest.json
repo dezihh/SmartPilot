@@ -1,6 +1,6 @@
 {
   "id": "portainer",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "name": "Portainer",
   "summary": "Read containers, stacks, images and system status directly from Portainer.",
   "description": "Recipe for direct read access to the Portainer REST API (without MCP sidecar): creating a capability creates a named HTTP connection with URL and API key; all functions are read-only. The connection is explicitly allowed into the private network because Portainer typically runs on the LAN.",
@@ -10,7 +10,7 @@
   "homepage": "https://github.com/dezihh/SmartPilot",
   "requires": "Reachable Portainer instance (REST API, port 9000/9443) and an API key with read access. The gateway container must be able to reach the instance.",
   "minGatewayVersion": "0.6.0",
-  "changelog": "1.0.3: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.2: Texts switched to recipe character (questions when creating a capability, editing the capability instead of a new installation). 1.0.1 - Containers/Images/Inspect optionally take an endpoint ID (default from configuration); portainer_endpoints names the ID; unreachable environments are named; all Portainer functions are in the agent allowlist.\n1.0.0 - First release: direct Portainer REST integration via a named HTTP connection (without MCP sidecar).",
+  "changelog": "1.1.0: Examples for Portainer status, container overview, container details and images (no secrets, no base_url/api_key and no endpoint override; the configured endpoint_id value is kept); note on offline/Edge endpoints in guide and README; endpoint output falls back to PublicURL or neutral text when URL is missing; image output falls back to the image ID when RepoTags is empty/missing or the first tag is empty; container output shows a neutral placeholder when state is missing.\n1.0.3: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.2: Texts switched to recipe character (questions when creating a capability, editing the capability instead of a new installation). 1.0.1 - Containers/Images/Inspect optionally take an endpoint ID (default from configuration); portainer_endpoints names the ID; unreachable environments are named; all Portainer functions are in the agent allowlist.\n1.0.0 - First release: direct Portainer REST integration via a named HTTP connection (without MCP sidecar).",
   "category": "function",
   "params": [
     {
@@ -70,7 +70,7 @@
     {
       "name": "${cap}_endpoints",
       "description": "Portainer environments (endpoints) with name, URL and status.",
-      "template": "{%- set d = http('${cap}_api:/api/endpoints') -%}\n{%- if d and d.length -%}{%- for e in d -%}#{{ e.Id }}: {{ e.Name }} ({{ e.URL }}, {{ 'online' if e.Status == 1 else 'offline' }}){% if not loop.last %}; {% endif %}{%- endfor -%}{%- else -%}No endpoints found.{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints') -%}\n{%- if d and d.length -%}{%- for e in d -%}#{{ e.Id }}: {{ e.Name }} ({{ e.URL or e.PublicURL or 'no URL' }}, {{ 'online' if e.Status == 1 else 'offline' }}){% if not loop.last %}; {% endif %}{%- endfor -%}{%- else -%}No endpoints found.{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -82,7 +82,7 @@
     {
       "name": "${cap}_containers",
       "description": "Containers on the selected Portainer environment, including stopped ones.",
-      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/json?all=1') -%}\n{%- if d and d.length -%}{%- for c in d -%}{{ (c.Names[0] or c.Id) | replace('/', '') }} ({{ c.State }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}No containers found on endpoint {{ args.endpoint or ${endpoint_id} }} (or environment not reachable).{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/containers/json?all=1') -%}\n{%- if d and d.length -%}{%- for c in d -%}{{ (c.Names[0] or c.Id) | replace('/', '') }} ({{ c.State or 'unknown' }}){% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}No containers found on endpoint {{ args.endpoint or ${endpoint_id} }} (or environment not reachable).{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {
@@ -111,7 +111,7 @@
     {
       "name": "${cap}_images",
       "description": "Docker images on the selected Portainer environment.",
-      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/images/json') -%}\n{%- if d and d.length -%}{%- for i in d -%}{{ i.RepoTags[0] if i.RepoTags else i.Id }}{% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}No images found on endpoint {{ args.endpoint or ${endpoint_id} }} (or environment not reachable).{%- endif -%}",
+      "template": "{%- set d = http('${cap}_api:/api/endpoints/' ~ (args.endpoint or ${endpoint_id}) ~ '/docker/images/json') -%}\n{%- if d and d.length -%}{%- for i in d -%}{{ (i.RepoTags[0] if i.RepoTags else i.Id) or i.Id }}{% if not loop.last %}, {% endif %}{%- endfor -%}{%- else -%}No images found on endpoint {{ args.endpoint or ${endpoint_id} }} (or environment not reachable).{%- endif -%}",
       "parameters": {
         "type": "object",
         "properties": {
@@ -150,7 +150,7 @@
       "sideEffect": "read"
     }
   ],
-  "guide": "Notes for using this capability:\n- Read access: answer questions about containers, stacks, images and system status first via the Portainer functions; name the source [Portainer].\n- Default assumption: local environment (endpoint ID from the configuration) unless another endpoint ID is mentioned.\n- Before write actions (start/stop/restart) always ask; this package itself is read-only.\n- Unsure about endpoint, container name or stack assignment: ask briefly instead of guessing.\n- Never output API keys, tokens or internal URLs in answers.",
+  "guide": "Notes for using this capability:\n- Read access: answer questions about containers, stacks, images and system status first via the Portainer functions; name the source [Portainer].\n- Default assumption: local environment (endpoint ID from the configuration) unless another endpoint ID is mentioned.\n- Before write actions (start/stop/restart) always ask; this package itself is read-only.\n- Unsure about endpoint, container name or stack assignment: ask briefly instead of guessing.\n- Never output API keys, tokens or internal URLs in answers.\n- Offline or Edge endpoints may return errors (e.g. no Edge agent registered); check the endpoint ID via the endpoint function before querying.",
   "rules": {
     "write": false,
     "confirm": true,
@@ -164,5 +164,57 @@
       "llm",
       "hybrid"
     ]
-  }
+  },
+  "examples": [
+    {
+      "id": "system-status",
+      "label": "Portainer status",
+      "description": "Query the version and reachability of Portainer and the available environments (endpoints).",
+      "title": "Portainer status",
+      "rules": {
+        "write": false
+      },
+      "functions": [
+        "${cap}_system",
+        "${cap}_endpoints"
+      ]
+    },
+    {
+      "id": "containers",
+      "label": "Container overview",
+      "description": "List all containers on the Portainer environment with name and state (including stopped ones).",
+      "title": "Container overview",
+      "rules": {
+        "write": false
+      },
+      "functions": [
+        "${cap}_containers"
+      ]
+    },
+    {
+      "id": "container-details",
+      "label": "Container details",
+      "description": "List containers and query details (state, image) for one container by ID or name.",
+      "title": "Container details",
+      "rules": {
+        "write": false
+      },
+      "functions": [
+        "${cap}_containers",
+        "${cap}_container_inspect"
+      ]
+    },
+    {
+      "id": "images",
+      "label": "Images",
+      "description": "List Docker images on the Portainer environment with repo tags.",
+      "title": "Images",
+      "rules": {
+        "write": false
+      },
+      "functions": [
+        "${cap}_images"
+      ]
+    }
+  ]
 }

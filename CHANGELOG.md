@@ -14,6 +14,21 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Paketvorlage `portainer` 1.1.0 (DE+EN):** Vier credential-freie Beispiele:
+  `system-status` („Portainer-Status“, `${cap}_system` + `${cap}_endpoints`),
+  `containers` („Container-Übersicht“, `${cap}_containers`),
+  `container-details` („Container-Details“, `${cap}_containers` +
+  `${cap}_container_inspect`) und `images` („Images“, `${cap}_images`). Die
+  Beispiele setzen weder Secrets noch `base_url`/`api_key` noch `endpoint_id`
+  (installierter Wert bleibt); bewusst kein `stacks`-Beispiel, da die Funktion
+  auch ohne Beispieldaten unverändert nutzbar bleibt. Robustheit: Die
+  Endpoints-Ausgabe fällt bei fehlender `URL` auf `PublicURL` oder einen
+  neutralen Text zurück, die Images-Ausgabe bei leeren/fehlenden `RepoTags`
+  oder leerem Tag auf die Image-ID, die Container-Ausgabe bei fehlendem
+  `State` auf einen neutralen Platzhalter; Normalfälle bleiben unverändert.
+  `guide`, READMEs und Changelog nennen den Endpoint-Hinweis (offline/Edge-
+  Endpoints können Fehler liefern; Endpoint-ID prüfen).
+
 - **Paketvorlage `victoriametrics-telegraf` 1.2.0 (DE+EN):** Parameter
   `profile` wählt `telegraf` (Standard, bisherige Telegraf-Metriken mit `host`,
   jetzt optional; Standard `hotel` bleibt) oder `node-exporter` (PromQL für

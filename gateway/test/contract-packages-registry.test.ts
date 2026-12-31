@@ -343,6 +343,39 @@ t('Vorlagen: Beispiel-Slugs erzeugen keine doppelten Namen', () => {
   }
 });
 
+t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
+  const expected: Record<string, string[]> = {
+    'container-details': ['${cap}_container_inspect', '${cap}_containers'],
+    containers: ['${cap}_containers'],
+    images: ['${cap}_images'],
+    'system-status': ['${cap}_endpoints', '${cap}_system'],
+  };
+  const portainer = shippedById('portainer');
+  assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
+  for (const s of portainer) {
+    const prefix = `${s.lang}/portainer`;
+    assert.equal(s.manifest.version, '1.1.0', `${prefix}: Version`);
+    const examples = s.manifest.examples ?? [];
+    assert.deepEqual(
+      examples.map((e) => e.id).sort(),
+      Object.keys(expected).sort(),
+      `${prefix}: Beispiel-IDs`,
+    );
+    for (const example of examples) {
+      const want = expected[example.id];
+      assert.ok(want, `${prefix}: unerwartetes Beispiel ${example.id}`);
+      assert.deepEqual(
+        [...(example.functions ?? [])].sort(),
+        want,
+        `${prefix}/${example.id}: Funktionen`,
+      );
+      const keys = Object.keys(example.params ?? {});
+      assert.deepEqual(keys, [], `${prefix}/${example.id}: Beispiel darf keine params setzen`);
+      assert.equal(example.rules?.write, false, `${prefix}/${example.id}: write muss aus sein`);
+    }
+  }
+});
+
 t('Secrets stehen nie literal im Manifest', () => {
   const PLACEHOLDER = /\$\{[a-z0-9_]+\}/i;
   const ok = (v: string): boolean => v.trim() === '' || PLACEHOLDER.test(v);
@@ -431,13 +464,48 @@ t('Sicherheitswirkung der ausgelieferten Pakete ist bekannt', () => {
   }
 });
 
+// Beispiele duerfen keine geheimen Parameter tragen und sollen keine Host-/URL-
+// Werte vorwegnehmen. Beim Anlegen einer Faehigkeit kommen solche Pflichtwerte
+// aus der installierten Vorlage; der Test simuliert sie mit synthetischen Werten.
+function syntheticParamValue(p: NonNullable<PackageManifest['params']>[number]): string {
+  if (p.secret) return 'test-secret';
+  if (p.type === 'url' || /_url$/.test(p.key)) return 'https://example.org';
+  if (p.type === 'command') return 'echo test';
+  if (
+    p.type === 'number' ||
+    p.minimum !== undefined ||
+    p.maximum !== undefined ||
+    p.integer !== undefined
+  ) {
+    const min = p.minimum ?? 1;
+    const max = p.maximum ?? min + 100;
+    const picked = Math.min(Math.max(min, 1), max);
+    return String(p.integer ? Math.ceil(picked) : picked);
+  }
+  return 'test';
+}
+
+function exampleParamValues(
+  s: Shipped,
+  example: NonNullable<PackageManifest['examples']>[number],
+): Record<string, string> {
+  const provided: Record<string, string> = { ...(example.params ?? {}) };
+  for (const p of s.manifest.params ?? []) {
+    if (provided[p.key] !== undefined) continue;
+    if (p.default !== undefined && p.default !== '') continue;
+    if (!p.required) continue;
+    provided[p.key] = syntheticParamValue(p);
+  }
+  return provided;
+}
+
 function resolvedExample(s: Shipped, example: NonNullable<PackageManifest['examples']>[number]): PackageManifest {
   const selection = selectFunctions(s.manifest, example.functions);
   assert.equal(selection.ok, true, `${s.id}/${example.id}: ${selection.ok ? '' : selection.errors.join('; ')}`);
   if (!selection.ok) throw new Error('Auswahl fehlgeschlagen');
   const rules = validateCapabilityRules(selection.manifest.rules, example.rules);
   assert.equal(rules.ok, true, `${s.id}/${example.id}: ${rules.ok ? '' : rules.errors.join('; ')}`);
-  const values = paramValues(selection.manifest, example.params ?? {});
+  const values = paramValues(selection.manifest, exampleParamValues(s, example));
   const base = { ...selection.manifest };
   delete base.examples;
   const withCap = substituteTemplateCap(base, 'demo');
