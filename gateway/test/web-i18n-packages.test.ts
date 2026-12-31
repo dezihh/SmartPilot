@@ -214,9 +214,15 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
   assert.match(section, /Generate suggestion/);
   assert.match(view.assistSectionHtml({ assist: { status: 'failed' } }), /AI acceptance test/);
 
+  const shellFields = [
+    { key: 'title', label: 'Title' },
+    { key: 'description', label: 'Description' },
+    { key: 'command', label: 'Command' },
+    { key: 'triggers', label: 'Triggers' },
+  ];
   const card = view.assistSuggestionHtml(
     { suggestion: { title: 'T', command: 'echo ok', attribution: '' }, explanation: 'E', warnings: ['W'] },
-    { overwritten: ['title'], exampleSelected: true },
+    { overwritten: ['title'], exampleSelected: true, fields: shellFields },
   );
   assert.match(card, /AI suggestion/);
   assert.match(card, /Replaced on apply: Title\./);
@@ -230,10 +236,19 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
   );
   assert.match(emptyAttribution, /\(empty – will be hidden\)/);
 
-  const notes = view.assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true });
+  const notes = view.assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true, fields: shellFields });
   assert.match(notes, /Replaced on apply: Title, Command\./);
   assert.match(notes, /rules are reset to the template default/);
-  assert.equal(view.assistFields({})[2]!.label, 'Command');
+  assert.equal(view.assistFields({ id: 'shell-command' })[2]!.label, 'Command');
+  assert.deepEqual(view.assistFields({}).map((field) => field.key), ['title', 'description'], 'neutrale Felder ohne Vorlage');
+  assert.equal(
+    view.assistWishPlaceholder(undefined, 'open-meteo-wetter'),
+    'e.g. What will the weather be like tomorrow in Berlin?',
+  );
+  assert.equal(view.assistWishPlaceholder(undefined, 'shell-command'), 'e.g. Show free disk space on /');
+  assert.equal(view.capabilityTitlePlaceholder('open-meteo-wetter'), 'e.g. Weather Berlin');
+  assert.equal(view.capabilityTitlePlaceholder('shell-command'), 'e.g. Check disk space');
+  assert.equal(view.capabilityTitlePlaceholder('unbekannt'), 'e.g. Capability title');
 
   assert.match(view.templateHeadHtml({ manifest: {} }, { name: 'Tpl', version: '1.0.0' }), /Template: <strong>Tpl<\/strong>/);
   const risk = view.commandRiskHtml({ commands: [{ name: 'run', command: 'echo x' }] });
@@ -260,7 +275,14 @@ test('Sprachwechsel wirkt zurueck auf DE (kein Zustand haengen)', () => {
   setUiLanguage('de');
   assert.equal(view.STATE_LABELS.current, 'aktuell');
   assert.equal(view.tileStatusText({ enabled: false }), 'Deaktiviert');
-  assert.equal(view.assistFields({})[2]!.label, 'Befehl');
+  assert.equal(view.assistFields({ id: 'shell-command' })[2]!.label, 'Befehl');
+  assert.deepEqual(view.assistFields({}).map((field) => field.key), ['title', 'description']);
+  assert.equal(view.assistWishPlaceholder(undefined, 'open-meteo-wetter'), 'z. B. Wie wird das Wetter morgen in Berlin?');
+  assert.equal(view.assistWishPlaceholder(undefined, 'shell-command'), 'z. B. Zeige den freien Speicherplatz auf /');
+  assert.equal(view.capabilityTitlePlaceholder('open-meteo-wetter'), 'z. B. Wetter Berlin');
+  assert.equal(view.capabilityTitlePlaceholder('shell-command'), 'z. B. Speicherplatz prüfen');
+  assert.equal(view.capabilityTitlePlaceholder('unbekannt'), 'z. B. Titel der Fähigkeit');
+  assert.equal(view.assistSectionHtml({ assist: { status: 'passed' } }).includes('placeholder="z. B. Beschreibe, was die Fähigkeit tun soll"'), true);
   view.ruleControls({}, {});
   assert.equal(view.MODE_FIXED_HINT, 'Die Arbeitsweise legt die Vorlage je Vorgang fest.');
 });

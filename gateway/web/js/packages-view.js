@@ -369,18 +369,66 @@ export let ASSIST_DISABLED_HINT = '';
 export let ASSIST_UNVERIFIED_LABEL = '';
 export let ASSIST_WISH_EMPTY_ERROR = '';
 export let ASSIST_WISH_TOO_LONG_ERROR = '';
-const ASSIST_DEFAULT_FIELDS = [
+// Vorlagenneutrale Felder fuer unbekannte Vorlagen ohne Server-Feldliste
+// (kein command, damit kein Shell-Feld in andere Vorlagen leckt).
+const NEUTRAL_ASSIST_FIELDS = [
   { key: 'title', labelKey: 'packages.assist.field.title' },
   { key: 'description', labelKey: 'packages.assist.field.description' },
+];
+const SHELL_ASSIST_FIELDS = [
+  ...NEUTRAL_ASSIST_FIELDS,
   { key: 'command', labelKey: 'packages.assist.field.command' },
   { key: 'triggers', labelKey: 'packages.assist.field.triggers' },
 ];
+const WEATHER_ASSIST_FIELDS = [
+  ...NEUTRAL_ASSIST_FIELDS,
+  { key: 'triggers', labelKey: 'packages.assist.field.triggers' },
+  { key: 'latitude', labelKey: 'packages.assist.field.latitude' },
+  { key: 'longitude', labelKey: 'packages.assist.field.longitude' },
+  { key: 'timezone', labelKey: 'packages.assist.field.timezone' },
+  { key: 'attribution', labelKey: 'packages.assist.field.attribution' },
+];
+const TEMPLATE_ASSIST_FIELDS = {
+  'shell-command': SHELL_ASSIST_FIELDS,
+  'open-meteo-wetter': WEATHER_ASSIST_FIELDS,
+};
+const CAPABILITY_TITLE_PLACEHOLDER_KEYS = {
+  'shell-command': 'capabilities.title.placeholder.shell',
+  'open-meteo-wetter': 'capabilities.title.placeholder.weather',
+};
+const ASSIST_WISH_PLACEHOLDER_KEYS = {
+  'shell-command': 'packages.assist.wishPlaceholder.shell',
+  'open-meteo-wetter': 'packages.assist.wishPlaceholder.weather',
+};
 const ASSIST_FIELD_IDS = {
   title: 'cap-assist-title',
   description: 'cap-assist-desc',
   command: 'cap-assist-cmd',
   triggers: 'cap-assist-triggers',
 };
+
+function templateIdOf(cfg, templateId) {
+  const explicit = typeof templateId === 'string' ? templateId.trim() : '';
+  if (explicit) return explicit;
+  const fromCfg = cfg?.template_id ?? cfg?.id;
+  return typeof fromCfg === 'string' ? fromCfg.trim() : '';
+}
+
+// Titel-Platzhalter im Erstellen-Dialog je Vorlage; unbekannt -> neutral.
+export function capabilityTitlePlaceholder(templateId) {
+  const id = typeof templateId === 'string' ? templateId.trim() : '';
+  return t(Object.hasOwn(CAPABILITY_TITLE_PLACEHOLDER_KEYS, id)
+    ? CAPABILITY_TITLE_PLACEHOLDER_KEYS[id]
+    : 'capabilities.title.placeholder');
+}
+
+// KI-Wunsch-Platzhalter je Vorlage; unbekannt -> neutral.
+export function assistWishPlaceholder(cfg, templateId) {
+  const id = templateIdOf(cfg, templateId);
+  return t(Object.hasOwn(ASSIST_WISH_PLACEHOLDER_KEYS, id)
+    ? ASSIST_WISH_PLACEHOLDER_KEYS[id]
+    : 'packages.assist.wishPlaceholder');
+}
 
 function normalizeAssistFields(input) {
   const out = [];
@@ -397,25 +445,33 @@ function normalizeAssistFields(input) {
   return out;
 }
 
-function defaultAssistFields() {
-  return ASSIST_DEFAULT_FIELDS.map((field) => ({ key: field.key, label: t(field.labelKey) }));
+function defaultAssistFields(templateId) {
+  const id = typeof templateId === 'string' ? templateId.trim() : '';
+  const defs = Object.hasOwn(TEMPLATE_ASSIST_FIELDS, id) ? TEMPLATE_ASSIST_FIELDS[id] : NEUTRAL_ASSIST_FIELDS;
+  return defs.map((field) => ({ key: field.key, label: t(field.labelKey) }));
 }
 
 function resolveAssistFields(source) {
   const raw = Array.isArray(source)
     ? source
     : source && typeof source === 'object'
-      ? source.fields ?? source.fieldKeys ?? source.assistFields ?? (source.cfg ? assistFields(source.cfg) : undefined)
+      ? source.fields
+        ?? source.fieldKeys
+        ?? source.assistFields
+        ?? (source.cfg ? assistFields(source.cfg, source.templateId) : undefined)
       : undefined;
   const normalized = normalizeAssistFields(raw);
-  return normalized.length ? normalized : defaultAssistFields();
+  if (normalized.length) return normalized;
+  const fallbackId = source && typeof source === 'object' ? source.templateId : undefined;
+  return defaultAssistFields(fallbackId);
 }
 
-// Feldliste der KI-Ausfuellhilfe aus der Server-Config; alte Mocks/Configs
-// ohne fields fallen auf die bisherigen Shell-Felder zurueck.
-export function assistFields(cfg) {
+// Feldliste der KI-Ausfuellhilfe aus der Server-Config; ohne fields gilt die
+// vorlagenspezifische Liste (Shell unveraendert, Wetter ohne command, unbekannt
+// nur neutrale Felder).
+export function assistFields(cfg, templateId) {
   const fromCfg = assistSupported(cfg) ? normalizeAssistFields(cfg.assist.fields) : [];
-  return fromCfg.length ? fromCfg : defaultAssistFields();
+  return fromCfg.length ? fromCfg : defaultAssistFields(templateIdOf(cfg, templateId));
 }
 
 // Abschnitt nur bei unterstuetzter Vorlage (cfg.assist vom Server).
@@ -434,10 +490,11 @@ export function assistSectionHtml(cfg, opts = {}) {
   if (!assistSupported(cfg)) return '';
   const blocked = assistBlocked(cfg);
   const hidden = opts?.hidden === true ? ' hidden' : '';
+  const wishPlaceholder = assistWishPlaceholder(cfg, opts?.templateId);
   return `<div id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist"${hidden}>
     <div class="field">
       <div class="field-head"><label for="cap-assist-wish">${esc(t('packages.assist.wishLabel'))}</label></div>
-      <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="${esc(t('packages.assist.wishPlaceholder'))}"></textarea>
+      <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="${esc(wishPlaceholder)}"></textarea>
       <div class="field-help">${esc(t('packages.assist.privacyHint'))}</div>
     </div>
     ${blocked ? `<p id="cap-assist-blocked" class="field-help">${esc(t('packages.assist.disabledHint'))}</p>` : ''}

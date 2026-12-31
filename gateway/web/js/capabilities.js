@@ -19,6 +19,7 @@ import {
   assistSuggestionHtml,
   assistSupported,
   buildAssistRequest,
+  capabilityTitlePlaceholder,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   capabilityAckSignature,
@@ -481,7 +482,7 @@ async function openCreateForTemplate(templateId) {
         </div>
       </div>`
     : '';
-  const assistBlock = assistSectionHtml(cfg, { hidden: fillModeDefault !== 'assist' });
+  const assistBlock = assistSectionHtml(cfg, { hidden: fillModeDefault !== 'assist', templateId });
   const selfBlock = `<div class="cap-prefill-block" id="cap-fill-self" data-fill-panel="self"${panelHidden('self')}>
       <p class="field-help">${esc(t('capabilities.fill.selfHint'))}</p>
     </div>`;
@@ -513,7 +514,7 @@ async function openCreateForTemplate(templateId) {
     ${prefillSection}
     <div class="field">
       <div class="field-head"><label for="cap-title">${esc(t('capabilities.field.title'))}</label></div>
-      <input id="cap-title" type="text" value="" placeholder="${esc(t('capabilities.title.placeholder'))}">
+      <input id="cap-title" type="text" value="" placeholder="${esc(capabilityTitlePlaceholder(templateId))}">
       <div class="field-help">${esc(t('capabilities.title.help'))}</div>
     </div>
     ${functionSection}
@@ -573,7 +574,7 @@ function clearCreatePreview(body) {
   }
 }
 
-function collectAssistFields(body, fieldKeys = ['title', 'description', 'command', 'triggers']) {
+function collectAssistFields(body, fieldKeys = ['title', 'description']) {
   const fields = {};
   for (const key of fieldKeys) {
     const selector = key === 'title' ? '#cap-title' : `[data-param="${key}"]`;
@@ -621,7 +622,7 @@ function inAssistTarget(target) {
 function bindAssist(body, ctx) {
   const { templateId, cfg, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions } = ctx;
   const serverFields = Array.isArray(cfg?.assist?.fields) && cfg.assist.fields.length > 0;
-  const fields = assistFields(cfg).map((field) => ({
+  const fields = assistFields(cfg, templateId).map((field) => ({
     ...field,
     label: serverFields ? assistFieldLabel(field.key, field.label) : field.label,
   }));

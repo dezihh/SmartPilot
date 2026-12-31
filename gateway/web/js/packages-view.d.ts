@@ -123,11 +123,14 @@ export type AssistFieldSource = {
   fieldKeys?: unknown;
   assistFields?: unknown;
   cfg?: unknown;
+  templateId?: unknown;
 };
 export function assistSupported(cfg?: unknown): boolean;
 export function assistBlocked(cfg?: unknown): boolean;
-export function assistFields(cfg?: unknown): AssistField[];
-export function assistSectionHtml(cfg?: unknown, opts?: { hidden?: boolean }): string;
+export function assistFields(cfg?: unknown, templateId?: unknown): AssistField[];
+export function assistSectionHtml(cfg?: unknown, opts?: { hidden?: boolean; templateId?: unknown }): string;
+export function capabilityTitlePlaceholder(templateId?: unknown): string;
+export function assistWishPlaceholder(cfg?: unknown, templateId?: unknown): string;
 export function buildAssistRequest(opts?: AssistFieldSource & {
   templateId?: unknown;
   wish?: unknown;

@@ -1702,7 +1702,8 @@ test('Radio-Umschaltung ändert nur die Sichtbarkeit: keine Felder, Vorschau ode
   assert.equal(panel('self').hidden, false, 'Selbst-Panel sichtbar');
   assert.equal(panel('example').hidden, true, 'Beispiel-Panel verborgen');
   assert.equal(panel('assist').hidden, true, 'KI-Panel verborgen');
-  assert.match(dialogBody.innerHTML, /Fülle Titel, Beschreibung und Befehl unten selbst aus\./);
+  assert.match(dialogBody.innerHTML, /Fülle die Felder unten selbst aus\./);
+  assert.equal(dialogBody.innerHTML.includes('Fülle Titel, Beschreibung und Befehl'), false);
   assert.equal(title.value, 'Mein Titel', 'Titel bleibt');
   assert.equal(desc.value, 'Meine Beschreibung', 'Beschreibung bleibt');
   assert.equal(command.value, 'echo hallo', 'Befehl bleibt');
@@ -3254,4 +3255,106 @@ test('Wetter-KI-Karte: Labels, Koordinaten, Warnungen, kein Befehl-Block, kein u
   assert.equal(html.includes('undefined'), false, 'keine undefined-Ausgabe');
   assert.match(html, /Erklaerung &lt;u&gt;roh&lt;\/u&gt;/);
   assert.equal(dialogBody.querySelector('#cap-title')!.value, '', 'kein Auto-Uebernehmen');
+});
+
+test('Dialog-Platzhalter je Vorlage: Shell, Wetter und unbekannt in DE und EN', async () => {
+  const { setUiLanguage } = await import('../web/js/i18n.js');
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: TEMPLATE_CONFIG };
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: WEATHER_ASSIST_CONFIG };
+    if (call.method === 'GET' && path === '/packages/unbekannte-vorlage/config') {
+      return { json: { ...TEMPLATE_CONFIG, id: 'unbekannte-vorlage', assist: { status: 'passed' } } };
+    }
+    return null;
+  });
+
+  const open = async (templateId: string) => {
+    await loadCapabilities();
+    openCapabilityCreate(templateId);
+    await settle();
+    return {
+      title: dialogBody.querySelector('#cap-title')!.getAttribute('placeholder'),
+      wish: dialogBody.querySelector('#cap-assist-wish')?.getAttribute('placeholder') ?? null,
+    };
+  };
+
+  try {
+    setUiLanguage('de');
+    await loadCapabilities();
+    const shell = await open('shell-command');
+    assert.equal(shell.title, 'z. B. Speicherplatz prüfen');
+    const weather = await open('open-meteo-wetter');
+    assert.equal(weather.title, 'z. B. Wetter Berlin');
+    assert.equal(weather.wish, 'z. B. Wie wird das Wetter morgen in Berlin?');
+    const unknown = await open('unbekannte-vorlage');
+    assert.equal(unknown.title, 'z. B. Titel der Fähigkeit');
+    assert.equal(unknown.wish, 'z. B. Beschreibe, was die Fähigkeit tun soll');
+
+    setUiLanguage('en');
+    const shellEn = await open('shell-command');
+    assert.equal(shellEn.title, 'e.g. Check disk space');
+    const weatherEn = await open('open-meteo-wetter');
+    assert.equal(weatherEn.title, 'e.g. Weather Berlin');
+    assert.equal(weatherEn.wish, 'e.g. What will the weather be like tomorrow in Berlin?');
+    const unknownEn = await open('unbekannte-vorlage');
+    assert.equal(unknownEn.title, 'e.g. Capability title');
+    assert.equal(unknownEn.wish, 'e.g. Describe what the capability should do');
+  } finally {
+    setUiLanguage('de');
+  }
+});
+
+test('Wetter-KI ohne assist.fields: kein Shell-Feld in UI/Request, Wetter-Felder anzeigen und uebernehmen', async () => {
+  calls = [];
+  const cfg = { ...WEATHER_ASSIST_CONFIG, assist: { status: 'passed' } };
+  const suggestion = {
+    title: 'Wetter Hamburg',
+    description: 'Wetter in Hamburg',
+    triggers: 'wetter hamburg',
+    latitude: '53.5511',
+    longitude: '9.9937',
+    timezone: 'Europe/Berlin',
+    attribution: '',
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/open-meteo-wetter/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return { json: { suggestion, explanation: 'Hamburg', warnings: [] } };
+    }
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('open-meteo-wetter');
+  await settle();
+  assert.equal(dialogBody.querySelector('[data-param="command"]'), null, 'kein Shell-Befehl im Wetter-Dialog');
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Wetter in Hamburg';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  const body = assistCalls()[0]!.body ?? {};
+  assert.equal(body.templateId, 'open-meteo-wetter');
+  const current = (body.current ?? {}) as Record<string, string>;
+  assert.equal(Object.hasOwn(current, 'command'), false, 'kein command im Request');
+  assert.equal(current.latitude, '48.137', 'Paketwert geht als current mit');
+  assert.equal(current.timezone, 'Europe%2FBerlin');
+
+  const html = dialogBody.querySelector('#cap-assist-result')!.innerHTML;
+  assert.match(html, /Breitengrad \(Standort\):<\/strong> <span id="cap-assist-latitude">53\.5511<\/span>/);
+  assert.match(html, /Längengrad \(Standort\):<\/strong> <span id="cap-assist-longitude">9\.9937<\/span>/);
+  assert.equal(html.includes('cap-assist-cmd'), false, 'kein Befehl-Block');
+
+  dialogBody.querySelector('#cap-assist-result')!.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter Hamburg');
+  assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Wetter in Hamburg');
+  assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'wetter hamburg');
+  assert.equal(dialogBody.querySelector('[data-param="latitude"]')!.value, '53.5511');
+  assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '9.9937');
+  assert.equal(dialogBody.querySelector('[data-param="timezone"]')!.value, 'Europe/Berlin');
+  assert.equal(dialogBody.querySelector('[data-param="attribution"]')!.value, '', 'leere attribution wird geleert');
 });

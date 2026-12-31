@@ -173,13 +173,25 @@ export const PACKAGES_MESSAGES = {
   'packages.assist.field.description': { de: 'Beschreibung', en: 'Description' },
   'packages.assist.field.command': { de: 'Befehl', en: 'Command' },
   'packages.assist.field.triggers': { de: 'Auslöser', en: 'Triggers' },
+  'packages.assist.field.latitude': { de: 'Breitengrad (Standort)', en: 'Latitude (location)' },
+  'packages.assist.field.longitude': { de: 'Längengrad (Standort)', en: 'Longitude (location)' },
+  'packages.assist.field.timezone': { de: 'Zeitzone', en: 'Time zone' },
+  'packages.assist.field.attribution': { de: 'Quellenangabe', en: 'Attribution' },
   'packages.assist.wishLabel': {
     de: 'Was soll die Fähigkeit tun?',
     en: 'What should the capability do?',
   },
   'packages.assist.wishPlaceholder': {
+    de: 'z. B. Beschreibe, was die Fähigkeit tun soll',
+    en: 'e.g. Describe what the capability should do',
+  },
+  'packages.assist.wishPlaceholder.shell': {
     de: 'z. B. Zeige den freien Speicherplatz auf /',
     en: 'e.g. Show free disk space on /',
+  },
+  'packages.assist.wishPlaceholder.weather': {
+    de: 'z. B. Wie wird das Wetter morgen in Berlin?',
+    en: 'e.g. What will the weather be like tomorrow in Berlin?',
   },
   'packages.assist.generate': { de: 'Vorschlag erzeugen', en: 'Generate suggestion' },
   'packages.assist.replacedNote': {

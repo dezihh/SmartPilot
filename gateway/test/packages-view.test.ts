@@ -26,11 +26,13 @@ import {
   assistSectionHtml,
   assistSuggestionHtml,
   assistSupported,
+  assistWishPlaceholder,
   buildAssistRequest,
   buildCapabilityCreateBody,
   buildCapabilityPatchBody,
   buildInstallBody,
   capabilityAckSignature,
+  capabilityTitlePlaceholder,
   capabilityEffectLines,
   capabilityPreviewModel,
   capabilityQuestionsHtml,
@@ -1847,29 +1849,50 @@ test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', 
 });
 
 test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
-  assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', extra: 'x' }), {
+  const shellFields = [
+    { key: 'title', label: 'Titel' },
+    { key: 'description', label: 'Beschreibung' },
+    { key: 'command', label: 'Befehl' },
+    { key: 'triggers', label: 'Auslöser' },
+  ];
+  assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', extra: 'x' }, { fields: shellFields }), {
     title: 'T',
     description: 'D',
     command: 'C',
     triggers: '',
   });
-  assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', triggers: 'a, b' }), {
+  assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', triggers: 'a, b' }, { fields: shellFields }), {
     title: 'T',
     description: 'D',
     command: 'C',
     triggers: 'a, b',
   });
-  assert.deepEqual(assistOverwrittenFields({ title: ' ', description: 'D', command: 'C' }), ['description', 'command']);
   assert.deepEqual(
-    assistOverwrittenFields({ title: 'T', triggers: 'alt' }, { title: 'Neu', triggers: '' }),
+    assistApplyValues({ title: 'T', description: 'D', command: 'C' }),
+    { title: 'T', description: 'D' },
+    'unbekannte Vorlage: nur neutrale Felder, kein command',
+  );
+  assert.deepEqual(
+    assistOverwrittenFields({ title: ' ', description: 'D', command: 'C' }, undefined, { fields: shellFields }),
+    ['description', 'command'],
+  );
+  assert.deepEqual(
+    assistOverwrittenFields({ title: 'T', triggers: 'alt' }, { title: 'Neu', triggers: '' }, { fields: shellFields }),
     ['title'],
     'ohne Vorschlag fuer triggers wird es nicht als ersetzt gemeldet',
   );
+  assert.deepEqual(
+    assistOverwrittenFields({ title: 'T', command: 'df -h /' }),
+    ['title'],
+    'ohne Vorlage gilt der neutrale Fallback ohne command',
+  );
   assert.equal(assistCardNotesHtml({ overwritten: [], resetExample: false }), '');
-  const notes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true });
+  const notes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true, fields: shellFields });
   assert.match(notes, /Beim Übernehmen werden ersetzt: Titel, Befehl\./);
   assert.match(notes, /Beispiel auf „leer“ gesetzt/);
   assert.match(notes, /Vorlagen-Standard/);
+  const neutralNotes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: false });
+  assert.match(neutralNotes, /Beim Übernehmen werden ersetzt: Titel\./);
 });
 
 test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
@@ -1879,6 +1902,12 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
   assert.equal(msg.includes('<nicht machbar>'), false);
   assert.equal(msg.includes('id="cap-assist-apply"'), false);
 
+  const shellFields = [
+    { key: 'title', label: 'Titel' },
+    { key: 'description', label: 'Beschreibung' },
+    { key: 'command', label: 'Befehl' },
+    { key: 'triggers', label: 'Auslöser' },
+  ];
   const card = assistSuggestionHtml(
     {
       suggestion: {
@@ -1890,7 +1919,7 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
       explanation: 'Erklaerung <i>kursiv</i>',
       warnings: ['Aendert <u>Dateien</u>', 'Zweite Warnung'],
     },
-    { overwritten: ['title'], exampleSelected: true },
+    { overwritten: ['title'], exampleSelected: true, fields: shellFields },
   );
   assert.match(card, /KI-Vorschlag/);
   assert.match(card, /id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben\.<\/p>/);
@@ -1915,19 +1944,73 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
     warnings: [],
   });
   assert.equal(noTriggers.includes('cap-assist-triggers'), false, 'ohne Vorschlag keine Auslöser-Zeile');
+  assert.equal(noTriggers.includes('cap-assist-cmd'), false, 'unbekannte Vorlage rendert kein command');
 });
 
-test('assistFields: cfg.assist.fields generisch, Fallback auf Shell-Felder, ungueltige Eintraege weg', () => {
-  const fallback = [
+test('assistFields: cfg.assist.fields generisch, Fallback je Vorlage ohne Shell-Leck, ungueltige Eintraege weg', () => {
+  setUiLanguage('de');
+  const neutral = [
+    { key: 'title', label: 'Titel' },
+    { key: 'description', label: 'Beschreibung' },
+  ];
+  const shellFallback = [
     { key: 'title', label: 'Titel' },
     { key: 'description', label: 'Beschreibung' },
     { key: 'command', label: 'Befehl' },
     { key: 'triggers', label: 'Auslöser' },
   ];
-  assert.deepEqual(assistFields({}), fallback);
-  assert.deepEqual(assistFields(null), fallback);
-  assert.deepEqual(assistFields({ assist: { status: 'passed' } }), fallback, 'alte Config ohne fields');
-  assert.deepEqual(assistFields({ assist: { status: 'passed', fields: [] } }), fallback, 'leere Felder fallen zurueck');
+  const weatherFallback = [
+    { key: 'title', label: 'Titel' },
+    { key: 'description', label: 'Beschreibung' },
+    { key: 'triggers', label: 'Auslöser' },
+    { key: 'latitude', label: 'Breitengrad (Standort)' },
+    { key: 'longitude', label: 'Längengrad (Standort)' },
+    { key: 'timezone', label: 'Zeitzone' },
+    { key: 'attribution', label: 'Quellenangabe' },
+  ];
+  assert.deepEqual(assistFields({}), neutral);
+  assert.deepEqual(assistFields(null), neutral);
+  assert.deepEqual(assistFields({ assist: { status: 'passed' } }), neutral, 'alte Config ohne Vorlage: neutral');
+  assert.deepEqual(assistFields({ assist: { status: 'passed', fields: [] } }), neutral, 'leere Felder fallen zurueck');
+  assert.deepEqual(
+    assistFields({ id: 'shell-command', assist: { status: 'passed' } }),
+    shellFallback,
+    'Shell ohne fields behaelt ihre Feldliste',
+  );
+  assert.deepEqual(
+    assistFields({ assist: { status: 'passed' } }, 'shell-command'),
+    shellFallback,
+    'Shell ueber explizite templateId',
+  );
+  assert.deepEqual(
+    assistFields({ id: 'open-meteo-wetter', assist: { status: 'passed' } }),
+    weatherFallback,
+    'Wetter ohne fields: Spec-Felder statt Shell-Felder',
+  );
+  assert.deepEqual(
+    assistFields({ assist: { status: 'passed', fields: [] } }, 'open-meteo-wetter'),
+    weatherFallback,
+    'Wetter mit leerer Feldliste und templateId',
+  );
+  assert.equal(weatherFallback.some((field) => field.key === 'command'), false, 'kein command bei Wetter');
+  assert.deepEqual(
+    buildAssistRequest({
+      templateId: 'open-meteo-wetter',
+      wish: 'Wetter Berlin',
+      current: { title: 'Wetter', command: 'df -h /', latitude: '52.52' },
+    }),
+    { templateId: 'open-meteo-wetter', wish: 'Wetter Berlin', current: { title: 'Wetter', latitude: '52.52' } },
+    'Wetter ohne fields sendet kein command',
+  );
+  assert.deepEqual(
+    buildAssistRequest({
+      templateId: 'shell-command',
+      wish: 'Speicherplatz',
+      current: { title: 'Speicher', command: 'df -h /' },
+    }),
+    { templateId: 'shell-command', wish: 'Speicherplatz', current: { title: 'Speicher', command: 'df -h /' } },
+    'Shell ohne fields unveraendert',
+  );
 
   const weather = {
     assist: {
@@ -1965,6 +2048,59 @@ test('assistFields: cfg.assist.fields generisch, Fallback auf Shell-Felder, ungu
     { key: 'title', label: 'Titel' },
     { key: 'latitude', label: 'latitude' },
   ]);
+});
+
+test('Platzhalter je Vorlage (DE/EN): Titel und KI-Wunsch, unbekannt neutral', () => {
+  setUiLanguage('de');
+  assert.equal(capabilityTitlePlaceholder('shell-command'), 'z. B. Speicherplatz prüfen');
+  assert.equal(capabilityTitlePlaceholder('open-meteo-wetter'), 'z. B. Wetter Berlin');
+  assert.equal(capabilityTitlePlaceholder('unbekannt'), 'z. B. Titel der Fähigkeit');
+  assert.equal(capabilityTitlePlaceholder(), 'z. B. Titel der Fähigkeit');
+  assert.equal(assistWishPlaceholder(undefined, 'shell-command'), 'z. B. Zeige den freien Speicherplatz auf /');
+  assert.equal(assistWishPlaceholder(undefined, 'open-meteo-wetter'), 'z. B. Wie wird das Wetter morgen in Berlin?');
+  assert.equal(assistWishPlaceholder(undefined, 'unbekannt'), 'z. B. Beschreibe, was die Fähigkeit tun soll');
+  assert.equal(assistWishPlaceholder(), 'z. B. Beschreibe, was die Fähigkeit tun soll');
+  assert.match(
+    assistSectionHtml({ id: 'shell-command', assist: { status: 'passed' } }),
+    /placeholder="z\. B\. Zeige den freien Speicherplatz auf \/"/,
+  );
+  assert.match(
+    assistSectionHtml({ id: 'open-meteo-wetter', assist: { status: 'passed' } }),
+    /placeholder="z\. B\. Wie wird das Wetter morgen in Berlin\?"/,
+  );
+  assert.match(
+    assistSectionHtml({ assist: { status: 'passed' } }, { templateId: 'open-meteo-wetter' }),
+    /placeholder="z\. B\. Wie wird das Wetter morgen in Berlin\?"/,
+    'templateId aus dem Dialogzustand wirkt auch ohne cfg.id',
+  );
+  assert.match(
+    assistSectionHtml({ id: 'andere-vorlage', assist: { status: 'passed' } }),
+    /placeholder="z\. B\. Beschreibe, was die Fähigkeit tun soll"/,
+  );
+
+  setUiLanguage('en');
+  assert.equal(capabilityTitlePlaceholder('shell-command'), 'e.g. Check disk space');
+  assert.equal(capabilityTitlePlaceholder('open-meteo-wetter'), 'e.g. Weather Berlin');
+  assert.equal(capabilityTitlePlaceholder('unbekannt'), 'e.g. Capability title');
+  assert.equal(assistWishPlaceholder(undefined, 'shell-command'), 'e.g. Show free disk space on /');
+  assert.equal(
+    assistWishPlaceholder(undefined, 'open-meteo-wetter'),
+    'e.g. What will the weather be like tomorrow in Berlin?',
+  );
+  assert.equal(assistWishPlaceholder(undefined, 'unbekannt'), 'e.g. Describe what the capability should do');
+  assert.match(
+    assistSectionHtml({ id: 'shell-command', assist: { status: 'passed' } }),
+    /placeholder="e\.g\. Show free disk space on \/"/,
+  );
+  assert.match(
+    assistSectionHtml({ id: 'open-meteo-wetter', assist: { status: 'passed' } }),
+    /placeholder="e\.g\. What will the weather be like tomorrow in Berlin\?"/,
+  );
+  assert.match(
+    assistSectionHtml({ id: 'andere-vorlage', assist: { status: 'passed' } }),
+    /placeholder="e\.g\. Describe what the capability should do"/,
+  );
+  setUiLanguage('de');
 });
 
 test('Assist-Helfer generisch ueber Wetter-Felder: unbekannte Keys weg, leere Strings erhalten', () => {

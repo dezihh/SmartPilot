@@ -95,8 +95,8 @@ export const CAPABILITIES_MESSAGES = {
   'capabilities.fill.chooseExample': { de: 'Beispiel wählen', en: 'Choose example' },
   'capabilities.fill.emptyOption': { de: '— leer —', en: '— empty —' },
   'capabilities.fill.selfHint': {
-    de: 'Fülle Titel, Beschreibung und Befehl unten selbst aus.',
-    en: 'Fill in title, description and command below yourself.',
+    de: 'Fülle die Felder unten selbst aus.',
+    en: 'Fill in the fields below yourself.',
   },
   'capabilities.fill.heading': { de: 'Vorlage ausfüllen', en: 'Fill from template' },
   'capabilities.fill.help': {
@@ -110,7 +110,9 @@ export const CAPABILITIES_MESSAGES = {
   'capabilities.heading.questions': { de: 'Fragen der Vorlage', en: 'Template questions' },
   'capabilities.heading.rules': { de: 'Regeln', en: 'Rules' },
   'capabilities.field.title': { de: 'Titel', en: 'Title' },
-  'capabilities.title.placeholder': { de: 'z. B. Wetter Berlin', en: 'e.g. Weather Berlin' },
+  'capabilities.title.placeholder': { de: 'z. B. Titel der Fähigkeit', en: 'e.g. Capability title' },
+  'capabilities.title.placeholder.shell': { de: 'z. B. Speicherplatz prüfen', en: 'e.g. Check disk space' },
+  'capabilities.title.placeholder.weather': { de: 'z. B. Wetter Berlin', en: 'e.g. Weather Berlin' },
   'capabilities.title.help': {
     de: 'So heißt die Fähigkeit in der Übersicht. Der Titel wird einmal in einen festen Namen umgewandelt, der beim späteren Umbenennen bleibt.',
     en: 'This is the capability name in the overview. The title is converted once into a fixed name that remains when renaming later.',

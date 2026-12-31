@@ -447,7 +447,11 @@ test('EN: Renderpfad nach Modulimport (keine eingefrorene Sprache), Assist-Label
   assert.match(formHtml, /Template example/);
   assert.match(formHtml, /Suggest with AI/);
   assert.match(formHtml, /Write it yourself/);
-  assert.match(formHtml, /e.g. Weather Berlin/);
+  assert.match(formHtml, /e.g. Check disk space/);
+  assert.match(formHtml, /e.g. Show free disk space on \//);
+  assert.equal(formHtml.includes('e.g. Weather Berlin'), false, 'kein Wetter-Platzhalter in der Shell-Vorlage');
+  assert.match(formHtml, /Fill in the fields below yourself\./);
+  assert.equal(formHtml.includes('description and command'), false, 'selfHint ohne Befehl');
   assert.match(formHtml, /Template questions/);
   assert.match(formHtml, /Create capability/);
 
