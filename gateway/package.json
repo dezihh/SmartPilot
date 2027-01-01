@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "express": "^5.1.0",
     "mcp-searxng": "^2.15.0",
     "mqtt": "^5.16.1",
