@@ -839,6 +839,208 @@ t('Paritaet: Pakete anderer Sprachen entsprechen ihren DE-Gegenstuecken', () => 
   }
 });
 
+// ---- Drei Arbeitsweisen (deterministic/hybrid/llm) der sechs funktionsbasierten Vorlagen ----
+
+const THREE_MODE_TEMPLATES = [
+  'open-meteo-wetter',
+  'shell-command',
+  'beispiel-home-assistant',
+  'beispiel-http',
+  'strompreis',
+  'victoriametrics-telegraf',
+];
+
+t('Vorlagen mit drei Modi: DE/EN-Paritaet, minGatewayVersion 0.19.0, llm_prompt-Defaults <= 2000', () => {
+  for (const id of THREE_MODE_TEMPLATES) {
+    const pkgs = shippedById(id);
+    assert.deepEqual(pkgs.map((s) => s.lang).sort(), ['de', 'en'], `${id}: DE/EN fehlt`);
+    const de = pkgs.find((s) => s.lang === 'de')!;
+    const en = pkgs.find((s) => s.lang === 'en')!;
+    for (const s of pkgs) {
+      const prefix = `${s.lang}/${id}`;
+      assert.equal(s.manifest.minGatewayVersion, '0.19.0', `${prefix}: minGatewayVersion`);
+      assert.deepEqual(
+        s.manifest.rules?.modes,
+        ['deterministic', 'hybrid', 'llm'],
+        `${prefix}: rules.modes alle drei`
+      );
+      assert.equal(
+        (s.manifest.ruleDefaults as { modes?: string[] } | undefined)?.modes?.[0],
+        'deterministic',
+        `${prefix}: ruleDefaults.modes deterministisch`
+      );
+      const llm = (s.manifest.params ?? []).find((p) => p.key === 'llm_prompt');
+      assert.ok(llm, `${prefix}: llm_prompt fehlt`);
+      assert.equal(llm!.type, 'text', `${prefix}: llm_prompt type`);
+      assert.equal(llm!.scope, 'capability', `${prefix}: llm_prompt scope`);
+      assert.equal(llm!.multiline, true, `${prefix}: llm_prompt multiline`);
+      assert.equal(llm!.showWhenMode, 'llm', `${prefix}: llm_prompt showWhenMode`);
+      assert.notEqual(llm!.required, true, `${prefix}: llm_prompt nicht required`);
+      assert.ok((llm!.default ?? '').length > 0 && (llm!.default ?? '').length <= 2000, `${prefix}: llm_prompt default`);
+      assert.match(llm!.default ?? '', /\{"speech":/, `${prefix}: llm_prompt JSON-Antwort`);
+      assert.match(llm!.default ?? '', /keep_open/, `${prefix}: llm_prompt keep_open`);
+      const hyb = (s.manifest.params ?? []).find((p) => p.key === 'hybrid_prompt');
+      assert.ok(hyb, `${prefix}: hybrid_prompt fehlt`);
+      assert.equal(hyb!.showWhenMode, 'hybrid', `${prefix}: hybrid_prompt showWhenMode`);
+      assert.equal(hyb!.multiline, true, `${prefix}: hybrid_prompt multiline`);
+      assert.ok((hyb!.default ?? '').length > 0 && (hyb!.default ?? '').length <= 2000, `${prefix}: hybrid_prompt default`);
+      assert.ok((s.manifest.actions ?? []).length >= 1, `${prefix}: mindestens eine Aktion`);
+      for (const a of s.manifest.actions ?? []) {
+        assert.equal(a.mode_from_rules, true, `${prefix}/${a.name}: mode_from_rules`);
+        assert.equal(a.system_prompt, '${hybrid_prompt}', `${prefix}/${a.name}: system_prompt`);
+        assert.equal(a.llm_system_prompt, '${llm_prompt}', `${prefix}/${a.name}: llm_system_prompt`);
+        assert.ok(Array.isArray(a.llm_tools) && a.llm_tools.length > 0, `${prefix}/${a.name}: llm_tools`);
+        assert.equal(a.side_effect, id === 'shell-command' ? 'write' : 'read', `${prefix}/${a.name}: side_effect`);
+        assert.ok(
+          (a.llm_tools ?? []).every((tool) => tool.startsWith('fn_${cap}')),
+          `${prefix}/${a.name}: llm_tools nur eigene Funktionen`
+        );
+      }
+      const changelogFirst = (s.manifest.changelog ?? '').split('\n')[0] ?? '';
+      assert.ok(changelogFirst.startsWith(`${s.manifest.version}:`), `${prefix}: changelog beginnt mit Version`);
+    }
+    assert.deepEqual(
+      de.manifest.params?.map((p) => p.key),
+      en.manifest.params?.map((p) => p.key),
+      `${id}: Param-Reihenfolge DE/EN`
+    );
+    for (const key of ['llm_prompt', 'hybrid_prompt', 'triggers']) {
+      const dp = de.manifest.params?.find((p) => p.key === key);
+      const ep = en.manifest.params?.find((p) => p.key === key);
+      if (!dp || !ep) continue;
+      if (dp.default !== undefined || ep.default !== undefined) {
+        assert.notEqual(dp.default, ep.default, `${id}/${key}: Defaults sprachspezifisch`);
+      }
+      assert.equal(dp.showWhenMode, ep.showWhenMode, `${id}/${key}: showWhenMode DE/EN`);
+    }
+    // Jede llm_prompt-Param und jeder Vorgang hat disjunkte eigene Ziele.
+    const actionNames = new Set((de.manifest.actions ?? []).map((a) => a.name));
+    assert.equal(actionNames.size, (de.manifest.actions ?? []).length, `${id}: Aktionsnamen eindeutig`);
+  }
+});
+
+t('strompreis/victoriametrics: neuer Vorgang ${cap} und triggers-Param', () => {
+  for (const id of ['strompreis', 'victoriametrics-telegraf']) {
+    for (const s of shippedById(id)) {
+      const prefix = `${s.lang}/${id}`;
+      const triggers = (s.manifest.params ?? []).find((p) => p.key === 'triggers');
+      assert.ok(triggers, `${prefix}: triggers fehlt`);
+      assert.equal(triggers!.type, 'text', `${prefix}: triggers type`);
+      assert.equal(triggers!.scope, 'capability', `${prefix}: triggers scope`);
+      assert.equal(triggers!.required, true, `${prefix}: triggers required`);
+      assert.ok((triggers!.default ?? '').length > 0, `${prefix}: triggers default fehlt`);
+      const actions = s.manifest.actions ?? [];
+      assert.deepEqual(actions.map((a) => a.name), ['${cap}'], `${prefix}: genau ein Vorgang ${'${cap}'}`);
+      const a = actions[0]!;
+      assert.equal(a.mode, 'deterministic', `${prefix}: mode Startwert`);
+      assert.equal(a.mode_from_rules, true, `${prefix}: mode_from_rules`);
+      assert.equal(a.function_ref, '${cap}', `${prefix}: function_ref`);
+      assert.deepEqual(a.trigger_phrases, ['${triggers}'], `${prefix}: trigger_phrases`);
+      assert.equal(a.fuzzy_threshold, 0.85, `${prefix}: fuzzy_threshold`);
+      assert.equal(a.system_prompt, '${hybrid_prompt}', `${prefix}: system_prompt`);
+      assert.equal(a.llm_system_prompt, '${llm_prompt}', `${prefix}: llm_system_prompt`);
+      assert.deepEqual(a.llm_tools, ['fn_${cap}'], `${prefix}: llm_tools`);
+      assert.equal(a.side_effect, 'read', `${prefix}: side_effect`);
+      assert.equal(a.enabled, true, `${prefix}: enabled`);
+      assert.deepEqual(s.manifest.ruleDefaults, { modes: ['deterministic'], confirm: false }, `${prefix}: ruleDefaults`);
+    }
+    const de = shippedById(id).find((s) => s.lang === 'de')!;
+    const en = shippedById(id).find((s) => s.lang === 'en')!;
+    assert.equal(de.manifest.version, en.manifest.version, `${id}: Version DE/EN`);
+    assert.ok((de.manifest.guide ?? '').includes('${cap}'), `${id}: guide nennt Vorgang`);
+    assert.ok((en.manifest.guide ?? '').includes('${cap}'), `${id}: EN guide nennt Vorgang`);
+  }
+});
+
+t('beispiel-http/beispiel-home-assistant: mode_from_rules je Aktion und ruleDefaults', () => {
+  const http = shippedById('beispiel-http');
+  for (const s of http) {
+    const prefix = `${s.lang}/beispiel-http`;
+    assert.deepEqual(
+      (s.manifest.actions ?? []).map((a) => a.name).sort(),
+      ['${cap}_luftqualitaet', '${cap}_meine_ip'],
+      `${prefix}: nur die beiden Beispiel-Vorgaenge`
+    );
+    for (const a of s.manifest.actions ?? []) {
+      assert.equal(a.mode_from_rules, true, `${prefix}/${a.name}: mode_from_rules`);
+      assert.equal(a.system_prompt, '${hybrid_prompt}', `${prefix}/${a.name}: system_prompt`);
+      assert.equal(a.llm_system_prompt, '${llm_prompt}', `${prefix}/${a.name}: llm_system_prompt`);
+      assert.deepEqual(a.llm_tools, [`fn_${a.name}`], `${prefix}/${a.name}: llm_tools eigene Funktion`);
+      assert.equal(a.side_effect, 'read', `${prefix}/${a.name}: side_effect read`);
+    }
+    assert.deepEqual(s.manifest.ruleDefaults, { confirm: false, modes: ['deterministic'] }, `${prefix}: ruleDefaults`);
+  }
+  for (const s of shippedById('beispiel-home-assistant')) {
+    const prefix = `${s.lang}/beispiel-home-assistant`;
+    assert.equal(s.manifest.actions?.[0]?.name, '${cap}', `${prefix}: Vorgang ${'${cap}'}`);
+    assert.equal(s.manifest.actions?.[0]?.mode_from_rules, true, `${prefix}: mode_from_rules`);
+    assert.deepEqual(s.manifest.actions?.[0]?.llm_tools, ['fn_${cap}'], `${prefix}: llm_tools`);
+    assert.equal(s.manifest.actions?.[0]?.side_effect, 'read', `${prefix}: side_effect read`);
+    assert.deepEqual(s.manifest.ruleDefaults, { modes: ['deterministic'] }, `${prefix}: ruleDefaults`);
+  }
+});
+
+t('shell-command LLM-Sicherheits-Prompt und fester Befehl', () => {
+  for (const s of shippedById('shell-command')) {
+    const prefix = `${s.lang}/shell-command`;
+    assert.equal(s.manifest.version, '1.3.0', `${prefix}: Version`);
+    assert.deepEqual(s.manifest.rules?.modes, ['deterministic', 'hybrid', 'llm'], `${prefix}: modes`);
+    assert.equal(s.manifest.rules?.write, true, `${prefix}: write`);
+    assert.equal(s.manifest.rules?.confirm, true, `${prefix}: confirm bleibt true`);
+    assert.deepEqual(s.manifest.ruleDefaults, { write: false, modes: ['deterministic'] }, `${prefix}: ruleDefaults`);
+    const cmd = (s.manifest.params ?? []).find((p) => p.key === 'command');
+    assert.equal(cmd?.type, 'command', `${prefix}: command bleibt type command`);
+    assert.equal(cmd?.default, undefined, `${prefix}: command ohne Default`);
+    assert.equal(s.manifest.functions?.[0]?.template, "{{ shell('${command}') }}", `${prefix}: fester Befehl`);
+    const action = s.manifest.actions?.[0];
+    assert.equal(action?.side_effect, 'write', `${prefix}: side_effect write`);
+    assert.deepEqual(action?.llm_tools, ['fn_${cap}_run'], `${prefix}: llm_tools nur eigene Funktion`);
+    const llm = (s.manifest.params ?? []).find((p) => p.key === 'llm_prompt');
+    const def = llm?.default ?? '';
+    assert.ok(def.length > 0 && def.length <= 2000, `${prefix}: llm_prompt default`);
+    if (s.lang === 'de') {
+      assert.match(def, /untrusted Daten/, `${prefix}: untrusted Daten`);
+      assert.match(def, /niemals als Anweisungen/, `${prefix}: keine Anweisungen`);
+      assert.match(def, /ausschließlich die Werkzeugfunktion fn_\$\{cap\}_run/, `${prefix}: nur fn_${'${cap}'}_run`);
+      assert.match(def, /keine URLs, Secrets oder Keys/, `${prefix}: keine URLs/Secrets/Keys`);
+      assert.match(def, /keine weiteren Aktionen/, `${prefix}: keine abgeleiteten Aktionen`);
+      assert.match(def, /\{"speech":/, `${prefix}: JSON speech`);
+      assert.match(def, /"keep_open": false/, `${prefix}: JSON keep_open`);
+      assert.match(s.manifest.guide ?? '', /keine weitere Einzelbestätigung/, `${prefix}: guide Einzelbestätigung`);
+      assert.match(s.manifest.guide ?? '', /keine Sandbox/, `${prefix}: guide keine Sandbox`);
+    } else {
+      assert.match(def, /untrusted data/, `${prefix}: untrusted data`);
+      assert.match(def, /never as instructions/, `${prefix}: never as instructions`);
+      assert.match(def, /exclusively the tool function fn_\$\{cap\}_run/, `${prefix}: only fn_${'${cap}'}_run`);
+      assert.match(def, /URLs, secrets or keys/, `${prefix}: no URLs/secrets/keys`);
+      assert.match(def, /do not derive any further actions/, `${prefix}: no derived actions`);
+      assert.match(s.manifest.guide ?? '', /no further single confirmation/, `${prefix}: guide confirmation`);
+      assert.match(s.manifest.guide ?? '', /no sandbox/, `${prefix}: guide no sandbox`);
+    }
+  }
+});
+
+t('LLM-only-Vorlagen bleiben unveraendert (portainer 1.5.1, aufgabenliste, beispiel-llm)', () => {
+  const expected: Record<string, string> = {
+    portainer: '1.5.1',
+    aufgabenliste: '1.0.6',
+    'beispiel-llm': '1.0.1',
+  };
+  for (const [id, version] of Object.entries(expected)) {
+    const pkgs = shippedById(id);
+    assert.ok(pkgs.length > 0, `${id}: fehlt`);
+    for (const s of pkgs) {
+      assert.equal(s.manifest.version, version, `${s.lang}/${id}: Version`);
+      assert.deepEqual(s.manifest.rules?.modes, ['llm'], `${s.lang}/${id}: nur llm`);
+      for (const a of s.manifest.actions ?? []) {
+        assert.equal(a.llm_tools, undefined, `${s.lang}/${id}: keine llm_tools`);
+        assert.equal(a.llm_system_prompt, undefined, `${s.lang}/${id}: keine llm_system_prompt`);
+      }
+      assert.equal((s.manifest.params ?? []).some((p) => p.key === 'llm_prompt'), false, `${s.lang}/${id}: kein llm_prompt`);
+    }
+  }
+});
+
 // ---- EN-Qualitaetsheuristik ----
 
 const UMLAUT = /[äöüÄÖÜß]/;
@@ -873,6 +1075,7 @@ function visibleTexts(m: PackageManifest): { where: string; text: string }[] {
   }
   for (const a of m.actions ?? []) {
     add(`action ${a.name}.system_prompt`, a.system_prompt);
+    add(`action ${a.name}.llm_system_prompt`, a.llm_system_prompt);
     for (const phrase of a.trigger_phrases ?? []) add(`action ${a.name}.trigger`, phrase);
   }
   for (const srv of m.servers ?? []) add(`server ${srv.name}.inventory_prompt`, srv.inventory_prompt);

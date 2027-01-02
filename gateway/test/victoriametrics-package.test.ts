@@ -47,9 +47,9 @@ const EN = rawManifest('en');
 
 test('victoriametrics Manifest DE/EN: Version, minGatewayVersion, changelog und Paritaet', () => {
   for (const [lang, m] of [['de', DE], ['en', EN]] as const) {
-    assert.equal(m.version, '1.2.0', `${lang}: version`);
-    assert.equal(m.minGatewayVersion, '0.12.0', `${lang}: minGatewayVersion`);
-    assert.ok((m.changelog ?? '').startsWith('1.2.0'), `${lang}: changelog beginnt mit 1.2.0`);
+    assert.equal(m.version, '1.3.0', `${lang}: version`);
+    assert.equal(m.minGatewayVersion, '0.19.0', `${lang}: minGatewayVersion`);
+    assert.ok((m.changelog ?? '').startsWith('1.3.0'), `${lang}: changelog beginnt mit 1.3.0`);
     assert.equal(validateManifest(m).ok, true, `${lang}: Manifest ungueltig`);
   }
   const paramMeta = (m: PackageManifest): unknown[] =>
@@ -59,8 +59,11 @@ test('victoriametrics Manifest DE/EN: Version, minGatewayVersion, changelog und 
         type: p.type,
         scope: p.scope,
         required: p.required,
-        placeholder: p.placeholder,
-        default: p.default,
+        multiline: p.multiline,
+        showWhenMode: p.showWhenMode,
+        placeholder: p.key === 'triggers' ? '(sprachspezifisch)' : p.placeholder,
+        // Sprachspezifische Texte duerfen sich DE/EN unterscheiden.
+        default: ['triggers', 'hybrid_prompt', 'llm_prompt'].includes(p.key) ? '(sprachspezifisch)' : p.default,
       }))
       .sort((a, b) => a.key.localeCompare(b.key));
   const connMeta = (m: PackageManifest): unknown[] =>
@@ -76,12 +79,103 @@ test('victoriametrics Manifest DE/EN: Version, minGatewayVersion, changelog und 
   assert.deepEqual(connMeta(EN), connMeta(DE), 'httpConnections DE/EN');
   assert.deepEqual(fnMeta(EN), fnMeta(DE), 'Funktionen DE/EN');
   assert.deepEqual(EN.rules, DE.rules, 'rules DE/EN');
+  assert.deepEqual(EN.ruleDefaults, DE.ruleDefaults, 'ruleDefaults DE/EN');
+  assert.deepEqual(
+    (EN.actions ?? []).map((a) => ({
+      name: a.name,
+      mode: a.mode,
+      mode_from_rules: a.mode_from_rules,
+      function_ref: a.function_ref,
+      trigger_phrases: a.trigger_phrases,
+      fuzzy_threshold: a.fuzzy_threshold,
+      system_prompt: a.system_prompt,
+      llm_system_prompt: a.llm_system_prompt,
+      llm_tools: a.llm_tools,
+      side_effect: a.side_effect,
+      enabled: a.enabled,
+    })),
+    (DE.actions ?? []).map((a) => ({
+      name: a.name,
+      mode: a.mode,
+      mode_from_rules: a.mode_from_rules,
+      function_ref: a.function_ref,
+      trigger_phrases: a.trigger_phrases,
+      fuzzy_threshold: a.fuzzy_threshold,
+      system_prompt: a.system_prompt,
+      llm_system_prompt: a.llm_system_prompt,
+      llm_tools: a.llm_tools,
+      side_effect: a.side_effect,
+      enabled: a.enabled,
+    })),
+    'Aktionen DE/EN'
+  );
   assert.deepEqual([...(EN.allowTools ?? [])].sort(), [...(DE.allowTools ?? [])].sort(), 'allowTools DE/EN');
   assert.deepEqual(
     (EN.functions ?? []).map((f) => f.name).sort(),
     (DE.functions ?? []).map((f) => f.name).sort(),
     'Funktionsnamen DE/EN'
   );
+});
+
+test('victoriametrics Manifest: Vorgang ${cap}, triggers und drei Arbeitsweisen', () => {
+  for (const [lang, m] of [['de', DE], ['en', EN]] as const) {
+    assert.deepEqual(m.rules?.modes, ['deterministic', 'hybrid', 'llm'], `${lang}: rules.modes`);
+    assert.deepEqual(m.ruleDefaults, { modes: ['deterministic'], confirm: false }, `${lang}: ruleDefaults`);
+    const triggers = (m.params ?? []).find((p) => p.key === 'triggers');
+    assert.ok(triggers, `${lang}: triggers fehlt`);
+    assert.equal(triggers!.type, 'text', `${lang}: triggers type`);
+    assert.equal(triggers!.scope, 'capability', `${lang}: triggers scope`);
+    assert.equal(triggers!.required, true, `${lang}: triggers required`);
+    assert.ok((triggers!.default ?? '').length > 0, `${lang}: triggers default`);
+    for (const key of ['hybrid_prompt', 'llm_prompt'] as const) {
+      const p = (m.params ?? []).find((x) => x.key === key);
+      assert.ok(p, `${lang}: ${key} fehlt`);
+      assert.equal(p!.multiline, true, `${lang}: ${key} multiline`);
+      assert.equal(p!.scope, 'capability', `${lang}: ${key} scope`);
+      assert.equal(p!.showWhenMode, key === 'llm_prompt' ? 'llm' : 'hybrid', `${lang}: ${key} showWhenMode`);
+      assert.notEqual(p!.required, true, `${lang}: ${key} optional`);
+      assert.ok((p!.default ?? '').length > 0 && (p!.default ?? '').length <= 2000, `${lang}: ${key} default`);
+      assert.match(p!.default ?? '', /VictoriaMetrics/, `${lang}: ${key} nennt Quelle`);
+    }
+    const llmDefault = (m.params ?? []).find((p) => p.key === 'llm_prompt')?.default ?? '';
+    assert.match(llmDefault, /\{"speech":/, `${lang}: llm_prompt JSON`);
+    assert.match(llmDefault, /keep_open/, `${lang}: llm_prompt keep_open`);
+    assert.deepEqual(
+      (m.actions ?? []).map((a) => ({
+        name: a.name,
+        mode: a.mode,
+        mode_from_rules: a.mode_from_rules,
+        function_ref: a.function_ref,
+        trigger_phrases: a.trigger_phrases,
+        fuzzy_threshold: a.fuzzy_threshold,
+        system_prompt: a.system_prompt,
+        llm_system_prompt: a.llm_system_prompt,
+        llm_tools: a.llm_tools,
+        side_effect: a.side_effect,
+        enabled: a.enabled,
+      })),
+      [
+        {
+          name: '${cap}',
+          mode: 'deterministic',
+          mode_from_rules: true,
+          function_ref: '${cap}',
+          trigger_phrases: ['${triggers}'],
+          fuzzy_threshold: 0.85,
+          system_prompt: '${hybrid_prompt}',
+          llm_system_prompt: '${llm_prompt}',
+          llm_tools: ['fn_${cap}'],
+          side_effect: 'read',
+          enabled: true,
+        },
+      ],
+      `${lang}: Vorgang ${'${cap}'}`
+    );
+    assert.match(m.setupDocs ?? '', /\$\{cap\}/, `${lang}: setupDocs nennt Vorgang`);
+    assert.match(m.guide ?? '', /\$\{cap\}/, `${lang}: guide nennt Vorgang`);
+    assert.match(m.guide ?? '', /Deterministisch|Deterministic/, `${lang}: guide Antwortarten`);
+    assert.match(m.guide ?? '', /LLM/, `${lang}: guide LLM`);
+  }
 });
 
 test('victoriametrics Manifest: metrics_url ist URL-Parameter ohne Default, Verbindung ohne allowPrivate', () => {

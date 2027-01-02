@@ -8,7 +8,18 @@
 
 ## Fragen beim Anlegen einer Fähigkeit
 
-Keine.
+| Parameter | Bedeutung | Default |
+|---|---|---|
+| `triggers` | Auslöser des Vorgangs `${cap}` (kommagetrennt, als Wortfolge/Phrase erkannt) | `strompreis, strompreis jetzt, was kostet der strom, aktueller strompreis` |
+| `hybrid_prompt` | Prompt für KI-Formulierung (nur Hybrid; Börsenpreis ≠ Endkundenpreis; nur Daten aus der Abfrage) | Standardprompt Hybrid |
+| `llm_prompt` | Prompt für den LLM-Modus (nur LLM; die KI nutzt `fn_${cap}` als Werkzeug, Börsenpreis ≠ Endkundenpreis, antwortet als JSON) | Standardprompt LLM |
+
+Beim Anlegen entsteht der Vorgang `${cap}` (`mode_from_rules: true`,
+`side_effect: "read"`) mit den Auslösern aus `triggers`. Antwortarten:
+deterministisch (fester Bericht), hybrid (KI formuliert) oder LLM (KI nutzt
+die Funktion als Werkzeug, JSON-Antwort). Neue Fähigkeiten starten
+deterministisch und ohne Rückfrage (`ruleDefaults: { "modes":
+["deterministic"], "confirm": false }`).
 
 ## Nach dem Anlegen der Fähigkeit
 
@@ -20,3 +31,5 @@ Keine.
 **Wichtig:** Das ist der Börsenpreis (EPEX Spot, EUR/MWh), nicht der Endkundenpreis inklusive Netzentgelten, Steuern und Abgaben.
 
 Bei `429 Too Many Requests`: 15-Minuten-Cache greift; nicht in kurzen Abständen neu abfragen.
+
+Bestehende Fähigkeiten aus älteren Vorlagenständen behalten ihren gespeicherten Snapshot; Vorlagen-Updates ändern sie nicht, Vorgang und neue Arbeitsweisen gelten nur für neu angelegte Fähigkeiten.

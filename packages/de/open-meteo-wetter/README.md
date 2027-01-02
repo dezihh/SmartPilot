@@ -7,10 +7,13 @@ Vorhersage für heute bis übermorgen aus der
 Wettercodes als sprechbare Texte, Temperaturen mit Komma). Der Ort ist frei
 wählbar, Standard ist Berlin.
 
-> **Antwortweg:** deterministisch (feste, schnelle Antwort ohne LLM) oder
-> hybrid (die KI formuliert die Wetterdaten; Anfrage und Wetterdaten gehen an
-> den LLM-Anbieter). Die Quellenangabe steht standardmäßig am Ende; der
-> Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den Daten steht.
+> **Antwortweg:** deterministisch (feste, schnelle Antwort ohne LLM), hybrid
+> (die KI formuliert die Wetterdaten; Anfrage und Wetterdaten gehen an den
+> LLM-Anbieter) oder LLM (die KI nutzt `${cap}_run` als Werkzeug und
+> antwortet als JSON `{"speech":"…","keep_open":false}`; Anfrage und
+> Werkzeugergebnisse gehen an den LLM-Anbieter). Die Quellenangabe steht
+> standardmäßig am Ende; der Standard-Hybrid-Prompt nennt die Quelle, wenn sie
+> in den Daten steht.
 
 ## Was es braucht (Gegenseite)
 
@@ -38,6 +41,7 @@ der Hybrid-Antwort.
 | `description` | Funktionsbeschreibung/Inventory für den Assistenten | – |
 | `triggers` | Auslöser, kommagetrennt, spezifisch/disjunkt | – |
 | `hybrid_prompt` | Prompt für die KI-Formulierung (nur Hybrid; Anfrage und Wetterdaten gehen an den LLM-Anbieter, keine Secrets) | Standardprompt Wetter |
+| `llm_prompt` | Prompt für den LLM-Modus (nur LLM; die KI entscheidet über den Werkzeugaufruf `fn_${cap}_run`, verwendet nur Daten aus den Werkzeugergebnissen, erfindet keine Werte und antwortet als JSON; Anfrage und Werkzeugergebnisse gehen an den LLM-Anbieter, keine Secrets) | Standardprompt LLM |
 | `attribution` | Quellenangabe als eigene Zeile; Feld leeren blendet sie aus | `Quelle: Open-Meteo.com (CC BY 4.0)` |
 | `forecast_days` | `1` = nur heute, `2` = heute + morgen, `3` = heute bis übermorgen; ganze Zahl 1–3; ungültige Werte/Änderungen lehnt der Server mit HTTP 400 ab (kein stilles Begrenzen) | `3` |
 
@@ -79,7 +83,7 @@ nicht setzt (z. B. Koordinaten oder Quellenangabe).
 
 Der KI-Vorschlag („Mit der KI vorschlagen“) füllt Titel, Beschreibung,
 Auslöser, Breitengrad, Längengrad, Zeitzone und Quellenangabe vor
-(`hybrid_prompt` und `forecast_days` nicht). Die Koordinaten werden in 0.15.0
+(`hybrid_prompt`, `llm_prompt` und `forecast_days` nicht). Die Koordinaten werden in 0.15.0
 vom LLM aus der Ortsangabe **geschätzt**; die Warnung „Koordinaten … geschätzt“
 erscheint im Formular — bitte vor dem Anlegen prüfen. Ein Open-Meteo-Geocoding
 ist in 0.15.0 nicht eingebunden (Folgepunkt).
@@ -89,7 +93,8 @@ nenne die Quelle dann anderweitig (z. B. im Hybrid-Prompt/System).
 
 **Altbestand 1.0.x:** Fähigkeiten aus älteren Vorlagenständen (z. B. 1.0.x)
 arbeiten aus ihrem gespeicherten Snapshot weiter und erhalten **keine** neue
-Aktion, keine Trigger und keine Quellenangabe. Für die neuen Funktionen lege
+Aktion, keine Trigger und keine Quellenangabe; auch die Arbeitsweise LLM und
+der LLM-Prompt gelten nur für neu angelegte Fähigkeiten. Für die neuen Funktionen lege
 eine neue Fähigkeit aus dieser Vorlage an; ein Vorlagen-Update ändert
 bestehende Fähigkeiten nicht, und Bearbeiten nutzt den gespeicherten Snapshot.
 Unveränderte Altwerte (z. B. `forecast_days` 9) bleiben beim Bearbeiten
@@ -101,4 +106,5 @@ erlaubt (Großvater); eine Änderung auf einen ungültigen Wert wird abgelehnt.
    inklusive Quellenangabe).
 2. Optional: im Fähigkeiten-Dialog mit **Vorschau** die komplette Ausführung
    ansehen und den Vorgang `${cap}` mit `wetter heute` oder `wettervorhersage`
-   testen (siehe [Praxisrezepte](../../../doc/RECIPES.md)).
+   testen (siehe [Praxisrezepte](../../../doc/RECIPES.md)); bei Arbeitsweise
+   LLM prüft die KI selbst, ob sie `fn_${cap}_run` als Werkzeug aufruft.

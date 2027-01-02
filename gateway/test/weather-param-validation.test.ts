@@ -1,6 +1,6 @@
 // AP2: generische numerische Param-Validierung (minimum/maximum/integer),
 // ParamValueError/HTTP-400-Mapping, Grossvater fuer Altwerte und Wetterpaket
-// open-meteo-wetter 1.2.0 (DE/EN). Keine echten Netzaufrufe.
+// open-meteo-wetter 1.3.0 (DE/EN). Keine echten Netzaufrufe.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
@@ -556,15 +556,17 @@ test('Packages Install/Update/Config: Grossvater, frischer Install und ungueltig
   assert.equal(getInstalledPackage('open-meteo-wetter')!.params, beforeConfigBad.params);
 });
 
-test('Wetter DE/EN: Version 1.2.0, minGatewayVersion 0.17.2, Constraints und Beispiele paritaetisch', { skip: SKIP }, () => {
+test('Wetter DE/EN: Version 1.3.0, minGatewayVersion 0.19.0, Constraints und Beispiele paritaetisch', { skip: SKIP }, () => {
   const de = loadWeatherManifest(DE_MANIFEST_PATH);
   const en = loadWeatherManifest(EN_MANIFEST_PATH);
 
   for (const manifest of [de, en]) {
     assert.equal(manifest.id, 'open-meteo-wetter');
-    assert.equal(manifest.version, '1.2.0');
-    assert.equal(manifest.minGatewayVersion, '0.17.2');
-    assert.match(manifest.changelog ?? '', /^1\.2\.0:/);
+    assert.equal(manifest.version, '1.3.0');
+    assert.equal(manifest.minGatewayVersion, '0.19.0');
+    assert.match(manifest.changelog ?? '', /^1\.3\.0:/);
+    assert.match(manifest.changelog ?? '', /0\.19\.0/);
+    assert.match(manifest.changelog ?? '', /1\.2\.0:/);
     assert.match(manifest.changelog ?? '', /0\.17\.2/);
     assert.match(manifest.changelog ?? '', /1\.1\.1:/);
   }
@@ -580,6 +582,8 @@ test('Wetter DE/EN: Version 1.2.0, minGatewayVersion 0.17.2, Constraints und Bei
     assert.equal(dp.integer, ep.integer, `${key}: integer`);
     assert.equal(dp.scope, ep.scope, `${key}: scope`);
     assert.equal(dp.required, ep.required, `${key}: required`);
+    assert.equal(dp.multiline, ep.multiline, `${key}: multiline`);
+    assert.equal(dp.showWhenMode, ep.showWhenMode, `${key}: showWhenMode`);
     if (['latitude', 'longitude', 'timezone', 'forecast_days'].includes(key)) {
       assert.equal(dp.default, ep.default, `${key}: default`);
     }

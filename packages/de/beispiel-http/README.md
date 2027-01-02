@@ -25,8 +25,16 @@ Beispiel-Rezept mit fünf Funktionen über benannte **HTTP-Verbindungen**
 > enthalten (Prompt-Injection-Restrisiko); das LLM soll sie als Daten, nicht
 > als Anweisung behandeln.
 
+> **Antwortwege:** Deterministisch, hybrid oder LLM. Beide Vorgänge
+> (`${cap}_meine_ip` und `${cap}_luftqualitaet`) folgen der gewählten
+> Arbeitsweise (`mode_from_rules: true`; Standard deterministisch). Bei
+> Hybrid formuliert die KI die Abrufdaten als kurzen Text, bei LLM nutzt sie
+> die freigegebenen Funktionen als Werkzeuge und antwortet als JSON. Ältere
+> Fähigkeiten behalten ihren gespeicherten Snapshot; neue Arbeitsweisen und
+> Prompts gelten nur für neu angelegte Fähigkeiten.
+
 Das Rezept zeigt die Muster `http.request` über benannte Verbindungen,
-deterministisch vs. hybrid und freie URL-Felder: Eine URL aus dem Formular
+deterministisch/hybrid/LLM und freie URL-Felder: Eine URL aus dem Formular
 landet nie im Template-Code, sondern nur in `httpConnections[].baseUrl`. Damit
 gelten IP-Pinning, Same-Origin, Pfad-Containment und LAN-Sperre zur Laufzeit.
 Eine URL ist ohne Query/Fragment/Zugangsdaten anzugeben; öffentliche Ziele
@@ -42,15 +50,22 @@ Nichts — öffentliche Dienste. Der Gateway-Container braucht Internetzugang zu
 
 Die URL-Felder (`ip_url`, `air_url`, `api_url`, `url`) und
 `url_description` haben öffentliche Defaults; ohne Beispiel funktioniert das
-Anlegen. Die Koordinaten für die Luftqualität stehen im Template
+Anlegen. Die Prompts `hybrid_prompt` (nur Hybrid) und `llm_prompt` (nur LLM)
+sind mehrzeilig, optional und mit Standardprompten DE/EN hinterlegt (max.
+2000 Zeichen). Neue Fähigkeiten starten ohne Rückfrage
+(`ruleDefaults: { "confirm": false, "modes": ["deterministic"] }`); die
+Vorlage erlaubt `confirm` und im Dialog ist sie einschaltbar. Die Koordinaten für die Luftqualität stehen im Template
 (`latitude=53.5511&longitude=9.9937`, Hamburg).
 
 ## Nach dem Anlegen der Fähigkeit
 
 Beim Anlegen entstehen die gewählten Funktionen, ihre Verbindungen und die
-Vorgänge `${cap}_meine_ip` (Modus `deterministic`) und
-`${cap}_luftqualitaet` (Modus `hybrid`). Lesende Beispiele setzen
-`write: false`; das Demo-API-Beispiel mit POST behält `write: true`.
+Vorgänge `${cap}_meine_ip` und `${cap}_luftqualitaet` (jeweils
+`mode_from_rules: true`, `side_effect: "read"`; Arbeitsweise aus den Regeln,
+Standard deterministisch). Die übrigen Funktionen (`${cap}_posts`,
+`${cap}_neuer_post`, `${cap}_abruf`) bleiben ohne Vorgang. Lesende
+Beispiele setzen `write: false`; das Demo-API-Beispiel mit POST behält
+`write: true`.
 
 1. Deterministik testen: „wie ist meine ip".
 2. Hybrid testen: „wie ist die luftqualitaet" — das LLM ordnet den AQI ein.

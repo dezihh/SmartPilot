@@ -11,8 +11,10 @@ import { resolve } from 'node:path';
 import nunjucks from 'nunjucks';
 import {
   paramValues,
+  resolveRuleActions,
   substituteManifest,
   substituteTemplateCap,
+  validateManifest,
   type PackageManifest,
 } from '../src/core/packages.js';
 import { decodeShellCommand } from '../src/core/shell.js';
@@ -1686,8 +1688,8 @@ test('EN-Prompt-Defaults: englisch, keine Dezimalkommas oder Platzhalter', {
   for (const pkg of EN_ALL_PKGS) {
     const m = rawManifest('en', pkg);
     for (const p of m.params ?? []) {
-      if (p.key !== 'hybrid_prompt' || typeof p.default !== 'string') continue;
-      assertEnglishOutput(p.default, `en/${pkg} param hybrid_prompt.default`);
+      if ((p.key !== 'hybrid_prompt' && p.key !== 'llm_prompt') || typeof p.default !== 'string') continue;
+      assertEnglishOutput(p.default.split('${cap}').join('demo'), `en/${pkg} param ${p.key}.default`);
       checked++;
     }
     for (const a of m.actions ?? []) {
@@ -1696,5 +1698,94 @@ test('EN-Prompt-Defaults: englisch, keine Dezimalkommas oder Platzhalter', {
       checked++;
     }
   }
-  assert.ok(checked >= 4, `zu wenige EN-Prompts geprueft: ${checked}`);
+  assert.ok(checked >= 8, `zu wenige EN-Prompts geprueft: ${checked}`);
+});
+
+test('Drei Arbeitsweisen: resolveRuleActions je Vorlage DE/EN (deterministic/hybrid/llm)', {
+  skip: skipUnlessEn(...EN_ALL_PKGS),
+}, () => {
+  const pkgs = [
+    'open-meteo-wetter',
+    'shell-command',
+    'beispiel-home-assistant',
+    'beispiel-http',
+    'strompreis',
+    'victoriametrics-telegraf',
+  ];
+  for (const lang of ['de', 'en'] as const) {
+    for (const pkg of pkgs) {
+      const raw = rawManifest(lang, pkg);
+      const snapshot = JSON.stringify(raw);
+      const values: Record<string, string> = {};
+      for (const p of raw.params ?? []) values[p.key] = p.default ?? '';
+      values.description = values.description || 'Beschreibung';
+      values.triggers = values.triggers || 'demo trigger';
+      values.command = values.command || 'uptime';
+      values.metrics_url = values.metrics_url || 'https://vm.example.com:8428';
+      const withCap = substituteTemplateCap({ ...raw, examples: undefined }, 'demo');
+      const applied = substituteManifest(withCap, values);
+      const hybridDefaults = new Set<string>();
+      for (const p of raw.params ?? []) {
+        if (p.key === 'hybrid_prompt') hybridDefaults.add(p.default ?? '');
+      }
+      const llmDefault = (raw.params ?? []).find((p) => p.key === 'llm_prompt')?.default ?? '';
+      assert.ok(llmDefault.length > 0, `${lang}/${pkg}: llm_prompt default fehlt`);
+
+      const det = resolveRuleActions(applied, { modes: ['deterministic'], confirm: false });
+      const hyb = resolveRuleActions(applied, { modes: ['hybrid'], confirm: false });
+      const llm = resolveRuleActions(applied, { modes: ['llm'], confirm: false });
+      assert.equal(det.actions?.length, applied.actions?.length, `${lang}/${pkg}: Aktionen bleiben`);
+      for (const a of det.actions ?? []) {
+        assert.equal(a.mode, 'deterministic', `${lang}/${pkg}/${a.name}: deterministisch`);
+        assert.equal(a.confirm, false, `${lang}/${pkg}/${a.name}: confirm false`);
+      }
+      for (const a of hyb.actions ?? []) {
+        assert.equal(a.mode, 'hybrid', `${lang}/${pkg}/${a.name}: hybrid`);
+      }
+      for (const a of llm.actions ?? []) {
+        assert.equal(a.mode, 'llm', `${lang}/${pkg}/${a.name}: llm`);
+        assert.equal(a.system_prompt, llmDefault, `${lang}/${pkg}/${a.name}: LLM-System-Prompt`);
+        assert.ok((a.tools ?? []).length > 0, `${lang}/${pkg}/${a.name}: LLM-Tools`);
+        for (const tool of a.tools ?? []) {
+          assert.ok(tool.startsWith('fn_demo'), `${lang}/${pkg}/${a.name}: Tool ${tool} eigene Funktion`);
+        }
+        assert.equal(
+          hybridDefaults.has(a.system_prompt ?? ''),
+          false,
+          `${lang}/${pkg}/${a.name}: LLM nutzt nicht den Hybrid-Prompt`
+        );
+      }
+      // Rohes Manifest bleibt unveraendert (Snapshot-Invarianz).
+      assert.equal(JSON.stringify(raw), snapshot, `${lang}/${pkg}: Manifest unveraendert`);
+      assert.equal((raw.params ?? []).some((p) => p.key === 'llm_prompt'), true, `${lang}/${pkg}: llm_prompt`);
+    }
+  }
+});
+
+test('Alt-Snapshot ohne LLM-Felder bleibt gueltig und verhaelt sich wie vorher', () => {
+  const old = structuredClone(rawManifest('de', 'open-meteo-wetter'));
+  old.version = '1.2.0';
+  old.minGatewayVersion = '0.17.2';
+  old.params = (old.params ?? []).filter((p) => p.key !== 'llm_prompt');
+  for (const a of old.actions ?? []) {
+    delete a.llm_system_prompt;
+    delete a.llm_tools;
+  }
+  old.rules = { ...old.rules!, modes: ['deterministic', 'hybrid'] };
+  delete old.ruleDefaults;
+  const valid = validateManifest(old);
+  assert.equal(valid.ok, true, valid.ok ? '' : valid.errors.join('; '));
+  const values: Record<string, string> = {};
+  for (const p of old.params ?? []) values[p.key] = p.default ?? '';
+  values.description = 'D';
+  values.triggers = 'wetter heute';
+  const applied = substituteManifest(substituteTemplateCap(old, 'demo'), values);
+  const det = resolveRuleActions(applied, { modes: ['deterministic'], confirm: false }).actions?.[0];
+  assert.equal(det?.mode, 'deterministic');
+  assert.equal(det?.tools, undefined);
+  const hyb = resolveRuleActions(applied, { modes: ['hybrid'], confirm: false }).actions?.[0];
+  assert.equal(hyb?.mode, 'hybrid');
+  const hybridDefault = old.params?.find((p) => p.key === 'hybrid_prompt')?.default;
+  assert.equal(hyb?.system_prompt, hybridDefault);
+  assert.deepEqual(applied.functions?.map((f) => f.name), ['demo_run']);
 });

@@ -54,21 +54,21 @@ async function run(cmd: string): Promise<string> {
   return out ?? '';
 }
 
-test('shell-command: Manifest „Shell-Aufrufe“ 1.2.1, Index und Beispiele', { skip: SKIP }, () => {
+test('shell-command: Manifest „Shell-Aufrufe“ 1.3.0, Index und Beispiele', { skip: SKIP }, () => {
   const manifest = loadManifest();
   assert.equal(manifest.id, 'shell-command');
-  assert.equal(manifest.version, '1.2.1');
+  assert.equal(manifest.version, '1.3.0');
   assert.equal(manifest.name, 'Shell-Aufrufe');
-  assert.equal(manifest.minGatewayVersion, '0.14.0');
+  assert.equal(manifest.minGatewayVersion, '0.19.0');
   assert.equal(manifest.functions?.length, 1);
   assert.equal(manifest.functions?.[0]?.name, '${cap}_run');
   assert.deepEqual(manifest.allowTools, ['fn_${cap}_run']);
-  assert.deepEqual(manifest.rules?.modes, ['deterministic', 'hybrid']);
+  assert.deepEqual(manifest.rules?.modes, ['deterministic', 'hybrid', 'llm']);
   assert.equal(manifest.rules?.confirm, true);
-assert.deepEqual(manifest.ruleDefaults, { write: false });
+  assert.deepEqual(manifest.ruleDefaults, { write: false, modes: ['deterministic'] });
 
   const params = new Map((manifest.params ?? []).map((p) => [p.key, p]));
-  assert.equal(params.size, 4);
+  assert.equal(params.size, 5);
   const triggers = params.get('triggers');
   assert.equal(triggers?.label, 'Auslöser (Wörter oder kurze Sätze, kommagetrennt)');
   assert.equal(triggers?.required, true);
@@ -88,6 +88,16 @@ assert.deepEqual(manifest.ruleDefaults, { write: false });
   );
   assert.match(prompt?.help ?? '', /LLM-Anbieter/);
   assert.match(prompt?.help ?? '', /2000 Zeichen/);
+  const llmPrompt = params.get('llm_prompt');
+  assert.equal(llmPrompt?.label, 'Prompt für KI-Modus (LLM)');
+  assert.equal(llmPrompt?.scope, 'capability');
+  assert.equal(llmPrompt?.multiline, true);
+  assert.equal(llmPrompt?.showWhenMode, 'llm');
+  assert.equal(llmPrompt?.required, undefined);
+  assert.ok((llmPrompt?.default ?? '').length > 0 && (llmPrompt?.default ?? '').length <= 2000);
+  assert.match(llmPrompt?.default ?? '', /untrusted Daten/);
+  assert.match(llmPrompt?.default ?? '', /fn_\$\{cap\}_run/);
+  assert.match(llmPrompt?.default ?? '', /\{"speech":/);
 
   assert.equal(manifest.actions?.length, 1);
   const action = manifest.actions?.[0];
@@ -97,6 +107,8 @@ assert.deepEqual(manifest.ruleDefaults, { write: false });
   assert.equal(action?.function_ref, '${cap}_run');
   assert.deepEqual(action?.trigger_phrases, ['${triggers}']);
   assert.equal(action?.system_prompt, '${hybrid_prompt}');
+  assert.equal(action?.llm_system_prompt, '${llm_prompt}');
+  assert.deepEqual(action?.llm_tools, ['fn_${cap}_run']);
   assert.equal(action?.side_effect, 'write');
   assert.equal(action?.enabled, true);
 
@@ -120,6 +132,7 @@ assert.deepEqual(manifest.ruleDefaults, { write: false });
       false,
       `${ex.id}: hybrid_prompt bleibt Default`
     );
+    assert.equal(Object.hasOwn(ex.params ?? {}, 'llm_prompt'), false, `${ex.id}: llm_prompt bleibt Default`);
   }
   assert.ok(
     example('uptime').command.includes('Die System-Uptime konnte ich nicht ermitteln.'),
@@ -137,8 +150,8 @@ assert.deepEqual(manifest.ruleDefaults, { write: false });
   const entry = index.packages?.find((p) => p.id === 'shell-command');
   assert.ok(entry, 'shell-command fehlt im Registry-Index');
   assert.equal(entry.name, 'Shell-Aufrufe');
-  assert.equal(entry.version, '1.2.1');
-  assert.equal(entry.minGatewayVersion, '0.14.0');
+  assert.equal(entry.version, '1.3.0');
+  assert.equal(entry.minGatewayVersion, '0.19.0');
   assert.equal(
     entry.sha256,
     createHash('sha256').update(readFileSync(MANIFEST_PATH)).digest('hex'),
@@ -170,7 +183,7 @@ test('shell-command: Beispiel füllt Funktion ${cap}_run mit kodiertem Befehl', 
   }
 });
 
-test('shell-command 1.2.1: resolveRuleActions fuer deterministisch und hybrid', { skip: SKIP }, () => {
+test('shell-command 1.3.0: resolveRuleActions fuer deterministisch, hybrid und LLM', { skip: SKIP }, () => {
   const manifest = loadManifest();
   const ex = example('speicherplatz');
   const values = paramValues(manifest, ex.params);
@@ -196,6 +209,19 @@ test('shell-command 1.2.1: resolveRuleActions fuer deterministisch und hybrid', 
   assert.equal(hybrid!.function_ref, 'demo_run');
   assert.deepEqual(hybrid!.trigger_phrases, ['speicherplatz', 'festplatte']);
   assert.equal(hybrid!.system_prompt, promptDefault);
+
+  const llmPromptDefault = manifest.params?.find((p) => p.key === 'llm_prompt')?.default;
+  assert.ok(llmPromptDefault);
+  const llm = actionOf(resolveRuleActions(applied, { modes: ['llm'], confirm: true }));
+  assert.ok(llm);
+  assert.equal(llm!.name, 'demo');
+  assert.equal(llm!.mode, 'llm');
+  assert.equal(llm!.confirm, true);
+  assert.equal(llm!.function_ref, 'demo_run');
+  assert.deepEqual(llm!.trigger_phrases, ['speicherplatz', 'festplatte']);
+  assert.equal(llm!.system_prompt, llmPromptDefault);
+  assert.deepEqual(llm!.tools, ['fn_demo_run']);
+  assert.equal(llm!.side_effect, 'write');
 });
 
 test('shell-command Uptime-Beispiel: Tag, Dezimalkomma, Null und Fehlersatz', { skip: SKIP }, async () => {

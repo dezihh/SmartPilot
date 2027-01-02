@@ -1,4 +1,4 @@
-// Vorlage open-meteo-wetter 1.2.0: Manifest, Beispiele, Regeln und
+// Vorlage open-meteo-wetter 1.3.0: Manifest, Beispiele, Regeln und
 // Template-Verhalten (3/1/2 Tage, Klemmung fuer Alt-Snapshots, WMO-Mapping,
 // Attribution, Fehler, Cache). Kein Netz: http ist in Nunjucks gestubbt, der Cache-Test stubbt fetch.
 import { test, before, after } from 'node:test';
@@ -119,11 +119,11 @@ const DEFAULT_OUTPUT = [
   'Quelle: Open-Meteo.com (CC BY 4.0)',
 ].join('\n');
 
-test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip: SKIP }, () => {
+test('open-meteo-wetter: Manifest 1.3.0, Parameter, Regeln und Aktionen', { skip: SKIP }, () => {
   const manifest = loadManifest();
   assert.equal(manifest.id, 'open-meteo-wetter');
-  assert.equal(manifest.version, '1.2.0');
-  assert.equal(manifest.minGatewayVersion, '0.17.2');
+  assert.equal(manifest.version, '1.3.0');
+  assert.equal(manifest.minGatewayVersion, '0.19.0');
   assert.equal(manifest.name, 'Wetter (Open-Meteo)');
   assert.ok((manifest.summary ?? '').length > 0);
   assert.ok((manifest.description ?? '').length > 0);
@@ -131,7 +131,7 @@ test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip
   const params = new Map((manifest.params ?? []).map((p) => [p.key, p]));
   assert.deepEqual(
     [...params.keys()],
-    ['latitude', 'longitude', 'timezone', 'description', 'triggers', 'hybrid_prompt', 'attribution', 'forecast_days']
+    ['latitude', 'longitude', 'timezone', 'description', 'triggers', 'hybrid_prompt', 'llm_prompt', 'attribution', 'forecast_days']
   );
 
   const lat = params.get('latitude');
@@ -198,6 +198,23 @@ test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip
   assert.match(prompt?.default ?? '', /Nenne die Quelle, wenn sie in den Daten steht/);
   assert.match(prompt?.help ?? '', /Standard-Prompt nennt die Quelle/);
 
+  const llmPrompt = params.get('llm_prompt');
+  assert.equal(llmPrompt?.scope, 'capability');
+  assert.equal(llmPrompt?.type, 'text');
+  assert.equal(llmPrompt?.multiline, true);
+  assert.equal(llmPrompt?.showWhenMode, 'llm');
+  assert.notEqual(llmPrompt?.required, true);
+  assert.ok((llmPrompt?.default ?? '').length > 0 && (llmPrompt?.default ?? '').length <= 2000);
+  assert.match(llmPrompt?.default ?? '', /fn_\$\{cap\}_run/);
+  assert.match(llmPrompt?.default ?? '', /Werkzeug/);
+  assert.match(llmPrompt?.default ?? '', /nur Daten aus den Werkzeugergebnissen/);
+  assert.match(llmPrompt?.default ?? '', /erfinde keine Werte/);
+  assert.match(llmPrompt?.default ?? '', /\{"speech":/);
+  assert.match(llmPrompt?.default ?? '', /"keep_open": false/);
+  assert.match(llmPrompt?.help ?? '', /Nur bei LLM sichtbar/);
+  assert.match(llmPrompt?.help ?? '', /LLM-Anbieter/);
+  assert.match(llmPrompt?.help ?? '', /maximal 2000 Zeichen/);
+
   const attribution = params.get('attribution');
   assert.equal(attribution?.scope, 'capability');
   assert.equal(attribution?.type, 'text');
@@ -226,8 +243,8 @@ test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip
   assert.equal(manifest.rules?.shell, false);
   assert.equal(manifest.rules?.ssml, false);
   assert.equal(manifest.rules?.index, false);
-  assert.deepEqual(manifest.rules?.modes, ['deterministic', 'hybrid']);
-  assert.equal(manifest.ruleDefaults, undefined);
+  assert.deepEqual(manifest.rules?.modes, ['deterministic', 'hybrid', 'llm']);
+  assert.deepEqual(manifest.ruleDefaults, { modes: ['deterministic'] });
 
   assert.equal(manifest.functions?.length, 1);
   const fn = manifest.functions?.[0];
@@ -247,6 +264,8 @@ test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip
   assert.equal(action?.function_ref, '${cap}_run');
   assert.deepEqual(action?.trigger_phrases, ['${triggers}']);
   assert.equal(action?.system_prompt, '${hybrid_prompt}');
+  assert.equal(action?.llm_system_prompt, '${llm_prompt}');
+  assert.deepEqual(action?.llm_tools, ['fn_${cap}_run']);
   assert.equal(action?.side_effect, 'read');
   assert.equal(action?.enabled, true);
 
@@ -275,6 +294,9 @@ test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip
   assert.match(manifest.guide ?? '', /Altbestand 1\.0\.x/);
   assert.match(manifest.guide ?? '', /Beispielwechsel behält manuelle Werte/);
   assert.match(manifest.guide ?? '', /Standard-Hybrid-Prompt nennt die Quelle/);
+  assert.match(manifest.guide ?? '', /LLM: Die KI entscheidet selbst über den Werkzeugaufruf/);
+  assert.match(manifest.guide ?? '', /Bestand\/Altbestand 1\.0\.x/);
+  assert.match(manifest.guide ?? '', /gespeicherter Snapshot/);
 
   assert.match(manifest.setupDocs ?? '', /Berlin/);
   assert.match(manifest.setupDocs ?? '', /Wortfolge \(Phrase\)/);
@@ -283,7 +305,12 @@ test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip
   assert.match(manifest.setupDocs ?? '', /10\.000/);
   assert.match(manifest.setupDocs ?? '', /customer-api\.open-meteo\.com/);
   assert.match(manifest.setupDocs ?? '', /Self-Hosting/);
-  assert.match(manifest.changelog ?? '', /^1\.2\.0:/);
+  assert.match(manifest.setupDocs ?? '', /deterministisch, hybrid oder LLM/);
+  assert.match(manifest.setupDocs ?? '', /gespeicherten Snapshot/);
+  assert.match(manifest.changelog ?? '', /^1\.3\.0:/);
+  assert.match(manifest.changelog ?? '', /llm_prompt/);
+  assert.match(manifest.changelog ?? '', /minGatewayVersion 0\.19\.0/);
+  assert.match(manifest.changelog ?? '', /1\.2\.0:/);
   assert.match(manifest.changelog ?? '', /minGatewayVersion 0\.17\.2/);
   assert.match(manifest.changelog ?? '', /1\.1\.1:/);
   assert.match(manifest.changelog ?? '', /1\.1\.0:/);
@@ -304,6 +331,9 @@ test('open-meteo-wetter: Manifest 1.2.0, Parameter, Regeln und Aktionen', { skip
   assert.match(readme, /Altbestand 1\.0\.x/);
   assert.match(readme, /manuelle Werte für Felder erhalten/);
   assert.match(readme, /Standard-Hybrid-Prompt nennt die Quelle/);
+  assert.match(readme, /llm_prompt/);
+  assert.match(readme, /LLM/);
+  assert.match(readme, /gespeicherten Snapshot/);
 });
 
 test('open-meteo-wetter: Beispiele, Trigger disjunkt, Regeln mit confirm false', { skip: SKIP }, () => {
@@ -384,6 +414,35 @@ test('open-meteo-wetter: Beispiele, Trigger disjunkt, Regeln mit confirm false',
   assert.equal(confirmOn.ok, true);
   if (confirmOn.ok) assert.equal(confirmOn.rules.confirm, true, 'Rückfrage im Dialog einschaltbar');
   assert.equal(validateCapabilityRules(manifest.rules, { shell: true }).ok, false);
+});
+
+test('open-meteo-wetter: resolveRuleActions fuer deterministisch, hybrid und LLM', { skip: SKIP }, () => {
+  const manifest = loadManifest();
+  const values = paramValues(manifest, {
+    description: 'Aktuelles Wetter und Vorhersage',
+    triggers: 'wetter heute, wetterbericht heute',
+  });
+  const applied = substituteManifest({ ...substituteTemplateCap(manifest, 'wetter_berlin'), examples: undefined }, values);
+  const hybridDefault = manifest.params?.find((p) => p.key === 'hybrid_prompt')?.default;
+  const llmDefault = manifest.params?.find((p) => p.key === 'llm_prompt')?.default;
+  assert.ok(llmDefault);
+
+  const det = resolveRuleActions(applied, { modes: ['deterministic'], confirm: false }).actions?.[0];
+  assert.equal(det?.mode, 'deterministic');
+  assert.equal(det?.system_prompt, hybridDefault);
+  assert.equal(det?.tools, undefined, 'deterministisch bleibt ohne tools');
+
+  const hybrid = resolveRuleActions(applied, { modes: ['hybrid'], confirm: false }).actions?.[0];
+  assert.equal(hybrid?.mode, 'hybrid');
+  assert.equal(hybrid?.system_prompt, hybridDefault);
+
+  const llm = resolveRuleActions(applied, { modes: ['llm'], confirm: false }).actions?.[0];
+  assert.ok(llm);
+  assert.equal(llm!.mode, 'llm');
+  assert.equal(llm!.system_prompt, llmDefault);
+  assert.deepEqual(llm!.tools, ['fn_wetter_berlin_run']);
+  assert.deepEqual(llm!.trigger_phrases, ['wetter heute', 'wetterbericht heute']);
+  assert.equal(llm!.llm_system_prompt, llmDefault);
 });
 
 test('open-meteo-wetter: Default 3 Tage, feste URL, TTL und Quellenangabe', { skip: SKIP }, () => {

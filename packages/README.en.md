@@ -86,10 +86,18 @@ packages/
   change to an invalid value is rejected.
 - Defaults of `type: "number"` parameters remain strings (e.g. `"52.52"`).
   The UI sets `min`/`max` and `step="1"` (integer) or `step="any"`.
-- Weather template `open-meteo-wetter` **1.2.0** (`minGatewayVersion: 0.17.2`)
+- Weather template `open-meteo-wetter` **1.3.0** (`minGatewayVersion: 0.19.0`)
   validates `latitude` (-90..90), `longitude` (-180..180) and
   `forecast_days` (integer 1-3) on server and form; the template clamp to
-  1-3 remains harmless for legacy snapshots.
+  1-3 remains harmless for legacy snapshots. The six changed templates
+  (`open-meteo-wetter` 1.3.0, `shell-command` 1.3.0,
+  `beispiel-home-assistant` 1.1.0, `beispiel-http` 1.2.0, `strompreis` 1.1.0,
+  `victoriametrics-telegraf` 1.3.0) offer all three work modes
+  (`deterministic`, `hybrid`, `llm` with `llm_prompt`/`llm_system_prompt`/
+  `llm_tools`). **Release checklist 0.20.0:** before publishing with gateway
+  0.20.0 raise `minGatewayVersion` of these six templates in DE+EN to `0.20.0`
+  and rerun `node scripts/build-registry-index.mjs`; 0.19.0 gateways do not
+  know the new `llm` mode fields and reject such manifests.
 - Free URL fields (`type: "url"`) are always `scope: "capability"` and live
   only in `httpConnections[].baseUrl` (never in template code); loopback and
   metadata targets are always blocked, private LAN targets only with checkbox

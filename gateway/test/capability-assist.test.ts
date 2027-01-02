@@ -383,6 +383,7 @@ test('passed: 200 mit Vorschlag, ein Aufruf, LLM_MODEL/2000/ohne Tools, keine Se
   assert.match(messages[0]!.content, /kommagetrennter String/);
   assert.match(messages[0]!.content, /kein Array/);
   assert.equal(messages[0]!.content.includes('hybrid_prompt'), false, 'kein hybrid_prompt vom Modell');
+  assert.equal(messages[0]!.content.includes('llm_prompt'), false, 'kein llm_prompt vom Modell');
   assert.equal(
     messages[1]!.content,
     JSON.stringify({ wunsch: VALID_BODY.wish, aktuell: VALID_BODY.current })
@@ -605,6 +606,12 @@ test('HTTP-Fehler und Timeout: 502 assist_llm_error, 1 Aufruf, kein Providertext
 test('Validierung der Modellantwort: ungueltige Formen werden verworfen', async () => {
   const spec = getCapabilityAssistSpec('shell-command');
   if (!spec) throw new Error('shell-command muss unterstuetzt sein');
+  const fieldKeys: string[] = spec.fields.map((f) => f.key);
+  assert.equal(
+    fieldKeys.some((key) => key === 'hybrid_prompt' || key === 'llm_prompt'),
+    false,
+    'Assist-Spec darf keine Prompt-Felder anbieten'
+  );
   const payload = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
     ok: true,
     title: 'Titel',
@@ -826,6 +833,7 @@ test('Wetter: Happy-Path, Prompt, Server-Warnung trotz leerer Modellwarnungen, k
   ]);
   assert.equal('command' in suggestion, false);
   assert.equal('hybrid_prompt' in suggestion, false);
+  assert.equal('llm_prompt' in suggestion, false);
   assert.equal(suggestion.latitude, '48.137');
   assert.equal(suggestion.longitude, '11.575');
   assert.equal(suggestion.timezone, 'Europe/Berlin');
@@ -848,6 +856,7 @@ test('Wetter: Happy-Path, Prompt, Server-Warnung trotz leerer Modellwarnungen, k
   assert.match(messages[0]!.content, /Europe\/Berlin/);
   assert.match(messages[0]!.content, /auto/);
   assert.equal(messages[0]!.content.includes('hybrid_prompt'), false);
+  assert.equal(messages[0]!.content.includes('llm_prompt'), false);
   assert.equal(messages[0]!.content.includes('forecast_days'), false);
   assert.equal(messages[0]!.content.includes('"command"'), false);
   assert.equal(
@@ -979,10 +988,15 @@ test('Wetter: attribution leer erlaubt und erhalten, Fallback current/Default, S
   }
 });
 
-test('Wetter: Zusatzfelder command/hybrid_prompt/forecast_days werden abgelehnt', async () => {
+test('Wetter: Zusatzfelder command/hybrid_prompt/llm_prompt/forecast_days werden abgelehnt', async () => {
   installTemplate(WEATHER_TEMPLATE);
   seedResult(true);
-  for (const extra of [{ command: 'echo x' }, { hybrid_prompt: 'Prompt' }, { forecast_days: 4 }]) {
+  for (const extra of [
+    { command: 'echo x' },
+    { hybrid_prompt: 'Prompt' },
+    { llm_prompt: 'Prompt' },
+    { forecast_days: 4 },
+  ]) {
     const content = JSON.stringify({ ...WEATHER_SUGGESTION, ...extra });
     stubLlm([{ content }, { content }]);
     const r = await call('POST', '/admin/api/capabilities/assist', WEATHER_BODY);
@@ -995,6 +1009,12 @@ test('Wetter: Zusatzfelder command/hybrid_prompt/forecast_days werden abgelehnt'
 test('Wetter: Server-Warnung deterministisch, Limits 5 Warnungen/200 Zeichen', async () => {
   const spec = getCapabilityAssistSpec('open-meteo-wetter');
   if (!spec) throw new Error('open-meteo-wetter muss unterstuetzt sein');
+  const fieldKeys: string[] = spec.fields.map((f) => f.key);
+  assert.equal(
+    fieldKeys.some((key) => key === 'hybrid_prompt' || key === 'llm_prompt'),
+    false,
+    'Assist-Spec darf keine Prompt-Felder anbieten'
+  );
   const cases: { label: string; modelWarnings: string[]; expected: string[] }[] = [
     { label: 'leer', modelWarnings: [], expected: [COORDINATE_WARNING] },
     { label: 'eine Warnung', modelWarnings: ['Modellwarnung'], expected: ['Modellwarnung', COORDINATE_WARNING] },

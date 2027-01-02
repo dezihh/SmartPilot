@@ -7,10 +7,12 @@ forecast from today to the day after tomorrow from the
 codes as speakable text, temperatures with a decimal point). The location is
 freely selectable, the default is Berlin.
 
-> **Answer path:** deterministic (fixed, fast answer without LLM) or hybrid
+> **Answer path:** deterministic (fixed, fast answer without LLM), hybrid
 > (the AI words the weather data; request and weather data go to the LLM
-> provider). Source attribution is at the end by default; the default hybrid
-> prompt names the source if it is in the data.
+> provider) or LLM (the AI uses `${cap}_run` as a tool and answers as JSON
+> `{"speech":"…","keep_open":false}`; request and tool results go to the
+> LLM provider). Source attribution is at the end by default; the default
+> hybrid prompt names the source if it is in the data.
 
 ## What it needs (other side)
 
@@ -38,6 +40,7 @@ answer.
 | `description` | Function description/inventory for the assistant | – |
 | `triggers` | Triggers, comma-separated, specific/disjoint | – |
 | `hybrid_prompt` | Prompt for AI wording (hybrid only; request and weather data go to the LLM provider, no secrets) | Default weather prompt |
+| `llm_prompt` | Prompt for LLM mode (LLM only; the AI decides about the tool call `fn_${cap}_run`, uses only data from the tool results, invents no values and answers as JSON; request and tool results go to the LLM provider, no secrets) | Default LLM prompt |
 | `attribution` | Source attribution as its own line; clearing the field hides it | `Source: Open-Meteo.com (CC BY 4.0)` |
 | `forecast_days` | `1` = today only, `2` = today + tomorrow, `3` = today to the day after tomorrow; integer 1-3; the server rejects invalid values/changes with HTTP 400 (no silent clamping) | `3` |
 
@@ -75,8 +78,8 @@ inherits the package value on creation. Switching examples keeps manual values
 for fields the example does not set (e.g. coordinates or source attribution).
 
 The AI suggestion ("Suggest with AI") prefills title, description, triggers,
-latitude, longitude, time zone and source attribution (`hybrid_prompt` and
-`forecast_days` not). In 0.15.0 the coordinates are **estimated** by the LLM
+latitude, longitude, time zone and source attribution (`hybrid_prompt`,
+`llm_prompt` and `forecast_days` not). In 0.15.0 the coordinates are **estimated** by the LLM
 from the location name; the warning "coordinates … estimated" appears in the
 form — please check before creating. Open-Meteo geocoding is not integrated in
 0.15.0 (follow-up).
@@ -86,7 +89,8 @@ then name the source elsewhere (e.g. in the hybrid prompt/system).
 
 **Existing 1.0.x:** Capabilities from older template versions (e.g. 1.0.x)
 continue to run from their stored snapshot and receive **no** new action, no
-triggers and no source attribution. For the new features create a new
+triggers and no source attribution; LLM mode and the LLM prompt also apply
+only to newly created capabilities. For the new features create a new
 capability from this template; a template update does not change existing
 capabilities, and editing uses the stored snapshot. Unchanged legacy values
 (e.g. `forecast_days` 9) remain editable (grandfather); a change to an invalid
@@ -98,4 +102,5 @@ value is rejected.
    including source attribution).
 2. Optional: use **Preview** in the capability dialog to see the complete
    execution and test the action `${cap}` with `weather today` or `weather
-   forecast` (see [practice recipes](../../../doc/RECIPES.md)).
+   forecast` (see [practice recipes](../../../doc/RECIPES.md)); in LLM mode
+   the AI decides itself whether to call `fn_${cap}_run` as a tool.

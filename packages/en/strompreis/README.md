@@ -8,7 +8,17 @@
 
 ## Questions when creating a capability
 
-None.
+| Parameter | Meaning | Default |
+|---|---|---|
+| `triggers` | Triggers of the action `${cap}` (comma-separated, matched as a phrase) | `electricity price, current electricity price, how much is electricity` |
+| `hybrid_prompt` | Prompt for AI wording (hybrid only; wholesale price ≠ retail price; only data from the query) | Default hybrid prompt |
+| `llm_prompt` | Prompt for LLM mode (LLM only; the AI uses `fn_${cap}` as a tool, wholesale price ≠ retail price, answers as JSON) | Default LLM prompt |
+
+Creating a capability creates the action `${cap}` (`mode_from_rules: true`,
+`side_effect: "read"`) with the triggers from `triggers`. Answer modes:
+deterministic (fixed report), hybrid (AI wording) or LLM (AI uses the function
+as a tool, JSON answer). New capabilities start deterministic and without
+confirmation (`ruleDefaults: { "modes": ["deterministic"], "confirm": false }`).
 
 ## After creating the capability
 
@@ -20,3 +30,5 @@ None.
 **Important:** This is the wholesale price (EPEX Spot, EUR/MWh), not the retail price including grid fees, taxes and levies.
 
 On `429 Too Many Requests`: the 15-minute cache applies; do not query again at short intervals.
+
+Existing capabilities from older template versions keep their stored snapshot; template updates do not change them, the action and new modes apply only to newly created capabilities.
