@@ -490,8 +490,24 @@ export const PACKAGES_MESSAGES = {
 
   // ---- Regeln / Arbeitsweise / Nachfrage ----
   'packages.rules.mode.deterministic': { de: 'Deterministisch', en: 'Deterministic' },
-  'packages.rules.mode.llm': { de: 'KI', en: 'AI' },
-  'packages.rules.mode.hybrid': { de: 'Hybrid-LLM-Unterstützung', en: 'Hybrid LLM support' },
+  'packages.rules.mode.hybrid': { de: 'Hybrid', en: 'Hybrid' },
+  'packages.rules.mode.llm': { de: 'KI (LLM)', en: 'AI (LLM)' },
+  'packages.rules.modeDesc.deterministic': {
+    de: 'Ohne KI: Die fest hinterlegte Funktion bzw. Rohdaten liefern die Antwort direkt – keine LLM-Kosten.',
+    en: 'No AI: the fixed function or raw data provides the answer directly – no LLM costs.',
+  },
+  'packages.rules.modeDesc.hybrid': {
+    de: 'Die Vorlage holt die Daten, die KI formuliert daraus die Antwort – genau ein LLM-Aufruf ohne Werkzeuge.',
+    en: 'The template fetches the data, the AI phrases the answer – exactly one LLM call without tools.',
+  },
+  'packages.rules.modeDesc.llm': {
+    de: 'Die KI entscheidet selbst und ruft freigegebene Funktionen als Werkzeuge auf – ein bis mehrere LLM-Aufrufe.',
+    en: 'The AI decides itself and calls approved functions as tools – one or more LLM calls.',
+  },
+  'packages.rules.modeScopeNote': {
+    de: 'Die Wahl steuert den erzeugten Vorgang bei Auslöser-Treffer. Freie oder kombinierte Fragen beantwortet weiterhin der allgemeine Assistent über seine Tool-Allowlist.',
+    en: 'The choice controls the generated action when a trigger matches. Free-form or combined questions are still answered by the general assistant via its tool allowlist.',
+  },
   'packages.rules.modePreview.deterministic': { de: 'deterministisch', en: 'deterministic' },
   'packages.rules.modePreview.hybrid': { de: 'hybrid', en: 'hybrid' },
   'packages.rules.modePreview.llm': { de: 'KI', en: 'AI' },
@@ -506,12 +522,48 @@ export const PACKAGES_MESSAGES = {
     en: 'Comma-separated continue words (e.g. list, more, further). If the question asked contains one of them, the session stays open in “Model decides” mode. Empty = the global session keywords from the advanced settings apply as fallback.',
   },
   'packages.rules.modesHelp': {
-    de: 'Deterministisch: Antwort ist die Ausgabe der Funktion bzw. des Befehls, schnell, ohne LLM (bei erkanntem Auslöser). Hybrid (hybrid): LLM formuliert aus der Ausgabe – mit dem Hybrid-Prompt (bei erkanntem Auslöser). Freie Fragen beantwortet der Assistent. Die Funktion bleibt für den Assistenten als Werkzeug verfügbar. KI (LLM): Die KI entscheidet selbst über Vorgehen und Werkzeuge; nur bei Vorlagen, die es erlauben. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und die Antwortart (deterministisch oder hybrid). Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Auswahl ein zulässiger Rahmen; die Vorlage legt den Modus je Vorgang fest.',
-    en: 'Deterministic: the answer is the output of the function or command, fast, without LLM (when a trigger is recognised). Hybrid (hybrid): the LLM phrases the output – with the hybrid prompt (when a trigger is recognised). Free questions are answered by the assistant. The function remains available to the assistant as a tool. AI (LLM): the AI decides on the approach and tools itself; only for templates that allow it. For templates with a mode_from_rules action, the mode controls the generated action and the type of answer (deterministic or hybrid). For templates without a mode_from_rules action, the selection remains an allowed frame; the template sets the mode per action.',
+    de: 'Arbeitsweise für den erzeugten Vorgang bei Auslöser-Treffer. Deterministisch: Die feste Funktion bzw. Rohdaten liefern die Antwort direkt – ohne KI und ohne LLM-Kosten. Hybrid: Die Vorlage holt die Daten, die KI formuliert daraus die Antwort – genau ein LLM-Aufruf ohne Werkzeuge. KI (LLM): Die KI entscheidet selbst und ruft freigegebene Funktionen als Werkzeuge auf – ein bis mehrere LLM-Aufrufe. Freie oder kombinierte Fragen beantwortet weiterhin der allgemeine Assistent über seine Tool-Allowlist. Nur von der Vorlage erlaubte Arbeitsweisen sind wählbar.',
+    en: 'Mode of operation for the generated action when a trigger matches. Deterministic: the fixed function or raw data provides the answer directly – no AI and no LLM costs. Hybrid: the template fetches the data, the AI phrases the answer – exactly one LLM call without tools. AI (LLM): the AI decides itself and calls approved functions as tools – one or more LLM calls. Free-form or combined questions are still answered by the general assistant via its tool allowlist. Only modes allowed by the template can be selected.',
   },
-  'packages.rules.modeFixedHint': {
-    de: 'Die Arbeitsweise legt die Vorlage je Vorgang fest.',
-    en: 'The template sets the mode per action.',
+  'packages.rules.modeFixedStatus': {
+    de: 'Feste Arbeitsweise: {mode} – {reason}',
+    en: 'Fixed mode of operation: {mode} – {reason}',
+  },
+  'packages.rules.fixedReason.portainer': {
+    de: 'Mehrere Werkzeuge und Container-Details brauchen die Endpoint- bzw. Container-ID; die KI wählt sie über die freigegebenen Werkzeuge.',
+    en: 'Several tools and container details need the endpoint or container ID; the AI selects them via the approved tools.',
+  },
+  'packages.rules.fixedReason.aufgabenliste': {
+    de: 'Listen und Aktionen laufen über die Home-Assistant-Werkzeuge.',
+    en: 'Lists and actions run via the Home Assistant tools.',
+  },
+  'packages.rules.fixedReason.beispielLlm': {
+    de: 'Reiner Sprachvorgang ohne Funktion und ohne Werkzeuge.',
+    en: 'Pure language action without a function and without tools.',
+  },
+  'packages.rules.fixedReason.generic': {
+    de: 'Die Vorlage sieht diese Arbeitsweise fest vor.',
+    en: 'The template fixes this mode of operation.',
+  },
+  'packages.rules.legacyFixedMode': {
+    de: 'Fest: {mode} (durch gespeicherten Vorlagenstand vorgegeben)',
+    en: 'Fixed: {mode} (preset by the stored template version)',
+  },
+  'packages.rules.legacyMixedModes': {
+    de: 'Mehrere fest verdrahtete Vorgänge mit eigenen Arbeitsweisen; zum gemeinsamen Umschalten aus aktualisierter Vorlage neu anlegen.',
+    en: 'Several hard-wired actions with different modes; create anew from the updated template to switch them together.',
+  },
+  'packages.rules.legacyFunctionsOnly': {
+    de: 'Funktion für den Assistenten, kein eigener Vorgang; für Umschaltung neu anlegen.',
+    en: 'Function for the assistant, no action of its own; create anew to switch.',
+  },
+  'packages.rules.legacyNoSnapshot': {
+    de: 'Arbeitsweise je Vorgang im Expertenmenü.',
+    en: 'Mode per action in the expert menu.',
+  },
+  'packages.rules.shellLlmWarning': {
+    de: '⚠️ KI-Arbeitsweise mit Shell: Die KI entscheidet, ob der fest hinterlegte Shell-Befehl ausgeführt wird; Ausgabe und Anfrage gehen an den KI-Anbieter; nach einer etwaigen Rückfrage erfolgt keine weitere Einzelbestätigung.',
+    en: '⚠️ AI mode with shell: the AI decides whether the fixed shell command is executed; output and request are sent to the AI provider; after any confirmation there is no further single confirmation.',
   },
   'packages.rules.write.label': { de: 'Darf auch schalten', en: 'May also switch' },
   'packages.rules.write.help': {
@@ -553,14 +605,13 @@ export const PACKAGES_MESSAGES = {
     de: 'Die Vorlage erlaubt das nicht.',
     en: 'The template does not allow this.',
   },
-  'packages.rules.alwaysActive': { de: 'Standard, immer aktiv', en: 'Default, always active' },
   'packages.rules.modeNotAllowed': {
-    de: 'Die Vorlage erlaubt diese Arbeitsweise nicht.',
-    en: 'The template does not allow this mode.',
+    de: 'Von der Vorlage nicht erlaubt',
+    en: 'Not allowed by the template',
   },
-  'packages.rules.onlyMode': {
-    de: 'Die Vorlage erlaubt nur diese Arbeitsweise.',
-    en: 'The template only allows this mode.',
+  'packages.rules.modeSnapshotNotAllowed': {
+    de: 'Durch gespeicherten Vorlagenstand nicht freigegeben, ggf. neu anlegen',
+    en: 'Not enabled by the stored template version, create anew if needed',
   },
   'packages.rules.summary.confirm': {
     de: 'Vorher nachfragen: {label}',
@@ -595,6 +646,24 @@ export const PACKAGES_MESSAGES = {
   'packages.rules.templateHeading': {
     de: 'Regeln der Vorlage (Vorgabe)',
     en: 'Template rules (default)',
+  },
+
+  // ---- Experten-Aktionseditor (Modus-Synchronisation) ----
+  'packages.action.rulesSynced': {
+    de: 'Gespeichert; die Arbeitsweise der Fähigkeit wurde übernommen.',
+    en: 'Saved; the capability’s mode of operation was updated as well.',
+  },
+  'packages.action.modeNotAllowedByRules': {
+    de: 'Diese Arbeitsweise ist für den Vorgang nicht erlaubt. Erlaubt: {allowed}.',
+    en: 'This mode is not allowed for the action. Allowed: {allowed}.',
+  },
+  'packages.action.modeNotAllowedNoList': {
+    de: 'Diese Arbeitsweise ist von den Regeln der Fähigkeit nicht erlaubt.',
+    en: 'This mode is not allowed by the capability rules.',
+  },
+  'packages.action.rulesModeHelp': {
+    de: 'Bei einem Vorgang mit mode_from_rules schaltet ein Moduswechsel hier auch die Arbeitsweise der Fähigkeit um. Lokal geänderte Vorgänge werden beim Moduswechsel auf der Fähigkeitskarte für Modus, Prompt und Tools nachgezogen.',
+    en: 'For an action with mode_from_rules, changing the mode here also switches the capability’s mode of operation. Locally modified actions are updated for mode, prompt and tools when the mode is switched on the capability card.',
   },
 
   // ---- Faehigkeiten-Kacheln / Namenspruefung / Vorschau ----

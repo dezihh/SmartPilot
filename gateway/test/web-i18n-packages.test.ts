@@ -97,7 +97,9 @@ test('DE-Default: Status, Art, Modus, Followup, Tiles, Diff und Assist-Karte', (
   assert.equal(caps[0]!.followUpLabel, 'Standard (global)');
 
   assert.equal(view.MODE_LABELS.deterministic, 'Deterministisch');
-  assert.equal(view.MODE_LABELS.llm, 'KI');
+  assert.equal(view.MODE_LABELS.hybrid, 'Hybrid');
+  assert.equal(view.MODE_LABELS.llm, 'KI (LLM)');
+  assert.match(view.MODE_DESCRIPTIONS.llm, /Werkzeuge/);
   assert.equal(view.FOLLOWUP_LABELS.inherit, 'Standard (global)');
   assert.equal(view.FOLLOWUP_LABELS.yes, 'Ja');
   assert.equal(view.FOLLOWUP_LABELS.no, 'Nein');
@@ -163,8 +165,9 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
   assert.equal(caps[0]!.followUpLabel, 'Default (global)');
 
   assert.equal(view.MODE_LABELS.deterministic, 'Deterministic');
-  assert.equal(view.MODE_LABELS.llm, 'AI');
-  assert.equal(view.MODE_LABELS.hybrid, 'Hybrid LLM support');
+  assert.equal(view.MODE_LABELS.hybrid, 'Hybrid');
+  assert.equal(view.MODE_LABELS.llm, 'AI (LLM)');
+  assert.match(view.MODE_DESCRIPTIONS.llm, /tools/);
   assert.equal(view.FOLLOWUP_LABELS.inherit, 'Default (global)');
   assert.equal(view.FOLLOWUP_LABELS.yes, 'Yes');
   assert.equal(view.FOLLOWUP_LABELS.no, 'No');
@@ -179,10 +182,13 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
     { followUp: 'llm' },
   );
   assert.equal(controls.modes[0]!.label, 'Deterministic');
+  assert.equal(controls.modes[1]!.label, 'Hybrid');
+  assert.equal(controls.modes[2]!.label, 'AI (LLM)');
   assert.match(String(controls.switches.find((s) => s.key === 'shell')!.lockReason), /does not allow this/);
-  assert.match(String(controls.modes[2]!.lockReason), /does not allow this mode/);
-  assert.equal(view.MODE_FIXED_HINT, 'The template sets the mode per action.');
-  assert.match(view.MODES_HELP, /^Deterministic: the answer is the output/);
+  assert.match(String(controls.modes[1]!.lockReason), /Not allowed by the template/);
+  assert.match(String(controls.modes[2]!.lockReason), /Not allowed by the template/);
+  assert.match(view.MODES_HELP, /^Mode of operation for the generated action/);
+  assert.match(view.fixedModeReason('portainer'), /container ID/);
   assert.match(view.FOLLOWUP_HELP, /^Whether SmartPilot asks a follow-up/);
   assert.match(view.FOLLOWUP_KEYWORDS_HELP, /^Comma-separated continue words/);
   assert.ok(view.ruleSummary({ write: true, followUp: 'yes' }).includes('May also switch'));
@@ -325,7 +331,8 @@ test('Sprachwechsel wirkt zurueck auf DE (kein Zustand haengen)', () => {
   assert.equal(view.capabilityTitlePlaceholder('unbekannt'), 'z. B. Titel der Fähigkeit');
   assert.equal(view.assistSectionHtml({ assist: { status: 'passed' } }).includes('placeholder="z. B. Beschreibe, was die Fähigkeit tun soll"'), true);
   view.ruleControls({}, {});
-  assert.equal(view.MODE_FIXED_HINT, 'Die Arbeitsweise legt die Vorlage je Vorgang fest.');
+  assert.match(view.fixedModeReason('portainer'), /Container-ID/);
+  assert.match(view.MODE_DESCRIPTIONS.hybrid, /genau ein LLM-Aufruf ohne Werkzeuge/);
 });
 
 test('Escaping: unbekannter Paket-/Faehigkeitsname mit < und " bleibt maskiert', () => {

@@ -2,6 +2,7 @@ import { $, api, esc, token, logout, brandTitle, readStoredUiLanguage, writeStor
 import { t, setUiLanguage, applyI18n } from './i18n.js';
 import { loadMaintenance, setTestPackageHandler, setBootstrapRefreshHandler, getPackageForTest } from './packages.js';
 import { loadCapabilities } from './capabilities.js';
+import { actionSaveErrorText } from './packages-view.js';
 import { loadLogs } from './logs.js';
 import { initMonitor, testInMonitor, testPackage, sendTest, refreshMonitorView } from './monitor.js';
 
@@ -803,8 +804,16 @@ async function applyInitialHash() {
   await openExpertTarget(target, { reload: false });
 }
 
+function setActionStatus(text) {
+  const el = $('action-status');
+  if (el) el.textContent = text;
+}
+
 function openActionEditor(id) {
   const a = id ? state.bootstrap.actions.find((x) => x.id === id) : null;
+  setActionStatus('');
+  const rulesHelp = $('action-mode-rules-help');
+  if (rulesHelp) rulesHelp.textContent = t('packages.action.rulesModeHelp');
   $('action-editor').classList.remove('hidden');
   $('action-editor-title').textContent = a ? t('app.action.editTitle', { name: a.name }) : t('app.action.newTitle');
   $('action-id').value = a?.id ?? '';
@@ -858,6 +867,7 @@ function actionPayload() {
 }
 
 async function saveAction() {
+  setActionStatus('');
   const mode = $('action-mode').value;
   if (mode !== 'llm' && !$('action-function').value) {
     alert(t(mode === 'hybrid' ? 'app.action.modeNeedsFunction.hybrid' : 'app.action.modeNeedsFunction.deterministic'));
@@ -872,10 +882,17 @@ async function saveAction() {
     return;
   }
   const id = $('action-id').value;
-  if (id) await api(`/actions/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
-  else await api('/actions', { method: 'POST', body: JSON.stringify(payload) });
-  await loadBootstrap();
-  $('action-editor').classList.add('hidden');
+  try {
+    const res = id
+      ? await api(`/actions/${id}`, { method: 'PUT', body: JSON.stringify(payload) })
+      : await api('/actions', { method: 'POST', body: JSON.stringify(payload) });
+    await loadBootstrap();
+    if (res?.rulesSynced === true) setActionStatus(t('packages.action.rulesSynced'));
+    $('action-editor').classList.add('hidden');
+  } catch (e) {
+    const specific = actionSaveErrorText(e);
+    setActionStatus(specific || t('app.saveFailed', { message: e?.message ?? '' }));
+  }
 }
 
 async function deleteActionUi() {

@@ -132,6 +132,7 @@ export function assistSectionHtml(cfg?: unknown, opts?: { hidden?: boolean; temp
 export function capabilityTitlePlaceholder(templateId?: unknown): string;
 export function assistWishPlaceholder(cfg?: unknown, templateId?: unknown): string;
 export function assistSuggestFunctions(cfg?: unknown, templateId?: unknown): boolean;
+export function assistSupportsTestTool(cfg?: unknown, templateId?: unknown): boolean;
 export function assistSuggestedFunctions(suggestion?: unknown, opts?: AssistFieldSource & { suggestFunctions?: boolean; functions?: unknown }): string[];
 export function assistOverwrittenFunctions(
   currentNames: unknown,
@@ -139,6 +140,7 @@ export function assistOverwrittenFunctions(
   opts?: AssistFieldSource & { suggestFunctions?: boolean; functions?: unknown },
 ): string[];
 export function buildAssistRequest(opts?: AssistFieldSource & {
+  cfg?: unknown;
   templateId?: unknown;
   wish?: unknown;
   current?: Record<string, unknown> | null;
@@ -158,7 +160,7 @@ export function buildAssistRequest(opts?: AssistFieldSource & {
     params: Record<string, string>;
     functions: string[];
     allowPrivate: string[];
-    dangerousAck: boolean;
+    dangerousAck?: boolean;
   };
 };
 export function assistApplyValues(suggestion?: unknown, opts?: AssistFieldSource | AssistField[]): Record<string, string>;
@@ -272,26 +274,66 @@ export interface RuleControlsView {
   switches: RuleSwitchControl[];
   modes: RuleModeControl[];
   followUp: RuleFollowUpControl;
+  selectedMode?: RuleMode | null;
+}
+
+export interface WorkModeSlot {
+  mode: RuleMode;
+  label: string;
+  description: string;
+  allowed: boolean;
+  checked: boolean;
+  locked: boolean;
+  lockReason: string | null;
+}
+
+export interface WorkModeState {
+  template: PackageRules;
+  current: PackageRules;
+  switches: RuleSwitchControl[];
+  followUp: RuleFollowUpControl;
+  modeControls: RuleModeControl[];
+  slots: WorkModeSlot[];
+  selectedMode: RuleMode | null;
+  interactive: boolean;
+  statusLine: string;
+  hint: string;
+  shellAllowed: boolean;
+  shellWarning: boolean;
+  templateId: string;
 }
 
 export const RULE_MODES: RuleMode[];
+export const WORK_MODES: RuleMode[];
 export const MODE_LABELS: Record<RuleMode, string>;
+export const MODE_DESCRIPTIONS: Record<RuleMode, string>;
 export const FOLLOWUP_MODES: RuleFollowUp[];
 export const FOLLOWUP_LABELS: Record<RuleFollowUp, string>;
 export const FOLLOWUP_OPTIONS: { value: string; label: string }[];
 export const FOLLOWUP_HELP: string;
 export const FOLLOWUP_KEYWORDS_HELP: string;
 export const MODES_HELP: string;
-export const MODE_FIXED_HINT: string;
 export function manifestHasRuleActions(manifest?: unknown): boolean;
 export function configHasRuleActions(cfg?: unknown): boolean;
+export function fixedModeReason(templateId?: unknown): string;
 export const DEFAULT_RULES: PackageRules;
 export const RULE_DEFS: { key: string; label: string; help: string; risky?: boolean }[];
 export function normalizeRuleInput(raw: unknown, base?: unknown): PackageRules;
 export function ruleControls(templateRaw?: unknown, currentRaw?: unknown, defaultsRaw?: unknown): RuleControlsView;
+export function workModeState(opts?: {
+  templateRules?: unknown;
+  currentRules?: unknown;
+  ruleDefaults?: unknown;
+  hasRuleActions?: boolean;
+  templateId?: unknown;
+  manifest?: unknown;
+  legacy?: boolean;
+  editing?: boolean;
+}): WorkModeState;
 export function clampRulesToTemplate(templateRaw: unknown, selectionRaw: unknown, defaultsRaw?: unknown): PackageRules;
 export function rulesSelectionError(templateRaw: unknown, selectionRaw: unknown): string | null;
 export function ruleSummary(rulesRaw?: unknown): string[];
+export function actionSaveErrorText(error?: unknown): string;
 export function parseFollowUpKeywords(raw: unknown): string[];
 export function normalizeFollowUpKeywords(raw: unknown): string[];
 export function followUpLabel(rulesRaw?: unknown): string;

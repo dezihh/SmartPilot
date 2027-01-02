@@ -29,8 +29,8 @@ export const CAPABILITIES_MESSAGES = {
   },
 
   'capabilities.rules.intro': {
-    de: 'Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Schutzregeln kannst du nur enger einschränken; wo die Vorlage Arbeitsweisen zur Auswahl stellt, ist „Deterministisch“ immer aktiv und weitere von der Vorlage erlaubte Arbeitsweisen kannst du zusätzlich anhaken; „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang (deterministisch oder hybrid) und „Vorher nachfragen“ die Rückfrage bei erkanntem Auslöser; freie Fragen des Assistenten fragen nicht nach. Bei Vorlagen ohne mode_from_rules-Aktion bleibt die Arbeitsweise ein zulässiger Rahmen und die Vorlage legt den Modus je Vorgang fest; die übrigen Regelschalter (z. B. „Darf auch schalten“, Betonung) bleiben Metadaten. Kommando/Shell ist kein Schalter in dieser Liste; erlaubt die Vorlage Shell, bestätigst du das Risiko unten mit dem Haken.',
-    en: 'The template defines what is allowed and which setting is preset. You can only tighten protection rules; where the template offers modes to choose from, “Deterministic” is always active and you can additionally tick other modes allowed by the template; “Ask before running” and the follow-up setting can be chosen freely. For templates with a mode_from_rules action, the mode controls the generated action (deterministic or hybrid) and “Ask before running” controls the confirmation for a recognised trigger; free-form questions to the assistant do not ask for confirmation. For templates without a mode_from_rules action, the mode remains an allowed frame and the template sets the mode per action; the remaining rule switches (e.g. “May also switch”, emphasis) remain metadata. Command/shell is not a switch in this list; if the template allows shell, you confirm the risk below with the checkbox.',
+    de: 'Die Vorlage legt fest, was erlaubt ist und welche Einstellung voreingestellt ist. Die Arbeitsweise ist eine exklusive Auswahl über den Vorlagen-Feldern; nicht erlaubte Modi sind gesperrt. „Vorher nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Bei Vorlagen mit mode_from_rules-Aktion steuert die Arbeitsweise den erzeugten Vorgang und „Vorher nachfragen“ die Rückfrage bei erkanntem Auslöser; freie Fragen des Assistenten fragen nicht nach. Die übrigen Regelschalter (z. B. „Darf auch schalten“, Betonung) bleiben Metadaten. Kommando/Shell ist kein Schalter in dieser Liste; erlaubt die Vorlage Shell, bestätigst du das Risiko unten mit dem Haken.',
+    en: 'The template defines what is allowed and which setting is preset. The mode of operation is an exclusive choice above the template fields; modes that are not allowed are locked. “Ask before running” and the follow-up setting can be chosen freely. For templates with a mode_from_rules action, the mode controls the generated action and “Ask before running” controls the confirmation for a recognised trigger; free-form questions to the assistant do not ask for confirmation. The remaining rule switches (e.g. “May also switch”, emphasis) remain metadata. Command/shell is not a switch in this list; if the template allows shell, you confirm the risk below with the checkbox.',
   },
   'capabilities.rules.locked': { de: ' (gesperrt: {reason})', en: ' (locked: {reason})' },
   'capabilities.rules.shellWarning': {
@@ -41,8 +41,12 @@ export const CAPABILITIES_MESSAGES = {
     de: 'Ich habe das Risiko verstanden und erlaube Kommando/Shell.',
     en: 'I understand the risk and allow command/shell.',
   },
-  'capabilities.rules.modeHeading': { de: 'Arbeitsweise', en: 'Mode' },
-  'capabilities.rules.modeHelpAria': { de: 'Hilfe zu Arbeitsweise', en: 'Help on mode' },
+  'capabilities.rules.modeHeading': { de: 'Arbeitsweise', en: 'Mode of operation' },
+  'capabilities.rules.modeHelpAria': { de: 'Hilfe zu Arbeitsweise', en: 'Help on mode of operation' },
+  'capabilities.rules.shellLlmWarning': {
+    de: '⚠️ KI-Arbeitsweise mit Shell: Die KI entscheidet, ob der fest hinterlegte Shell-Befehl ausgeführt wird; Ausgabe und Anfrage gehen an den KI-Anbieter; nach einer etwaigen Rückfrage erfolgt keine weitere Einzelbestätigung.',
+    en: '⚠️ AI mode with shell: the AI decides whether the fixed shell command is executed; output and request are sent to the AI provider; after any confirmation there is no further single confirmation.',
+  },
   'capabilities.rules.followUpHeading': { de: 'Nachfrage offen halten', en: 'Keep follow-up open' },
   'capabilities.rules.followUpHelpAria': {
     de: 'Hilfe zu Nachfrage offen halten',

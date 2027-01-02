@@ -269,7 +269,6 @@ export function syncPackageTexts() {
   FOLLOWUP_HELP = t('packages.rules.followUpHelp');
   FOLLOWUP_KEYWORDS_HELP = t('packages.rules.followUpKeywordsHelp');
   MODES_HELP = t('packages.rules.modesHelp');
-  MODE_FIXED_HINT = t('packages.rules.modeFixedHint');
 }
 
 // Lange freie Textfelder (z. B. Beschreibung) als mehrzeiliges Feld, damit der
@@ -304,11 +303,12 @@ export function paramForm(manifest, current = {}, opts = {}) {
       ? `<button type="button" class="help" data-help="${esc(p.help)}" aria-label="${esc(t('packages.param.helpAria', { label: p.label }))}">?</button>`
       : '';
     const head = `<div class="field-head"><label for="param-${esc(p.key)}">${esc(p.label)}${required}</label>${help}</div>`;
-    const modeAttrs = p.showWhenMode === 'hybrid'
-      ? ` data-show-when-mode="hybrid"${p.required ? ' data-required="1"' : ''}`
+    const showWhen = p.showWhenMode === 'hybrid' || p.showWhenMode === 'llm' ? p.showWhenMode : '';
+    const modeAttrs = showWhen
+      ? ` data-show-when-mode="${showWhen}"${p.required ? ' data-required="1"' : ''}`
       : '';
-    const fieldAttrs = p.showWhenMode === 'hybrid' ? ' data-show-when-mode-field="hybrid"' : '';
-    const modeHint = p.showWhenMode === 'hybrid'
+    const fieldAttrs = showWhen ? ` data-show-when-mode-field="${showWhen}"` : '';
+    const modeHint = showWhen
       ? `<div class="field-help cap-hybrid-hint">${esc(t('packages.param.hybridSenderHint'))}</div>`
       : '';
     if (type === 'password') {
@@ -532,13 +532,16 @@ function manualHintHtml(buttonId) {
     </div>`;
 }
 
-function assistDangerousAckRelevant(cfg) {
-  if (!cfg || typeof cfg !== 'object') return false;
-  if (cfg.dangerous === true) return true;
-  if (Array.isArray(cfg.dangerousItems) && cfg.dangerousItems.length > 0) return true;
-  if (cfg.assist && cfg.assist.dangerous === true) return true;
-  const params = Array.isArray(cfg.params) ? cfg.params : [];
-  return params.some((p) => p?.type === 'url');
+// Der Bestaetigungs-Haken fuer lesende Testabfragen betrifft nur die
+// Assist-Specs mit Testwerkzeug/Funktionsvorschlaegen (Portainer, Wetter).
+export function assistSupportsTestTool(cfg, templateId) {
+  const id = templateIdOf(cfg, templateId);
+  if (id === 'portainer' || id === 'open-meteo-wetter') return true;
+  return Boolean(cfg && typeof cfg === 'object' && cfg.assist && cfg.assist.suggestFunctions === true);
+}
+
+function assistDangerousAckRelevant(cfg, templateId) {
+  return assistSupportsTestTool(cfg, templateId);
 }
 
 // Markup des Panels „Mit KI vorschlagen“ im Create-Dialog (Teil von
@@ -551,7 +554,7 @@ export function assistSectionHtml(cfg, opts = {}) {
   const manualHtml = assistManualParams(cfg, opts).length
     ? manualHintHtml('cap-assist-goto-manual')
     : '';
-  const dangerousAckHtml = assistDangerousAckRelevant(cfg)
+  const dangerousAckHtml = assistDangerousAckRelevant(cfg, opts?.templateId)
     ? `<label class="pkg-check cap-assist-dangerous-ack-wrap"><input id="cap-assist-dangerous-ack" type="checkbox"> ${esc(t('packages.assist.dangerousAck'))}</label>`
     : '';
   return `<div id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist"${hidden}>
@@ -662,12 +665,15 @@ export function buildAssistRequest(opts = {}) {
     : Array.isArray(opts?.allowPrivate)
       ? opts.allowPrivate
       : [];
-  body.context = {
+  const context = {
     params: contextParams,
     functions: contextFunctions,
     allowPrivate: allowPrivateRaw.map(String).filter(Boolean),
-    dangerousAck: contextIn?.dangerousAck === true,
   };
+  if (assistSupportsTestTool(opts?.cfg ?? opts, opts?.templateId)) {
+    context.dangerousAck = contextIn?.dangerousAck === true;
+  }
+  body.context = context;
   return body;
 }
 
@@ -1361,10 +1367,17 @@ export function emptyDiffMessage({ mode, installedVersion, targetVersion } = {})
 // ---- Regeln (Anwender-Sicht: Schalter innerhalb des Vorlagen-Rahmens) ----
 
 export const RULE_MODES = ['deterministic', 'llm', 'hybrid'];
+// Anzeige-Reihenfolge der exklusiven Arbeitsweise-Slots.
+export const WORK_MODES = ['deterministic', 'hybrid', 'llm'];
 export const MODE_LABELS = {
   get deterministic() { return t('packages.rules.mode.deterministic'); },
-  get llm() { return t('packages.rules.mode.llm'); },
   get hybrid() { return t('packages.rules.mode.hybrid'); },
+  get llm() { return t('packages.rules.mode.llm'); },
+};
+export const MODE_DESCRIPTIONS = {
+  get deterministic() { return t('packages.rules.modeDesc.deterministic'); },
+  get hybrid() { return t('packages.rules.modeDesc.hybrid'); },
+  get llm() { return t('packages.rules.modeDesc.llm'); },
 };
 export const FOLLOWUP_MODES = ['inherit', 'yes', 'no', 'llm'];
 export const FOLLOWUP_LABELS = {
@@ -1380,7 +1393,6 @@ export const FOLLOWUP_OPTIONS = FOLLOWUP_MODES.map((value) => ({
 export let FOLLOWUP_HELP = '';
 export let FOLLOWUP_KEYWORDS_HELP = '';
 export let MODES_HELP = '';
-export let MODE_FIXED_HINT = '';
 export function manifestHasRuleActions(manifest) {
   const actions = Array.isArray(manifest?.actions) ? manifest.actions : [];
   return actions.some((a) => a?.mode_from_rules === true);
@@ -1471,7 +1483,9 @@ function rulesBases(raw) {
     if (typeof base[def.key] === 'boolean') out[def.key] = base[def.key];
   }
   if (Array.isArray(base.modes)) {
-    const picked = RULE_MODES.filter((m) => base.modes.includes(m));
+    const picked = base.modes.filter(
+      (m, i) => RULE_MODES.includes(m) && base.modes.indexOf(m) === i
+    );
     if (picked.length) out.modes = picked;
   }
   if (typeof base.followUp === 'string' && FOLLOWUP_MODES.includes(base.followUp)) {
@@ -1493,7 +1507,11 @@ export function normalizeRuleInput(raw, base) {
     if (typeof source[def.key] === 'boolean') out[def.key] = source[def.key];
   }
   if (Array.isArray(source.modes)) {
-    const picked = RULE_MODES.filter((m) => source.modes.includes(m) && fallback.modes.includes(m));
+    const picked = source.modes.filter(
+      (m, i) => RULE_MODES.includes(m)
+        && fallback.modes.includes(m)
+        && source.modes.indexOf(m) === i
+    );
     if (picked.length) out.modes = picked;
   }
   if (typeof source.followUp === 'string' && FOLLOWUP_MODES.includes(source.followUp)) {
@@ -1511,17 +1529,68 @@ export function followUpLabel(rulesRaw) {
   return FOLLOWUP_LABELS[r.followUp] ?? FOLLOWUP_LABELS.inherit;
 }
 
-// Schalter und Arbeitsweisen, die der Nutzer innerhalb des Vorlagen-Rahmens
+// Gleiche Prioritaet wie selectedRuleMode im Gateway: llm > hybrid > deterministic.
+function pickStoredMode(modes) {
+  if (!Array.isArray(modes) || !modes.length) return null;
+  if (modes.includes('llm')) return 'llm';
+  if (modes.includes('hybrid')) return 'hybrid';
+  if (modes.includes('deterministic')) return 'deterministic';
+  return null;
+}
+
+function pickDefaultMode(template, defaultsRaw) {
+  const allowed = template.modes;
+  const rawDefaults = defaultsRaw && typeof defaultsRaw === 'object' && !Array.isArray(defaultsRaw) ? defaultsRaw : null;
+  if (rawDefaults && Array.isArray(rawDefaults.modes)) {
+    const fromDefaults = rawDefaults.modes.filter(
+      (m, i) => RULE_MODES.includes(m) && allowed.includes(m) && rawDefaults.modes.indexOf(m) === i
+    );
+    if (fromDefaults.length) return fromDefaults[0];
+  }
+  if (allowed.length === 1) return allowed[0];
+  if (allowed.includes('deterministic')) return 'deterministic';
+  return allowed[0] ?? null;
+}
+
+function selectedModeFor(templateRaw, currentRaw, defaultsRaw) {
+  const template = normalizeRuleInput(templateRaw);
+  const allowed = template.modes;
+  const rawCurrent = rulesObject(currentRaw);
+  if (Array.isArray(rawCurrent.modes)) {
+    const picked = rawCurrent.modes.filter(
+      (m, i) => RULE_MODES.includes(m) && allowed.includes(m) && rawCurrent.modes.indexOf(m) === i
+    );
+    const stored = pickStoredMode(picked);
+    if (stored) return stored;
+  }
+  return pickDefaultMode(template, defaultsRaw);
+}
+
+function isRuleMode(value) {
+  return RULE_MODES.includes(value);
+}
+
+export function fixedModeReason(templateId) {
+  const id = String(templateId ?? '').trim();
+  let key = 'packages.rules.fixedReason.generic';
+  if (id === 'portainer') key = 'packages.rules.fixedReason.portainer';
+  else if (id === 'aufgabenliste') key = 'packages.rules.fixedReason.aufgabenliste';
+  else if (id === 'beispiel-llm') key = 'packages.rules.fixedReason.beispielLlm';
+  return t(key);
+}
+
+// Schalter und exklusive Arbeitsweise, die der Nutzer innerhalb der Vorlage
 // waehlen darf. Was die Vorlage nicht erlaubt, ist gesperrt und nennt den
-// Grund. Nachfragen (`confirm`) ist frei waehlbar: die Vorlage liefert nur die
-// Voreinstellung.
+// Grund. Nachfragen (`confirm`) ist frei waehlbar.
 export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
   // Fremdmodule (capabilities.js) lesen die exportierten Textkonstanten nach
   // diesem Aufruf; daher hier an die aktive Sprache angleichen.
   syncPackageTexts();
   const template = normalizeRuleInput(templateRaw);
   const defaults = normalizeRuleInput(defaultsRaw, template);
+  const selectedMode = selectedModeFor(templateRaw, currentRaw, defaultsRaw);
   const current = normalizeRuleInput(currentRaw, defaults);
+  if (selectedMode) current.modes = [selectedMode];
   const switches = RULE_DEFS.map((def) => {
     if (def.key === 'confirm') {
       return {
@@ -1545,35 +1614,15 @@ export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
       lockReason: allowed ? null : t('packages.rules.lockedByTemplate'),
     };
   });
-  const deterministicLed = template.modes.includes('deterministic');
-  const rawCurrent = rulesObject(currentRaw);
-  const currentModes = Array.isArray(rawCurrent.modes)
-    ? RULE_MODES.filter((m) => rawCurrent.modes.includes(m) && template.modes.includes(m))
-    : null;
-  const modes = RULE_MODES.map((mode) => {
+  const singleAllowed = template.modes.length === 1;
+  const modes = WORK_MODES.map((mode) => {
     const allowed = template.modes.includes(mode);
-    if (deterministicLed && mode === 'deterministic') {
-      return {
-        mode,
-        label: MODE_LABELS[mode] ?? mode,
-        checked: true,
-        locked: true,
-        lockReason: t('packages.rules.alwaysActive'),
-      };
-    }
-    const onlyMode = allowed && template.modes.length === 1;
-    const locked = !allowed || onlyMode;
-    const checked = deterministicLed
-      ? allowed && currentModes !== null && currentModes.includes(mode)
-      : allowed && (locked ? true : current.modes.includes(mode));
     return {
       mode,
       label: MODE_LABELS[mode] ?? mode,
-      checked,
-      locked,
-      lockReason: !allowed
-        ? t('packages.rules.modeNotAllowed')
-        : onlyMode ? t('packages.rules.onlyMode') : null,
+      checked: allowed && mode === selectedMode,
+      locked: !allowed || singleAllowed,
+      lockReason: allowed ? null : t('packages.rules.modeNotAllowed'),
     };
   });
   const followUp = {
@@ -1581,18 +1630,18 @@ export function ruleControls(templateRaw, currentRaw, defaultsRaw) {
     templateValue: template.followUp,
     options: FOLLOWUP_OPTIONS.map((o) => ({ ...o })),
   };
-  return { template, current, switches, modes, followUp };
+  return { template, current, switches, modes, followUp, selectedMode };
 }
 
-// Auswahl auf den Vorlagen-Rahmen begrenzen: Was die Vorlage nicht erlaubt,
-// bleibt aus; Arbeitsweisen nur aus der erlaubten Menge. Nachfragen,
-// Nachfrage-Modus und Weiter-Woerter sind frei waehlbar (Vorgabe aus der
-// Vorlage, sofern nichts gewaehlt wurde).
+// Auswahl auf den Vorlagen-Rahmen begrenzen: Arbeitsweise ist ein Singleton,
+// Determinismus wird nie ungefragt beigemischt. Nachfragen, Nachfrage-Modus
+// und Weiter-Woerter sind frei waehlbar (Vorgabe aus der Vorlage, sofern
+// nichts gewaehlt wurde).
 export function clampRulesToTemplate(templateRaw, selectionRaw, defaultsRaw) {
   const template = normalizeRuleInput(templateRaw);
   const defaults = normalizeRuleInput(defaultsRaw, template);
   const sel = rulesObject(selectionRaw);
-  const out = { ...defaults, modes: [...defaults.modes], followUpKeywords: [...defaults.followUpKeywords] };
+  const out = { ...defaults, modes: ['deterministic'], followUpKeywords: [...defaults.followUpKeywords] };
   for (const def of RULE_DEFS) {
     if (def.key === 'confirm') {
       out.confirm = typeof sel.confirm === 'boolean' ? sel.confirm : defaults.confirm;
@@ -1601,17 +1650,13 @@ export function clampRulesToTemplate(templateRaw, selectionRaw, defaultsRaw) {
     const chosen = sel[def.key] === undefined ? defaults[def.key] === true : sel[def.key] === true;
     out[def.key] = template[def.key] === true && chosen;
   }
-  const detAllowed = template.modes.includes('deterministic');
-  if (Array.isArray(sel.modes)) {
-    const picked = RULE_MODES.filter((m) => sel.modes.includes(m) && template.modes.includes(m));
-    if (detAllowed) {
-      out.modes = RULE_MODES.filter((m) => m === 'deterministic' || picked.includes(m));
-    } else if (picked.length) {
-      out.modes = picked;
-    }
-  } else if (detAllowed) {
-    out.modes = ['deterministic'];
-  }
+  const picked = Array.isArray(sel.modes)
+    ? sel.modes.filter(
+        (m, i) => RULE_MODES.includes(m) && template.modes.includes(m) && sel.modes.indexOf(m) === i
+      )
+    : [];
+  const selected = pickStoredMode(picked) ?? pickDefaultMode(template, defaultsRaw) ?? 'deterministic';
+  out.modes = [selected];
   out.followUp = typeof sel.followUp === 'string' && FOLLOWUP_MODES.includes(sel.followUp)
     ? sel.followUp
     : defaults.followUp;
@@ -1634,6 +1679,7 @@ export function rulesSelectionError(templateRaw, selectionRaw) {
 
 // Regeln einer Faehigkeit als Klartext-Zeilen (nie nur Schalter-Zustand).
 export function ruleSummary(rulesRaw) {
+  const raw = rulesObject(rulesRaw);
   const r = normalizeRuleInput(rulesRaw);
   const out = [r.write ? t('packages.rules.write.label') : t('packages.rules.readOnly')];
   out.push(t('packages.rules.summary.confirm', { label: r.confirm ? t('common.yes') : t('common.no') }));
@@ -1642,12 +1688,125 @@ export function ruleSummary(rulesRaw) {
   if (r.index) out.push(t('packages.rules.summary.usesDevices'));
   if (r.internet) out.push(t('packages.rules.summary.usesInternet'));
   if (r.shell) out.push(t('packages.rules.shell.label'));
-  out.push(t('packages.rules.summary.modes', { modes: r.modes.map((m) => MODE_LABELS[m] ?? m).join(' / ') }));
+  let mode = 'deterministic';
+  if (Array.isArray(raw.modes) && raw.modes.length) {
+    const valid = raw.modes.filter((m, i) => RULE_MODES.includes(m) && raw.modes.indexOf(m) === i);
+    const stored = pickStoredMode(valid);
+    if (stored) mode = stored;
+  } else if (r.modes.length && !r.modes.includes('deterministic')) {
+    const stored = pickStoredMode(r.modes);
+    if (stored) mode = stored;
+  }
+  out.push(t('packages.rules.summary.modes', { modes: MODE_LABELS[mode] ?? mode }));
   out.push(t('packages.rules.summary.followUp', { label: FOLLOWUP_LABELS[r.followUp] ?? r.followUp }));
   if (r.followUpKeywords.length) {
     out.push(t('packages.rules.summary.keywords', { words: r.followUpKeywords.join(', ') }));
   }
   return out;
+}
+
+// Zustand des Arbeitsweise-Blocks: drei exklusive Slots, Festmodus mit
+// Begruendung, Alt-Snapshot-Hinweise (ohne Schein-Radio) und Shell-LLM-Warnung.
+export function workModeState(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const templateId = String(o.templateId ?? '').trim();
+  const manifest = o.manifest && typeof o.manifest === 'object' ? o.manifest : null;
+  const legacy = o.legacy === true;
+  const editing = o.editing === true;
+  const controls = ruleControls(o.templateRules, o.currentRules, o.ruleDefaults);
+  const template = controls.template;
+  const allowed = WORK_MODES.filter((mode) => template.modes.includes(mode));
+  const selectedByRules = controls.modes.find((control) => control.checked)?.mode ?? null;
+  const hasRuleActions = o.hasRuleActions === true
+    || (o.hasRuleActions !== false && manifestHasRuleActions(manifest));
+  const actions = Array.isArray(manifest?.actions) ? manifest.actions : [];
+  const fixedActions = actions.filter((a) => a && typeof a === 'object' && a.mode_from_rules !== true);
+  const fixedModes = fixedActions.map((a) => a.mode).filter(isRuleMode);
+  const allFixedSame = actions.length > 0
+    && fixedActions.length === actions.length
+    && fixedModes.length === actions.length
+    && new Set(fixedModes).size === 1;
+  let interactive = false;
+  let selectedMode = null;
+  let statusLine = '';
+  let hint = '';
+  if (hasRuleActions) {
+    if (allowed.length === 1) {
+      selectedMode = allowed[0];
+      statusLine = t('packages.rules.modeFixedStatus', {
+        mode: MODE_LABELS[selectedMode] ?? selectedMode,
+        reason: fixedModeReason(templateId),
+      });
+    } else if (allowed.length > 1) {
+      interactive = true;
+      selectedMode = selectedByRules ?? allowed[0];
+    }
+  } else if (legacy || !manifest) {
+    hint = t('packages.rules.legacyNoSnapshot');
+  } else if (actions.length === 0) {
+    hint = t('packages.rules.legacyFunctionsOnly');
+  } else if (allFixedSame) {
+    selectedMode = fixedModes[0];
+    statusLine = allowed.length === 1
+      ? t('packages.rules.modeFixedStatus', {
+          mode: MODE_LABELS[selectedMode] ?? selectedMode,
+          reason: fixedModeReason(templateId),
+        })
+      : t('packages.rules.legacyFixedMode', { mode: MODE_LABELS[selectedMode] ?? selectedMode });
+  } else {
+    hint = t('packages.rules.legacyMixedModes');
+  }
+  const snapshotReason = editing === true;
+  const slots = WORK_MODES.map((mode) => {
+    const allowedMode = template.modes.includes(mode);
+    let lockReason = null;
+    if (!allowedMode) {
+      lockReason = snapshotReason ? t('packages.rules.modeSnapshotNotAllowed') : t('packages.rules.modeNotAllowed');
+    }
+    return {
+      mode,
+      label: MODE_LABELS[mode] ?? mode,
+      description: MODE_DESCRIPTIONS[mode] ?? '',
+      allowed: allowedMode,
+      checked: selectedMode === mode,
+      locked: !interactive || !allowedMode,
+      lockReason,
+    };
+  });
+  const shellAllowed = template.shell === true;
+  const shellOn = shellAllowed && controls.current.shell === true;
+  return {
+    template: controls.template,
+    current: controls.current,
+    switches: controls.switches,
+    followUp: controls.followUp,
+    modeControls: controls.modes,
+    slots,
+    selectedMode,
+    interactive,
+    statusLine,
+    hint,
+    shellAllowed,
+    shellWarning: shellOn && selectedMode === 'llm',
+    templateId,
+  };
+}
+
+// Verstaendliche Meldung fuer die Modus-Sperre des Aktionseditors.
+export function actionSaveErrorText(error) {
+  const data = error?.data && typeof error.data === 'object' ? error.data : {};
+  const code = String(data.code ?? error?.code ?? '').trim();
+  if (code !== 'invalid_action_mode_for_rules') return '';
+  const list = Array.isArray(data.allowedModes) ? data.allowedModes.map(String).filter(Boolean) : [];
+  let allowed = list.join(', ');
+  if (!allowed) {
+    const raw = String(data.error ?? error?.message ?? '');
+    const match = raw.match(/\(([^)]+)\)/);
+    allowed = match && match[1] ? match[1].trim() : '';
+  }
+  return allowed
+    ? t('packages.action.modeNotAllowedByRules', { allowed })
+    : t('packages.action.modeNotAllowedNoList');
 }
 
 // ---- Faehigkeiten (Ansicht, Namenspruefung, Vorschau) ----

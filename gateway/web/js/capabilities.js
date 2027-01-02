@@ -8,8 +8,8 @@ import {
   FOLLOWUP_HELP,
   FOLLOWUP_KEYWORDS_HELP,
   FOLLOWUP_OPTIONS,
+  MODE_DESCRIPTIONS,
   MODES_HELP,
-  MODE_FIXED_HINT,
   assistApplyValues,
   assistBlocked,
   assistFields,
@@ -51,6 +51,7 @@ import {
   similarHints,
   singleLineValue,
   templateHeadHtml,
+  workModeState,
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
 import { openExpert } from './expert.js';
@@ -174,16 +175,70 @@ function switchControlHtml(control) {
   </div>`;
 }
 
-function modeControlHtml(control) {
-  const lockedAttr = control.locked ? ' disabled' : '';
-  const checkedAttr = control.checked ? ' checked' : '';
-  const lock = control.lockReason ? ` (${control.lockReason})` : '';
-  return `<label class="pkg-check"><input type="checkbox" data-rule-mode="${esc(control.mode)}"${checkedAttr}${lockedAttr}> ${esc(control.label)}${esc(lock)}</label>`;
+function modeControlHtml(slot) {
+  const lockedAttr = slot.locked ? ' disabled' : '';
+  const checkedAttr = slot.checked ? ' checked' : '';
+  const lock = slot.lockReason
+    ? ` <span class="field-help cap-mode-lock">(${esc(slot.lockReason)})</span>`
+    : '';
+  return `<label class="cap-work-mode-option"><input type="radio" name="cap-work-mode" value="${esc(slot.mode)}" data-rule-mode-radio="${esc(slot.mode)}"${checkedAttr}${lockedAttr}> ${esc(slot.label)}${lock}</label>`;
+}
+
+function workModeInnerHtml(state) {
+  const slots = state.slots.map(modeControlHtml).join('');
+  const checkedSlot = state.slots.find((slot) => slot.checked) ?? null;
+  const desc = checkedSlot ? checkedSlot.description : '';
+  const fixed = state.statusLine
+    ? `<p id="cap-work-mode-fixed" class="field-help cap-mode-fixed">${esc(state.statusLine)}</p>`
+    : '';
+  const hint = state.hint
+    ? `<p id="cap-work-mode-legacy" class="field-help cap-mode-legacy">${esc(state.hint)}</p>`
+    : '';
+  const shellWarning = state.shellAllowed
+    ? `<div id="cap-work-shell-llm-warning" class="error-text pkg-danger${state.shellWarning ? '' : ' hidden'}">${esc(t('capabilities.rules.shellLlmWarning'))}</div>`
+    : '';
+  return `
+    <div class="field-head">
+      <h4>${esc(t('capabilities.rules.modeHeading'))}</h4>
+      <button type="button" class="help" data-help="${esc(MODES_HELP)}" aria-label="${esc(t('capabilities.rules.modeHelpAria'))}">?</button>
+    </div>
+    <fieldset class="cap-work-modes" role="radiogroup" aria-label="${esc(t('capabilities.rules.modeHeading'))}">${slots}</fieldset>
+    <p id="cap-work-mode-desc" class="field-help cap-work-mode-desc">${esc(desc)}</p>
+    ${fixed}
+    ${hint}
+    <p class="field-help cap-work-mode-scope">${esc(t('packages.rules.modeScopeNote'))}</p>
+    ${shellWarning}`;
+}
+
+function modeStateFor(templateRules, currentRules, opts = {}) {
+  return workModeState({
+    templateRules,
+    currentRules,
+    ruleDefaults: opts.ruleDefaults,
+    hasRuleActions: opts.hasRuleActions,
+    templateId: opts.templateId,
+    manifest: opts.manifest,
+    legacy: opts.legacy === true,
+    editing: opts.editing === true,
+  });
+}
+
+function renderWorkMode(body, templateRules, currentRules, opts = {}) {
+  const container = body.querySelector('#cap-work-mode');
+  if (!container) return null;
+  const state = modeStateFor(templateRules, currentRules, opts);
+  container.dataset.effectiveMode = state.selectedMode ?? '';
+  container.innerHTML = workModeInnerHtml(state);
+  return state;
+}
+
+function workModeBlockHtml(templateRules, currentRules, opts = {}) {
+  const state = modeStateFor(templateRules, currentRules, opts);
+  return `<div id="cap-work-mode" class="cap-work-mode" data-effective-mode="${esc(state.selectedMode ?? '')}">${workModeInnerHtml(state)}</div>`;
 }
 
 function rulesFormHtml(templateRules, currentRules, opts = {}) {
   const controls = ruleControls(templateRules, currentRules, opts.ruleDefaults);
-  const hasRuleActions = opts.hasRuleActions !== false;
   const shellAllowed = controls.switches.some((s) => s.key === 'shell' && !s.locked);
   const shellOn = controls.switches.some((s) => s.key === 'shell' && s.checked);
   const shellWarn = shellAllowed
@@ -192,13 +247,6 @@ function rulesFormHtml(templateRules, currentRules, opts = {}) {
         <label class="pkg-check"><input id="cap-shell-ack" type="checkbox"> ${esc(t('capabilities.rules.shellAck'))}</label>
       </div>`
     : '';
-  const allowedModes = new Set(controls.template.modes);
-  const modeControls = controls.modes.filter((m) => allowedModes.has(m.mode));
-  const checkedModes = modeControls.filter((m) => m.checked).map((m) => m.mode);
-  const modeFields = hasRuleActions
-    ? `<div class="cap-rules">${modeControls.map(modeControlHtml).join('')}</div>`
-    : `<p class="field-help cap-mode-fixed">${esc(MODE_FIXED_HINT)}</p>
-       <input type="hidden" data-rule-modes-fixed="${esc(checkedModes.join(','))}">`;
   const followUpOptions = FOLLOWUP_OPTIONS.map(
     (opt) =>
       `<option value="${esc(opt.value)}"${controls.followUp.value === opt.value ? ' selected' : ''}>${esc(opt.label)}</option>`
@@ -208,11 +256,6 @@ function rulesFormHtml(templateRules, currentRules, opts = {}) {
       ${controls.switches.map(switchControlHtml).join('')}
     </div>
     ${shellWarn}
-    <div class="field-head">
-      <h4>${esc(t('capabilities.rules.modeHeading'))}</h4>
-      <button type="button" class="help" data-help="${esc(MODES_HELP)}" aria-label="${esc(t('capabilities.rules.modeHelpAria'))}">?</button>
-    </div>
-    ${modeFields}
     <h4>${esc(t('capabilities.rules.followUpHeading'))}</h4>
     <div class="field">
       <div class="field-head">
@@ -272,12 +315,31 @@ function collectFunctions(root) {
     .map((cb) => cb.dataset.fnCheck);
 }
 
-function hybridModeOn(root) {
-  const box = root.querySelector('[data-rule-mode="hybrid"]');
-  if (box) return box.checked === true;
-  const fixed = root.querySelector('[data-rule-modes-fixed]');
-  const modes = String(fixed?.dataset?.ruleModesFixed ?? '').split(',').map((m) => m.trim());
-  return modes.includes('hybrid');
+function modeRadioValue(radio) {
+  return String(radio?.value || radio?.dataset?.ruleModeRadio || '').trim();
+}
+
+function checkedModeRadio(root) {
+  return [...root.querySelectorAll('[data-rule-mode-radio]')].find((input) => input.checked === true) ?? null;
+}
+
+function selectedWorkMode(root) {
+  const radio = checkedModeRadio(root);
+  if (radio) return modeRadioValue(radio);
+  const container = root.querySelector('#cap-work-mode');
+  return String(container?.dataset?.effectiveMode ?? '').trim();
+}
+
+function setRadioSelection(root, mode) {
+  for (const radio of root.querySelectorAll('[data-rule-mode-radio]')) {
+    radio.checked = modeRadioValue(radio) === mode;
+  }
+}
+
+function paramFieldHidden(input) {
+  if (input.hidden === true) return true;
+  const field = typeof input.closest === 'function' ? input.closest('.field') : null;
+  return Boolean(field && (field.hidden === true || field.classList?.contains('hidden')));
 }
 
 function setParamFieldHidden(input, hidden) {
@@ -373,22 +435,44 @@ function focusErrorTarget(root, data, messages, params) {
   return true;
 }
 
+function syncWorkModeUi(root) {
+  const container = root.querySelector('#cap-work-mode');
+  const mode = selectedWorkMode(root);
+  if (container) container.dataset.effectiveMode = mode;
+  const desc = root.querySelector('#cap-work-mode-desc');
+  if (desc) {
+    desc.textContent = mode && MODE_DESCRIPTIONS[mode] ? MODE_DESCRIPTIONS[mode] : '';
+  }
+  const warn = root.querySelector('#cap-work-shell-llm-warning');
+  if (warn) {
+    const shellOn = root.querySelector('[data-rule="shell"]')?.checked === true;
+    const hidden = !(mode === 'llm' && shellOn);
+    warn.hidden = hidden;
+    if (typeof warn.classList?.toggle === 'function') warn.classList.toggle('hidden', hidden);
+  }
+}
+
 function syncModeVisibility(root, opts = {}) {
-  const hybridOn = hybridModeOn(root);
-  const revealHybrid = opts?.revealModeHybrid === true;
-  const hiddenModeInputs = revealHybrid
+  const revealMode = typeof opts?.revealMode === 'string' ? opts.revealMode : '';
+  const mode = selectedWorkMode(root);
+  const candidates = revealMode
     ? [...root.querySelectorAll('[data-param]')].filter(
-        (input) => input.dataset?.showWhenMode === 'hybrid' && input.hidden === true
+        (input) => input.dataset?.showWhenMode === revealMode && paramFieldHidden(input)
       )
     : [];
   for (const input of root.querySelectorAll('[data-param]')) {
-    const hidden = !hybridOn && input.dataset?.showWhenMode === 'hybrid';
-    setParamFieldHidden(input, hidden);
+    const showWhen = input.dataset?.showWhenMode;
+    if (!showWhen) continue;
+    const hidden = showWhen !== mode;
+    if (paramFieldHidden(input) !== hidden) setParamFieldHidden(input, hidden);
   }
-  if (revealHybrid) {
-    const input = hiddenModeInputs.find((candidate) => candidate.hidden !== true);
-    if (input) revealModeField(input);
+  if (revealMode) {
+    const visible = candidates.filter((input) => !paramFieldHidden(input));
+    const required = visible.find((input) => input.dataset?.required === '1');
+    const target = required ?? visible[0] ?? null;
+    if (target) revealModeField(target);
   }
+  syncWorkModeUi(root);
 }
 
 function formHasLosableValues(body, ctx = {}) {
@@ -409,17 +493,15 @@ function formHasLosableValues(body, ctx = {}) {
   });
 }
 
-function collectRulesSelection(root) {
+function collectRulesSelection(root, fallbackModes = []) {
   const raw = {};
   for (const input of root.querySelectorAll('[data-rule]')) raw[input.dataset.rule] = input.checked === true;
-  const modeInputs = [...root.querySelectorAll('[data-rule-mode]')];
-  if (modeInputs.length) {
-    raw.modes = modeInputs.filter((i) => i.checked === true).map((i) => i.dataset.ruleMode);
+  const radio = checkedModeRadio(root);
+  if (radio) {
+    const mode = modeRadioValue(radio);
+    raw.modes = mode ? [mode] : [];
   } else {
-    const fixed = root.querySelector('[data-rule-modes-fixed]');
-    raw.modes = fixed
-      ? String(fixed.dataset?.ruleModesFixed ?? '').split(',').map((m) => m.trim()).filter(Boolean)
-      : [];
+    raw.modes = (Array.isArray(fallbackModes) ? fallbackModes : []).filter(Boolean);
   }
   const followUp = root.querySelector('[data-rule-followup]');
   if (followUp) raw.followUp = followUp.value;
@@ -432,7 +514,10 @@ function bindShellToggle(root) {
   const box = root.querySelector('[data-rule="shell"]');
   const warn = root.querySelector('#cap-shell-warning');
   if (!box || !warn) return;
-  const sync = () => warn.classList.toggle('hidden', !box.checked);
+  const sync = () => {
+    warn.classList.toggle('hidden', !box.checked);
+    syncWorkModeUi(root);
+  };
   box.addEventListener('change', sync);
   sync();
 }
@@ -444,18 +529,26 @@ function shellAckSatisfied(root, rules) {
   return ack.checked === true;
 }
 
+function parseRulesValue(raw, fallback) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
 // Regeln des gespeicherten Manifests (Rahmen) aus der Konfigurationsansicht.
 function manifestRulesOfConfig(cfg) {
   if (cfg?.manifestRules && typeof cfg.manifestRules === 'object') return cfg.manifestRules;
-  if (typeof cfg?.rules === 'string' && cfg.rules.trim()) {
-    try {
-      const parsed = JSON.parse(cfg.rules);
-      return parsed && typeof parsed === 'object' ? parsed : DEFAULT_RULES;
-    } catch {
-      return DEFAULT_RULES;
-    }
+  if (cfg?.manifest && typeof cfg.manifest === 'object' && cfg.manifest.rules && typeof cfg.manifest.rules === 'object') {
+    return cfg.manifest.rules;
   }
-  return cfg?.rules && typeof cfg.rules === 'object' ? cfg.rules : DEFAULT_RULES;
+  return parseRulesValue(cfg?.rules, DEFAULT_RULES);
 }
 
 // ---- Neue Faehigkeit ----
@@ -594,9 +687,11 @@ async function openCreateForTemplate(templateId) {
         </div>`).join('')}
       </div>`
     : '';
+  const workModeOpts = { templateId, manifest: cfg.manifest, legacy: cfg.legacy === true, editing: false };
   const html = `
     ${templateHeadHtml(cfg, { name: templateName, version: templateVersion })}
     ${prefillSection}
+    ${workModeBlockHtml(templateRules, undefined, { ...workModeOpts, ruleDefaults, hasRuleActions })}
     <div class="field">
       <div class="field-head"><label for="cap-title">${esc(t('capabilities.field.title'))}</label></div>
       <input id="cap-title" type="text" value="" placeholder="${esc(capabilityTitlePlaceholder(templateId))}">
@@ -620,13 +715,24 @@ async function openCreateForTemplate(templateId) {
   showCapDialog(t('capabilities.dialog.createFrom', { name: templateName }), html);
   bindShellToggle(body);
   const assist = bindAssist(body, { templateId, cfg, params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions });
-  bindCreateForm(body, { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, values: cfg.values ?? {} });
+  bindCreateForm(body, {
+    params,
+    functions,
+    examples,
+    templateRules,
+    ruleDefaults,
+    hasFunctionChoice,
+    hasRuleActions,
+    workModeOpts,
+    assist,
+    values: cfg.values ?? {},
+  });
   const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice, ruleDefaults, params });
   body.querySelector('#cap-preview-go')?.addEventListener('click', handle(false));
   body.querySelector('#cap-create-go')?.addEventListener('click', handle(true));
 }
 
-function applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions }) {
+function applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions, workModeOpts = {} }) {
   const titleInput = body.querySelector('#cap-title');
   if (titleInput) titleInput.value = state.title ?? '';
   for (const input of body.querySelectorAll('[data-param]')) {
@@ -639,6 +745,7 @@ function applyCreateFormState(body, state, { templateRules, ruleDefaults, params
   for (const cb of body.querySelectorAll('[data-fn-check]')) {
     cb.checked = (state.functions ?? []).includes(cb.dataset.fnCheck);
   }
+  renderWorkMode(body, templateRules, state.rules, { ...workModeOpts, ruleDefaults, hasRuleActions });
   const rulesForm = body.querySelector('#cap-rules-form');
   if (rulesForm) {
     rulesForm.innerHTML = rulesFormHtml(templateRules, state.rules, { hasRuleActions, ruleDefaults });
@@ -810,6 +917,7 @@ function bindAssist(body, ctx) {
     const selectedFunctions = collectFunctions(body);
     const requestBody = buildAssistRequest({
       templateId,
+      cfg,
       wish,
       current,
       fields,
@@ -880,7 +988,7 @@ function bindAssist(body, ctx) {
 // Ein bestaetigter Wechsel leert alle verlierbaren Werte; URL, Secrets und
 // LAN-Haken bleiben erhalten.
 function bindFillModes(body, ctx = {}) {
-  const { assist, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions } = ctx;
+  const { assist, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, workModeOpts } = ctx;
   const radios = Array.from(body.querySelectorAll('[data-fill-mode]'));
   const dialog = capState.dialog;
   if (!radios.length || !dialog) return;
@@ -901,7 +1009,7 @@ function bindFillModes(body, ctx = {}) {
       values: collectParams(body),
       allowPrivate: collectAllowPrivate(body),
     });
-    applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
+    applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions, workModeOpts });
     clearCreatePreview(body);
     const select = body.querySelector('[data-example-select]');
     if (select) select.value = '';
@@ -944,7 +1052,7 @@ function inFillModeTarget(target) {
 }
 
 function bindCreateForm(body, ctx) {
-  const { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, values = {} } = ctx;
+  const { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, workModeOpts, assist, values = {} } = ctx;
   const dialog = capState.dialog;
   if (dialog) {
     dialog.dirty = false;
@@ -958,7 +1066,7 @@ function bindCreateForm(body, ctx) {
     dialog.previewBusy = false;
   }
   const initialState = emptyFormState({ params, functions, templateRules, ruleDefaults, values });
-  applyCreateFormState(body, initialState, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
+  applyCreateFormState(body, initialState, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions, workModeOpts });
   bindFillModes(body, {
     assist,
     params,
@@ -967,6 +1075,7 @@ function bindCreateForm(body, ctx) {
     ruleDefaults,
     hasFunctionChoice,
     hasRuleActions,
+    workModeOpts,
   });
   const select = body.querySelector('[data-example-select]');
   if (select) {
@@ -1008,7 +1117,7 @@ function bindCreateForm(body, ctx) {
             values: current.params,
             allowPrivate: current.allowPrivate,
           });
-      applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
+      applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions, workModeOpts });
       clearCreatePreview(body);
       dialogNow.exampleId = ex ? nextId : '';
       dialogNow.dirty = false;
@@ -1024,9 +1133,21 @@ function bindCreateForm(body, ctx) {
     const target = e.target;
     if (inAssistTarget(target) || inFillModeTarget(target)) return;
     normalizeSingleLineField(target);
-    if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
-      const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
-      syncModeVisibility(body, { revealModeHybrid: revealHybrid });
+    if (target?.dataset?.ruleModeRadio !== undefined && e?.type !== 'input') {
+      const container = body.querySelector('#cap-work-mode');
+      const previous = String(container?.dataset?.effectiveMode ?? '');
+      if (target.disabled === true || target.checked !== true) {
+        setRadioSelection(body, previous);
+        return;
+      }
+      const mode = modeRadioValue(target);
+      if (!mode) return;
+      setRadioSelection(body, mode);
+      if (mode === previous) {
+        syncWorkModeUi(body);
+        return;
+      }
+      syncModeVisibility(body, { revealMode: mode });
     }
     if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
     if (target?.matches?.('[data-example-select]') || target?.dataset?.exampleSelect !== undefined) return;
@@ -1371,7 +1492,13 @@ async function openCapabilityDialog(id) {
   const params = cfg.params ?? [];
   const templateRules = manifestRulesOfConfig(cfg);
   const hasRuleActions = configHasRuleActions(cfg);
-  const currentRules = cap.rules ?? DEFAULT_RULES;
+  const currentRules = parseRulesValue(cap.rules, parseRulesValue(cfg.rules, DEFAULT_RULES));
+  const editWorkModeOpts = {
+    templateId: cfg.template_id ?? cap.template_id ?? id,
+    manifest: cfg.manifest,
+    legacy: cfg.legacy === true,
+    editing: true,
+  };
   const templateTitle = cap.template_title ?? cfg.template_id ?? t('capabilities.edit.noTemplate');
   const attentionHtml = attention
     ? `<div class="error-text pkg-danger">${esc(t('capabilities.edit.attention'))}
@@ -1385,6 +1512,7 @@ async function openCapabilityDialog(id) {
     </div>
     ${templateHeadHtml(cfg)}
     ${attentionHtml}
+    ${workModeBlockHtml(templateRules, currentRules, { ...editWorkModeOpts, hasRuleActions })}
     <div class="field">
       <div class="field-head"><label for="cap-edit-title">${esc(t('capabilities.field.title'))}</label></div>
       <input id="cap-edit-title" type="text" value="${esc(cap.title ?? cfg.title ?? id)}">
@@ -1406,6 +1534,7 @@ async function openCapabilityDialog(id) {
     </div>
     <div id="cap-edit-status" class="field-help"></div>`;
   showCapDialog(cap.title ?? id, html);
+  renderWorkMode(body, templateRules, currentRules, { ...editWorkModeOpts, hasRuleActions });
   bindShellToggle(body);
   const syncModeFields = (opts) => syncModeVisibility(body, opts);
   syncModeFields();
@@ -1499,9 +1628,21 @@ async function openCapabilityDialog(id) {
     if (capState.dialog !== editDialog) return;
     const target = e.target;
     normalizeSingleLineField(target);
-    if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
-      const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
-      syncModeFields({ revealModeHybrid: revealHybrid });
+    if (target?.dataset?.ruleModeRadio !== undefined && e?.type !== 'input') {
+      const container = body.querySelector('#cap-work-mode');
+      const previous = String(container?.dataset?.effectiveMode ?? '');
+      if (target.disabled === true || target.checked !== true) {
+        setRadioSelection(body, previous);
+        return;
+      }
+      const mode = modeRadioValue(target);
+      if (!mode) return;
+      setRadioSelection(body, mode);
+      if (mode === previous) {
+        syncWorkModeUi(body);
+        return;
+      }
+      syncModeFields({ revealMode: mode });
     }
     const inPreview = typeof target?.closest === 'function' && target.closest('#cap-edit-preview');
     const inWarning = typeof target?.closest === 'function' && target.closest('#cap-command-warning');
@@ -1539,7 +1680,7 @@ async function openCapabilityDialog(id) {
 
   body.querySelector('#cap-edit-save')?.addEventListener('click', async () => {
     const status = body.querySelector('#cap-edit-status');
-    const raw = collectRulesSelection(body);
+    const raw = collectRulesSelection(body, Array.isArray(currentRules.modes) ? currentRules.modes : []);
     const rulesError = rulesSelectionError(templateRules, raw);
     if (rulesError) { if (status) status.textContent = rulesError; return; }
     const rules = clampRulesToTemplate(templateRules, raw);

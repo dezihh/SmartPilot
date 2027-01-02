@@ -128,6 +128,7 @@
             <h2 data-i18n="markup.actions.title">Vorgänge</h2>
             <button id="action-new" class="btn primary" data-i18n="markup.new">Neu</button>
           </div>
+          <div id="action-status" class="field-help" role="status"></div>
           <table id="actions-table">
             <thead><tr><th data-i18n="markup.table.name">Name</th><th data-i18n="markup.table.mode">Modus</th><th data-i18n="markup.table.trigger">Trigger</th><th data-i18n="markup.table.active">Aktiv</th><th></th></tr></thead>
             <tbody></tbody>
@@ -153,6 +154,7 @@
               <option value="llm" data-i18n="markup.actions.modeLlm">nur LLM</option>
               <option value="hybrid" data-i18n="markup.actions.modeHybrid">beides (Template + LLM)</option>
             </select>
+            <p id="action-mode-rules-help" class="field-help"></p>
           </div>
           <div class="field">
             <div class="field-head"><label data-i18n="markup.actions.triggersLabel">Trigger-Phrasen (eine pro Zeile)</label><button type="button" class="help" data-help="Muster-Sätze, die diesen Vorgang auslösen. Eine Phrase je Zeile; erkannt wird auch sinngemäß (Fuzzy)." aria-label="Hilfe zu Trigger-Phrasen" data-i18n-help="markup.actions.triggersHelp" data-i18n-aria-label="markup.actions.triggersHelpAria">?</button></div>
