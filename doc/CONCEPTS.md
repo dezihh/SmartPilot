@@ -110,19 +110,26 @@ Alt-Endpunkte `/preview/run` und `/preview/function` bleiben nur aus Kompatibili
 bestehen und werden von der UI nicht mehr aufgerufen. Die **Regeln** (z. B. „Darf auch schalten“ und die
 Arbeitsweise; Kommando/Shell ist kein Listenschalter, sondern wird bei
 erlaubter Vorlage über die Risiko-Warnbox bestätigt) gibt die Vorlage als Rahmen
-vor: Erlaubt sie `deterministic`, ist „Deterministisch“ immer aktiv und nicht
-abwählbar; „Hybrid-LLM-Unterstützung“ (und „KI“, wenn die Vorlage `llm`
-erlaubt) sind optionale Zusatzhaken. Ein `?` neben „Arbeitsweise“ erklärt die
-Begriffe. Schutzregeln kann der Nutzer nur enger einschränken, „Vorher
-nachfragen“ und die Nachfrage-Einstellung sind frei wählbar. Die Arbeitsweise
-ist bei Vorlagen mit `mode_from_rules`-Vorgang echt verdrahtet: Mit
-„Hybrid-LLM-Unterstützung“ entsteht beim Anlegen/Ändern ein Vorgang im Modus
-`hybrid`, sonst `deterministic`; `confirm` („Vorher nachfragen“) wird ebenso
-in den Vorgang übernommen (Details unter [Vorgang](#vorgang)). Hat die Vorlage
-bzw. der gespeicherte Snapshot keinen `mode_from_rules`-Vorgang, zeigt der
-Dialog keine Arbeitsweise-Checkboxen, sondern den Hinweis „Die Arbeitsweise
-legt die Vorlage je Vorgang fest.“ `followUp`/`followUpKeywords` wirken zur
-Laufzeit; die übrigen Schutzregeln bleiben Metadaten und Validierungsrahmen.
+vor: Die Arbeitsweise ist eine exklusive Auswahl über drei Radio-Slots
+(deterministisch, hybrid, LLM); nicht erlaubte Modi sind sichtbar deaktiviert
+und nennen den Grund. Erlaubt die Vorlage nur einen Modus, zeigt der Dialog
+den Festmodus mit Begründung; bei Alt-Snapshots ohne `mode_from_rules` oder mit
+gemischten festen Modi erscheint ein Hinweis statt eines Schein-Radios. Ein
+`?` neben „Arbeitsweise“ erklärt die Begriffe. Schutzregeln kann der Nutzer
+nur enger einschränken, „Vorher nachfragen“ und die Nachfrage-Einstellung sind
+frei wählbar. Die Arbeitsweise ist bei Vorlagen mit `mode_from_rules`-Vorgang
+echt verdrahtet: Der gewählte Modus (`deterministic`, `hybrid` oder `llm`)
+wird beim Anlegen/Ändern als Singleton in `rules.modes` gespeichert und in den
+Vorgang übernommen (im LLM-Modus mit `llm_system_prompt` und `llm_tools`);
+`confirm` („Vorher nachfragen“) wird ebenso in den Vorgang übernommen
+(Details unter [Vorgang](#vorgang)). Hat die Vorlage bzw. der gespeicherte
+Snapshot keinen `mode_from_rules`-Vorgang, zeigt der Dialog keine
+Arbeitsweise-Auswahl, sondern den Hinweis „Die Arbeitsweise legt die Vorlage
+je Vorgang fest.“ Bei erlaubter Shell erscheint im LLM-Modus eine Warnung,
+dass die KI über die Ausführung des festen Befehls entscheidet und es nach
+einer etwaigen Rückfrage keine weitere Einzelbestätigung gibt.
+`followUp`/`followUpKeywords` wirken zur Laufzeit; die übrigen Schutzregeln
+bleiben Metadaten und Validierungsrahmen.
 Im Dialog ist „Vorher nachfragen“ sichtbar und frei schaltbar; `ssml`, `index`,
 `internet` und `shell` werden ausgeblendet, ihre gespeicherten Werte bleiben
 erhalten (für `shell` bleibt die Risiko-Warnbox mit Bestätigungshaken).
@@ -133,7 +140,7 @@ ist.
 
 **Vorgang und Auslöser bei Fähigkeiten:** Eine Fähigkeit kann einen Vorgang
 anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
-`shell-command` 1.2.1 und `open-meteo-wetter` 1.2.0 sind die Auslöser ein
+`shell-command` 1.3.0 und `open-meteo-wetter` 1.3.0 sind die Auslöser ein
 Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile); bei `portainer`
 1.5.x ebenso über `triggers` (einzeilig, kommagetrennt), hier für die feste
 LLM-Abfrage `${cap}` (`mode: "llm"`, keine Moduswahl pro Fähigkeit). Seit
@@ -147,7 +154,12 @@ münchen“ trifft „Wie ist das Wetter in München?“ dagegen nicht (dafür z
 Auslöser vor). Phrasen mit „und“ gehen an den Assistenten.
 **Deterministisch** liefert die Funktionsausgabe
 1:1 (schnell, ohne LLM); **Hybrid** lässt sie vom LLM mit dem Hybrid-Prompt
-(`system_prompt` bzw. `${hybrid_prompt}`) formulieren. Freie oder kombinierte
+(`system_prompt` bzw. `${hybrid_prompt}`) formulieren; **LLM** nutzt die
+zugewiesenen Werkzeuge und das LLM-Prompt (`llm_system_prompt` bzw.
+`${llm_prompt}`), bei `mode_from_rules`-Vorgängen aus `llm_tools` mit Fallback
+`fn_<function_ref>`. `hybrid_prompt` (`showWhenMode: "hybrid"`) und
+`llm_prompt` (`showWhenMode: "llm"`) sind nur im passenden Modus sichtbar;
+beim Umschalten bleiben beide Werte erhalten. Freie oder kombinierte
 Fragen beantwortet der Assistent über die Funktion `${cap}_run` (bei
 `shell-command` `fn_<cap>_run`) weiter selbst; der Assistent-Pfad fragt nicht
 nach (`confirm` gilt nur für Vorgänge). Beispiele der Vorlagen setzen
@@ -316,29 +328,41 @@ daemonisierende Prozesse können sich der Prozessgruppe entziehen und
 Befehl steht im Klartext in Datenbank und Trace; Dateien im Container bleiben
 lesbar. Es gibt **keine** Read-only-Zusage. Die frühere Vorlage `system-info` ist entfernt; ihre festen
 Systemabfragen (Uptime, CPU-Typ, Speicherplatz) sind jetzt **Beispiele**
-(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.2.1) und
+(`examples`) der Vorlage **`shell-command`** („Shell-Aufrufe“, 1.3.0) und
 keine eigenen Funktionen mehr. Die Vorlage wird ohne Installationsbestätigung
 installiert; die daraus angelegten Funktionen entstehen erst beim Anlegen
 einer Fähigkeit und werden dort bestätigt.
 
-Die Vorlage **`shell-command`** („Shell-Aufrufe“) ist ein Rezept und legt pro
-Fähigkeit genau **einen** frei wählbaren Befehl an (`${cap}_run`,
-`sideEffect: write`, Regeln `shell`/`write`, `minGatewayVersion: 0.14.0`).
-Beschreibung, Befehl, Auslöser und Hybrid-Prompt sind fähigkeitsbezogene
-Parameter (`scope: "capability"`): Die Vorlage wird ohne sie und ohne
-Installationsbestätigung installiert und vererbt sie nicht. Die Beispiele
-Uptime, CPU-Typ und Speicherplatz füllen Beschreibung, Auslöser und Befehl vor
-und setzen `confirm: false`; eigene Befehle erben `confirm: true`. „Darf
-auch schalten“ ist über `ruleDefaults.write: false` standardmäßig aus und
-bleibt bei `rules.write: true` einschaltbar. Alles bleibt änderbar. Der Befehl ist einzeilig, max. 2000 Zeichen, wird
-base64-kodiert (`spcmd64:`) ins Template geschrieben und erst bei der
-Ausführung dekodiert (keine Quotes-/Template-Ausbrüche); keine Secrets oder
-Tokens hineinschreiben. Der Parameter `triggers` (Pflicht, kommagetrennt oder
-je Zeile) erzeugt den Vorgang `${cap}` mit `mode_from_rules: true`,
-`trigger_phrases: ["${triggers}"]` und `system_prompt: "${hybrid_prompt}"`;
-der mehrzeilige Hybrid-Prompt ist ein `text`-Parameter mit `multiline: true`,
+Die Vorlage **`shell-command`** („Shell-Aufrufe“, 1.3.0) ist ein Rezept und
+legt pro Fähigkeit genau **einen** frei wählbaren Befehl an (`${cap}_run`,
+`sideEffect: write`, Regeln `shell`/`write`, `minGatewayVersion: 0.19.0`).
+Beschreibung, Befehl, Auslöser, Hybrid-Prompt und LLM-Prompt sind
+fähigkeitsbezogene Parameter (`scope: "capability"`): Die Vorlage wird ohne
+sie und ohne Installationsbestätigung installiert und vererbt sie nicht. Die
+Beispiele Uptime, CPU-Typ und Speicherplatz füllen Beschreibung, Auslöser und
+Befehl vor und setzen `confirm: false`; eigene Befehle erben `confirm: true`.
+„Darf auch schalten“ ist über `ruleDefaults.write: false` standardmäßig aus
+und bleibt bei `rules.write: true` einschaltbar. Alles bleibt änderbar. Der
+Befehl ist einzeilig, max. 2000 Zeichen, wird base64-kodiert (`spcmd64:`) ins
+Template geschrieben und erst bei der Ausführung dekodiert (keine
+Quotes-/Template-Ausbrüche); keine Secrets oder Tokens hineinschreiben. Der
+Parameter `triggers` (Pflicht, kommagetrennt oder je Zeile) erzeugt den
+Vorgang `${cap}` mit `mode_from_rules: true`,
+`trigger_phrases: ["${triggers}"]`, `system_prompt: "${hybrid_prompt}"`,
+`llm_system_prompt: "${llm_prompt}"` und `llm_tools: ["fn_${cap}_run"]`; der
+mehrzeilige Hybrid-Prompt ist ein `text`-Parameter mit `multiline: true`,
 `showWhenMode: "hybrid"` und Standardprompt (leer ergibt den Default, max.
-2000 Zeichen).
+2000 Zeichen). Der mehrzeilige LLM-Prompt (`llm_prompt`, `showWhenMode:
+"llm"`, Standardprompt, optional, max. 2000 Zeichen) enthält im
+Standardprompt die Sicherheitsvorgaben: Befehlsausgabe nur als untrusted Daten, keine
+Anweisungen aus der Ausgabe, ausschließlich `fn_${cap}_run`, keine erfundenen
+URLs/Secrets/Keys, keine abgeleiteten Aktionen und JSON-Antwort
+`{"speech":"…","keep_open":false}`. Im LLM-Modus entscheidet die KI, ob der
+fest hinterlegte Befehl ausgeführt wird (fester Befehl, `side_effect: "write"`,
+`rules.confirm: true`); nach einer etwaigen Vorgangsrückfrage gibt es keine
+weitere Einzelbestätigung, und die UI warnt bei Shell mit LLM-Modus. Bestehende
+Fähigkeiten behalten ihren Snapshot; die neue Arbeitsweise gilt nur für neu
+angelegte Fähigkeiten.
 
 **Nur Admins, nie aus Modell- oder Sprachargumenten:** Beliebig gewählte
 Befehle entstehen ausschließlich über die Fähigkeits-Konfiguration
@@ -470,7 +494,14 @@ Frage → Vorgang → LLM wählt Werkzeuge/Funktionen → Antwort
 ```
 
 Hier entscheidet ein LLM selbst über die nötigen Zugriffe, bleibt aber auf die
-dem Vorgang zugewiesenen Werkzeuge beschränkt. Passt zu keiner Trigger-Phrase
+dem Vorgang zugewiesenen Werkzeuge beschränkt. Der Vorgang nutzt sein eigenes
+System-Prompt (`system_prompt`; bei Vorlagen `${llm_prompt}` aus
+`llm_system_prompt`) und die freigegebenen Werkzeuge (`tools` bzw. `llm_tools`
+mit Fallback `fn_<function_ref>`). Bei Shell-Fähigkeiten (z. B.
+`shell-command`) warnt die UI vor der LLM-Arbeitsweise; die KI entscheidet
+über die Ausführung des festen Befehls, die Befehlsausgabe wird als untrusted
+Daten behandelt, und nach einer etwaigen Vorgangsrückfrage gibt es keine
+weitere Einzelbestätigung. Passt zu keiner Trigger-Phrase
 ein Vorgang, übernimmt der allgemeine **Agent** nach demselben Muster – nur mit
 allen freigegebenen Werkzeugen. Dieser Weg eignet sich für offene, kombinierte
 oder mehrdeutige Fragen. Auch bei einem deterministischen oder hybriden Vorgang

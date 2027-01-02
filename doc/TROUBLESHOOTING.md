@@ -274,19 +274,25 @@ Template muss daraus eine sprechbare Ausgabe bilden.
 Mindestens eine Trigger-Phrase muss ausreichend ähnlich sein und der Vorgang
 muss aktiv sein. Teste zunächst die Phrase wörtlich.
 
-### Vorgang folgt Regeln: `llm` abgelehnt, Checkbox folgt dem Editor
+### Vorgang folgt Regeln: Arbeitsweise-Sync und Modusgrenzen
 
 Bei einer Aktion einer Fähigkeit mit `mode_from_rules` (z. B. `shell-command`,
-`open-meteo-wetter`) erlaubt `PUT /admin/api/actions/:id` nur `deterministic`
-oder `hybrid`; `mode: "llm"` wird mit HTTP 400
-`code: "invalid_action_mode_for_rules"` abgelehnt (kein Schreibvorgang).
-Ein Moduswechsel synchronisiert `packages.rules.modes` der Fähigkeit atomar
-(`hybrid` ergänzt `hybrid`; `deterministic` entfernt `hybrid` und stellt
-`deterministic` sicher; andere Regeln und Snapshot-Manifest bleiben
-unverändert); die Antwort enthält `rulesSynced: true`. Die Arbeitsweise-
-Checkbox im Fähigkeitendialog folgt damit dem Vorgangs-Editor. Rename der
-Aktion oder Aktionen ohne `mode_from_rules` bleiben unverändert
-(`rulesSynced: false`).
+`open-meteo-wetter`) erlaubt `PUT /admin/api/actions/:id` die Modi
+`deterministic`, `hybrid` und `llm`, begrenzt auf den Vorlagenrahmen des
+gespeicherten Snapshots; ein nicht erlaubter Zielmodus (z. B. `llm` bei einem
+Alt-Snapshot ohne `llm`) wird mit HTTP 400
+`code: "invalid_action_mode_for_rules"` abgelehnt (kein Schreibvorgang). Ein
+Moduswechsel synchronisiert `packages.rules.modes` der Fähigkeit atomar als
+Singleton (`[zielmodus]`), zieht bei echtem Wechsel `mode`/`system_prompt`/
+`tools` der Zielaktion aus der aufgelösten Snapshot-Aktion nach und
+aktualisiert `package_items.content_hash` atomar (kein Schein-Konflikt);
+andere Regeln und Snapshot-Manifest bleiben unverändert, Fehler rollen zurück.
+Die Antwort enthält `rulesSynced: true`; der Aktionseditor zeigt
+Modus-Sperre/Sync-Hinweis verständlich (DE/EN) an. Die Arbeitsweise-Auswahl
+(Radio mit drei Slots, nicht erlaubte Modi deaktiviert) im Fähigkeitendialog
+folgt damit dem Vorgangs-Editor; ein PATCH ohne `modes` erhält den
+gespeicherten Modus. Rename der Aktion oder Aktionen ohne `mode_from_rules`
+bleiben unverändert (`rulesSynced: false`).
 
 ## Agent
 
@@ -364,7 +370,7 @@ nötig.
 
 ### VictoriaMetrics-Ziel abgelehnt (Loopback/LAN)
 
-- `metrics_url` des Pakets `victoriametrics-telegraf` (1.2.0) ist ein
+- `metrics_url` des Pakets `victoriametrics-telegraf` (1.3.0) ist ein
   URL-Feld (`type: "url"`, Pflicht, kein Default) über die benannte Verbindung
   `${cap}_api`; es wird nicht mehr aus der Paket-Konfiguration geerbt.
 - Parameter `profile` wählt `telegraf` (Standard) oder `node-exporter`
@@ -478,8 +484,10 @@ Das Gateway lädt die Registry über `raw.githubusercontent.com`
    Checkbox im Detail-Dialog (`dangerousAck`). Vorlagen werden ohne
    Installations-Ack installiert; ihre Bestätigung erfolgt erst beim Anlegen
    einer Fähigkeit (`dangerous_ack`).
-6. `victoriametrics-telegraf` 1.2.0 verlangt `minGatewayVersion 0.12.0`,
-   `open-meteo-wetter` 1.2.0 verlangt `0.17.2`; ältere Gateways aktualisieren.
+6. `victoriametrics-telegraf` 1.3.0 und `open-meteo-wetter` 1.3.0 verlangen
+   `minGatewayVersion 0.19.0` (beim Gateway-Release 0.20.0 auf `0.20.0` heben;
+   Gateways mit 0.19.0 kennen die neuen `llm`-Modusfelder noch nicht);
+   ältere Gateways aktualisieren.
 
 ### Wetter-Parameter abgelehnt (HTTP 400 `invalid_param_value`)
 

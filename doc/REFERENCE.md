@@ -200,7 +200,7 @@ Secrets eintragen.
 | `multiline` | optional; mehrzeiliges Textfeld (`true` nur bei `type: "text"`/ohne `type`, nicht `secret`/`password`); Werte behalten Zeilenumbrüche, max. 2000 Zeichen |
 | `minimum`, `maximum` | optional; nur mit `type: "number"`, endliche Zahlen, inklusive Grenzen, `minimum <= maximum`; prüft `validateManifest`, `paramValues` und die API (HTTP 400 `invalid_param_value`, kein stilles Begrenzen); die UI setzt `min`/`max` |
 | `integer` | optional; nur mit `type: "number"`, Boolean; verlangt ganze Zahlen; die UI setzt `step="1"` (sonst `"any"`); `pattern` wird nicht unterstützt |
-| `showWhenMode` | optional; nur `"hybrid"`: Feld im Dialog nur bei angehakter Hybrid-Unterstützung sichtbar (nur `scope: "capability"`, nicht `secret`) |
+| `showWhenMode` | optional; `"hybrid"` oder `"llm"`: Feld im Dialog nur bei gewählter Arbeitsweise `hybrid` bzw. `llm` sichtbar (nur `scope: "capability"`, nicht `secret`); ausgeblendete Werte bleiben erhalten |
 
 - **`type: "command"`** ist ein einzeiliger Shell-Befehl: nicht leer, ohne
   Zeilenumbrüche (`\r`/`\n`), maximal **2000 Zeichen**; kein `default` und
@@ -269,26 +269,39 @@ Secrets eintragen.
   einer gesetzt ist; die UI rendert ein `<textarea>` ohne
   Einzeilen-Normalisierung. Ungültige Typen/Secrets ergeben einen
   Validierungsfehler.
-- **`showWhenMode: "hybrid"`** (nur `scope: "capability"`, nicht
-  `secret`): Das Feld wird im Anlegen-/Bearbeiten-Dialog nur bei angehakter
-  „Hybrid-LLM-Unterstützung“ angezeigt (live umschaltend); ausgeblendete
-  Felder werden nicht gesendet, ihr gespeicherter Wert bleibt erhalten. Nur
-  der Wert `"hybrid"` ist zulässig, andere Werte ergeben einen
-  Validierungsfehler.
+- **`showWhenMode: "hybrid"` / `"llm"`** (nur `scope: "capability"`, nicht
+  `secret`): Das Feld wird im Anlegen-/Bearbeiten-Dialog nur bei gewählter
+  Arbeitsweise `hybrid` bzw. `llm` angezeigt (live umschaltend); ausgeblendete
+  Felder werden nicht gesendet, ihr gespeicherter Wert bleibt erhalten
+  (insbesondere bleiben `hybrid_prompt` und `llm_prompt` beim Moduswechsel
+  erhalten). Andere Werte ergeben einen Validierungsfehler.
 
-**Vorlage `shell-command` 1.2.1:** Regeln wie 1.2.0, zusätzlich
-`ruleDefaults: { "write": false }` (neue Fähigkeiten starten mit „Darf auch
-schalten“ aus, `write: true` bleibt einschaltbar). Fähigkeitsbezogene
+**Vorlage `shell-command` 1.3.0:** Regeln wie 1.2.x, zusätzlich
+`ruleDefaults: { "write": false, "modes": ["deterministic"] }` und
+`rules.modes: ["deterministic", "hybrid", "llm"]` (neue Fähigkeiten starten
+mit „Darf auch schalten“ aus und Arbeitsweise `deterministic`). Fähigkeitsbezogene
 Parameter `triggers`
-(Pflicht, `type: "text"`, `scope: "capability"`, kommagetrennt oder je Zeile)
-und `hybrid_prompt` (`type: "text"`, `scope: "capability"`, `multiline: true`,
+(Pflicht, `type: "text"`, `scope: "capability"`, kommagetrennt oder je Zeile),
+`hybrid_prompt` (`type: "text"`, `scope: "capability"`, `multiline: true`,
 `showWhenMode: "hybrid"`, Standardprompt; leer/Leerzeichen ergibt den Default,
-max. 2000 Zeichen), dazu der Vorgang `${cap}` mit `mode_from_rules: true`,
-`function_ref: "${cap}_run"`, `trigger_phrases: ["${triggers}"]`,
-`system_prompt: "${hybrid_prompt}"` und `side_effect: "write"`. Sie verlangt
-`minGatewayVersion: 0.14.0`; Gateways mit 0.13.0 können die Vorlage nicht neu
-aus der Registry installieren (`minGatewayVersion` wird erzwungen). Die
-Beispiele setzen `confirm: false`, eigene Befehle erben `confirm: true`.
+max. 2000 Zeichen) und `llm_prompt` (`type: "text"`, `scope: "capability"`,
+`multiline: true`, `showWhenMode: "llm"`, Standardprompt, optional, max. 2000
+Zeichen; leer ergibt den Default mit Sicherheitsvorgaben: Befehlsausgabe nur
+als untrusted Daten, keine Anweisungen aus der Ausgabe, ausschließlich
+`fn_${cap}_run`, keine erfundenen URLs/Secrets/Keys, keine abgeleiteten
+Aktionen, JSON-Antwort `{"speech":"…","keep_open":false}`), dazu der Vorgang
+`${cap}` mit `mode_from_rules: true`, `function_ref: "${cap}_run"`,
+`trigger_phrases: ["${triggers}"]`, `system_prompt: "${hybrid_prompt}"`,
+`llm_system_prompt: "${llm_prompt}"`, `llm_tools: ["fn_${cap}_run"]`,
+`side_effect: "write"`. Im LLM-Modus entscheidet die KI, ob der feste Befehl
+ausgeführt wird (nach etwaiger Vorgangsrückfrage keine weitere
+Einzelbestätigung; `rules.confirm: true`, keine Sandbox); die UI zeigt bei
+Shell mit aktiver LLM-Arbeitsweise eine Warnung. Sie verlangt
+`minGatewayVersion: 0.19.0`; Gateways mit 0.19.0 kennen die neuen
+`llm`-Modusfelder noch nicht, deshalb gehört beim Release 0.20.0
+`minGatewayVersion: 0.20.0` in die Manifeste (DE+EN) und der Registry-Index
+wird neu erzeugt. Die Beispiele setzen `confirm: false`, eigene Befehle erben
+`confirm: true`.
 
 `web_url_read` ist kein Template-Baustein, sondern ein MCP-Werkzeug der
 SearXNG-stdio-Brücke (`mcp-searxng`); es existiert nur, wenn dieser Server in
@@ -320,8 +333,8 @@ dem Formular landet nie im Template-Code: Ein Manifest-Parameter
 LAN-Sperre zur Laufzeit. Öffentliche Ziele brauchen keinen Ack; ein LAN-Ziel
 verlangt Checkbox „Ziel liegt im lokalen Netz“ und Ack, sensible Hosts
 (Loopback/Metadaten/Broadcast) werden auch mit Haken abgelehnt.
-`victoriametrics-telegraf` 1.2.0 nutzt `metrics_url` als solches URL-Feld über
-die benannte Verbindung `${cap}_api` (`minGatewayVersion: 0.12.0`); die URL
+`victoriametrics-telegraf` 1.3.0 nutzt `metrics_url` als solches URL-Feld über
+die benannte Verbindung `${cap}_api` (`minGatewayVersion: 0.19.0`); die URL
 wird nicht mehr aus der Paket-Konfiguration geerbt. Das Profil `profile`
 wählt `telegraf` (Standard, Telegraf-Metriken mit `host`) oder `node-exporter`
 (`job`, optional `instance` und `mountpoint`); `host` ist nicht mehr Pflicht,
@@ -596,11 +609,15 @@ keine Endpoint-URL im Klartext.
   `mode_from_rules`-Aktionen vor Namens-/Kollisionsprüfung auf, validiert das
   Manifest, Regeln und Namen; Antwort enthält `ok`, `errors`, `slug`, `id`,
   `rules` (wirksame Regeln; fehlende Felder erben `ruleDefaults` bzw. `rules`,
-  fehlendes `rules.modes` → `['deterministic']`, wenn die Vorlage
-  `deterministic` erlaubt), `functions`, `actions`
-  (`[{ name, mode, trigger_phrases, system_prompt? }]` mit aufgelöstem Modus,
-  getrennten Triggern und – falls gesetzt – dem aufgelösten System-Prompt;
-  nur Admin), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
+  `rules.modes` ist ein Singleton; fehlendes `rules.modes` →
+  `['deterministic']`, wenn die Vorlage `deterministic` erlaubt, sonst der
+  erste erlaubte Vorlagen-Modus; Alt-Arrays werden mit Priorität `llm` vor
+  `hybrid` vor `deterministic` verdichtet), `functions`, `actions`
+  (`[{ name, mode, trigger_phrases, system_prompt?, tools? }]` mit aufgelöstem
+  Modus, getrennten Triggern und – falls gesetzt – dem aufgelösten
+  System-Prompt/Tools; im LLM-Modus kommen `system_prompt`/`tools` aus
+  `llm_system_prompt`/`llm_tools` mit Fallback `system_prompt` bzw.
+  `fn_<function_ref>`; nur Admin), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
   `similar`, `confirmRequired`, `dangerous`/`dangerousItems`, `infoItems`,
   `commands` (`[{ name, command }]`, dekodierte Shell-Befehle), `connections`,
   `testableFunctions` (`[{ name, title, description? }]`; bleibt additiv für
@@ -629,12 +646,16 @@ keine Endpoint-URL im Klartext.
   (`httpConnections`, aufgelöste Parameter; keine DB-Verbindungen, keine
   Basis-Index-Werkzeuge) und ohne Persistenz: es wird keine Fähigkeit, kein
   Paket, kein Index-Eintrag und kein Verlauf geschrieben. Modi:
-  `deterministic` liefert die Rohausgabe der Funktion ohne LLM; `hybrid`
-  formuliert die Funktionsausgabe einmalig mit dem serverseitigen Prompt
-  (ohne Tool-Schleife); `llm` durchläuft die Tool-Schleife mit den
-  ausgewählten Funktionen (Argumente werden gegen das Parameterschema
-  geprüft; unbekannte/fehlende Pflichtargumente blockieren den Aufruf).
-  Für `llm`/`hybrid` gilt das KI-Akzeptanztest-Gate (nicht `passed` → HTTP
+  `deterministic` liefert die Rohausgabe der Funktion ohne LLM und läuft
+  ohne KI-Akzeptanztest-Gate; `hybrid` formuliert die Funktionsausgabe
+  einmalig mit dem serverseitigen Prompt (ohne Tool-Schleife); `llm`
+  durchläuft die Tool-Schleife mit den ausgewählten Funktionen (Argumente
+  werden gegen das Parameterschema geprüft; unbekannte/fehlende
+  Pflichtargumente blockieren den Aufruf). Tool-Parität mit dem DB-Pfad:
+  Fehlt `tools` an einer Aktion, gilt „keine Tools“ (leere Liste, keine
+  Tool-Specs, keine Funktionsausführung) statt aller Funktionen; bei
+  `mode_from_rules` im LLM-Modus setzt `resolveRuleActions` die Tool-Liste
+  explizit (`llm_tools` oder `fn_<function_ref>`). Für `llm`/`hybrid` gilt das KI-Akzeptanztest-Gate (nicht `passed` → HTTP
   503 `llm_check_required`, kein LLM-Aufruf). Bestätigung (`dangerousAck:
   true`) ist Pflicht, sobald der Vorschau-Gefahrenhinweis aktiv ist (u. a.
   `shell()`, MCP, schreibende Aktion oder Funktion, `allowPrivate`/LAN-Ziel);
@@ -740,9 +761,12 @@ keine Endpoint-URL im Klartext.
   `dangerousAck`; `params` nur Manifest-Parameter (keine Spec-Felder), Strings
   innerhalb der jeweiligen Parameterlänge; `functions` ein nicht-leeres
   String-Array einer gültigen Funktionsauswahl; `allowPrivate` nur
-  URL-Parameter-Keys; `dangerousAck` ein Boolescher Wert. Ungültiges
-  `context` oder unbekannte `current.functions` → HTTP 400
-  `assist_bad_request`. Feldlisten und Validierung:
+  URL-Parameter-Keys; `dangerousAck` ein Boolescher Wert. Der
+  Bestätigungs-Haken der UI (`context.dangerousAck`) erscheint nur bei
+  Vorlagen mit Testwerkzeug bzw. Tool-Specs (`open-meteo-wetter`,
+  `portainer`), nicht z. B. bei `shell-command`. Ungültiges `context` oder
+  unbekannte `current.functions` → HTTP 400 `assist_bad_request`. Feldlisten
+  und Validierung:
   - **`shell-command`:** `title` (≤ 60, Pflicht), `description` (≤ 300,
     Pflicht), `command` (≤ 2000, einzeilig, gültiger Shell-Befehl, keine
     Steuer-/unsichtbaren Zeichen, Pflicht), `triggers` (≤ 300, Pflicht;
@@ -815,14 +839,16 @@ keine Endpoint-URL im Klartext.
   Datenbank, führt nur die begrenzten lesenden GET-Tests aus und liefert kein
   Ack; geloggt werden nur Vorlagen-ID, Dauer, Code, Aufrufanzahl, Testaufrufe
   und ggf. ein Ablehnungsgrund (keine Inhalte, keine Verbindungsdaten).
-- Vorlage **`open-meteo-wetter` 1.2.0** (`minGatewayVersion: 0.17.2`,
-  Wettervorlage): Parameter `latitude` (Default `52.52`, Pflicht,
+- Vorlage **`open-meteo-wetter` 1.3.0** (`minGatewayVersion: 0.19.0`;
+  Release-Hinweis: beim Gateway-Release 0.20.0 auf `0.20.0` heben,
+  Registry-Index neu erzeugen): Parameter `latitude` (Default `52.52`, Pflicht,
   `type: "number"`, `minimum: -90`, `maximum: 90`), `longitude` (Default
   `13.405`, Pflicht, `type: "number"`, `minimum: -180`, `maximum: 180`),
   `timezone` (Default `auto`), `attribution` (Default
   `Quelle: Open-Meteo.com (CC BY 4.0)`, `scope: "capability"`, leer = keine
   Quellenzeile), `description`, `triggers`, `hybrid_prompt` (mehrzeilig,
-  `showWhenMode: "hybrid"`), `forecast_days` (Default `3`, `type: "number"`,
+  `showWhenMode: "hybrid"`), `llm_prompt` (mehrzeilig, `showWhenMode: "llm"`,
+  Standardprompt mit KI-Werkzeug- und Sicherheitsvorgaben), `forecast_days` (Default `3`, `type: "number"`,
   `minimum: 1`, `maximum: 3`, `integer: true`, jeweils `scope: "capability"`).
   `latitude`/`longitude`/`timezone` haben kein `scope`: sie stehen in der
   Paket-Konfiguration und werden an neue Fähigkeiten vererbt (überschreibbar;
@@ -852,15 +878,19 @@ keine Endpoint-URL im Klartext.
   Abruffehler (kein `current`) lautet die Antwort „Ich konnte das Wetter
   gerade nicht abrufen.“ Aktion `${cap}` mit `mode_from_rules: true`,
   `function_ref: "${cap}_run"`, `trigger_phrases: ["${triggers}"]`,
-  `system_prompt: "${hybrid_prompt}"`, `side_effect: "read"`; Regeln
+  `system_prompt: "${hybrid_prompt}"`, `llm_system_prompt: "${llm_prompt}"`,
+  `llm_tools: ["fn_${cap}_run"]`, `side_effect: "read"`; Regeln
   `write: false`, `confirm: false`, `ssml: false`, `askWhenUnsure: true`,
   `index: false`, `internet: true`, `shell: false`, `modes:
-  ["deterministic", "hybrid"]`. Beispiele `heute` (`forecast_days: 1`,
+  ["deterministic", "hybrid", "llm"]`, `ruleDefaults: { "write": false,
+  "modes": ["deterministic"] }`. Beispiele `heute` (`forecast_days: 1`,
   Auslöser u. a. „wetter heute“, „aktuelles wetter“) und `vorhersage`
   (`forecast_days: 3`, „wettervorhersage“, „wetter morgen“,
   „wetter übermorgen“) ohne Koordinaten, beide `confirm: false` und
-  `write: false`. Seed: `open-meteo-wetter` 1.2.0 mit `latitude` `52.52`,
-  `longitude` `13.405`, `timezone` `auto` (Berlin).
+  `write: false`. Seed: `open-meteo-wetter` 1.3.0 mit `latitude` `52.52`,
+  `longitude` `13.405`, `timezone` `auto` (Berlin). Bereits angelegte
+  Fähigkeiten (z. B. 1.2.0 ohne `llm`) behalten ihren Snapshot; `llm` wird
+  dann mit HTTP 400 abgelehnt.
 - `POST /admin/api/capabilities` — wie Vorschau, legt dann die Fähigkeit an
   (`kind=capability`, Snapshot-Manifest mit `${cap}`/Platzhaltern, `params`,
   `title`, `rules`, Items über den Install-Mechanismus). Body zusätzlich
@@ -938,27 +968,36 @@ keine Endpoint-URL im Klartext.
   Bei Alt-Fähigkeiten ohne Manifest entfällt die Manifest-Prüfung.
 - Regeln: Vorlage liefert Vorgaben/Erlaubtes. Zur Laufzeit wirken
   `followUp`/`followUpKeywords`; bei Vorgängen mit `mode_from_rules` setzen
-  `modes` (Hybrid-Wahl) und `confirm` den Vorgang (siehe Vorgangsfelder). Die
-  übrigen Regeln sind Metadaten und Validierungsrahmen. `write`, `ssml`,
-  `askWhenUnsure`, `index`, `internet`, `shell` nur von `true` auf `false`;
-  `modes` nur nicht-leere Teilmenge der Vorlagen-Modi; `confirm`, `followUp`
-  und `followUpKeywords` sind frei wählbar (Vorlage nur Voreinstellung);
-  fehlende Felder = Vorlagen-Default, mit einer Ausnahme: fehlt `rules.modes`
-  (oder `rules` ganz) und erlaubt die Vorlage `deterministic`, gilt der
-  API-Default `['deterministic']` (sonst bleiben die Vorlagen-Modi); ungültige
-  Eingaben → 400. Die API-Regel „nicht-leere Teilmenge“ bleibt unverändert.
+  die gespeicherte Arbeitsweise (`modes`, Singleton) und `confirm` den Vorgang
+  (siehe Vorgangsfelder). Die übrigen Regeln sind Metadaten und
+  Validierungsrahmen. `write`, `ssml`, `askWhenUnsure`, `index`, `internet`,
+  `shell` nur von `true` auf `false`; `modes` nur nicht-leere Teilmenge der
+  Vorlagen-Modi und wird als gewählter Modus (Singleton, Priorität `llm` vor
+  `hybrid` vor `deterministic`) gespeichert; Alt-Arrays bleiben als Eingabe
+  lesbar und werden kanonisch verdichtet. `confirm`, `followUp` und
+  `followUpKeywords` sind frei wählbar (Vorlage nur Voreinstellung); fehlende
+  Felder = Vorlagen-Default, mit einer Ausnahme: fehlt `rules.modes` (oder
+  `rules` ganz) und erlaubt die Vorlage `deterministic`, gilt der API-Default
+  `['deterministic']` (sonst der erste erlaubte Vorlagen-Modus als Singleton);
+  ungültige Eingaben → 400. Bei `PATCH` werden Teilregeln mit dem
+  gespeicherten Stand gemerged: fehlende Felder (insbesondere `modes`) erben
+  den gespeicherten Wert statt auf Vorlagen-Defaults zurückzufallen; die
+  Snapshot-Allowlist bleibt verbindlich, ein Alt-Snapshot ohne `llm` lehnt
+  `llm` mit 400 ohne Teiländerung ab.
   Im Fähigkeit-Dialog ist `confirm` sichtbar und frei schaltbar; `ssml`,
   `index`, `internet` und `shell` werden nicht angezeigt (gespeicherte Werte
   bleiben erhalten; bei erlaubtem `shell` bleibt die Risiko-Warnbox mit
   Bestätigungshaken Pflicht). Optionales Manifestfeld `ruleDefaults` liefert
   die Voreinstellung neuer Fähigkeiten innerhalb von `rules` (Teilmenge;
-  fehlende Angaben in `rules` erben `rules`). Erlaubt die Vorlage `deterministic`, ist „Deterministisch“ im
-  Dialog gesperrt angehakt, „Hybrid-LLM-Unterstützung“ und „KI“ sind optionale
-  Zusatzhaken; der UI-Default ohne Auswahl ist `deterministic` (ein Altwert
-  wie `hybrid` wird beim Speichern um `deterministic` ergänzt).
-  Arbeitsweise-Checkboxen zeigt der Dialog nur, wenn das Manifest (bzw. der
-  gespeicherte Snapshot) eine Aktion mit `mode_from_rules: true` hat; sonst
-  steht dort „Die Arbeitsweise legt die Vorlage je Vorgang fest.“
+  fehlende Angaben in `rules` erben `rules`). Die Arbeitsweise ist eine
+  exklusive Radio-Auswahl (deterministisch, hybrid, LLM); nicht erlaubte Modi
+  sind sichtbar deaktiviert, ein Einzelmodus erscheint als Festmodus mit
+  Begründung, Alt-Snapshots ohne `mode_from_rules`/mit gemischten festen Modi
+  zeigen einen Hinweis statt eines Schein-Radios; `llm_prompt`/`hybrid_prompt`
+  bleiben beim Umschalten erhalten. Arbeitsweise-Auswahl zeigt der Dialog nur,
+  wenn das Manifest (bzw. der gespeicherte Snapshot) eine Aktion mit
+  `mode_from_rules: true` hat; sonst steht dort „Die Arbeitsweise legt die
+  Vorlage je Vorgang fest.“
 
 ## Vorgangsfelder
 
@@ -968,39 +1007,49 @@ keine Endpoint-URL im Klartext.
 | Modus | `deterministic`, `hybrid` oder `llm` |
 | Trigger-Phrasen | typische Nutzerfragen, eine pro Zeile; bei `mode_from_rules` aus `triggers` an Komma/Zeilenumbruch getrennt |
 | Fuzzy-Schwellwert | höhere Zahl bedeutet strengere Übereinstimmung |
-| eigenes System-Prompt | ersetzt für diesen LLM-Weg das globale System-Prompt (bei Vorlagen `${hybrid_prompt}`) |
+| eigenes System-Prompt | ersetzt für diesen LLM-Weg das globale System-Prompt (bei Vorlagen `${hybrid_prompt}` bzw. `${llm_prompt}` aus `llm_system_prompt`) |
+| `llm_system_prompt`, `llm_tools` | optional (nur mit `mode_from_rules`): eigener System-Prompt/Tool-Liste für den LLM-Modus; `llm_tools` nicht-leer und gültige Tool-Namen (Fallback `fn_<function_ref>`) |
 | Daten aus Funktion | Pflicht bei deterministisch und hybrid |
 | erlaubte Tools | Tool-Schemas für LLM- und Hybrid-Weg |
-| `mode_from_rules` | optional (boolean); Vorgang folgt den Fähigkeitsregeln (`modes` → `hybrid`/`deterministic`, `confirm`), nur mit `function_ref` und `mode` `deterministic`/`hybrid` |
+| `mode_from_rules` | optional (boolean); Vorgang folgt den Fähigkeitsregeln (`modes` → `deterministic`/`hybrid`/`llm`, `confirm`), nur mit `function_ref` und `mode` `deterministic`/`hybrid`/`llm` |
 | Aktiv | am Routing teilnehmen |
 
 **Auflösung von `mode_from_rules`:** `resolveRuleActions(manifest, rules)` ist
 eine reine Funktion (`core/packages.ts`, Rückgabe einer Kopie mit neuen
-Aktionen): Für markierte Aktionen gilt
-`mode = rules.modes.includes('hybrid') ? 'hybrid' : 'deterministic'` (`llm`
-wird ignoriert), `confirm = rules.confirm`. `trigger_phrases` werden an Komma,
-`\r`/`\n` getrennt, getrimmt und leere Einträge entfernt (nur Leere ergibt
-einen Fehler); Aktionen ohne Marker bleiben unverändert. Die Funktion läuft in
+Aktionen): Für markierte Aktionen gilt `mode` = gewählter Modus aus
+`rules.modes` (Priorität `llm` vor `hybrid` vor `deterministic`; fehlt ein
+Array, gilt `deterministic`, wenn die Manifest-Regeln es erlauben, sonst deren
+gewählter Modus), `confirm = rules.confirm`. Im LLM-Modus kommen
+`system_prompt`/`tools` aus `llm_system_prompt` (Fallback `system_prompt`) bzw.
+`llm_tools` (Fallback `fn_<function_ref>`); `validateManifest` verlangt bei
+erlaubtem `llm` je `mode_from_rules`-Aktion eine bestimmbare, nicht-leere
+Tool-Liste und prüft `llm_system_prompt`/`llm_tools` nur zusammen mit
+`mode_from_rules`. `trigger_phrases` werden an Komma, `\r`/`\n` getrennt,
+getrimmt und leere Einträge entfernt (nur Leere ergibt einen Fehler);
+Aktionen ohne Marker bleiben unverändert. Die Funktion läuft in
 `installPackage` (Anlegen und PATCH) und in `evaluateCreate` vor der
 Namens-/Kollisionsprüfung der Vorschau. Beim PATCH einer lokal geänderten
-markierten Aktion bleiben alle Felder erhalten; nur wenn sich die Hybrid-Wahl
-oder `confirm` in den Regeln gegenüber den gespeicherten `rules` geändert hat,
-werden genau `mode` bzw. `confirm` aktualisiert. Ein Modus-Edit im
-Vorgangs-Editor (`PUT /admin/api/actions/:id`) folgt bei Aktionen einer
-Fähigkeit mit `mode_from_rules` dem Sync unten; bei anderen Aktionen bleibt
-die Fähigkeits-Checkbox unberührt.
+markierten Aktion bleiben alle Felder erhalten; nur wenn sich der gewählte
+Modus oder `confirm` in den Regeln gegenüber den gespeicherten `rules`
+geändert hat, werden genau `mode`/`system_prompt`/`tools` bzw. `confirm`
+aktualisiert. Ein Modus-Edit im Vorgangs-Editor (`PUT /admin/api/actions/:id`)
+folgt bei Aktionen einer Fähigkeit mit `mode_from_rules` dem Sync unten; bei
+anderen Aktionen bleibt die Fähigkeits-Arbeitsweise unberührt.
 
 **Vorgangs-Editor und Fähigkeitsregeln (`PUT /admin/api/actions/:id`):**
 Betrifft die Aktion genau einer Fähigkeit mit `mode_from_rules: true` im
 gespeicherten Snapshot (nicht beim Umbenennen), synchronisiert der PUT in
-einer Transaktion `packages.rules.modes`: `mode: "hybrid"` ergänzt `hybrid`;
-`mode: "deterministic"` entfernt `hybrid` und stellt `deterministic` sicher;
-andere Regeln und das Snapshot-Manifest bleiben unverändert. `mode: "llm"`
-wird mit HTTP 400 `code: "invalid_action_mode_for_rules"` abgelehnt (kein
-Schreibvorgang); erlaubt die Vorlage den Zielmodus nicht, lehnt die Route
-ebenfalls mit 400 ab. Die Antwort enthält additiv `rulesSynced: boolean`
+einer Transaktion `packages.rules.modes` als Singleton (`[zielmodus]`): `llm`
+ist im Vorlagenrahmen des Snapshots erlaubt (sonst HTTP 400 `code:
+"invalid_action_mode_for_rules"`, kein Schreibvorgang). Bei echtem
+Moduswechsel werden `mode`/`system_prompt`/`tools` der Zielaktion aus dem
+aufgelösten Snapshot (`resolveRuleActions`) nachgezogen und der
+`package_items.content_hash` atomar aktualisiert (kein Schein-Konflikt);
+Fehler rollen die Transaktion zurück, andere Regeln und das Snapshot-Manifest
+bleiben unverändert. Die Antwort enthält additiv `rulesSynced: boolean`
 (`true` bei Synchronisation, sonst `false`). Andere Aktionen bleiben
-unverändert.
+unverändert; der Aktionseditor zeigt die Modus-Sperre/Hinweise und
+`rulesSynced` verständlich (DE/EN) an.
 
 **Hybrid-Fallback:** Wirft `chatCompletion` bei einem Vorgang im Modus
 `hybrid`, liefert das Gateway die Funktionsausgabe `rendered` direkt zurück,

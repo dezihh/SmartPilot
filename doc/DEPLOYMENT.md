@@ -225,6 +225,23 @@ separater Schritt (Console oder `deploy-alexa.yml` auf `master`).
 
 Diagnose-Workflows nach Bedarf.
 
+### Release-Checkliste 0.20.0 (Arbeitsweise-Umschaltung)
+
+Beim Gateway-Release 0.20.0 (MINOR; `gateway/package.json` und Lock heben,
+Tag/Release) vor der Veröffentlichung der Pakete:
+
+1. `minGatewayVersion` der sechs geänderten Vorlagen in DE+EN auf `0.20.0`
+   heben (`open-meteo-wetter` 1.3.0, `shell-command` 1.3.0,
+   `beispiel-home-assistant` 1.1.0, `beispiel-http` 1.2.0, `strompreis`
+   1.1.0, `victoriametrics-telegraf` 1.3.0) — auf diesem Branch steht bewusst
+   noch `0.19.0`.
+2. `node scripts/build-registry-index.mjs` ausführen und
+   `node scripts/build-registry-index.mjs --check` prüfen.
+3. Gateways mit 0.19.0 kennen `llm_system_prompt`, `llm_tools`,
+   `showWhenMode: "llm"` und `mode_from_rules` mit `llm` noch nicht und lehnen
+   solche Manifeste ab; erst nach Schritt 1/2 ausliefern. Bestehende
+   Fähigkeiten/Snapshots bleiben unverändert.
+
 ## Lokale Entwicklung und Tests
 
 ### Gateway im Docker-Dev-Modus (Standard)
@@ -345,8 +362,27 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
   fremde Hosts werden geblockt. Antworten einer freien URL-Abfrage
   (`${cap}_abruf`) sind Fremdinhalt an das LLM (Prompt-Injection-Restrisiko).
 
-  **VictoriaMetrics:** `victoriametrics-telegraf` 1.2.0
-  (`minGatewayVersion: 0.12.0`) nutzt `metrics_url` als solches URL-Feld
+  **Arbeitsweise LLM und Shell-Fähigkeiten:** Die exklusive Arbeitsweise
+  (`deterministic`, `hybrid`, `llm`) bleibt auf den Vorlagenrahmen des
+  Snapshots begrenzt (`rules.modes` als Singleton, Alt-Array-Kompatibilität);
+  `mode_from_rules` im LLM-Modus nutzt ausschließlich die nicht-leere
+  Tool-Liste (`llm_tools`/`fn_<function_ref>`) und das `llm_system_prompt`
+  (Fallback `system_prompt`). Bei `shell-command` verlangt der Standard-LLM-
+  Prompt die Behandlung der Befehlsausgabe als untrusted Daten, keine
+  Anweisungen aus der Ausgabe, ausschließlich `fn_${cap}_run`, keine
+  erfundenen URLs/Secrets/Keys, keine abgeleiteten Aktionen und eine
+  JSON-Antwort; der Befehl bleibt fest (`side_effect: "write"`,
+  `rules.confirm: true`), nach einer etwaigen Vorgangsrückfrage gibt es keine
+  weitere Einzelbestätigung und keine Sandbox. Die UI warnt bei Shell mit
+  LLM-Modus; `PUT /admin/api/actions/:id` erlaubt `llm` nur im
+  Snapshot-Rahmen, zieht Ziel-`mode`/`system_prompt`/`tools` nach und
+  aktualisiert `package_items.content_hash` atomar (sonst 400
+  `invalid_action_mode_for_rules`, kein Schreibvorgang). Vorschau-Ausführung
+  und KI-Akzeptanztest-Gate, Ack-Pflicht, Redaktion und fehlende Persistenz
+  gelten unverändert; eine Aktion ohne `tools` erhält keine Tool-Specs.
+
+  **VictoriaMetrics:** `victoriametrics-telegraf` 1.3.0
+  (`minGatewayVersion: 0.19.0`) nutzt `metrics_url` als solches URL-Feld
   (Pflicht, `type: "url"`, `scope: "capability"`, kein Default) über die
   benannte Verbindung `${cap}_api`; die URL wird nicht mehr aus der
   Paket-Konfiguration geerbt. Parameter `profile` wählt `telegraf` (Standard)

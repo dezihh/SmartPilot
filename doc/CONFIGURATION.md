@@ -331,35 +331,56 @@ gehen.
 
 **Vorgang vs. Agent:** Ein Vorgang gilt nur bei erkanntem Auslöser. Freie oder
 kombinierte Fragen übernimmt immer der Agent; die Funktion bleibt als
-`fn_<name>` verfügbar. Bei `mode_from_rules`-Vorgängen (`shell-command` 1.2.1,
-`open-meteo-wetter` 1.2.0) steuert die Arbeitsweise der Fähigkeit den Vorgang:
-„Hybrid-LLM-Unterstützung“ angehakt ergibt `hybrid`, sonst `deterministic`;
-`rules.confirm` wird zu `confirm` des Vorgangs (`llm` in `modes` wird für
-diesen Vorgang ignoriert). Fehlt `rules.modes` in der API-Anfrage und erlaubt
-die Vorlage `deterministic`, gilt `['deterministic']`. Ohne
-`mode_from_rules`-Aktion bleibt die Arbeitsweise-Auswahl eine Regel-Angabe
-ohne Laufzeitwirkung; den Vorgang pflegst du im Expertenmenü.
+`fn_<name>` verfügbar. Die Arbeitsweise einer Fähigkeit ist eine exklusive
+Auswahl (deterministisch, hybrid, LLM) und wird als Singleton in
+`rules.modes` gespeichert (Alt-Arrays werden mit Priorität `llm` vor `hybrid`
+vor `deterministic` verdichtet). Bei `mode_from_rules`-Vorgängen
+(`shell-command` 1.3.0, `open-meteo-wetter` 1.3.0 u. a.) steuert diese
+Arbeitsweise den Vorgang: `deterministic`, `hybrid` oder `llm`; `rules.confirm`
+wird zu `confirm` des Vorgangs. Im LLM-Modus kommen `system_prompt`/`tools` aus
+`llm_system_prompt`/`llm_tools` (Fallback `system_prompt` bzw.
+`fn_<function_ref>`). Fehlt `rules.modes` in der API-Anfrage und erlaubt die
+Vorlage `deterministic`, gilt `['deterministic']` (sonst der erste erlaubte
+Vorlagen-Modus als Singleton). Ohne `mode_from_rules`-Aktion bleibt die
+Arbeitsweise eine Regel-Angabe ohne Laufzeitwirkung; den Vorgang pflegst du im
+Expertenmenü. Vorlagen ohne `mode_from_rules` bzw. mit gemischten festen Modi
+zeigen einen Hinweis statt eines Schein-Radios; erlaubt eine Vorlage nur einen
+Modus, erscheint ein sichtbarer Festmodus mit Begründung.
 
 **Modus im Vorgangs-Editor (`PUT /admin/api/actions/:id`):** Bei einer
 `mode_from_rules`-Aktion einer Fähigkeit (nicht beim Umbenennen)
-synchronisiert der Modus-Edit den Wert `packages.rules.modes` atomar in einer
-Transaktion — `hybrid` ergänzt `hybrid`, `deterministic` entfernt `hybrid`
-und stellt `deterministic` sicher; andere Regeln und das Snapshot-Manifest
-bleiben unverändert. Die Arbeitsweise-Checkbox im Fähigkeitendialog folgt
-damit dem Vorgangs-Editor. `mode: "llm"` lehnt der Server mit HTTP 400
-`code: "invalid_action_mode_for_rules"` ab (kein Schreibvorgang); die Antwort
-enthält additiv `rulesSynced` (boolean; `true` bei Synchronisation, sonst
-`false`). Andere Aktionen bleiben unverändert.
+synchronisiert der Modus-Edit `packages.rules.modes` als Singleton atomar in
+einer Transaktion; `llm` ist im Vorlagenrahmen des Snapshots erlaubt, ein
+nicht erlaubter Zielmodus wird mit HTTP 400
+`code: "invalid_action_mode_for_rules"` abgelehnt (kein Schreibvorgang). Bei
+einem echten Moduswechsel werden `mode`/`system_prompt`/`tools` der Zielaktion
+aus der aufgelösten Snapshot-Aktion nachgezogen und `package_items.content_hash`
+atomar aktualisiert (kein Schein-Konflikt); andere Regeln und das
+Snapshot-Manifest bleiben unverändert, Fehler rollen zurück. Die
+Arbeitsweise-Auswahl im Fähigkeitendialog folgt damit dem Vorgangs-Editor; die
+Antwort enthält additiv `rulesSynced` (boolean; `true` bei Synchronisation,
+sonst `false`), der Aktionseditor zeigt Modus-Sperre/Sync-Hinweis verständlich
+(DE/EN) an. Andere Aktionen bleiben unverändert.
 
-**Hybrid-Prompt:** Im Vorgang ist `system_prompt` das eigene System-Prompt für
-`hybrid`/`llm`; bei Vorlagen kommt es als `${hybrid_prompt}` aus dem
-gleichnamigen Parameter (`type: "text"`, `multiline: true`,
+**Hybrid- und LLM-Prompt:** Im Vorgang ist `system_prompt` das eigene
+System-Prompt für `hybrid`; bei Vorlagen kommt es als `${hybrid_prompt}` aus
+dem gleichnamigen Parameter (`type: "text"`, `multiline: true`,
 `showWhenMode: "hybrid"`, `scope: "capability"`, max. 2000 Zeichen; leer oder
-nur Leerzeichen ergibt serverseitig den Default). Hybrid-Vorgänge haben keine
-Werkzeuge; die Daten kommen fest aus der Funktion. Wirft der LLM-Aufruf und
-ist die Funktionsausgabe höchstens 500 Zeichen lang und kein JSON, liefert das
-Gateway sie direkt zurück (Trace `hybrid.fallback`), statt einen bereits
-gelaufenen Befehl erneut auszulösen.
+nur Leerzeichen ergibt serverseitig den Default). Für den LLM-Modus steht
+`llm_system_prompt` bereit; bei Vorlagen kommt es als `${llm_prompt}` aus dem
+gleichnamigen Parameter (`type: "text"`, `multiline: true`,
+`showWhenMode: "llm"`, `scope: "capability"`, max. 2000 Zeichen, optional,
+leer ergibt den Default) und `llm_tools` liefert die nicht-leere Tool-Liste
+(Fallback `fn_<function_ref>`). `hybrid_prompt` und `llm_prompt` sind nur im
+jeweils passenden Modus sichtbar; beim Umschalten bleiben beide Werte erhalten.
+Hybrid-Vorgänge haben keine Werkzeuge; die Daten kommen fest aus der Funktion.
+Wirft der LLM-Aufruf und ist die Funktionsausgabe höchstens 500 Zeichen lang
+und kein JSON, liefert das Gateway sie direkt zurück (Trace `hybrid.fallback`),
+statt einen bereits gelaufenen Befehl erneut auszulösen. Bei Shell-Fähigkeiten
+warnt die UI im LLM-Modus, dass die KI über die Ausführung des festen Befehls
+entscheidet und nach einer etwaigen Vorgangsrückfrage keine weitere
+Einzelbestätigung erfolgt; die Ausgabe ist untrusted Daten, `side_effect`
+bleibt `write` und keine Sandbox gilt.
 
 **Anbieter- und Sicherheitshinweis:** Bei Hybrid gehen Befehlsausgabe und
 Anfrage an den konfigurierten LLM-Anbieter. Keine Secrets, Tokens oder
@@ -411,8 +432,10 @@ Schleifen.
   (z. B. Hilfe-Vorgang); fehlt das `tools`-Feld, bleibt es unverändert
   (Standard: alle).
 - Sonderfall **Modus bei `mode_from_rules`**: Ein Moduswechsel am Vorgang
-  synchronisiert die Arbeitsweise der zugehörigen Fähigkeit (siehe „Modus im
-  Vorgangs-Editor“); `llm` wird dort mit HTTP 400
+  synchronisiert die Arbeitsweise der zugehörigen Fähigkeit als Singleton
+  (siehe „Modus im Vorgangs-Editor“); `llm` ist im Vorlagenrahmen des
+  gespeicherten Snapshots erlaubt, ein nicht erlaubter Zielmodus (z. B. `llm`
+  bei einem Alt-Snapshot ohne `llm`) wird mit HTTP 400
   `code: "invalid_action_mode_for_rules"` abgelehnt.
 
 **Prüfung:** Der Monitor-Trace zeigt den erwarteten Vorgang und nur die
@@ -529,9 +552,12 @@ Die hier genannten deutschen Namen, Auslöser und Texte gelten für den Kanal
 (Open-Meteo)“), Auslöser und Ausgaben (siehe
 [packages/README.en.md](../packages/README.en.md)).
 
-Die Vorlage `open-meteo-wetter` 1.2.0 („Wetter (Open-Meteo)“, `minGatewayVersion:
-0.17.2`) legt pro
-Fähigkeit die Funktion `${cap}_run` und den Vorgang `${cap}` an. Der Ort ist
+Die Vorlage `open-meteo-wetter` 1.3.0 („Wetter (Open-Meteo)“, `minGatewayVersion:
+0.19.0`) legt pro
+Fähigkeit die Funktion `${cap}_run` und den Vorgang `${cap}` an (drei
+Arbeitsweisen deterministisch, hybrid und LLM; `hybrid_prompt`/`llm_prompt`
+mit `showWhenMode: "hybrid"`/`"llm"`, `llm_system_prompt: "${llm_prompt}"` und
+`llm_tools: ["fn_${cap}_run"]`). Der Ort ist
 frei wählbar; Standard ist **Berlin** (`latitude` `52.52`, `longitude`
 `13.405`, `timezone` `auto`). Die drei Parameter haben kein `scope` und stehen
 in den **Grundeinstellungen des Pakets**; eine Änderung dort wirkt nicht
@@ -569,8 +595,13 @@ einschaltbar; der Assistent-Pfad fragt nicht nach. **KI-Koordinaten:** „Mit
 der KI vorschlagen“ füllt auch Koordinaten, Zeitzone und Quellenangabe vor;
 die Koordinaten sind in 0.15.0 vom LLM geschätzt (Warnung im Formular, bitte
 prüfen), ein Open-Meteo-Geocoding ist nicht eingebunden (Folgepunkt). Der
-Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den Daten steht.
-Open-Meteo: Die Free API
+Standard-Hybrid-Prompt nennt die Quelle, wenn sie in den Daten steht; der
+Standard-LLM-Prompt verlangt die Nutzung ausschließlich von `fn_${cap}_run`,
+behandelt die Wetterdaten als untrusted Daten und antwortet als JSON.
+Bestehende Fähigkeiten aus 1.2.0 (ohne `llm`) behalten ihren Snapshot und
+lehnen `llm` mit HTTP 400 ab. Release-Hinweis: Beim Gateway-Release 0.20.0
+`minGatewayVersion` der geänderten Vorlagen (DE+EN) auf `0.20.0` heben und den
+Registry-Index neu erzeugen. Open-Meteo: Die Free API
 ist ohne Key nur für **nicht-kommerzielle Nutzung** (inklusive Home
 Automation) innerhalb der Limits (< 10.000 Anfragen/Tag, 5.000/Stunde,
 600/Minute pro IP/Anwendung) gedacht; **kommerzielle Nutzung** erfordert einen

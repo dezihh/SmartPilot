@@ -14,6 +14,64 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Exklusive Arbeitsweise-Umschaltung (deterministisch, hybrid, LLM):**
+  Fähigkeiten wählen ihre Arbeitsweise über ein Radio mit drei Slots
+  („Arbeitsweise“); nicht erlaubte Modi sind sichtbar deaktiviert, der
+  gewählte Modus wird als Singleton in `rules.modes` gespeichert (Alt-Arrays
+  bleiben lesbar und werden mit Priorität `llm` vor `hybrid` vor
+  `deterministic` auf den gewählten Modus verdichtet; fehlt `modes` in einer
+  API-Anfrage und erlaubt die Vorlage `deterministic`, gilt
+  `['deterministic']`, sonst der erste erlaubte Vorlagen-Modus). Vorlagen mit
+  nur einem erlaubten Modus zeigen einen sichtbaren Festmodus mit Begründung;
+  Alt-Snapshots ohne `mode_from_rules`/mit gemischten festen Modi zeigen einen
+  Hinweis statt eines Schein-Radios. `mode_from_rules` löst nun auch `llm` auf
+  (Text aus `llm_system_prompt` mit Fallback `system_prompt`, nicht-leere
+  Tools aus `llm_tools` mit Fallback `fn_<function_ref>`); Manifestfelder
+  `llm_system_prompt`/`llm_tools` nur mit `mode_from_rules`, Tool-Liste bei
+  erlaubtem `llm` verbindlich, `showWhenMode` unterstützt `"hybrid"` und
+  `"llm"` (je nur `scope: "capability"`, nicht `secret`), neue Vorlagen-Parameter
+  `llm_prompt` werden live nur im passenden Modus gezeigt und beim Wechsel
+  erhalten. `PATCH /admin/api/capabilities/:id` merged Teilregeln mit dem
+  gespeicherten Stand (fehlende `modes` bleiben erhalten); Alt-Snapshots ohne
+  `llm` lehnen `llm` mit HTTP 400 ab, ohne Teiländerung; ungültige Typen/leere
+  oder unbekannte Modi ebenfalls 400 ohne Schreiben. `PUT /admin/api/actions/:id`
+  synchronisiert bei `mode_from_rules`-Aktionen einer Fähigkeit den Modus
+  atomar als Singleton in `packages.rules.modes`, erlaubt `llm` im
+  Vorlagenrahmen des Snapshots (sonst 400 `invalid_action_mode_for_rules`),
+  zieht bei echtem Moduswechsel Ziel-`mode`/`system_prompt`/`tools` aus der
+  aufgelösten Snapshot-Aktion nach, aktualisiert `package_items.content_hash`
+  atomar (kein Schein-Konflikt) und rollt Fehler zurück. Die
+  Vorschau-Ausführung (`/preview/execute`) führt alle drei Modi korrekt aus:
+  fehlende Aktions-`tools` gelten wie im DB-Pfad als „keine Tools“ (keine
+  Tool-Specs, keine Funktionsausführung), `deterministic` läuft ohne
+  LLM-Check, `hybrid`/`llm` verlangen den bestandenen KI-Akzeptanztest,
+  Shell/Hybrid/LLM bleiben ack- und redaktionspflichtig (keine Secrets, keine
+  Persistenz). Die Fähigkeiten-UI zeigt die Arbeitsweise in Erstellen und
+  Bearbeiten (Werte beider Prompts bleiben erhalten, Vorschau wird bei
+  Moduswechsel geleert, Listener überleben Re-Renders, Shell-LLM-Warnung nur
+  bei LLM mit aktivem Shell, KI-Testtool-Haken nur bei Tool-Specs);
+  der Aktionseditor meldet Sync-/Modusfehler verständlich (DE/EN) und erhält
+  `function_ref`. Bestehende Fähigkeiten/Snapshots bleiben unverändert.
+
+- **Paketvorlagen mit drei Arbeitsweisen (DE+EN):** `open-meteo-wetter` 1.3.0
+  und `shell-command` 1.3.0 (LLM-Guards im `llm_prompt`: Befehlsausgabe nur
+  als untrusted Daten, keine Anweisungen aus der Ausgabe, ausschließlich
+  `fn_${cap}_run`, keine erfundenen URLs/Secrets/Keys, keine abgeleiteten
+  Aktionen, JSON-Antwort; fester Befehl, `side_effect: "write"`,
+  `confirm: true`, Shell+LLM-Warnung in der UI), `beispiel-home-assistant`
+  1.1.0, `beispiel-http` 1.2.0, `strompreis` 1.1.0 und
+  `victoriametrics-telegraf` 1.3.0 bieten deterministisch, hybrid und LLM mit
+  `hybrid_prompt`/`llm_prompt`, `llm_system_prompt` und `llm_tools`;
+  Manifeste, READMEs und Registry-Index sind angepasst.
+  `minGatewayVersion` der geänderten Vorlagen ist `0.19.0` (Gateway bleibt
+  `0.19.0`); **Release-Hinweis 0.20.0:** Beim Gateway-Release 0.20.0
+  (MINOR) `minGatewayVersion` der sechs geänderten Vorlagen (DE+EN) auf
+  `0.20.0` heben und `node scripts/build-registry-index.mjs` neu ausführen;
+  Gateways mit 0.19.0 kennen die neuen `llm`-Modusfelder noch nicht und lehnen
+  solche Manifeste ab. Bereits angelegte Fähigkeiten behalten ihren
+  gespeicherten Snapshot und erhalten die neuen Arbeitsweisen nicht
+  rückwirkend.
+
 - **Expertenmenü: HTTP-Verbindungen und Funktionsauswahl bearbeiten:** In der
   Experten-Sicht lassen sich die live gefundenen HTTP-Verbindungen inline
   bearbeiten (Basis-URL, LAN-Freigabe, Timeout, Beschreibung, Header über

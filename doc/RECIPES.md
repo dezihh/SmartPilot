@@ -28,17 +28,17 @@ Grundgedanke, Parametrierung und Vertrauensmodell stehen in
 | `searxng` | SearXNG-Brücke (stdio) + Such-Allowlist | SearXNG-Instanz |
 | `mqtt` | MQTT-Broker (stdio, interner Server) + `mqtt_get`/`mqtt_snapshot`/`mqtt_set` | MQTT-Broker (z. B. Mosquitto) |
 | `brave-search` | Brave-Brücke (stdio) + `recherche` | Brave-API-Key |
-| `open-meteo-wetter` (Wetter (Open-Meteo), 1.2.0) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch oder hybrid) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
-| `strompreis` | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit) | keine (öffentliche API) |
-| `victoriametrics-telegraf` (1.2.0) | `${cap}` (CPU, RAM, Disk, Uptime; Profil `telegraf` mit `host` oder `node-exporter` mit `job`/optional `instance`/`mountpoint`; fehlende Werte einzeln; `metrics_url` als URL-Feld über `${cap}_api`; Beispiel `playground`) | VictoriaMetrics/Prometheus mit Telegraf- oder node-exporter-Metriken |
+| `open-meteo-wetter` (Wetter (Open-Meteo), 1.3.0) | Funktion `${cap}_run` (Wetter + Vorhersage, deterministisch, hybrid oder LLM) und Vorgang `${cap}` mit Auslöser (`mode_from_rules`, `confirm` standardmäßig aus; Beispiele „Wetter heute“/„Wettervorhersage“, Quellenangabe CC BY 4.0) | öffentliche Open-Meteo-API (Free API ohne Key nur nicht-kommerziell; kommerziell Paid-Plan mit Key); Internetzugang des Gateway-Containers |
+| `strompreis` (1.1.0) | `${cap}` (aktueller Börsenpreis + günstigster/teuerster Slot 24 h, lokale Zeit; deterministisch, hybrid oder LLM per `mode_from_rules`) | keine (öffentliche API) |
+| `victoriametrics-telegraf` (1.3.0) | `${cap}` (CPU, RAM, Disk, Uptime; Profil `telegraf` mit `host` oder `node-exporter` mit `job`/optional `instance`/`mountpoint`; fehlende Werte einzeln; `metrics_url` als URL-Feld über `${cap}_api`; Beispiel `playground`; deterministisch, hybrid oder LLM) | VictoriaMetrics/Prometheus mit Telegraf- oder node-exporter-Metriken |
 | `aufgabenliste` | `${cap}` (LLM-Vorgang für HA-Todo-Listen; schreibend mit Bestätigung) | `home-assistant` + Todo-Liste |
 | `portainer` (1.5.0) | `${cap}_system`, `${cap}_endpoints`, `${cap}_containers`, `${cap}_stacks`, `${cap}_images`, `${cap}_container_inspect` sowie LLM-Vorgang `${cap}` (fest `mode: "llm"`, nur lesend, ohne Bestätigung; beantwortet freie Fragen wie „Welche Container laufen?“ ausschließlich über die sechs Funktionen); `base_url`, `api_key`, `endpoint_id` und `triggers` (Auslöser kommagetrennt) sind Fähigkeits-Parameter (URL-Feld mit LAN-Haken + Bestätigung bzw. Loopback-Sperre); Vorlage speichert keine Verbindungsdaten; Beispiele `system-status`, `containers`, `container-details`, `images` (ohne Secrets/`params`; Endpoint-Hinweis für offline/Edge) | Portainer + API-Key |
-| `shell-command` (Shell-Aufrufe) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) und Vorgang `${cap}` mit Auslöser (deterministisch oder hybrid; Beispiele ohne Rückfrage, eigene Befehle mit Rückfrage) | keine |
-| `beispiel-home-assistant` | `${cap}` (deterministisch, `sun.sun` + `zone.home`; Name aus dem Fähigkeits-Titel abgeleitet) | `home-assistant` |
-| `beispiel-http` (HTTP-Abruf) | `${cap}_meine_ip` (deterministisch), `${cap}_luftqualitaet` (hybrid), `${cap}_posts` (GET), `${cap}_neuer_post` (POST, Demo-API speichert nicht), `${cap}_abruf` (eigene URL als Text) — alle über benannte Verbindungen mit freien URL-Feldern und Beispielen | keine (öffentliche API) |
+| `shell-command` (Shell-Aufrufe, 1.3.0) | `${cap}_run` (frei wählbarer Shell-Befehl; Beispiele Uptime, CPU-Typ, Speicherplatz; gefährlich, `shell()`) und Vorgang `${cap}` mit Auslöser (deterministisch, hybrid oder LLM mit Sicherheits-Prompt; Beispiele ohne Rückfrage, eigene Befehle mit Rückfrage) | keine |
+| `beispiel-home-assistant` (1.1.0) | `${cap}` (deterministisch, hybrid oder LLM per `mode_from_rules`; `sun.sun` + `zone.home`; Name aus dem Fähigkeits-Titel abgeleitet) | `home-assistant` |
+| `beispiel-http` (HTTP-Abruf, 1.2.0) | `${cap}_meine_ip` und `${cap}_luftqualitaet` (jeweils deterministisch, hybrid oder LLM per `mode_from_rules`), `${cap}_posts` (GET), `${cap}_neuer_post` (POST, Demo-API speichert nicht), `${cap}_abruf` (eigene URL als Text) — alle über benannte Verbindungen mit freien URL-Feldern und Beispielen | keine (öffentliche API) |
 | `beispiel-llm` | `${cap}` (reiner LLM-Vorgang, ohne Tools; Name aus dem Fähigkeits-Titel abgeleitet) | keine |
 
-**Hinweis zu `victoriametrics-telegraf` (1.2.0, `minGatewayVersion: 0.12.0`):**
+**Hinweis zu `victoriametrics-telegraf` (1.3.0, `minGatewayVersion: 0.19.0`):**
 `metrics_url` ist Pflicht-URL-Parameter (`type: "url"`, `scope: "capability"`,
 kein Default) und wird über die benannte Verbindung `${cap}_api`
 (`http.request`) aufgerufen; die URL wird nicht mehr aus der Paket-Konfiguration
@@ -168,18 +168,25 @@ Im Tab **Fähigkeiten** verwaltest du, was SmartPilot tatsächlich tut:
 3. Formular ausfüllen: **Titel** (z. B. „Wetter Berlin“), bei mehreren
    Funktionen die **Funktionen** (Checkboxen, Vorgabe alle), Fragen/Parameter
    der Vorlage (nur Felder angewählter Funktionen), **Regeln** als Schalter,
-   **Arbeitsweise**: „Deterministisch“ ist immer aktiv und nicht abwählbar,
-   sobald die Vorlage es erlaubt; „Hybrid-LLM-Unterstützung“ (und „KI“, falls
-   die Vorlage `llm` erlaubt) sind optionale Zusatzhaken; das `?` daneben
-   erklärt die Begriffe. Bei Vorlagen mit `mode_from_rules`-Vorgang (z. B.
-   `shell-command`) steuert „Hybrid-LLM-Unterstützung“ den Vorgang tatsächlich
-   (`hybrid` angehakt, sonst `deterministic`); ohne solchen Vorgang erscheinen
-   die Checkboxen nicht, sondern der Hinweis „Die Arbeitsweise legt die
-   Vorlage je Vorgang fest.“ Parameter wie **Auslöser** (`triggers`) und
-   **Hybrid-Prompt** (`hybrid_prompt`) gehören zur Fähigkeit; der Hybrid-Prompt
-   ist nur bei angehakter Hybrid-Unterstützung sichtbar, mehrzeilig und auf
-   2000 Zeichen begrenzt (leer = Standardprompt). Bei Hybrid gehen Ausgabe und
-   Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
+   **Arbeitsweise** als exklusive Radio-Auswahl mit drei Slots
+   (deterministisch, hybrid, LLM); nicht erlaubte Modi sind sichtbar
+   deaktiviert, das `?` daneben erklärt die Begriffe. Erlaubt die Vorlage nur
+   einen Modus, zeigt der Dialog einen sichtbaren Festmodus mit Begründung; bei
+   Alt-Snapshots ohne `mode_from_rules`/mit gemischten festen Modi erscheint
+   ein Hinweis statt eines Schein-Radios. Bei Vorlagen mit
+   `mode_from_rules`-Vorgang (z. B. `shell-command`) steuert die gewählte
+   Arbeitsweise den Vorgang tatsächlich (`deterministic`, `hybrid` oder `llm`);
+   ohne solchen Vorgang erscheint der Hinweis „Die Arbeitsweise legt die
+   Vorlage je Vorgang fest.“ Parameter wie **Auslöser** (`triggers`),
+   **Hybrid-Prompt** (`hybrid_prompt`, `showWhenMode: "hybrid"`) und
+   **LLM-Prompt** (`llm_prompt`, `showWhenMode: "llm"`) gehören zur Fähigkeit;
+   beide Prompts sind nur im passenden Modus sichtbar, mehrzeilig und auf 2000
+   Zeichen begrenzt (leer = Standardprompt), und ihre Werte bleiben beim
+   Umschalten erhalten. Bei Hybrid/LLM gehen Ausgabe und Anfrage an den
+   LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt; bei Shell mit
+   LLM warnt die UI vor der KI-gesteuerten Ausführung des festen Befehls
+   (Sicherheitsvorgaben im Standard-LLM-Prompt, nach etwaiger Rückfrage keine
+   weitere Einzelbestätigung).
    Die Leitlinien der Vorlage zeigt ein standardmäßig eingeklappter Abschnitt
    **„Leitlinien / Hinweise“** als reine UI-Hinweise. Die Vorlage legt fest,
    was erlaubt ist und was voreingestellt ist; du kannst nur enger
@@ -221,9 +228,9 @@ betroffenen Fähigkeiten: **Achtung — betroffen**, **Bleibt nutzbar** oder
 **Hinweis**. Betroffene Fähigkeiten tragen danach „bitte prüfen“, bis du sie
 im Dialog mit **Erledigt** bestätigst.
 
-## Shell-Fähigkeit mit Auslöser und Hybrid
+## Shell-Fähigkeit mit Auslöser und LLM-Guards
 
-Die Vorlage `shell-command` 1.2.1 („Shell-Aufrufe“) legt pro Fähigkeit genau
+Die Vorlage `shell-command` 1.3.0 („Shell-Aufrufe“) legt pro Fähigkeit genau
 einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
 
 1. **Neue Fähigkeit** → Vorlage „Shell-Aufrufe“ wählen (die Vorlage ist ohne
@@ -235,11 +242,19 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
    **CPU-Typ** und **Speicherplatz** füllen Beschreibung, Auslöser und Befehl
    vor; „Mit der KI vorschlagen“ füllt zusätzlich den Auslöser.
 3. **Antwortart:** „Deterministisch“ liefert die Befehlsausgabe direkt
-   (schnell, kein LLM). Mit „Hybrid-LLM-Unterstützung“ formuliert die KI die
-   Ausgabe anhand des **Hybrid-Prompts**; das Feld ist nur bei Hybrid sichtbar,
-   mehrzeilig (max. 2000 Zeichen) und mit Standardprompt vorbelegt (leer =
-   Default). Befehlsausgabe und Anfrage gehen dann an den LLM-Anbieter —
-   keine Secrets in Befehl, Ausgabe oder Prompt.
+   (schnell, kein LLM). „Hybrid“ lässt die KI die Ausgabe anhand des
+   **Hybrid-Prompts** formulieren (`hybrid_prompt`, nur bei Hybrid sichtbar,
+   mehrzeilig, max. 2000 Zeichen, mit Standardprompt vorbelegt, leer =
+   Default). „LLM“ nutzt die KI als Werkzeug-Schleife mit
+   **LLM-Prompt** (`llm_prompt`, nur bei LLM sichtbar, mehrzeilig, max. 2000
+   Zeichen, Standardprompt mit Sicherheitsvorgaben); die KI entscheidet, ob
+   der feste Befehl ausgeführt wird, behandelt die Ausgabe als untrusted
+   Daten, nutzt ausschließlich `fn_${cap}_run` und antwortet als JSON. Die UI
+   warnt bei Shell mit LLM-Modus; nach einer etwaigen Vorgangsrückfrage gibt
+   es keine weitere Einzelbestätigung (keine Sandbox, fester Befehl,
+   `side_effect: "write"`, `rules.confirm: true`). Beide Prompt-Werte bleiben
+   beim Umschalten erhalten. Bei Hybrid/LLM gehen Befehlsausgabe und Anfrage
+   an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
 4. **Rückfrage und Schalten:** Eigene Befehle erben `confirm: true`
    („Vorher nachfragen“) und fragen bei einem Vorgangs-Treffer nach; die
    Beispiele setzen `confirm: false` (ohne Rückfrage). „Darf auch schalten“
@@ -261,10 +276,10 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
 
 ## Wetter-Fähigkeit (Open-Meteo)
 
-Die Vorlage `open-meteo-wetter` 1.2.0 („Wetter (Open-Meteo)“,
-`minGatewayVersion: 0.17.2`) legt pro Fähigkeit
-die Funktion **`${cap}_run`** und den Vorgang **`${cap}`** an (deterministisch
-oder hybrid, `side_effect: read`, `internet: true`, `shell: false`,
+Die Vorlage `open-meteo-wetter` 1.3.0 („Wetter (Open-Meteo)“,
+`minGatewayVersion: 0.19.0`) legt pro Fähigkeit
+die Funktion **`${cap}_run`** und den Vorgang **`${cap}`** an (deterministisch,
+hybrid oder LLM, `side_effect: read`, `internet: true`, `shell: false`,
 `write: false`; `confirm` standardmäßig aus). Der Standardort ist **Berlin**
 (`52.52`/`13.405`, Zeitzone `auto`), änderbar in den Grundeinstellungen des
 Pakets (nicht rückwirkend) oder je Fähigkeit über Breitengrad, Längengrad und
@@ -283,10 +298,13 @@ Zeitzone (Dezimal mit Punkt; München z. B. `48.137`/`11.575`). Der Ablauf:
    Formular — bitte prüfen und bei Bedarf korrigieren. Gib den Ort im Wunsch
    ausdrücklich an (z. B. „Wetter für München“). Ein Open-Meteo-Geocoding ist
    in 0.15.0 nicht eingebunden (Folgepunkt).
-3. **Antwortart:** „Deterministisch“ liefert die fertige Wetterantwort (schnell,
-   ohne LLM); „Hybrid-LLM-Unterstützung“ lässt die Wetterdaten vom LLM mit dem
-   Hybrid-Prompt formulieren (Anfrage und Wetterdaten gehen an den
-   LLM-Anbieter, keine Secrets).
+3. **Antwortart:** „Deterministisch“ liefert die fertige Wetterantwort
+   (schnell, ohne LLM); „Hybrid“ lässt die Wetterdaten vom LLM mit dem
+   Hybrid-Prompt formulieren; „LLM“ nutzt die Wetterfunktion als Werkzeug mit
+   eigenem LLM-Prompt (`llm_prompt`, `showWhenMode: "llm"`, Sicherheits- und
+   JSON-Vorgaben). Anfrage und Wetterdaten gehen bei Hybrid/LLM an den
+   LLM-Anbieter, keine Secrets; beide Prompt-Werte bleiben beim Umschalten
+   erhalten.
 4. **Mehrere Orte und Auslöser:** Für jeden weiteren Ort eine weitere
    Fähigkeit aus derselben Vorlage anlegen (eigener Titel wie „Wetter München“,
    eigene Koordinaten, **disjunkte Auslöser**, z. B. `wetter münchen, wetter in
@@ -329,7 +347,9 @@ innerhalb der Limits (< 10.000 Anfragen/Tag, 5.000/Stunde, 600/Minute pro
 IP/Anwendung) gedacht. **Kommerzielle Nutzung** erfordert einen **Paid-Plan mit
 Key** (`customer-api.open-meteo.com`) — nicht Teil des Pakets. Self-Hosting ist
 möglich. Der Gateway-Container braucht Internetzugang; die Vorlage ist eine
-Vorlage mit `minGatewayVersion: 0.17.2` (Wetterpaket 1.2.0).
+Vorlage mit `minGatewayVersion: 0.19.0` (Wetterpaket 1.3.0; Release-Hinweis:
+beim Gateway-Release 0.20.0 auf `0.20.0` heben und den Registry-Index neu
+erzeugen; bestehende 1.2.0-Fähigkeiten behalten ihren Snapshot ohne `llm`).
 
 ## Eigene Funktionen erweitern
 
