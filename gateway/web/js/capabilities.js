@@ -1311,6 +1311,8 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
     alert(t('capabilities.create.alertCreated', { title: res?.title ?? payload.title }));
     closeCapDialog();
     await loadCapabilities();
+    const createdId = typeof res?.id === 'string' ? res.id : '';
+    if (createdId) await openCapabilityDialog(createdId);
   } catch (e) {
     const data = e?.data;
     if (capState.dialog) capState.dialog.previewModel = null;

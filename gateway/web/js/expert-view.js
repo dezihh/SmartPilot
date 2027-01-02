@@ -240,7 +240,20 @@ function httpConnectionEntries(manifest, live, kind, id) {
     if (headers && typeof headers === 'object' && Object.keys(headers).length) {
       blocks.push(jsonBlock(t('expert.heading.headersMasked'), headers));
     }
-    entries.push({ name, blocks, target: null });
+    const connectionId = row && row.id != null ? row.id : null;
+    const connection = connectionId !== null
+      ? {
+          id: connectionId,
+          name: String(row.name ?? name),
+          base_url: String(row.base_url ?? def?.baseUrl ?? ''),
+          allow_private: allowPrivate,
+          timeout_ms: row.timeout_ms ?? null,
+          description: String(row.description ?? def?.description ?? ''),
+          headers: headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : null,
+          enabled: row.enabled !== 0 && row.enabled !== false,
+        }
+      : null;
+    entries.push({ name, blocks, target: null, connectionId, connection });
   }
   return entries;
 }

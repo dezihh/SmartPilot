@@ -48,10 +48,23 @@ export interface ExpertTarget {
   ref: number | string;
 }
 
+export interface ExpertConnection {
+  id: number | string;
+  name: string;
+  base_url: string;
+  allow_private: boolean;
+  timeout_ms: number | null;
+  description: string;
+  headers: Record<string, string> | null;
+  enabled: boolean;
+}
+
 export interface ExpertEntry {
   name: string;
   blocks: ExpertBlock[];
   target: ExpertTarget | null;
+  connectionId?: number | string | null;
+  connection?: ExpertConnection | null;
 }
 
 export interface ExpertSection {

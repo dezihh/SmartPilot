@@ -88,6 +88,42 @@ export const EXPERT_MESSAGES = {
 
   'expert.action.edit': { de: 'Bearbeiten', en: 'Edit' },
 
+  'expert.http.baseUrl': { de: 'Basis-URL', en: 'Base URL' },
+  'expert.http.allowPrivate': { de: 'LAN-Freigabe', en: 'LAN access' },
+  'expert.http.timeoutMs': { de: 'Timeout (ms, leer = Standard)', en: 'Timeout (ms, empty = default)' },
+  'expert.http.description': { de: 'Beschreibung', en: 'Description' },
+  'expert.http.headers': { de: 'Header (JSON)', en: 'Headers (JSON)' },
+  'expert.http.headersHelp': {
+    de: 'Maskierte Werte unverändert lassen = bestehende Header/Secrets bleiben; {} = alle Header leeren.',
+    en: 'Leave masked values unchanged = existing headers/secrets remain; {} = clear all headers.',
+  },
+  'expert.http.help': {
+    de: 'Änderungen wirken direkt auf die Verbindung. Parameter (base_url, api_key) im normalen Bearbeiten-Dialog bleiben der Standardweg für parametrisierte Vorlagen.',
+    en: 'Changes apply directly to the connection. Parameters (base_url, api_key) in the normal edit dialog remain the standard path for parameterized templates.',
+  },
+  'expert.http.saved': { de: 'Verbindung gespeichert.', en: 'Connection saved.' },
+  'expert.http.saveFailed': { de: 'Speichern fehlgeschlagen: {message}', en: 'Save failed: {message}' },
+  'expert.http.error.invalidJson': {
+    de: 'Header sind kein gültiges JSON-Objekt.',
+    en: 'Headers are not a valid JSON object.',
+  },
+
+  'expert.functions.heading': { de: 'Funktionen dieser Fähigkeit', en: 'Functions of this capability' },
+  'expert.functions.help': {
+    de: 'Abgewählte Funktionen werden aus dieser Fähigkeit entfernt. Mindestens eine Funktion muss gewählt bleiben.',
+    en: 'Deselected functions are removed from this capability. At least one function must remain selected.',
+  },
+  'expert.functions.error.minOne': {
+    de: 'Bitte mindestens eine Funktion auswählen.',
+    en: 'Please select at least one function.',
+  },
+  'expert.functions.saved': { de: 'Funktionsauswahl gespeichert.', en: 'Function selection saved.' },
+  'expert.functions.saveFailed': { de: 'Speichern fehlgeschlagen: {message}', en: 'Save failed: {message}' },
+  'expert.functions.dangerConfirm': {
+    de: 'Änderung bestätigen und erneut speichern.',
+    en: 'Confirm the change and save again.',
+  },
+
   'expert.server.editTitle': { de: 'MCP-Server: {name}', en: 'MCP server: {name}' },
   'expert.server.newTitle': { de: 'Neuer MCP-Server', en: 'New MCP server' },
   'expert.server.saveFirst': { de: 'Bitte zuerst speichern.', en: 'Please save first.' },

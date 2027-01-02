@@ -194,6 +194,11 @@ test('Faehigkeit: Bausteine verbinden Manifest mit tatsaechlichem Live-Code', ()
   assert.equal(httpEntry.blocks.find((b) => b.heading === 'Basis-URL')?.text, 'https://live.example');
   assert.equal(httpEntry.blocks.find((b) => b.heading === 'LAN-Freigabe')?.text, 'ja');
   assert.equal(httpEntry.target, null);
+  assert.equal(httpEntry.connectionId, 1);
+  assert.equal(httpEntry.connection?.base_url, 'https://live.example');
+  assert.equal(httpEntry.connection?.allow_private, true);
+  assert.equal(httpEntry.connection?.description, 'Live-API');
+  assert.equal(httpEntry.connection?.enabled, true);
 
   const idxSection = model.sections.find((s) => s.key === 'indexes')!;
   const idxEntry = idxSection.entries[0]!;
@@ -203,6 +208,43 @@ test('Faehigkeit: Bausteine verbinden Manifest mit tatsaechlichem Live-Code', ()
 
   const allowSection = model.sections.find((s) => s.key === 'allowTools')!;
   assert.equal(allowSection.entries[0]!.blocks[0]!.text, 'fn_wetter_berlin');
+});
+
+test('HTTP-Verbindung: Inline-Daten enthalten ID, Werte und maskierte Header', () => {
+  const model = expertSections({
+    kind: 'capability',
+    id: 'cap_x',
+    manifest: {
+      httpConnections: [
+        { name: 'api_${cap}', baseUrl: 'https://m.example', headers: { 'X-Key': '(gesetzt)' } },
+      ],
+    },
+    live: {
+      httpConnections: [
+        {
+          id: 42,
+          name: 'api_x',
+          base_url: 'https://live.example',
+          allow_private: 0,
+          timeout_ms: 1500,
+          description: 'Live',
+          enabled: 1,
+        },
+      ],
+    },
+  });
+  const entry = model.sections.find((s) => s.key === 'httpConnections')!.entries[0]!;
+  assert.equal(entry.connectionId, 42);
+  assert.deepEqual(entry.connection, {
+    id: 42,
+    name: 'api_x',
+    base_url: 'https://live.example',
+    allow_private: false,
+    timeout_ms: 1500,
+    description: 'Live',
+    headers: { 'X-Key': '(gesetzt)' },
+    enabled: true,
+  });
 });
 
 test('Vorlage ohne Live-Elemente: Manifest-Rezept mit Platzhaltern, keine Editor-Ziele', () => {
@@ -256,6 +298,8 @@ test('Weitere Bausteine und Grenzfaelle: Server, Header, leere Eingaben', () => 
   const conn = driver.sections.find((s) => s.key === 'httpConnections')!.entries[0]!;
   assert.match(conn.blocks.find((b) => b.heading === 'Header (maskiert)')?.text ?? '', /"X-Key": "\$\{key\}"/);
   assert.equal(conn.blocks.find((b) => b.heading === 'LAN-Freigabe')?.text, 'ja');
+  assert.equal(conn.connectionId, null);
+  assert.equal(conn.connection, null);
 
   const action = driver.sections.find((s) => s.key === 'actions')!.entries[0]!;
   assert.equal(action.blocks.find((b) => b.heading === 'Trigger-Phrasen')?.text, '(keine)');

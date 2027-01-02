@@ -217,11 +217,19 @@ const dialog = new FakeElement('dialog', { id: 'cap-dialog' });
 const dialogTitle = new FakeElement('h3', { id: 'cap-dialog-title' });
 const dialogBody = new FakeElement('div', { id: 'cap-dialog-body' });
 const grid = new FakeElement('div', { id: 'cap-grid' });
+const expertDialog = new FakeElement('dialog', { id: 'expert-dialog' });
+const expertDialogTitle = new FakeElement('h3', { id: 'expert-dialog-title' });
+const expertDialogBody = new FakeElement('div', { id: 'expert-dialog-body' });
+const expertDialogClose = new FakeElement('button', { id: 'expert-dialog-close' });
 const byId = new Map<string, FakeElement>([
   ['cap-dialog', dialog],
   ['cap-dialog-title', dialogTitle],
   ['cap-dialog-body', dialogBody],
   ['cap-grid', grid],
+  ['expert-dialog', expertDialog],
+  ['expert-dialog-title', expertDialogTitle],
+  ['expert-dialog-body', expertDialogBody],
+  ['expert-dialog-close', expertDialogClose],
 ]);
 
 Object.defineProperty(globalThis, 'document', {
@@ -237,6 +245,7 @@ Object.defineProperty(globalThis, 'alert', { configurable: true, value: () => {}
 Object.defineProperty(globalThis, 'confirm', { configurable: true, value: () => true });
 
 const { loadCapabilities, openCapabilityCreate } = await import('../web/js/capabilities.js');
+const { setUiLanguage } = await import('../web/js/i18n.js');
 
 interface RecordedCall {
   url: string;
@@ -4559,4 +4568,407 @@ test('Testziel-Wechsel leert nur das Testergebnis, nicht die Vorschau- oder Acks
   assert.equal(resultEl.innerHTML, '', 'Wechsel des Testziels leert altes Ergebnis');
   assert.equal(previewEl.innerHTML, previewHtml, 'Vorschau/Acks bleiben erhalten');
   assert.equal(connectionTestCalls().length, 0, 'Wechsel loest keinen Test aus');
+});
+
+// ---- Experten-UI: HTTP-Verbindung inline und Funktionsabwahl ----------------
+
+const EXPERT_CAP = {
+  id: 'cap_wetter_berlin',
+  title: 'Wetter Berlin',
+  template_id: 'wetter',
+  template_title: 'Wetter',
+  template_installed: true,
+  template_version: '1.0.0',
+  template_update_available: false,
+  enabled: true,
+  attention: 0,
+  version: '1.0.0',
+  rules: TEMPLATE_CONFIG.rules,
+  items: [],
+};
+
+const EXPERT_CFG = {
+  id: 'cap_wetter_berlin',
+  kind: 'capability',
+  title: 'Wetter Berlin',
+  version: '1.0.0',
+  enabled: true,
+  template_id: 'wetter',
+  params: [],
+  values: {},
+  examples: [],
+  guide: '',
+  allowPrivate: [],
+  rules: TEMPLATE_CONFIG.rules,
+  manifestRules: TEMPLATE_CONFIG.rules,
+  manifestHash: 'hash-1',
+  functions: [
+    { name: 'wetter_${cap}', description: '', params: [] },
+    { name: 'wetter_${cap}_extra', description: '', params: [] },
+  ],
+  manifest: {
+    id: 'cap_wetter_berlin',
+    functions: [
+      { name: 'wetter_${cap}', template: 'tpl' },
+      { name: 'wetter_${cap}_extra', template: 'tpl2' },
+    ],
+    httpConnections: [
+      {
+        name: 'api_${cap}',
+        baseUrl: 'https://manifest.example',
+        headers: { 'X-API-Key': '(gesetzt)', 'X-Trace': '${trace}' },
+      },
+    ],
+  },
+};
+
+const EXPERT_BOOT = {
+  functions: [{ id: 1, name: 'wetter_berlin', template: 'live' }],
+  actions: [],
+  httpConnections: [
+    {
+      id: 5,
+      name: 'api_wetter_berlin',
+      base_url: 'https://old.example',
+      allow_private: 0,
+      timeout_ms: 5000,
+      description: 'Alt',
+      enabled: 1,
+      headers: null,
+    },
+  ],
+  servers: [],
+};
+
+async function openExpertDialogFor(
+  extra: (call: RecordedCall) => MockResult | null,
+  cfg: Record<string, unknown> = EXPERT_CFG,
+  boot: Record<string, unknown> = EXPERT_BOOT,
+): Promise<void> {
+  calls = [];
+  handler = baseHandler((call) => {
+    const specific = extra(call);
+    if (specific) return specific;
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [EXPERT_CAP] } };
+    if (call.method === 'GET' && path === '/packages/cap_wetter_berlin/config') return { json: cfg };
+    if (call.method === 'GET' && path === '/bootstrap') return { json: boot };
+    if (call.method === 'GET' && path === '/indexes') return { json: { indexes: [] } };
+    return null;
+  });
+  await loadCapabilities();
+  const tile = grid.querySelector('[data-cap-open="cap_wetter_berlin"]');
+  assert.ok(tile, 'Faehigkeitskachel vorhanden');
+  await tile.dispatch('click')[0];
+  await settle();
+  const expertBtn = dialogBody.querySelector('#cap-edit-expert');
+  assert.ok(expertBtn, 'Experten-Sicht-Knopf vorhanden');
+  await expertBtn.dispatch('click')[0];
+  await settle();
+}
+
+test('Experten-UI: HTTP-Verbindung inline bearbeiten (Werte, PUT-Payload, Header-Leeren, Timeout, allow_private)', async () => {
+  const putCalls: RecordedCall[] = [];
+  await openExpertDialogFor((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'PUT' && path === '/http-connections/5') {
+      putCalls.push(call);
+      const body = call.body ?? {};
+      return {
+        json: {
+          connection: {
+            id: 5,
+            name: 'api_wetter_berlin',
+            base_url: body.base_url,
+            allow_private: body.allow_private ? 1 : 0,
+            timeout_ms: body.timeout_ms,
+            description: body.description,
+            enabled: 1,
+            headers: null,
+          },
+        },
+      };
+    }
+    return null;
+  });
+
+  const wrapper = expertDialogBody.querySelector('[data-http-conn="5"]');
+  assert.ok(wrapper, 'Inline-Formular fuer die Verbindung vorhanden');
+  assert.match(expertDialogBody.innerHTML, /\(gesetzt\)/, 'maskierter Header sichtbar');
+  assert.match(expertDialogBody.innerHTML, /X-API-Key/);
+  assert.match(expertDialogBody.innerHTML, /\$\{trace\}/);
+  const baseUrl = wrapper.querySelector('[data-http-field="base_url"]')!;
+  const allow = wrapper.querySelector('[data-http-field="allow_private"]')!;
+  const timeout = wrapper.querySelector('[data-http-field="timeout_ms"]')!;
+  const desc = wrapper.querySelector('[data-http-field="description"]')!;
+  const headers = wrapper.querySelector('[data-http-field="headers"]')!;
+  assert.equal(baseUrl.value, 'https://old.example');
+  assert.equal(allow.checked, false);
+  assert.equal(timeout.value, '5000');
+  assert.equal(desc.value, 'Alt');
+  assert.match(expertDialogBody.innerHTML, /Maskierte Werte unverändert lassen/, 'DE-Hilfe zu Headern');
+  assert.match(expertDialogBody.innerHTML, /Änderungen wirken direkt auf die Verbindung/, 'DE-Hilfe zur Verbindung');
+
+  baseUrl.value = 'https://new.example';
+  allow.checked = true;
+  timeout.value = '';
+  desc.value = 'Neu';
+  headers.value = '{}';
+  await wrapper.querySelector('[data-http-save]')!.dispatch('click')[0];
+  await settle();
+
+  assert.equal(putCalls.length, 1, 'PUT wird genau einmal gesendet');
+  assert.equal(pathOf(putCalls[0]!.url), '/http-connections/5');
+  assert.deepEqual(putCalls[0]!.body, {
+    name: 'api_wetter_berlin',
+    base_url: 'https://new.example',
+    allow_private: true,
+    timeout_ms: null,
+    description: 'Neu',
+    headers: {},
+    enabled: true,
+  });
+  assert.match(expertDialogBody.innerHTML, /https:\/\/new\.example/, 'Eintrag nach Speichern aktualisiert');
+  assert.equal(
+    expertDialogBody.querySelector('[data-http-status="5"]')!.textContent,
+    'Verbindung gespeichert.',
+  );
+
+  const wrapper2 = expertDialogBody.querySelector('[data-http-conn="5"]')!;
+  const timeout2 = wrapper2.querySelector('[data-http-field="timeout_ms"]')!;
+  const headers2 = wrapper2.querySelector('[data-http-field="headers"]')!;
+  timeout2.value = '2500';
+  headers2.value = JSON.stringify({ 'X-API-Key': '(gesetzt)', 'X-Trace': '${trace}' }, null, 2);
+  await wrapper2.querySelector('[data-http-save]')!.dispatch('click')[0];
+  await settle();
+  assert.equal(putCalls.length, 2);
+  assert.equal(putCalls[1]!.body?.timeout_ms, 2500);
+  assert.equal(putCalls[1]!.body?.headers, null, 'unveraenderte maskierte Header behalten den Bestand');
+});
+
+test('Experten-UI: ungueltiges Header-JSON wird clientseitig abgelehnt (DE/EN)', async () => {
+  const putCalls: RecordedCall[] = [];
+  await openExpertDialogFor((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'PUT' && path === '/http-connections/5') {
+      putCalls.push(call);
+      return { json: { connection: EXPERT_BOOT.httpConnections[0] } };
+    }
+    return null;
+  });
+  try {
+    setUiLanguage('de');
+    const wrapper = expertDialogBody.querySelector('[data-http-conn="5"]')!;
+    const headers = wrapper.querySelector('[data-http-field="headers"]')!;
+    headers.value = '{kaputt';
+    await wrapper.querySelector('[data-http-save]')!.dispatch('click')[0];
+    await settle();
+    assert.equal(putCalls.length, 0, 'kein PUT bei ungueltigem JSON');
+    assert.equal(wrapper.querySelector('[data-http-status]')!.textContent, 'Header sind kein gültiges JSON-Objekt.');
+
+    headers.value = '["liste"]';
+    await wrapper.querySelector('[data-http-save]')!.dispatch('click')[0];
+    await settle();
+    assert.equal(putCalls.length, 0, 'kein PUT bei JSON-Array');
+    assert.equal(wrapper.querySelector('[data-http-status]')!.textContent, 'Header sind kein gültiges JSON-Objekt.');
+
+    setUiLanguage('en');
+    await dialogBody.querySelector('#cap-edit-expert')!.dispatch('click')[0];
+    await settle();
+    const wrapperEn = expertDialogBody.querySelector('[data-http-conn="5"]')!;
+    const headersEn = wrapperEn.querySelector('[data-http-field="headers"]')!;
+    assert.match(expertDialogBody.innerHTML, /Leave masked values unchanged/);
+    assert.match(expertDialogBody.innerHTML, /Changes apply directly to the connection/);
+    headersEn.value = 'nope';
+    await wrapperEn.querySelector('[data-http-save]')!.dispatch('click')[0];
+    await settle();
+    assert.equal(putCalls.length, 0);
+    assert.equal(wrapperEn.querySelector('[data-http-status]')!.textContent, 'Headers are not a valid JSON object.');
+  } finally {
+    setUiLanguage('de');
+  }
+});
+
+test('Experten-UI: Funktionsabwahl sendet PATCH mit functions/title/expectedManifestHash und aktualisiert die Ansicht', async () => {
+  const patches: RecordedCall[] = [];
+  let cfg = structuredClone(EXPERT_CFG);
+  await openExpertDialogFor((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/cap_wetter_berlin/config') return { json: cfg };
+    if (call.method === 'PATCH' && path === '/capabilities/cap_wetter_berlin') {
+      patches.push(call);
+      const selected = Array.isArray(call.body?.functions) ? (call.body!.functions as string[]) : [];
+      cfg = { ...cfg, functions: cfg.functions.filter((f) => selected.includes(f.name)) };
+      return { json: { id: 'cap_wetter_berlin', title: 'Wetter Berlin' } };
+    }
+    return null;
+  });
+  const boxes = Array.from(expertDialogBody.querySelectorAll('[data-fn-choice]'));
+  assert.equal(boxes.length, 2, 'nur Snapshot-Funktionen als Checkboxen');
+  assert.deepEqual(
+    boxes.map((b) => b.getAttribute('data-fn-choice')),
+    ['wetter_${cap}', 'wetter_${cap}_extra'],
+  );
+  assert.equal(boxes.every((b) => b.checked === true), true, 'alle vorhandenen Funktionen starten aktiv');
+  assert.match(expertDialogBody.innerHTML, /Funktionen dieser Fähigkeit/);
+
+  boxes[0]!.checked = false;
+  await expertDialogBody.querySelector('#expert-functions-save')!.dispatch('click')[0];
+  await settle();
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0]!.body?.dangerousAck, undefined, 'ohne Bestaetigung kein dangerousAck');
+  assert.deepEqual(patches[0]!.body, {
+    functions: ['wetter_${cap}_extra'],
+    title: 'Wetter Berlin',
+    expectedManifestHash: 'hash-1',
+  });
+  assert.equal(
+    expertDialogBody.querySelector('#expert-functions-status')!.textContent,
+    'Funktionsauswahl gespeichert.',
+  );
+  const boxesAfter = Array.from(expertDialogBody.querySelectorAll('[data-fn-choice]'));
+  assert.equal(boxesAfter.length, 1, 'Ansicht nach Speichern aktualisiert');
+  assert.equal(boxesAfter[0]!.getAttribute('data-fn-choice'), 'wetter_${cap}_extra');
+});
+
+test('Experten-UI: Funktionsabwahl blockiert leere Auswahl und zeigt Fehler nicht als Erfolg', async () => {
+  const patches: RecordedCall[] = [];
+  let failStatus = 0;
+  await openExpertDialogFor((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'PATCH' && path === '/capabilities/cap_wetter_berlin') {
+      patches.push(call);
+      if (failStatus === 409) return { status: 409, json: { error: 'Manifest-Hash weicht ab' } };
+      if (failStatus === 400) return { status: 400, json: { error: 'functions ungueltig' } };
+      return { json: { id: 'cap_wetter_berlin' } };
+    }
+    return null;
+  });
+  for (const box of Array.from(expertDialogBody.querySelectorAll('[data-fn-choice]'))) box.checked = false;
+  await expertDialogBody.querySelector('#expert-functions-save')!.dispatch('click')[0];
+  await settle();
+  assert.equal(patches.length, 0, 'leere Auswahl sendet kein PATCH');
+  assert.equal(
+    expertDialogBody.querySelector('#expert-functions-status')!.textContent,
+    'Bitte mindestens eine Funktion auswählen.',
+  );
+
+  for (const box of Array.from(expertDialogBody.querySelectorAll('[data-fn-choice]'))) box.checked = true;
+  failStatus = 409;
+  await expertDialogBody.querySelector('#expert-functions-save')!.dispatch('click')[0];
+  await settle();
+  assert.equal(patches.length, 1);
+  const status409 = expertDialogBody.querySelector('#expert-functions-status')!.textContent;
+  assert.match(status409, /409/);
+  assert.equal(status409.includes('gespeichert'), false, 'kein Erfolgstext bei 409');
+  assert.equal(expertDialogBody.querySelectorAll('[data-fn-choice]').length, 2, 'Auswahl nicht faelschlich als gespeichert');
+
+  failStatus = 400;
+  await expertDialogBody.querySelector('#expert-functions-save')!.dispatch('click')[0];
+  await settle();
+  assert.equal(patches.length, 2);
+  const status400 = expertDialogBody.querySelector('#expert-functions-status')!.textContent;
+  assert.match(status400, /400/);
+  assert.equal(status400.includes('gespeichert'), false);
+});
+
+test('Experten-UI: Funktionsabwahl mit dangerous_ack-Ablehnung sendet nach Bestaetigung erneut mit dangerousAck', async () => {
+  const patches: RecordedCall[] = [];
+  let first = true;
+  await openExpertDialogFor((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'PATCH' && path === '/capabilities/cap_wetter_berlin') {
+      patches.push(call);
+      if (first) {
+        first = false;
+        return {
+          status: 409,
+          json: {
+            error: 'Gefaehrliche Aktion geaendert: Bestaetigung erforderlich (dangerous_ack)',
+            code: 'dangerous_ack',
+            dangerous: true,
+            dangerousItems: ['Shell-Befehl geaendert'],
+            changes: [{ name: 'cmd', from: 'alt', to: 'neu' }],
+            urlChanges: [],
+            commands: [],
+          },
+        };
+      }
+      return { json: { id: 'cap_wetter_berlin' } };
+    }
+    return null;
+  });
+  const boxes = Array.from(expertDialogBody.querySelectorAll('[data-fn-choice]'));
+  boxes[0]!.checked = false;
+  await expertDialogBody.querySelector('#expert-functions-save')!.dispatch('click')[0];
+  await settle();
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0]!.body?.dangerousAck, undefined);
+  const danger = expertDialogBody.querySelector('#expert-functions-danger')!;
+  const ack = danger.querySelector('#cap-fn-danger-ack');
+  assert.ok(ack, 'lokaler Bestaetigungshinweis mit Checkbox');
+  assert.match(danger.innerHTML, /cmd/);
+  assert.equal(
+    expertDialogBody.querySelector('#expert-functions-status')!.textContent,
+    'Änderung bestätigen und erneut speichern.',
+  );
+
+  ack.checked = true;
+  ack.dispatch('change');
+  await expertDialogBody.querySelector('#expert-functions-save')!.dispatch('click')[0];
+  await settle();
+  assert.equal(patches.length, 2);
+  assert.equal(patches[1]!.body?.dangerousAck, true);
+  assert.deepEqual(patches[1]!.body?.functions, ['wetter_${cap}_extra']);
+  assert.equal(
+    expertDialogBody.querySelector('#expert-functions-status')!.textContent,
+    'Funktionsauswahl gespeichert.',
+  );
+});
+
+test('Anlegen oeffnet nach Erfolg direkt den Bearbeiten-Dialog der neuen Faehigkeit', async () => {
+  calls = [];
+  const cfg = { ...EXPERT_CFG, manifest: { description: 'Wetter', summary: 'Kurz' } };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: PREVIEW_OK };
+    if (call.method === 'POST' && path === '/capabilities') {
+      return { json: { id: 'cap_wetter_berlin', title: 'Wetter Berlin' } };
+    }
+    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [EXPERT_CAP] } };
+    if (call.method === 'GET' && path === '/packages/cap_wetter_berlin/config') return { json: cfg };
+    return null;
+  });
+  await openCreateForm();
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
+  await settle();
+  const created = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities');
+  assert.equal(created.length, 1);
+  assert.ok(
+    calls.some((c) => c.method === 'GET' && pathOf(c.url) === '/packages/cap_wetter_berlin/config'),
+    'Bearbeiten-Dialog laedt die neue Faehigkeit',
+  );
+  assert.ok(dialogBody.querySelector('#cap-edit-expert'), 'Experten-Button im Bearbeiten-Dialog sofort erreichbar');
+  assert.equal(dialogTitle.textContent, 'Wetter Berlin');
+});
+
+test('Anlegen: Fehler oeffnet keinen Bearbeiten-Dialog', async () => {
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: PREVIEW_OK };
+    if (call.method === 'POST' && path === '/capabilities') return { status: 400, json: { error: 'Titel ungueltig' } };
+    return null;
+  });
+  await openCreateForm();
+  await dialogBody.querySelector('#cap-create-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(
+    calls.some((c) => c.method === 'GET' && pathOf(c.url).startsWith('/packages/cap_')),
+    false,
+    'kein Bearbeiten-Dialog',
+  );
+  assert.equal(dialogBody.querySelector('#cap-create-status')!.textContent, 'Titel ungueltig');
 });
