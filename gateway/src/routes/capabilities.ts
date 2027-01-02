@@ -63,15 +63,23 @@ import { runShell, shellErrorText } from '../core/shell.js';
 import { log } from '../core/logger.js';
 import { llmCheckStatus } from '../core/llmCheck.js';
 import {
+  ASSIST_TOTAL_WALL_MS,
   getCapabilityAssistSpec,
+  parseAssistContext,
   parseAssistRequest,
   runCapabilityAssist,
+  type AssistContext,
 } from '../core/capabilityAssist.js';
-import { renderActionTemplate } from '../core/template.js';
-import { normalizeBaseUrl } from '../core/httpConnections.js';
-import { extractLiterals } from '../core/extract.js';
+import {
+  PREVIEW_TEST_RATE_MAX,
+  PREVIEW_TEST_RATE_WINDOW_MS,
+  PREVIEW_TEST_TIMEOUT_MS,
+  parseTestArgs,
+  runCapabilityTest,
+  testableFunctionsOf,
+} from '../core/capabilityTestRun.js';
 import { checkRateLimit } from '../rateLimit.js';
-import type { HttpConnectionRow, TraceEvent } from '../types.js';
+import type { TraceEvent } from '../types.js';
 
 export const capabilitiesRoutes = Router();
 
@@ -339,72 +347,6 @@ function evaluateCreate(rawBody: unknown): CreateEvaluation {
     }
   }
   return ev;
-}
-
-// Pflicht-Argumente einer Funktions-Parameterdefinition (Objekt oder JSON).
-function requiredArgsOf(parameters: unknown): string[] {
-  if (typeof parameters === 'string') {
-    try {
-      return requiredArgsOf(JSON.parse(parameters));
-    } catch {
-      return ['(ungueltig)'];
-    }
-  }
-  if (parameters && typeof parameters === 'object' && !Array.isArray(parameters)) {
-    const req = (parameters as Record<string, unknown>).required;
-    if (Array.isArray(req) && req.length > 0) return req.map((v) => String(v));
-  }
-  return [];
-}
-
-// Testbar fuer den Vorschau-Testlauf: read-only, ausschliesslich HTTP (kein
-// Shell/MCP/fn/Index), GET-faehig und ohne Pflicht-Argumente.
-function isTestableFunction(f: PackageFunction): boolean {
-  if (f.sideEffect !== 'read' || typeof f.template !== 'string') return false;
-  if (requiredArgsOf(f.parameters).length > 0) return false;
-  const src = f.template.replace(/\{#[\s\S]*?#\}/g, '');
-  if (
-    /\bshell\s*\(/.test(src) ||
-    /\bmcp\.call\s*\(/.test(src) ||
-    /(?<![\w.])fn\s*\(/.test(src) ||
-    /(?<![\w.])index\s*\./.test(src)
-  ) {
-    return false;
-  }
-  const lit = extractLiterals(f.template);
-  if (
-    lit.calls.length ||
-    lit.mcpCallDyn.length ||
-    lit.shells.length ||
-    lit.fns.length ||
-    lit.usesIndex
-  ) {
-    return false;
-  }
-  if (!/\bhttp\s*\(/.test(src) && !/\bhttp\.request\s*\(/.test(src)) return false;
-  if (/\bmethod\s*:\s*['"](?:POST|PUT|DELETE|PATCH|HEAD|OPTIONS)['"]/i.test(src)) return false;
-  for (const req of lit.httpRequests) {
-    if (!/\bmethod\b/.test(req.expr)) continue;
-    const m = /\bmethod\s*:\s*(['"])([A-Za-z]+)\1/.exec(req.expr);
-    if (!m || (m[2] ?? '').toUpperCase() !== 'GET') return false;
-  }
-  return true;
-}
-
-function testableFunctionsOf(
-  applied: PackageManifest | null
-): { name: string; title: string; description?: string }[] {
-  const out: { name: string; title: string; description?: string }[] = [];
-  for (const f of applied?.functions ?? []) {
-    if (!isTestableFunction(f)) continue;
-    const description = typeof f.description === 'string' ? f.description.trim() : '';
-    out.push({
-      name: f.name,
-      title: description || f.name,
-      ...(description ? { description } : {}),
-    });
-  }
-  return out;
 }
 
 function previewPayload(ev: CreateEvaluation) {
@@ -679,148 +621,6 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/run', requireAdminAuth,
   }
 });
 
-const PREVIEW_TEST_RATE_WINDOW_MS = 60_000;
-const PREVIEW_TEST_RATE_MAX = 20;
-const PREVIEW_TEST_TIMEOUT_MS = 5000;
-const PREVIEW_TEST_ARGS_MAX = 2048;
-const PREVIEW_TEST_OUTPUT_MAX = 4000;
-
-function parseTestArgs(
-  raw: unknown
-): { ok: true; value: Record<string, string> } | { ok: false; error: string } {
-  if (raw === undefined || raw === null) return { ok: true, value: {} };
-  if (typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ok: false, error: 'args muss ein Objekt sein' };
-  }
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value !== 'string') return { ok: false, error: `args.${key} muss ein String sein` };
-    out[key] = value;
-  }
-  if (Buffer.byteLength(JSON.stringify(out), 'utf8') > PREVIEW_TEST_ARGS_MAX) {
-    return { ok: false, error: `args darf hoechstens ${PREVIEW_TEST_ARGS_MAX} Bytes lang sein` };
-  }
-  return { ok: true, value: out };
-}
-
-// Ephemere Verbindungen aus dem bereits substituierten Vorschau-Manifest:
-// keine DB-Zeile, Header inkl. Secret bleiben nur im Request.
-function ephemeralConnections(applied: PackageManifest): Map<string, HttpConnectionRow> {
-  const out = new Map<string, HttpConnectionRow>();
-  let nextId = -1;
-  for (const c of applied.httpConnections ?? []) {
-    let baseUrl: string;
-    try {
-      baseUrl = normalizeBaseUrl(c.baseUrl);
-    } catch {
-      continue;
-    }
-    out.set(c.name, {
-      id: nextId--,
-      name: c.name,
-      base_url: baseUrl,
-      headers: c.headers ? JSON.stringify(c.headers) : null,
-      allow_private: c.allowPrivate === true ? 1 : 0,
-      timeout_ms: c.timeoutMs ?? null,
-      description: c.description ?? null,
-      enabled: c.enabled === false ? 0 : 1,
-    });
-  }
-  return out;
-}
-
-function previewTestErrorText(code: string, language: Language, status?: number): string {
-  const messages: Record<string, { de: string; en: string }> = {
-    lan_or_ssrf_blocked: {
-      de: 'Ziel blockiert: LAN-Haken und URL-Ziel pruefen (privates Netz ohne Freigabe oder Redirect).',
-      en: 'Target blocked: check LAN checkbox and URL target (private network without approval or redirect).',
-    },
-    auth_failed: {
-      de: 'Anmeldung fehlgeschlagen: API-Key oder Rechte pruefen.',
-      en: 'Authentication failed: check API key or permissions.',
-    },
-    not_found: {
-      de: 'Ziel nicht gefunden: URL oder Pfad pruefen.',
-      en: 'Target not found: check URL or path.',
-    },
-    http_status: {
-      de: `Server antwortet mit HTTP-Status ${status ?? ''}.`,
-      en: `Server responded with HTTP status ${status ?? ''}.`,
-    },
-    timeout: {
-      de: 'Zeitlimit ueberschritten.',
-      en: 'Request timed out.',
-    },
-    dns_failed: {
-      de: 'Hostname nicht aufloesbar (DNS).',
-      en: 'Host could not be resolved (DNS).',
-    },
-    unreachable: {
-      de: 'Verbindung fehlgeschlagen (Netzwerkfehler).',
-      en: 'Connection failed (network error).',
-    },
-    connection_not_bound: {
-      de: 'HTTP-Verbindung ist nicht gebunden.',
-      en: 'HTTP connection is not bound.',
-    },
-    method_not_allowed: {
-      de: 'Nur GET-Anfragen sind im Testlauf erlaubt.',
-      en: 'Only GET requests are allowed in the test run.',
-    },
-    render_failed: {
-      de: 'Testlauf fehlgeschlagen.',
-      en: 'Test run failed.',
-    },
-  };
-  const entry = messages[code];
-  if (!entry) return language === 'en' ? 'Test run failed.' : 'Testlauf fehlgeschlagen.';
-  return language === 'en' ? entry.en : entry.de;
-}
-
-function diagnosePreviewTrace(
-  trace: TraceEvent[],
-  language: Language
-): { code: string; message: string } | null {
-  const make = (code: string, status?: number) => ({
-    code,
-    message: previewTestErrorText(code, language, status),
-  });
-  if (trace.some((e) => e.step === 'template.http.method_blocked')) {
-    return make('method_not_allowed');
-  }
-  if (trace.some((e) => e.step === 'template.http.connection.not_bound')) {
-    return make('connection_not_bound');
-  }
-  const blocked = trace.find((e) => e.step === 'template.http.blocked');
-  if (blocked) {
-    const detail = blocked.detail as { reason?: unknown } | undefined;
-    const reason = typeof detail?.reason === 'string' ? detail.reason : '';
-    if (/DNS nicht aufloesbar/i.test(reason)) return make('dns_failed');
-    return make('lan_or_ssrf_blocked');
-  }
-  const connErr = trace.find((e) => e.step === 'template.http.connection.error');
-  if (connErr) {
-    const detail = connErr.detail as { error?: unknown } | undefined;
-    const text = typeof detail?.error === 'string' ? detail.error : '';
-    if (/LAN-Freigabe/.test(text)) return make('lan_or_ssrf_blocked');
-    return make('connection_not_bound');
-  }
-  for (const e of trace) {
-    if (e.step !== 'template.http.error') continue;
-    const detail = (e.detail ?? {}) as { status?: unknown; error?: unknown };
-    if (typeof detail.status === 'number' && detail.status >= 400) {
-      if (detail.status === 401 || detail.status === 403) return make('auth_failed');
-      if (detail.status === 404) return make('not_found');
-      return make('http_status', detail.status);
-    }
-    const text = typeof detail.error === 'string' ? detail.error : '';
-    if (/abort|timeout|timed out/i.test(text)) return make('timeout');
-    if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|dns/i.test(text)) return make('dns_failed');
-    return make('unreachable');
-  }
-  return null;
-}
-
 // Live-Test einer Funktion aus der Vorschau (Erstellen/Bearbeiten): nutzt das
 // bereits substituierte Template/Verbindungen, schreibt nichts in die DB und
 // liefert nie den rohen Trace oder Secrets zurueck.
@@ -884,53 +684,43 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/function', requireAdmin
     if (!checkRateLimit('capability-preview-function', Date.now(), PREVIEW_TEST_RATE_WINDOW_MS, PREVIEW_TEST_RATE_MAX)) {
       return res.status(429).json({ error: 'Zu viele Testlaeufe, spaeter erneut', code: 'preview_test_rate_limited' });
     }
-    const connections = ephemeralConnections(ev.applied);
-    const trace: TraceEvent[] = [];
-    const started = Date.now();
-    let speech = '';
-    let renderError = false;
-    try {
-      const rendered = await renderActionTemplate(fn.template, { servers: [] }, trace, argsRes.value, language, {
-        connections,
-        getOnly: true,
-        maxTimeoutMs: PREVIEW_TEST_TIMEOUT_MS,
-      });
-      speech = rendered.speech ?? '';
-    } catch {
-      renderError = true;
-    }
-    const durationMs = Date.now() - started;
-    const error = renderError
-      ? { code: 'render_failed', message: previewTestErrorText('render_failed', language) }
-      : diagnosePreviewTrace(trace, language);
-    const ok = error === null;
-    const output = ok ? speech.slice(0, PREVIEW_TEST_OUTPUT_MAX) : '';
+    const result = await runCapabilityTest({
+      applied: ev.applied,
+      fn,
+      args: argsRes.value,
+      language,
+      timeoutMs: PREVIEW_TEST_TIMEOUT_MS,
+    });
     log.info('Capability-Funktionstest', {
       templateId: ev.templateId,
       functionName: fn.name,
-      ok,
-      ...(error ? { code: error.code } : {}),
-      durationMs,
+      ok: result.ok,
+      ...(result.error ? { code: result.error.code } : {}),
+      durationMs: result.durationMs,
     });
     res.json({
-      ok,
+      ok: result.ok,
       functionName: fn.name,
-      output,
-      durationMs,
-      ...(error ? { error } : {}),
+      output: result.output,
+      durationMs: result.durationMs,
+      ...(result.error ? { error: result.error } : {}),
     });
   } catch (e) {
     res.status(400).json({ error: errMsg(e), code: 'preview_invalid' });
   }
 });
 
+const ASSIST_RATE_WINDOW_MS = 60_000;
+const ASSIST_RATE_MAX = 10;
+
 // KI-Ausfuellhilfe: nur Vorschlag, keine DB-Aenderung und keine Ausfuehrung.
-// Logzeile ohne Wunsch, Befehl oder Modellantwort.
+// Logzeile ohne Wunsch, Befehl, Verbindungsdaten, Tool-Ausgabe oder Modellantwort.
 capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, async (req, res) => {
   const started = Date.now();
   let templateId = '';
   let code = 'ok';
   let calls = 0;
+  let toolCalls = 0;
   let reason = '';
   try {
     const uiLanguage = getUiLanguage();
@@ -953,6 +743,41 @@ capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, asyn
       res.status(422).json({ error: `Vorlage "${templateId}" ist nicht installiert`, code });
       return;
     }
+    const manifest = template.manifest ? parseStoredManifest(template.manifest) : null;
+    if (parsed.value.current.functions !== undefined) {
+      const allowed = new Set((manifest?.functions ?? []).map((fn) => fn.name));
+      const unknown = parsed.value.current.functions.some((name) => !allowed.has(name));
+      if (!manifest || unknown) {
+        code = 'assist_bad_request';
+        res.status(400).json({
+          error:
+            uiLanguage === 'en'
+              ? 'current.functions contains unknown function names'
+              : 'current.functions enthaelt unbekannte Funktionsnamen',
+          code,
+        });
+        return;
+      }
+    }
+    const rawBody =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : null;
+    let contextValue: AssistContext | undefined;
+    if (rawBody?.context !== undefined && rawBody.context !== null) {
+      if (!manifest) {
+        code = 'assist_unsupported_template';
+        res.status(422).json({ error: `Vorlage "${templateId}" ist nicht lesbar`, code });
+        return;
+      }
+      const parsedContext = parseAssistContext(rawBody.context, manifest, spec, uiLanguage);
+      if (!parsedContext.ok) {
+        code = 'assist_bad_request';
+        res.status(400).json({ error: parsedContext.error, code });
+        return;
+      }
+      contextValue = parsedContext.value;
+    }
     const gate = llmCheckStatus();
     if (gate.status !== 'passed') {
       code = 'llm_check_required';
@@ -963,8 +788,24 @@ capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, asyn
       });
       return;
     }
-    const outcome = await runCapabilityAssist(parsed.value, spec);
+    if (!checkRateLimit('capability-assist', Date.now(), ASSIST_RATE_WINDOW_MS, ASSIST_RATE_MAX)) {
+      code = 'assist_rate_limited';
+      res.status(429).json({
+        error:
+          uiLanguage === 'en'
+            ? 'Too many AI requests, please try again later'
+            : 'Zu viele KI-Anfragen, spaeter erneut',
+        code,
+      });
+      return;
+    }
+    const outcome = await runCapabilityAssist(parsed.value, spec, {
+      manifest: manifest ?? undefined,
+      context: contextValue,
+      deadlineAt: started + ASSIST_TOTAL_WALL_MS,
+    });
     calls = outcome.calls;
+    toolCalls = outcome.toolCalls;
     if (!outcome.ok) {
       code = outcome.code;
       reason = outcome.reason ?? '';
@@ -978,6 +819,7 @@ capabilitiesRoutes.post('/admin/api/capabilities/assist', requireAdminAuth, asyn
       durationMs: Date.now() - started,
       code,
       calls,
+      toolCalls,
       ...(reason ? { reason } : {}),
     });
   }

@@ -24,6 +24,7 @@ const { createApp } = await import('../src/app.js');
 const { config } = await import('../src/config.js');
 const { setLogSink } = await import('../src/core/logger.js');
 const { LLM_CHECK_VERSION, computeLlmFingerprint } = await import('../src/core/llmCheck.js');
+const { resetRateLimitsForTests } = await import('../src/rateLimit.js');
 const { getCapabilityAssistSpec, runCapabilityAssist } = await import('../src/core/capabilityAssist.js');
 
 closeDb();
@@ -287,6 +288,7 @@ function dbSnapshot(): Record<string, number> {
 }
 
 beforeEach(() => {
+  resetRateLimitsForTests();
   config.llm.baseUrl = BASE_URL;
   config.llm.apiKey = 'assist-llm-key';
   config.llm.model = MODEL;

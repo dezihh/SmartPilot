@@ -23,6 +23,7 @@ const { invalidateMcpCache } = await import('../src/mcp/registry.js');
 const { createApp } = await import('../src/app.js');
 const { config } = await import('../src/config.js');
 const { LLM_CHECK_VERSION, computeLlmFingerprint } = await import('../src/core/llmCheck.js');
+const { resetRateLimitsForTests } = await import('../src/rateLimit.js');
 const {
   getCapabilityAssistSpec,
   parseAssistRequest,
@@ -324,6 +325,7 @@ const EN_COORDINATE_WARNING =
   'Coordinates for the requested location were estimated by the AI – please check them in the form.';
 
 beforeEach(() => {
+  resetRateLimitsForTests();
   config.llm.baseUrl = BASE_URL;
   config.llm.apiKey = 'ai-lang-key';
   config.llm.model = MODEL;
@@ -726,4 +728,80 @@ test('Index-Assistent: DE-Prompt unveraendert, EN-Prompt/Fehlertexte/Draft-Struk
     'Draft without a valid "args" field (object).',
   ]);
   invalidateMcpCache();
+});
+
+test('Assist-Erweiterung: DE/EN-Prompts (Testtool, Shell-Hinweis, Portainer-functions) und Context-Fehlertexte', async () => {
+  const deShell = getCapabilityAssistSpec('shell-command', 'de')!;
+  const enShell = getCapabilityAssistSpec('shell-command', 'en')!;
+  const deWeather = getCapabilityAssistSpec('open-meteo-wetter', 'de')!;
+  const enWeather = getCapabilityAssistSpec('open-meteo-wetter', 'en')!;
+  const dePortainer = getCapabilityAssistSpec('portainer', 'de')!;
+  const enPortainer = getCapabilityAssistSpec('portainer', 'en')!;
+
+  assert.equal(deShell.suggestFunctions, undefined);
+  assert.equal(deWeather.suggestFunctions, undefined);
+  assert.equal(dePortainer.suggestFunctions, true);
+  assert.equal(enPortainer.suggestFunctions, true);
+
+  assert.match(deShell.systemPrompt, /nicht automatisch ausgefuehrt/);
+  assert.match(deShell.systemPrompt, /manuell mit Bestaetigung \(Ack\)/);
+  assert.equal(deShell.systemPrompt.includes('test_capability_function'), false);
+  assert.match(enShell.systemPrompt, /not executed automatically/);
+  assert.match(enShell.systemPrompt, /manually with confirmation \(ack\)/);
+  assert.equal(enShell.systemPrompt.includes('test_capability_function'), false);
+
+  assert.match(deWeather.systemPrompt, /test_capability_function/);
+  assert.match(deWeather.systemPrompt, /4 GET-Abfragen/);
+  assert.match(enWeather.systemPrompt, /test_capability_function/);
+  assert.match(enWeather.systemPrompt, /4 GET requests/);
+
+  for (const prompt of [dePortainer.systemPrompt, enPortainer.systemPrompt]) {
+    assert.match(prompt, /"functions"/);
+    assert.match(prompt, /test_capability_function/);
+    assert.match(prompt, /4/);
+    for (const forbidden of ['base_url', 'api_key', 'endpoint_id', '"description"', '"command"']) {
+      assert.equal(prompt.includes(forbidden), false, `Prompt nennt ${forbidden} nicht`);
+    }
+  }
+  assert.match(dePortainer.systemPrompt, /mindestens eine Funktion/);
+  assert.match(enPortainer.systemPrompt, /at least one function/);
+
+  installTemplate();
+  installTemplate(WEATHER_TEMPLATE);
+  seedDeCheckResult();
+
+  setSetting('ui_language', 'de');
+  const deCtx = await call('POST', '/admin/api/capabilities/assist', {
+    templateId: 'open-meteo-wetter',
+    wish: 'Wetter',
+    context: { params: { latitude: '52.52' } },
+  });
+  assert.equal(deCtx.status, 400, deCtx.text);
+  assert.equal((deCtx.json as { code?: string }).code, 'assist_bad_request');
+  assert.match(String((deCtx.json as { error?: string }).error), /context\.params\.latitude/);
+  assert.match(String((deCtx.json as { error?: string }).error), /Formularfeld/);
+
+  setSetting('ui_language', 'en');
+  const enCtx = await call('POST', '/admin/api/capabilities/assist', {
+    templateId: 'open-meteo-wetter',
+    wish: 'Weather',
+    context: { params: { latitude: '52.52' } },
+  });
+  assert.equal(enCtx.status, 400, enCtx.text);
+  assert.equal((enCtx.json as { code?: string }).code, 'assist_bad_request');
+  assert.match(String((enCtx.json as { error?: string }).error), /context\.params\.latitude/);
+  assert.match(String((enCtx.json as { error?: string }).error), /form field/);
+  assert.equal(String((enCtx.json as { error?: string }).error).includes('Formularfeld'), false);
+
+  // Kontext ungueltig: kein Modellaufruf (Queue bleibt leer).
+  stubLlm([]);
+  const enUnknown = await call('POST', '/admin/api/capabilities/assist', {
+    templateId: 'shell-command',
+    wish: 'Uptime',
+    context: { unbekannt: true },
+  });
+  assert.equal(enUnknown.status, 400);
+  assert.equal((enUnknown.json as { code?: string }).code, 'assist_bad_request');
+  assert.match(String((enUnknown.json as { error?: string }).error), /context\.unbekannt is unknown/);
+  assert.equal(calls.length, 0);
 });
