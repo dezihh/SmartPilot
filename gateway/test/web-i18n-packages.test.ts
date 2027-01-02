@@ -254,10 +254,15 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
   assert.equal(notes.includes('template default'), false, 'kein Beispiel-Reset-Hinweis mehr');
   assert.match(String(dict['packages.assist.dangerousAck']!.en), /Read-only test queries/);
   assert.match(String(dict['packages.assist.dangerousAck']!.de), /Lesende Testabfragen/);
-  assert.equal(dict['packages.connectionTest.functionLabel']!.en, 'Test target (function)');
-  assert.equal(dict['packages.connectionTest.functionLabel']!.de, 'Testziel (Funktion)');
-  assert.match(String(dict['packages.connectionTest.functionHelp']!.en), /read-only\/GET/);
-  assert.match(String(dict['packages.connectionTest.functionHelp']!.de), /nur lesend\/GET/);
+  assert.match(String(dict['packages.previewRun.outputHeading']!.en), /output/i);
+  assert.match(String(dict['packages.previewRun.outputHeading']!.de), /Antwort|Ausgabe/);
+  assert.equal(dict['packages.previewRun.inputHeading']!.de, 'Testanfrage');
+  assert.equal(dict['packages.previewRun.inputHeading']!.en, 'Test request');
+  assert.equal(dict['packages.previewRun.toolsHeading']!.de, 'Verwendete Funktionen');
+  assert.equal(dict['packages.previewRun.toolsHeading']!.en, 'Functions used');
+  const rawDict = dict as Record<string, DictEntry | undefined>;
+  assert.equal(rawDict['packages.connectionTest.functionLabel'], undefined, 'alter Verbindungstest-Key entfernt');
+  assert.equal(rawDict['packages.testRun.heading'], undefined, 'alter Testlauf-Key entfernt');
   assert.equal(view.assistFields({ id: 'shell-command' })[2]!.label, 'Command');
   assert.deepEqual(view.assistFields({}).map((field) => field.key), ['title', 'description'], 'neutrale Felder ohne Vorlage');
   assert.equal(
@@ -278,15 +283,22 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
   const risk = view.commandRiskHtml({ commands: [{ name: 'run', command: 'echo x' }] });
   assert.match(risk, /Shell command in the gateway container/);
   assert.match(risk, /Confirmation required|Shell-Befehl|Shell command/);
-  const run = view.testRunSectionHtml(
-    { ok: true, commands: [{ name: 'run', command: 'echo x' }] },
-    { ackChecked: true },
-  );
-  assert.match(run, /Test run/);
-  assert.match(run, /Run command as test/);
-  const result = view.testRunResultHtml({ ok: true, command: 'echo x', output: 'x' });
-  assert.match(result, /This was executed:/);
-  assert.match(result, /Result:/);
+  const executed = view.previewRunResultHtml({
+    ok: true,
+    mode: 'llm',
+    input: 'Status?',
+    output: 'Alles ok',
+    tools: [{ name: 'status_fn', ok: true, durationMs: 3 }],
+    durationMs: 7,
+  });
+  assert.match(executed, /Capability output/);
+  assert.match(executed, /Test request/);
+  assert.match(executed, /Functions used/);
+  assert.match(executed, /Duration: 7 ms/);
+  assert.match(executed, /status_fn · succeeded · 3 ms/);
+  assert.match(executed, /Alles ok/);
+  assert.match(view.previewRunResultHtml({ ok: false, error: { code: 'rate_limited' } }), /Too many preview runs/);
+  assert.match(view.previewRunErrorText('dangerous_ack_required'), /danger confirmation/i);
   const danger = view.configDangerHtml({ dangerous: true, dangerousItems: ['Shell x'] });
   assert.match(danger, /Security-relevant settings:/);
   assert.match(view.configDangerHtml({ dangerous: true, dangerousItems: [] }), /runs commands in the container/);

@@ -2,6 +2,7 @@
 // Der Host ist durch die Verbindung fixiert; Pfade koennen ihn nicht verlassen.
 // Secrets bleiben in der DB und werden nur fuer den Request selbst gelesen.
 import type { HttpConnectionRow, TraceEvent } from '../types.js';
+import type { ParsedFunction } from '../db/functions.js';
 import { getHttpConnectionByName } from '../db/httpConnections.js';
 import { fetchHttp } from './http.js';
 import { normalizeHeaders, parseHeaders } from './normalize.js';
@@ -38,6 +39,11 @@ export interface ConnectionRunOptions {
   getOnly?: boolean;
   /** Obergrenze fuer den Request-Timeout in ms (Vorschau-Testlauf). */
   maxTimeoutMs?: number;
+  /**
+   * Ephemere Funktionen (Vorschau-Ausfuehrung). Wenn gesetzt, gilt
+   * ausschliesslich diese Map - kein Rueckgriff auf die DB.
+   */
+  functions?: Map<string, ParsedFunction>;
 }
 
 export function normalizeHttpConnectionInput(body: Record<string, unknown>): HttpConnectionInput {

@@ -4,7 +4,7 @@ import type { McpContext } from '../mcp/registry.js';
 import type { ToolSpec } from '../llm/client.js';
 import type { SideEffect } from '../types.js';
 import type { Language } from '../language.js';
-import { listFunctions } from '../db/functions.js';
+import { listFunctions, type ParsedFunction } from '../db/functions.js';
 import { getSetting } from '../db/settings.js';
 import { runtimeMessages, type RuntimeMessages } from './runtimeMessages.js';
 
@@ -120,7 +120,15 @@ export function buildBasisTools(
 export function buildTools(
   mcp: McpContext,
   allowlist: string[] | null,
-  opts: { applyAgentToolLimit?: boolean; toolParams?: Record<string, string[]>; language?: Language } = {}
+  opts: {
+    applyAgentToolLimit?: boolean;
+    toolParams?: Record<string, string[]>;
+    language?: Language;
+    /** Ephemere Funktionsliste (Vorschau-Ausfuehrung): exklusiv statt DB. */
+    functions?: ParsedFunction[];
+    /** Basis-Index-Werkzeuge (Standard true); Vorschau laesst sie aus. */
+    includeBasisTools?: boolean;
+  } = {}
 ): ToolRouteMap {
   const language = opts.language ?? 'de';
   const msgs = runtimeMessages(language);
@@ -130,11 +138,13 @@ export function buildTools(
   // Basis-Werkzeuge nur, wenn ueberhaupt Tools angeboten werden: null = alle,
   // nicht-leere Liste = gefiltert. Explizit [] = bewusst KEINE Tools (z. B.
   // Hilfe-Action) - dann auch keine Basis-Werkzeuge.
-  if (allowlist === null || allowlist.length > 0) buildBasisTools(routes, specs, budgets, language);
+  if (opts.includeBasisTools !== false && (allowlist === null || allowlist.length > 0)) {
+    buildBasisTools(routes, specs, budgets, language);
+  }
   buildMcpTools(mcp, allowlist, routes, specs);
   // Funktionen (Stufe 2.5): registrierte Funktionen als dynamische LLM-Tools,
   // optional mit Parameter-Schema; Argumente landen als args im Template.
-  for (const fn of listFunctions(true)) {
+  for (const fn of opts.functions !== undefined ? opts.functions : listFunctions(true)) {
     const toolName = `fn_${fn.name}`;
     if (routes.has(toolName)) continue; // Basis-Werkzeuge gewinnen
     if (allowlist && !allowlist.includes(fn.name) && !allowlist.includes(toolName)) continue;

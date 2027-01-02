@@ -880,144 +880,96 @@ export function commandRiskHtml({ commands = [], reasons = [], changes = [], url
   </div>`;
 }
 
-// Beschriftung eines Testlauf-Knopfs; bei mehreren Befehlen mit Funktionsname.
-export function testRunButtonLabel(count, name, hybrid = false) {
-  const n = Number(count);
-  const base = hybrid ? t('packages.testRun.buttonHybrid') : t('packages.testRun.button');
-  return n > 1 ? `${base} (${String(name ?? '')})` : base;
-}
+// Anzeige einer Vorschau-Ausfuehrung (POST /capabilities/preview/execute).
+// Erfolg zeigt die tatsaechliche Antwort prominent in <pre>, dazu Testanfrage,
+// Modus, verwendete Funktionen und Dauer. Fehler werden inline und DE/EN
+// uebersetzt dargestellt; alles HTML-maskiert.
+const PREVIEW_RUN_ERROR_KEYS = {
+  dangerous_ack: 'packages.previewRun.error.dangerousAck',
+  dangerous_ack_required: 'packages.previewRun.error.dangerousAck',
+  rate_limited: 'packages.previewRun.error.rateLimited',
+  preview_test_rate_limited: 'packages.previewRun.error.rateLimited',
+  preview_rate_limited: 'packages.previewRun.error.rateLimited',
+  too_many_requests: 'packages.previewRun.error.rateLimited',
+  preview_stale: 'packages.previewRun.error.stale',
+  preview_invalid: 'packages.previewRun.error.invalid',
+  timeout: 'packages.previewRun.error.timeout',
+  preview_timeout: 'packages.previewRun.error.timeout',
+  preview_execute_failed: 'packages.previewRun.failed',
+  network_error: 'packages.previewRun.error.network',
+};
 
-// Abschnitt „Testlauf“ im Vorschau-Bereich: nur bei gueltiger Vorschau mit
-// Shell-Befehlen. Knoepfe starten deaktiviert, bis die Gefahren-Bestaetigung
-// gesetzt ist; alles HTML-maskiert. Bei Hybrid zusaetzlich Testfrage-Feld
-// (leer = erster Ausloeser) und Hinweis auf den LLM-Anbieter.
-export function testRunSectionHtml(model, opts = {}) {
-  if (!model?.ok) return '';
-  const commands = Array.isArray(model.commands) ? model.commands : [];
-  if (!commands.length) return '';
-  const enabled = opts?.ackChecked === true;
-  const isHybrid = Boolean(model?.hybrid);
-  const trigger = isHybrid && typeof model.hybrid === 'object'
-    ? String(model.hybrid.trigger ?? model.hybrid.triggers?.[0] ?? '')
-    : '';
-  const buttons = commands
-    .map((c, index) => {
-      const label = testRunButtonLabel(commands.length, c?.name, isHybrid);
-      return `<button type="button" class="btn small" data-test-run="${index}"${enabled ? '' : ' disabled'}>${esc(label)}</button>`;
-    })
-    .join(' ');
-  const hybridNote = isHybrid
-    ? `<p class="field-help" id="cap-testrun-hybrid-hint">${esc(t('packages.testRun.hybridHint'))}</p>`
-    : '';
-  const questionBox = isHybrid
-    ? `<div class="cap-testrun-question-box">
-      <label for="cap-testrun-question">${esc(t('packages.testRun.questionLabel'))}</label>
-      <input type="text" id="cap-testrun-question" data-testrun-question="1" maxlength="500" value="" placeholder="${esc(trigger)}">
-      <p class="field-help">${esc(t('packages.testRun.questionHelp'))}</p>
-    </div>`
-    : '';
-  const hint = enabled
-    ? `<p id="cap-testrun-hint" class="field-help" hidden>${esc(t('packages.testRun.ackFirst'))}</p>`
-    : `<p id="cap-testrun-hint" class="field-help">${esc(t('packages.testRun.ackFirst'))}</p>`;
-  return `<h4>${esc(t('packages.testRun.heading'))}</h4>
-    <p class="field-help">${esc(t('packages.testRun.intro'))}</p>
-    ${hybridNote}
-    ${questionBox}
-    <div class="pkg-dialog-actions">${buttons}</div>
-    ${hint}
-    <div id="cap-testrun-result"></div>`;
-}
-
-// Anzeige des Testlauf-Ergebnisses bzw. einer HTTP-Fehlermeldung (alles
-// maskiert; Ausgabe in <pre> mit pre-wrap aus dem vorhandenen CSS). Bei
-// Hybrid zusaetzlich die formulierte Antwort (mit Fallback-/Fehlerhinweis).
-export function testRunResultHtml(result) {
-  if (!result || typeof result !== 'object') return '';
-  const error = String(result.error ?? '');
-  if (result.httpError === true) {
-    return `<pre class="preview-result error-text">${esc(error || t('packages.testRun.failed'))}</pre>`;
-  }
-  const command = String(result.command ?? '');
-  const parts = [`<p>${esc(t('packages.testRun.executed'))}</p><pre class="preview-result">${esc(command)}</pre>`];
-  if (result.ok === true) {
-    const output = String(result.output ?? '');
-    parts.push(`<p>${esc(t('packages.testRun.result'))}</p><pre class="preview-result">${esc(output || t('packages.testRun.noOutput'))}</pre>`);
-  } else {
-    parts.push(`<pre class="preview-result error-text">${esc(t('packages.testRun.failedWithError', { error: error || t('packages.testRun.commandFailed') }))}</pre>`);
-  }
-  const hybrid = result.hybrid && typeof result.hybrid === 'object' ? result.hybrid : null;
-  if (hybrid && (hybrid.attempted === true || hybrid.ok === true)) {
-    const hparts = [`<h4>${esc(t('packages.testRun.assistantHeading'))}</h4>`];
-    const testQuestion = String(hybrid.testQuestion ?? '').trim();
-    if (testQuestion) hparts.push(`<p class="field-help">${esc(t('packages.testRun.questionPrefix'))} ${esc(testQuestion)}</p>`);
-    if (hybrid.ok === true) {
-      if (hybrid.fallback === true) {
-        hparts.push(`<p class="field-help cap-hybrid-fallback">${esc(t('packages.testRun.llmFallback'))}</p>`);
-      }
-      const answer = String(hybrid.answer ?? '');
-      hparts.push(`<pre class="preview-result">${esc(answer || t('packages.testRun.noAnswer'))}</pre>`);
-    } else {
-      hparts.push(`<pre class="preview-result error-text">${esc(t('packages.testRun.hybridFailed'))}</pre>`);
-    }
-    parts.push(hparts.join(''));
-  }
-  return parts.join('');
-}
-
-// Abschnitt „Verbindung testen“ im Vorschau-Bereich: nur bei gueltiger
-// Vorschau mit testbaren read-only HTTP-Funktionen. Unabhaengig von
-// Shell-Befehlen (Portainer-Fall ohne commands). Alles HTML-maskiert.
-export function connectionTestSectionHtml(model, opts = {}) {
-  if (!model?.ok) return '';
-  const functions = (Array.isArray(model.testableFunctions) ? model.testableFunctions : [])
-    .map((fn) => ({
-      name: String(fn?.name ?? ''),
-      title: String(fn?.title ?? ''),
-    }))
-    .filter((fn) => fn.name);
-  if (!functions.length) return '';
-  const selected = String(opts?.selected ?? '');
-  const options = functions
-    .map((fn) => {
-      const isSelected = selected ? fn.name === selected : fn.name === functions[0].name;
-      return `<option value="${esc(fn.name)}"${isSelected ? ' selected' : ''}>${esc(fn.name)}</option>`;
-    })
-    .join('');
-  return `<h4>${esc(t('packages.connectionTest.heading'))}</h4>
-    <p class="field-help">${esc(t('packages.connectionTest.intro'))}</p>
-    <div class="field">
-      <label for="cap-connection-test-function">${esc(t('packages.connectionTest.functionLabel'))}</label>
-      <select id="cap-connection-test-function" data-connection-test-function="1">${options}</select>
-      <div class="field-help">${esc(t('packages.connectionTest.functionHelp'))}</div>
-    </div>
-    <div class="pkg-dialog-actions"><button id="cap-connection-test-go" class="btn small" type="button" data-connection-test="1">${esc(t('packages.connectionTest.button'))}</button></div>
-    <div id="cap-connection-test-result"></div>`;
-}
-
-// Lokalisierte Fehlermeldung eines Verbindungstests: bekannter Code aus dem
-// Woerterbuch, sonst Servermeldung, sonst generischer Fehler.
-export function connectionTestErrorText(code, message = '') {
+export function previewRunErrorText(code, message = '') {
   const c = String(code ?? '').trim();
-  const key = c ? `packages.connectionTest.error.${c}` : '';
+  const key = c ? PREVIEW_RUN_ERROR_KEYS[c] : '';
   if (key && hasKey(key)) return t(key);
   const fallback = String(message ?? '').trim();
-  return fallback || t('packages.connectionTest.failed');
+  return fallback || t('packages.previewRun.failed');
 }
 
-// Anzeige des Verbindungstest-Ergebnisses (alles maskiert; Ausgabe in <pre>).
-export function connectionTestResultHtml(result) {
+function previewRunModeLabel(mode) {
+  const value = String(mode ?? '').trim();
+  if (!value) return '';
+  const key = `packages.rules.modePreview.${value}`;
+  return hasKey(key) ? t(key) : value;
+}
+
+export function previewRunResultHtml(result) {
   if (!result || typeof result !== 'object') return '';
-  const functionName = String(result.functionName ?? '');
-  if (result.ok === true) {
-    const duration = Number.isFinite(Number(result.durationMs)) ? Number(result.durationMs) : 0;
-    const line = t('packages.connectionTest.okLine', { functionName, durationMs: duration });
-    const output = String(result.output ?? '');
-    return `<p>${esc(line)}</p><pre class="preview-result">${esc(output || t('packages.connectionTest.noOutput'))}</pre>`;
+  if (result.ok !== true) {
+    const rawError = result.error;
+    const errorObj = rawError && typeof rawError === 'object' ? rawError : {};
+    const code = String(errorObj.code ?? result.code ?? '').trim();
+    const message = String(
+      (typeof rawError === 'string' ? rawError : '')
+      || (typeof errorObj.message === 'string' ? errorObj.message : '')
+      || (typeof result.message === 'string' ? result.message : '')
+    ).trim();
+    const text = previewRunErrorText(code, message);
+    const errors = (Array.isArray(result.errors) ? result.errors : [])
+      .map((entry) => String(entry ?? '').trim())
+      .filter(Boolean);
+    const errorList = errors.length
+      ? `<ul class="pkg-items-list">${errors.map((entry) => `<li class="error-text">${esc(entry)}</li>`).join('')}</ul>`
+      : '';
+    return `<div class="cap-preview-run-result"><pre class="preview-result error-text">${esc(text)}</pre>${errorList}</div>`;
   }
-  const error = result.error && typeof result.error === 'object' ? result.error : {};
-  const code = typeof error.code === 'string' ? error.code : '';
-  const message = typeof error.message === 'string' ? error.message : '';
-  return `<pre class="preview-result error-text">${esc(connectionTestErrorText(code, message))}</pre>`;
+  const output = String(result.output ?? '');
+  const input = String(result.input ?? '');
+  const mode = String(result.mode ?? '').trim();
+  const durationValue = Number(result.durationMs);
+  const durationMs = Number.isFinite(durationValue) && durationValue >= 0 ? durationValue : 0;
+  const tools = (Array.isArray(result.tools) ? result.tools : [])
+    .map((tool) => ({
+      name: String(tool?.name ?? '').trim(),
+      ok: tool?.ok === true,
+      durationMs: Number.isFinite(Number(tool?.durationMs)) ? Number(tool.durationMs) : null,
+    }))
+    .filter((tool) => tool.name);
+  const parts = [];
+  parts.push(`<h4>${esc(t('packages.previewRun.outputHeading'))}</h4>`);
+  parts.push(output
+    ? `<pre class="preview-result" id="cap-preview-output">${esc(output)}</pre>`
+    : `<p class="field-help" id="cap-preview-output">${esc(t('packages.previewRun.noOutput'))}</p>`);
+  const meta = [];
+  if (mode) meta.push(`${t('packages.previewRun.modeLabel')}: ${previewRunModeLabel(mode)}`);
+  meta.push(t('packages.previewRun.duration', { durationMs }));
+  parts.push(`<p class="field-help cap-preview-run-meta">${esc(meta.join(' · '))}</p>`);
+  parts.push(`<h4>${esc(t('packages.previewRun.inputHeading'))}</h4>`);
+  parts.push(input
+    ? `<pre class="preview-result" id="cap-preview-input">${esc(input)}</pre>`
+    : `<p class="field-help">${esc(t('packages.previewRun.noInput'))}</p>`);
+  parts.push(`<h4>${esc(t('packages.previewRun.toolsHeading'))}</h4>`);
+  if (tools.length) {
+    parts.push(`<ul class="pkg-items-list">${tools.map((tool) => {
+      const status = tool.ok ? t('packages.previewRun.toolOk') : t('packages.previewRun.toolFailed');
+      const duration = tool.durationMs !== null ? ` · ${tool.durationMs} ms` : '';
+      return `<li>${esc(tool.name)} · ${esc(status)}${esc(duration)}</li>`;
+    }).join('')}</ul>`);
+  } else {
+    parts.push(`<p class="field-help">${esc(t('packages.previewRun.noTools'))}</p>`);
+  }
+  return `<div class="cap-preview-run-result">${parts.join('')}</div>`;
 }
 
 // Leitlinien des Rezepts (nur UI-Anzeige, nie Agent-Prompt): einklappbar,
@@ -1788,7 +1740,6 @@ export function capabilityPreviewModel(preview) {
     triggers: Array.isArray(a?.trigger_phrases) ? a.trigger_phrases.map(String) : [],
     systemPrompt: typeof a?.system_prompt === 'string' ? a.system_prompt : '',
   }));
-  const hybridAction = actions.find((a) => a.mode === 'hybrid') ?? null;
   const similar = similarHints(p.similar);
   return {
     ok: errors.length === 0 && p.ok !== false,
@@ -1797,14 +1748,6 @@ export function capabilityPreviewModel(preview) {
     slug: p.slug ?? null,
     functions: (Array.isArray(p.functions) ? p.functions : []).map(String),
     actions,
-    hybrid: hybridAction
-      ? {
-          name: hybridAction.name,
-          triggers: hybridAction.triggers,
-          trigger: hybridAction.triggers[0] ?? '',
-          systemPrompt: hybridAction.systemPrompt,
-        }
-      : null,
     httpConnections: (Array.isArray(p.httpConnections) ? p.httpConnections : []).map(String),
     indexes: (Array.isArray(p.indexes) ? p.indexes : []).map(String),
     rules: p.rules ?? null,
@@ -1817,13 +1760,6 @@ export function capabilityPreviewModel(preview) {
       name: String(c?.name ?? ''),
       command: String(c?.command ?? ''),
     })),
-    testableFunctions: (Array.isArray(p.testableFunctions) ? p.testableFunctions : [])
-      .map((fn) => ({
-        name: String(fn?.name ?? ''),
-        title: String(fn?.title ?? ''),
-        description: String(fn?.description ?? ''),
-      }))
-      .filter((fn) => fn.name),
     connections: (Array.isArray(p.connections) ? p.connections : []).map((c) => ({
       name: String(c?.name ?? ''),
       baseUrl: String(c?.baseUrl ?? ''),

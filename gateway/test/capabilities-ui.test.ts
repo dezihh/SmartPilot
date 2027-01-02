@@ -2,6 +2,8 @@
 // minimalem DOM-Stub: deckt den echten Klick-/Render-Pfad ohne Browser ab.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 type Listener = (event?: { target?: FakeElement }) => unknown;
 
@@ -1318,7 +1320,7 @@ test('Arbeitsweise: Beispiel ohne Modi startet deterministisch, Hybrid-Haken fae
   assert.equal(hybridAfter.checked, false, 'Beispiel setzt Hybrid zurueck');
 });
 
-// ---- Testlauf in der Vorschau ----
+// ---- Vorschau mit Ausfuehrung im Erstelldialog ----
 
 const SHELL_RULES = {
   ...TEMPLATE_CONFIG.rules,
@@ -1371,12 +1373,12 @@ function shellBaseHandler(
   });
 }
 
-function runCalls(): RecordedCall[] {
-  return calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview/run');
+function previewCalls(): RecordedCall[] {
+  return calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
 }
 
-function connectionTestCalls(): RecordedCall[] {
-  return calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview/function');
+function executeCalls(): RecordedCall[] {
+  return calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview/execute');
 }
 
 const HTTP_TEMPLATE_CONFIG = {
@@ -1405,368 +1407,39 @@ const HTTP_PREVIEW = {
   dangerousItems: [],
   infoItems: [],
   commands: [],
-  testableFunctions: [
-    { name: 'portainer_status', title: 'Container-Status', description: 'Listet Container' },
-    { name: 'portainer_health', title: 'Health', description: 'Health check' },
-  ],
 };
 
-test('Testlauf: Abschnitt nur bei ok+Befehlen, deaktiviert ohne Haken, Vorschau allein fuehrt nichts aus', async () => {
-  calls = [];
-  handler = shellBaseHandler(SHELL_COMMAND_PREVIEW);
-  await openShellForm();
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
+const EXECUTE_OK = {
+  ok: true,
+  mode: 'deterministic',
+  input: 'Container-Status abfragen',
+  output: '<b>3 Container</b>\nok',
+  tools: [{ name: 'portainer_status', ok: true, durationMs: 4 }],
+  durationMs: 9,
+};
 
-  assert.equal(runCalls().length, 0, 'Vorschau allein ruft /preview/run nie auf');
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  assert.match(previewEl.innerHTML, /<h4>Testlauf<\/h4>/);
-  assert.match(previewEl.innerHTML, /Erst die Bestätigung oben setzen\./);
-  const buttons = previewEl.querySelectorAll('[data-test-run]');
-  assert.equal(buttons.length, 1, 'ein Knopf je Befehl');
-  const runBtn = buttons[0]!;
-  assert.equal(runBtn.disabled, true, 'ohne Haken deaktiviert');
-
-  await runBtn.dispatch('click')[0];
-  assert.equal(runCalls().length, 0, 'Klick ohne Haken sendet keinen Request');
-
-  const ack = previewEl.querySelector('#cap-danger-ack');
-  assert.ok(ack, 'Gefahren-Haken vorhanden');
-  ack.checked = true;
-  ack.dispatch('change');
-  assert.equal(runBtn.disabled, false, 'mit Haken aktiv');
-  assert.equal(previewEl.querySelector('#cap-testrun-hint')!.hidden, true, 'Hinweis ausgeblendet');
-});
-
-test('Testlauf: kein Abschnitt bei Fehlern oder ohne Befehle', async () => {
-  calls = [];
-  handler = shellBaseHandler({ ...SHELL_COMMAND_PREVIEW, ok: false, errors: ['kaputt'] });
-  await openShellForm();
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  assert.equal(previewEl.querySelectorAll('[data-test-run]').length, 0, 'kein Testlauf bei ok=false');
-  assert.doesNotMatch(previewEl.innerHTML, /<h4>Testlauf<\/h4>/);
-
-  calls = [];
-  handler = shellBaseHandler({ ...PREVIEW_OK, commands: [] });
-  await loadCapabilities();
-  openCapabilityCreate('shell-command');
-  await settle();
-  const shellAck = dialogBody.querySelector('#cap-shell-ack');
-  if (shellAck) {
-    shellAck.checked = true;
-    shellAck.dispatch('change');
-  }
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  assert.equal(dialogBody.querySelector('#cap-preview')!.querySelectorAll('[data-test-run]').length, 0);
-});
-
-test('Testlauf: Klick sendet Vorschau-Payload + Ack + run, Ergebnis escaped, waehrend Lauf gesperrt, Formularaenderung leert Ergebnis', async () => {
-  calls = [];
-  let releaseRun!: (r: MockResult) => void;
-  const pendingRun = new Promise<MockResult>((resolve) => {
-    releaseRun = resolve;
-  });
-  handler = async (call) => {
-    const path = pathOf(call.url);
-    if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [] } };
-    if (call.method === 'GET' && path.startsWith('/packages?kind=template')) return { json: { installed: [TEMPLATE] } };
-    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: SHELL_TEMPLATE_CONFIG };
-    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SHELL_COMMAND_PREVIEW };
-    if (call.method === 'POST' && path === '/capabilities/preview/run') return pendingRun;
-    return { status: 404, json: { error: `unerwartet: ${call.method} ${path}` } };
-  };
-
-  await openShellForm();
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  const ack = previewEl.querySelector('#cap-danger-ack')!;
-  ack.checked = true;
-  ack.dispatch('change');
-  const runBtn = previewEl.querySelectorAll('[data-test-run]')[0]!;
-  assert.equal(runBtn.disabled, false);
-
-  const pending = runBtn.dispatch('click')[0] as Promise<void>;
-  assert.equal(runBtn.disabled, true, 'waehrend des Laufs deaktiviert');
-  assert.equal(runBtn.textContent, 'Wird ausgeführt …');
-  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview')!;
-  const runCall = runCalls()[0]!;
-  assert.ok(runCall, 'Testlauf wird angefragt');
-  const { dangerousAck, run, ...rest } = runCall.body!;
-  assert.deepEqual(rest, previewCall.body, 'genau der Vorschau-Payload');
-  assert.equal(dangerousAck, true);
-  assert.deepEqual(run, { name: 'wetter_berlin_run', command: 'echo hallo' });
-
-  releaseRun({
-    json: {
-      name: 'wetter_berlin_run',
-      command: 'echo hallo',
-      ok: true,
-      output: '<b>hallo</b>\nwelt',
-      error: '',
-      durationMs: 5,
-    },
-  });
-  await pending;
-  await settle();
-  const resultEl = previewEl.querySelector('#cap-testrun-result')!;
-  assert.match(resultEl.innerHTML, /Das hier wurde ausgeführt:/);
-  assert.match(resultEl.innerHTML, /<pre class="preview-result">echo hallo<\/pre>/);
-  assert.match(resultEl.innerHTML, /Ergebnis:/);
-  assert.match(resultEl.innerHTML, /&lt;b&gt;hallo&lt;\/b&gt;\nwelt/);
-  assert.equal(resultEl.innerHTML.includes('<b>hallo'), false, 'Ausgabe escaped');
-  assert.equal(runBtn.disabled, false, 'nach dem Lauf wieder aktiv');
-  assert.equal(runBtn.textContent, 'Befehl testweise ausführen');
-
-  const title = dialogBody.querySelector('#cap-title')!;
-  title.value = 'Wetter Hamburg';
-  dialogBody.dispatch('input', { target: title });
-  assert.equal(previewEl.querySelector('#cap-testrun-result'), null, 'Formularaenderung entfernt Ergebnis');
-  assert.equal(previewEl.innerHTML, '', 'Vorschau samt Ergebnis geleert');
-});
-
-test('Testlauf HTTP-Fehler: 409 nennt Vorschau erneut, 400 zeigt Meldung escaped, Fehlerantwort zeigt Fehlgeschlagen', async () => {
-  calls = [];
-  let runResult: MockResult = { status: 409, json: { error: 'stale' } };
-  handler = shellBaseHandler(SHELL_COMMAND_PREVIEW, (call) => {
-    const path = pathOf(call.url);
-    if (call.method === 'POST' && path === '/capabilities/preview/run') return runResult;
-    return null;
-  });
-  await openShellForm();
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  const ack = previewEl.querySelector('#cap-danger-ack')!;
-  ack.checked = true;
-  ack.dispatch('change');
-  const runBtn = previewEl.querySelectorAll('[data-test-run]')[0]!;
-
-  await runBtn.dispatch('click')[0];
-  let resultEl = previewEl.querySelector('#cap-testrun-result')!;
-  assert.match(resultEl.innerHTML, /Bitte Vorschau erneut ausführen\./);
-
-  runResult = { status: 400, json: { error: '<ungueltig>' } };
-  await runBtn.dispatch('click')[0];
-  resultEl = previewEl.querySelector('#cap-testrun-result')!;
-  assert.match(resultEl.innerHTML, /&lt;ungueltig&gt;/);
-  assert.equal(resultEl.innerHTML.includes('<ungueltig>'), false);
-
-  runResult = { json: { name: 'wetter_berlin_run', command: 'echo hallo', ok: false, output: '', error: 'Exit-Code 3: <kaputt>', durationMs: 2 } };
-  await runBtn.dispatch('click')[0];
-  resultEl = previewEl.querySelector('#cap-testrun-result')!;
-  assert.match(resultEl.innerHTML, /Fehlgeschlagen: Exit-Code 3: &lt;kaputt&gt;/);
-});
-
-test('Testlauf bei mehreren Befehlen: Funktionsname im Knopf, gewaehlter Befehl wird gesendet', async () => {
-  calls = [];
-  const twoCommands = {
-    ...SHELL_COMMAND_PREVIEW,
-    commands: [
-      { name: 'wetter_berlin_eins', command: 'echo eins' },
-      { name: 'wetter_berlin_zwei', command: 'echo zwei' },
-    ],
-  };
-  handler = shellBaseHandler(twoCommands, (call) => {
-    const path = pathOf(call.url);
-    if (call.method === 'POST' && path === '/capabilities/preview/run') {
-      return { json: { name: 'wetter_berlin_zwei', command: 'echo zwei', ok: true, output: 'zwei', error: '', durationMs: 1 } };
-    }
-    return null;
-  });
-  await openShellForm();
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  assert.match(previewEl.innerHTML, /Befehl testweise ausführen \(wetter_berlin_eins\)/);
-  assert.match(previewEl.innerHTML, /Befehl testweise ausführen \(wetter_berlin_zwei\)/);
-  const buttons = previewEl.querySelectorAll('[data-test-run]');
-  assert.equal(buttons.length, 2);
-  const ack = previewEl.querySelector('#cap-danger-ack')!;
-  ack.checked = true;
-  ack.dispatch('change');
-  await buttons[1]!.dispatch('click')[0];
-  await settle();
-  assert.deepEqual(runCalls()[0]!.body?.run, { name: 'wetter_berlin_zwei', command: 'echo zwei' });
-  assert.match(previewEl.querySelector('#cap-testrun-result')!.innerHTML, /Ergebnis:/);
-});
-
-test('Testlauf Hybrid: Testfrage/Hybrid-Button, Request mit formulateHybrid+testQuestion, Antwort escaped, Fallback/Fehler, Tippen leert Vorschau/Ack nicht', async () => {
-  calls = [];
-  const hybridPreview = {
-    ...SHELL_COMMAND_PREVIEW,
-    actions: [{ name: 'wetter_berlin', mode: 'hybrid', trigger_phrases: ['wetter berlin'], system_prompt: 'Prompt {assistant_name}' }],
-  };
-  let runResult: Record<string, unknown> = {
-    name: 'wetter_berlin_run',
-    command: 'echo hallo',
-    ok: true,
-    output: '<i>roh</i>',
-    error: '',
-    durationMs: 4,
-    hybrid: {
-      attempted: true,
-      ok: true,
-      fallback: false,
-      testQuestion: 'Wie warm ist es?',
-      answer: '<b>antwort</b>\nZeile 2',
-      durationMs: 3,
-    },
-  };
-  handler = shellBaseHandler(hybridPreview, (call) => {
-    const path = pathOf(call.url);
-    if (call.method === 'POST' && path === '/capabilities/preview/run') return { json: runResult };
-    return null;
-  });
-  await openShellForm();
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  assert.equal(runCalls().length, 0, 'Vorschau allein ruft kein LLM');
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  assert.match(previewEl.innerHTML, /Testfrage für die Hybrid-Formulierung/);
-  assert.match(previewEl.innerHTML, /maxlength="500"[^>]*placeholder="wetter berlin"/);
-  assert.match(previewEl.innerHTML, /Leer = erster Auslöser\. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter/);
-  assert.match(previewEl.innerHTML, /Befehl testweise ausführen \+ Hybrid-Antwort/);
-  const ack = previewEl.querySelector('#cap-danger-ack')!;
-  const runBtn = previewEl.querySelectorAll('[data-test-run]')[0]!;
-  assert.equal(runBtn.disabled, true, 'ohne Haken deaktiviert');
-  await runBtn.dispatch('click')[0];
-  assert.equal(runCalls().length, 0, 'Klick ohne Haken sendet keinen Request');
-
-  ack.checked = true;
-  ack.dispatch('change');
-  assert.equal(runBtn.disabled, false, 'mit Haken aktiv');
-  const question = previewEl.querySelector('#cap-testrun-question')!;
-  question.value = '  Wie warm ist es?  ';
-  dialogBody.dispatch('input', { target: question });
-  dialogBody.dispatch('change', { target: question });
-  assert.equal(previewEl.querySelector('#cap-testrun-question'), question, 'Vorschau bleibt erhalten');
-  assert.equal(ack.checked, true, 'Danger-Ack bleibt erhalten');
-  assert.equal(runBtn.disabled, false, 'Knopf bleibt aktiv');
-
-  await runBtn.dispatch('click')[0];
-  await settle();
-  assert.equal(runCalls().length, 1);
-  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview')!;
-  const firstRun = runCalls()[0]!;
-  const { dangerousAck, run, formulateHybrid, testQuestion, ...rest } = firstRun.body!;
-  assert.deepEqual(rest, previewCall.body, 'Vorschau-Payload bleibt Basis');
-  assert.equal(dangerousAck, true);
-  assert.deepEqual(run, { name: 'wetter_berlin_run', command: 'echo hallo' });
-  assert.equal(formulateHybrid, true);
-  assert.equal(testQuestion, 'Wie warm ist es?');
-  const resultEl = previewEl.querySelector('#cap-testrun-result')!;
-  assert.match(resultEl.innerHTML, /Das hier wurde ausgeführt:/);
-  assert.match(resultEl.innerHTML, /<pre class="preview-result">&lt;i&gt;roh&lt;\/i&gt;<\/pre>/);
-  assert.match(resultEl.innerHTML, /<h4>So antwortet der Assistent \(Hybrid\):<\/h4>/);
-  assert.match(resultEl.innerHTML, /Testfrage: Wie warm ist es\?/);
-  assert.match(resultEl.innerHTML, /<pre class="preview-result">&lt;b&gt;antwort&lt;\/b&gt;\nZeile 2<\/pre>/);
-  assert.equal(resultEl.innerHTML.includes('<b>antwort'), false, 'Hybrid-Antwort escaped');
-  assert.equal(runBtn.disabled, false, 'nach dem Lauf wieder aktiv');
-  assert.equal(runBtn.textContent, 'Befehl testweise ausführen + Hybrid-Antwort');
-
-  question.value = '';
-  dialogBody.dispatch('input', { target: question });
-  await runBtn.dispatch('click')[0];
-  await settle();
-  const secondRun = runCalls()[1]!;
-  assert.equal(secondRun.body?.formulateHybrid, true);
-  assert.equal('testQuestion' in secondRun.body!, false, 'leere Testfrage wird nicht gesendet');
-
-  runResult = {
-    name: 'wetter_berlin_run',
-    command: 'echo hallo',
-    ok: true,
-    output: 'roh',
-    error: '',
-    durationMs: 2,
-    hybrid: { attempted: true, ok: true, fallback: true, testQuestion: 'wetter berlin', answer: 'roh', durationMs: 1 },
-  };
-  await runBtn.dispatch('click')[0];
-  await settle();
-  assert.match(previewEl.querySelector('#cap-testrun-result')!.innerHTML, /LLM nicht erreichbar – unveränderte Ausgabe/);
-
-  runResult = {
-    name: 'wetter_berlin_run',
-    command: 'echo hallo',
-    ok: true,
-    output: 'roh',
-    error: '',
-    durationMs: 2,
-    hybrid: { attempted: true, ok: false, fallback: false, testQuestion: 'wetter berlin', answer: '', durationMs: 1, error: 'Providertext' },
-  };
-  await runBtn.dispatch('click')[0];
-  await settle();
-  const failedHtml = previewEl.querySelector('#cap-testrun-result')!.innerHTML;
-  assert.match(failedHtml, /Hybrid-Formulierung fehlgeschlagen\./);
-  assert.equal(failedHtml.includes('Providertext'), false, 'kein Providertext in der UI');
-});
-
-test('Verbindungstest: HTTP-only-Vorschau zeigt Block, Vorschau allein sendet nichts, Shell bleibt unveraendert', async () => {
-  calls = [];
-  handler = baseHandler((call) => {
-    const path = pathOf(call.url);
-    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
-    if (call.method === 'POST' && path === '/capabilities/preview') return { json: HTTP_PREVIEW };
-    return null;
-  });
-  await openCreateForm();
-  const baseUrl = dialogBody.querySelector('#param-base_url')!;
-  const apiKey = dialogBody.querySelector('#param-api_key')!;
-  const endpoint = dialogBody.querySelector('#param-endpoint_id')!;
-  baseUrl.value = 'https://portainer.example';
-  apiKey.value = 'secret-token';
-  endpoint.value = '1';
-  const lan = dialogBody.querySelector('[data-lan-param="base_url"]')!;
-  lan.checked = true;
-  dialogBody.dispatch('change', { target: lan });
-
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-
-  assert.equal(connectionTestCalls().length, 0, 'Vorschau allein ruft /preview/function nie auf');
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  assert.match(previewEl.innerHTML, /<h4>Verbindung testen<\/h4>/);
-  assert.match(previewEl.innerHTML, /Führt eine reine Lese-Anfrage \(GET\) mit den aktuellen Formularwerten aus, ohne etwas zu speichern\./);
-  assert.match(previewEl.innerHTML, /Testziel \(Funktion\)/);
-  assert.match(previewEl.innerHTML, /Testet die aktuell eingetragenen Formularwerte mit der gewählten Funktion \(nur lesend\/GET\)\./);
-  assert.match(previewEl.innerHTML, /<option value="portainer_status" selected>portainer_status<\/option>/);
-  assert.match(previewEl.innerHTML, /<option value="portainer_health">portainer_health<\/option>/);
-  assert.ok(previewEl.querySelector('#cap-connection-test-function'), 'Select vorhanden');
-  assert.ok(previewEl.querySelector('#cap-connection-test-go'), 'Button vorhanden');
-  assert.ok(previewEl.querySelector('#cap-connection-test-result'), 'Ergebnisbereich vorhanden');
-  assert.equal(previewEl.querySelectorAll('[data-test-run]').length, 0, 'kein Shell-Testlauf bei HTTP-only');
-
-  calls = [];
-  handler = shellBaseHandler({ ...SHELL_COMMAND_PREVIEW, testableFunctions: [] });
-  await openShellForm();
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  const shellPreviewEl = dialogBody.querySelector('#cap-preview')!;
-  assert.doesNotMatch(shellPreviewEl.innerHTML, /Verbindung testen/);
-  assert.match(shellPreviewEl.innerHTML, /<h4>Testlauf<\/h4>/);
-  assert.equal(shellPreviewEl.querySelectorAll('[data-test-run]').length, 1, 'Shell-Testlauf unveraendert');
-  assert.equal(connectionTestCalls().length, 0);
-});
-
-test('Verbindungstest: Klick sendet Vorschau-Payload + functionName + allowPrivate + dangerousAck, Ergebnis escaped, Formularaenderung leert', async () => {
+test('Vorschau: /preview dann /preview/execute mit identischem Payload, Ausgabe in der Karte, kein Monitor/Seitenwechsel, Button gesperrt', async () => {
   calls = [];
   let release!: (r: MockResult) => void;
   const pending = new Promise<MockResult>((resolve) => {
     release = resolve;
   });
+  const multiFnConfig = {
+    ...HTTP_TEMPLATE_CONFIG,
+    functions: [
+      { name: 'portainer_status', description: 'Status' },
+      { name: 'portainer_health', description: 'Health' },
+    ],
+  };
   handler = async (call) => {
     const path = pathOf(call.url);
     if (call.method === 'GET' && path === '/capabilities') return { json: { capabilities: [] } };
     if (call.method === 'GET' && path.startsWith('/packages?kind=template')) {
       return { json: { installed: [TEMPLATE] } };
     }
-    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: multiFnConfig };
     if (call.method === 'POST' && path === '/capabilities/preview') return { json: HTTP_PREVIEW };
-    if (call.method === 'POST' && path === '/capabilities/preview/function') return pending;
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') return pending;
     return { status: 404, json: { error: `unerwartet: ${call.method} ${path}` } };
   };
   await openCreateForm();
@@ -1776,136 +1449,298 @@ test('Verbindungstest: Klick sendet Vorschau-Payload + functionName + allowPriva
   baseUrl.value = 'https://portainer.example';
   apiKey.value = 'secret-token';
   endpoint.value = '1';
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.value = 'Portainer Status';
+
+  const previewBtn = dialogBody.querySelector('#cap-preview-go')!;
+  const clickPromise = previewBtn.dispatch('click')[0] as Promise<void>;
+  await settle();
+  assert.equal(previewCalls().length, 1, '/preview aufgerufen');
+  assert.equal(executeCalls().length, 1, '/preview/execute automatisch im selben Klick');
+  assert.equal(previewBtn.disabled, true, 'Button waehrend des Laufs deaktiviert');
+  assert.equal(previewBtn.textContent, 'Vorschau läuft …');
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.match(previewEl.querySelector('#cap-preview-run')!.innerHTML, /Vorschau wird ausgeführt …/);
+
+  await previewBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(previewCalls().length, 1, 'kein paralleler zweiter Preview-Aufruf');
+  assert.equal(executeCalls().length, 1, 'kein paralleler zweiter Execute-Aufruf');
+
+  const previewCall = previewCalls()[0]!;
+  const executeCall = executeCalls()[0]!;
+  assert.deepEqual(executeCall.body, previewCall.body, 'exakt derselbe Payload wie /preview');
+  assert.equal((previewCall.body?.params as Record<string, string>).base_url, 'https://portainer.example');
+  assert.equal((previewCall.body?.params as Record<string, string>).api_key, 'secret-token');
+  assert.equal((previewCall.body?.params as Record<string, string>).endpoint_id, '1');
+  assert.equal(previewCall.body?.title, 'Portainer Status');
+  assert.deepEqual(previewCall.body?.functions, ['portainer_status', 'portainer_health']);
+  assert.equal(calls.some((c) => pathOf(c.url).includes('/monitor')), false, 'kein Monitor-Aufruf');
+
+  release({ json: EXECUTE_OK });
+  await clickPromise;
+  await settle();
+  const runEl = previewEl.querySelector('#cap-preview-run')!;
+  const outputEl = previewEl.querySelector('#cap-preview-output')!;
+  assert.ok(outputEl, 'Ausgabe im Vorschau-Bereich');
+  assert.equal(outputEl.closest('#cap-preview'), previewEl, 'Ausgabe bleibt in der Vorschau-Karte');
+  assert.match(runEl.innerHTML, /<h4>Antwort der Fähigkeit<\/h4>/);
+  assert.match(runEl.innerHTML, /&lt;b&gt;3 Container&lt;\/b&gt;\nok/);
+  assert.equal(runEl.innerHTML.includes('<b>3 Container'), false, 'Ausgabe escaped');
+  assert.match(runEl.innerHTML, /Modus: deterministisch/);
+  assert.match(runEl.innerHTML, /Dauer: 9 ms/);
+  assert.match(runEl.innerHTML, /Testanfrage/);
+  assert.match(runEl.innerHTML, /Container-Status abfragen/);
+  assert.match(runEl.innerHTML, /Verwendete Funktionen/);
+  assert.match(runEl.innerHTML, /portainer_status · erfolgreich · 4 ms/);
+  assert.equal(previewBtn.disabled, false, 'Button nach dem Lauf wieder aktiv');
+  assert.equal(previewBtn.textContent, 'Vorschau');
+  assert.equal(
+    calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length,
+    0,
+    'Ausfuehren legt nichts an',
+  );
+
+  title.value = 'Portainer Hamburg';
+  dialogBody.dispatch('input', { target: title });
+  assert.equal(previewEl.innerHTML, '', 'Formularaenderung verwirft Vorschau samt Ausgabe');
+});
+
+test('Vorschau-Ausfuehrung Fehler: 400/409/429/502/Netz inline, kein veralteter Erfolg', async () => {
+  calls = [];
+  let executeResult: MockResult | Error = { json: EXECUTE_OK };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: HTTP_PREVIEW };
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') {
+      if (executeResult instanceof Error) throw executeResult;
+      return executeResult;
+    }
+    return null;
+  });
+  await openCreateForm();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const previewBtn = dialogBody.querySelector('#cap-preview-go')!;
+  await previewBtn.dispatch('click')[0];
+  await settle();
+  assert.ok(previewEl.querySelector('#cap-preview-output'), 'Erster Erfolg sichtbar');
+
+  const cases: Array<{ name: string; result: MockResult | Error; match: RegExp; statusText?: RegExp }> = [
+    {
+      name: '400',
+      result: {
+        status: 400,
+        json: { error: 'Parameter "Endpunkt-ID" ist erforderlich', code: 'param_required', param: 'endpoint_id' },
+      },
+      match: /Parameter &quot;Endpunkt-ID&quot; ist erforderlich/,
+      statusText: /Parameter "Endpunkt-ID" ist erforderlich/,
+    },
+    {
+      name: '409',
+      result: { status: 409, json: { error: 'stale', code: 'preview_stale' } },
+      match: /Die Vorschau ist veraltet – bitte Vorschau erneut ausführen\./,
+    },
+    {
+      name: '429',
+      result: { status: 429, json: { error: 'zu viel', code: 'preview_test_rate_limited' } },
+      match: /Zu viele Vorschau-Ausführungen – bitte kurz warten und erneut versuchen\./,
+    },
+    {
+      name: '502',
+      result: { status: 502, json: { error: '<b>Gateway kaputt</b>' } },
+      match: /&lt;b&gt;Gateway kaputt&lt;\/b&gt;/,
+    },
+    {
+      name: 'Netz',
+      result: new Error('offline'),
+      match: /Netzwerkfehler – der Server ist nicht erreichbar\./,
+    },
+    {
+      name: 'dangerous_ack_required',
+      result: { status: 400, json: { error: 'confirm', code: 'dangerous_ack_required' } },
+      match: /Bitte zuerst die Gefahren-Bestätigung oben setzen und die Vorschau erneut starten\./,
+    },
+  ];
+  let runCount = executeCalls().length;
+  for (const entry of cases) {
+    executeResult = entry.result;
+    await previewBtn.dispatch('click')[0];
+    await settle();
+    runCount += 1;
+    assert.equal(executeCalls().length, runCount, `${entry.name}: Execute angefragt`);
+    const runEl = previewEl.querySelector('#cap-preview-run')!;
+    assert.match(runEl.innerHTML, /<pre class="preview-result error-text">/, `${entry.name}: inline Fehler`);
+    assert.match(runEl.innerHTML, entry.match, `${entry.name}: verstaendliche Meldung`);
+    assert.equal(previewEl.querySelector('#cap-preview-output'), null, `${entry.name}: kein veralteter Erfolg`);
+    assert.equal(runEl.innerHTML.includes('<b>Gateway kaputt</b>'), false, `${entry.name}: kein rohes HTML`);
+    if (entry.statusText) {
+      assert.match(dialogBody.querySelector('#cap-create-status')!.textContent, entry.statusText);
+    }
+  }
+});
+
+test('Vorschau: Validierungsfehler verhindert Ausfuehrung; Gefahren-Ack noetig und wird mitgesendet', async () => {
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: SHELL_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') {
+      return { json: { ...SHELL_COMMAND_PREVIEW, ok: false, errors: ['kaputt'] } };
+    }
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') return { json: EXECUTE_OK };
+    return null;
+  });
+  await openShellForm();
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(previewCalls().length, 1);
+  assert.equal(executeCalls().length, 0, '/preview-Fehler verhindert /preview/execute');
+  assert.match(dialogBody.querySelector('#cap-create-status')!.textContent, /kaputt/);
+
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: SHELL_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: SHELL_COMMAND_PREVIEW };
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') return { json: EXECUTE_OK };
+    return null;
+  });
+  await openShellForm();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const previewBtn = dialogBody.querySelector('#cap-preview-go')!;
+  await previewBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(previewCalls().length, 1);
+  assert.equal(executeCalls().length, 0, 'ohne Gefahren-Ack wird nicht ausgefuehrt');
+  assert.match(
+    previewEl.querySelector('#cap-preview-run')!.innerHTML,
+    /Bitte zuerst die Gefahren-Bestätigung oben setzen und die Vorschau erneut starten\./,
+  );
+  assert.equal(previewEl.querySelector('#cap-preview-output'), null);
+
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  assert.ok(ack, 'Gefahren-Ack erhalten');
+  ack.checked = true;
+  ack.dispatch('change');
+  await previewBtn.dispatch('click')[0];
+  await settle();
+  assert.equal(previewCalls().length, 2);
+  assert.equal(executeCalls().length, 1, 'mit Ack wird ausgefuehrt');
+  assert.deepEqual(executeCalls()[0]!.body, previewCalls()[1]!.body, 'identischer Payload inkl. Ack');
+  assert.equal(executeCalls()[0]!.body?.dangerousAck, true, 'Ack im Payload');
+  assert.ok(previewEl.querySelector('#cap-preview-output'));
+});
+
+test('Vorschau: LAN-Haken bleibt im Payload, Ack schaltet Ausfuehrung frei', async () => {
+  calls = [];
+  const lanPreview = {
+    ...HTTP_PREVIEW,
+    dangerous: true,
+    dangerousItems: ['HTTP-Verbindung "conn_portainer" darf ins private Netz - Bestaetigung erforderlich'],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: lanPreview };
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') return { json: EXECUTE_OK };
+    return null;
+  });
+  await openCreateForm();
+  const baseUrl = dialogBody.querySelector('#param-base_url')!;
+  const apiKey = dialogBody.querySelector('#param-api_key')!;
+  baseUrl.value = 'http://192.168.1.10:9000';
+  apiKey.value = 'secret-token';
   const lan = dialogBody.querySelector('[data-lan-param="base_url"]')!;
   lan.checked = true;
   dialogBody.dispatch('change', { target: lan });
 
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
   const previewEl = dialogBody.querySelector('#cap-preview')!;
-  const select = previewEl.querySelector('#cap-connection-test-function')!;
-  select.value = 'portainer_health';
-  const btn = previewEl.querySelector('#cap-connection-test-go')!;
-
-  const clickPromise = btn.dispatch('click')[0] as Promise<void>;
-  assert.equal(btn.disabled, true, 'waehrend des Laufs deaktiviert');
-  assert.equal(btn.textContent, 'Wird getestet …');
-  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview')!;
-  const testCall = connectionTestCalls()[0]!;
-  assert.ok(testCall, 'Verbindungstest wird angefragt');
-  const { functionName, dangerousAck, ...rest } = testCall.body!;
-  assert.equal(functionName, 'portainer_health');
-  assert.equal(dangerousAck, false, 'ohne Haken nie automatisch true');
-  assert.deepEqual(rest, previewCall.body, 'genau der Vorschau-Payload');
-  assert.deepEqual(rest.allowPrivate, ['base_url']);
-  assert.equal((rest.params as Record<string, string>).api_key, 'secret-token');
-
-  release({ json: { ok: true, functionName: 'portainer_health', output: '<script>alert(1)</script>\nok', durationMs: 7 } });
-  await clickPromise;
+  const previewBtn = dialogBody.querySelector('#cap-preview-go')!;
+  await previewBtn.dispatch('click')[0];
   await settle();
-  const resultEl = previewEl.querySelector('#cap-connection-test-result')!;
-  assert.match(resultEl.innerHTML, /<p>OK · portainer_health · 7 ms<\/p>/);
-  assert.match(resultEl.innerHTML, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nok<\/pre>/);
-  assert.equal(resultEl.innerHTML.includes('<script>'), false, 'Output escaped');
-  assert.equal(btn.disabled, false, 'nach dem Lauf wieder aktiv');
-  assert.equal(btn.textContent, 'Verbindung testen');
+  assert.equal(previewCalls().length, 1);
+  assert.equal(executeCalls().length, 0, 'ohne Ack kein Lauf');
+  const previewBody = previewCalls()[0]!.body!;
+  assert.deepEqual(previewBody.allowPrivate, ['base_url'], 'LAN-Haken im Vorschau-Payload');
+  assert.equal((previewBody.params as Record<string, string>).api_key, 'secret-token');
 
-  const title = dialogBody.querySelector('#cap-title')!;
-  title.value = 'Portainer Hamburg';
-  dialogBody.dispatch('input', { target: title });
-  assert.equal(previewEl.querySelector('#cap-connection-test-result'), null, 'Formularaenderung entfernt Ergebnis');
-  assert.equal(previewEl.innerHTML, '', 'Vorschau samt Testblock geleert');
-  assert.equal(connectionTestCalls().length, 1, 'kein weiterer Aufruf durch Formularaenderung');
-
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  const ack = previewEl.querySelector('#cap-danger-ack')!;
+  ack.checked = true;
+  ack.dispatch('change');
+  await previewBtn.dispatch('click')[0];
   await settle();
-  assert.ok(previewEl.querySelector('#cap-connection-test-go'), 'Testblock nach erneuter Vorschau neu aufgebaut');
+  assert.equal(executeCalls().length, 1);
+  const execBody = executeCalls()[0]!.body!;
+  assert.deepEqual(execBody, previewCalls()[1]!.body, 'identischer Payload');
+  assert.deepEqual(execBody.allowPrivate, ['base_url']);
+  assert.equal(execBody.dangerousAck, true);
+  assert.ok(previewEl.querySelector('#cap-preview-output'));
 });
 
-test('Verbindungstest: dangerousAck nur aus Haken, 400 dangerous_ack verstaendlich, Fehlercodes DE/EN, Fallback escaped', async () => {
+test('Erstelldialog: keine alte Testziel-/Verbindungstest-/Befehl-testen-UI mehr, keine alten Endpunkte', async () => {
   calls = [];
-  const dangerousPreview = {
-    ...HTTP_PREVIEW,
-    dangerous: true,
-    dangerousItems: ['nutzt http()'],
-  };
-  let testResult: MockResult = { status: 400, json: { error: 'dangerous_ack', code: 'dangerous_ack' } };
   handler = baseHandler((call) => {
     const path = pathOf(call.url);
     if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
-    if (call.method === 'POST' && path === '/capabilities/preview') return { json: dangerousPreview };
-    if (call.method === 'POST' && path === '/capabilities/preview/function') return testResult;
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: HTTP_PREVIEW };
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') return { json: EXECUTE_OK };
     return null;
   });
   await openCreateForm();
   await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
   await settle();
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  const ack = previewEl.querySelector('#cap-danger-ack')!;
-  assert.ok(ack, 'Gefahren-Haken vorhanden');
-  const btn = previewEl.querySelector('#cap-connection-test-go')!;
-  await btn.dispatch('click')[0];
-  await settle();
-  assert.equal(connectionTestCalls()[0]!.body?.dangerousAck, false, 'ohne Haken false');
-  let resultEl = previewEl.querySelector('#cap-connection-test-result')!;
-  assert.match(resultEl.innerHTML, /Bitte zuerst die Gefahren-Bestätigung oben setzen\./);
-  assert.match(resultEl.innerHTML, /<pre class="preview-result error-text">/);
-
-  ack.checked = true;
-  ack.dispatch('change');
-  testResult = {
-    json: {
-      ok: false,
-      functionName: 'portainer_status',
-      output: '',
-      durationMs: 2,
-      error: { code: 'timeout', message: 'roh' },
-    },
-  };
-  await btn.dispatch('click')[0];
-  await settle();
-  assert.equal(connectionTestCalls()[1]!.body?.dangerousAck, true, 'mit Haken true');
-  resultEl = previewEl.querySelector('#cap-connection-test-result')!;
-  assert.match(resultEl.innerHTML, /Zeitüberschreitung – der Server hat nicht rechtzeitig geantwortet\./);
-
-  const { setUiLanguage } = await import('../web/js/i18n.js');
-  try {
-    setUiLanguage('en');
-    testResult = {
-      json: {
-        ok: false,
-        functionName: 'portainer_status',
-        output: '',
-        durationMs: 2,
-        error: { code: 'auth_failed', message: 'raw' },
-      },
-    };
-    await btn.dispatch('click')[0];
-    await settle();
-    resultEl = previewEl.querySelector('#cap-connection-test-result')!;
-    assert.match(resultEl.innerHTML, /Authentication failed – check API key or credentials\./);
-    assert.equal(resultEl.innerHTML.includes('raw'), false);
-
-    testResult = {
-      json: {
-        ok: false,
-        functionName: 'portainer_status',
-        output: '',
-        durationMs: 2,
-        error: { code: 'unbekannt', message: '<b>kaputt</b>' },
-      },
-    };
-    await btn.dispatch('click')[0];
-    await settle();
-    resultEl = previewEl.querySelector('#cap-connection-test-result')!;
-    assert.match(resultEl.innerHTML, /&lt;b&gt;kaputt&lt;\/b&gt;/);
-    assert.equal(resultEl.innerHTML.includes('<b>kaputt</b>'), false);
-  } finally {
-    setUiLanguage('de');
+  const html = dialogBody.innerHTML;
+  for (const needle of [
+    'Testziel', 'cap-connection-test-function', 'cap-connection-test-go', 'cap-connection-test-result',
+    'data-connection-test', 'data-test-run', 'cap-testrun-question', 'Verbindung testen',
+    'Befehl testweise', 'Testlauf',
+  ]) {
+    assert.equal(html.includes(needle), false, `alte UI entfernt: ${needle}`);
   }
+  assert.equal(calls.some((c) => pathOf(c.url) === '/capabilities/preview/run'), false, 'kein /preview/run-Aufruf');
+  assert.equal(calls.some((c) => pathOf(c.url) === '/capabilities/preview/function'), false, 'kein /preview/function-Aufruf');
+  assert.equal(calls.some((c) => pathOf(c.url).includes('/monitor')), false, 'kein Monitor-Aufruf');
+
+  const src = readFileSync(join(process.cwd(), 'web', 'js', 'capabilities.js'), 'utf8');
+  assert.match(src, /\/capabilities\/preview\/execute/);
+  assert.equal(src.includes('/capabilities/preview/run'), false, 'UI nutzt /preview/run nicht mehr');
+  assert.equal(src.includes('/capabilities/preview/function'), false, 'UI nutzt /preview/function nicht mehr');
+  assert.equal(src.includes('connectionTestSectionHtml'), false);
+  assert.equal(src.includes('testRunSectionHtml'), false);
+  assert.equal(src.includes('window.location'), false, 'kein Seitenwechsel');
+  assert.equal(src.includes('window.open'), false, 'kein neues Fenster/Tab');
 });
 
-test('Anlegen verlangt weiterhin den Gefahren-Haken; Testlauf ersetzt ihn nicht', async () => {
+test('Vorschau-Ausgabe wird bei Moduswechsel verworfen', async () => {
+  calls = [];
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    examples: [{ id: 'ex1', label: 'Bsp', title: 'Bsp-Titel', params: {}, functions: [] }],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: PREVIEW_OK };
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') return { json: EXECUTE_OK };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.value = 'Titel';
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  assert.ok(previewEl.querySelector('#cap-preview-output'), 'Ausgabe sichtbar');
+  const selfRadio = dialogBody.querySelector('[data-fill-mode="self"]')!;
+  selfRadio.checked = true;
+  selfRadio.dispatch('change');
+  assert.equal(previewEl.innerHTML, '', 'Moduswechsel verwirft Vorschau samt Ausgabe');
+});
+
+test('Anlegen verlangt weiterhin den Gefahren-Haken; Vorschau-Ausfuehrung ersetzt ihn nicht', async () => {
   calls = [];
   handler = shellBaseHandler(SHELL_COMMAND_PREVIEW, (call) => {
     const path = pathOf(call.url);
@@ -1918,7 +1753,7 @@ test('Anlegen verlangt weiterhin den Gefahren-Haken; Testlauf ersetzt ihn nicht'
   await createBtn.dispatch('click')[0];
   await settle();
   const previewEl = dialogBody.querySelector('#cap-preview')!;
-  assert.equal(runCalls().length, 0, 'Anlegen startet keinen Testlauf');
+  assert.equal(executeCalls().length, 0, 'Anlegen startet keine Vorschau-Ausfuehrung');
   assert.equal(
     calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length,
     0,
@@ -4406,7 +4241,7 @@ test('Funktionsabwahl entfernt base_url/api_key nicht aus dem Vorschau-Payload',
   assert.equal(isHidden(dialogBody.querySelector('[data-param="api_key"]')!), false);
 });
 
-test('Fehler aus /preview und /preview/function: Statusmeldung und Fokus auf betroffenes Feld', async () => {
+test('Fehler aus /preview und /preview/execute: Statusmeldung und Fokus auf betroffenes Feld', async () => {
   // 400-Param-Fehler fuer showWhenMode-Feld (optisch ausgeblendet)
   calls = [];
   let previewResult: MockResult = {
@@ -4438,9 +4273,6 @@ test('Fehler aus /preview und /preview/function: Statusmeldung und Fokus auf bet
     const path = pathOf(call.url);
     if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
     if (call.method === 'POST' && path === '/capabilities/preview') return previewResult;
-    if (call.method === 'POST' && path === '/capabilities/preview/function') {
-      return { status: 400, json: { error: 'Parameter "Endpunkt-ID" ist erforderlich', code: 'param_required', param: 'endpoint_id' } };
-    }
     return null;
   });
   await loadCapabilities();
@@ -4453,14 +4285,14 @@ test('Fehler aus /preview und /preview/function: Statusmeldung und Fokus auf bet
   assert.equal(dialogBody.querySelector('#cap-create-status')!.textContent, 'Parameter "Basis-URL" ist erforderlich');
   assert.ok(baseUrl.focusCalls.length > 0, 'Fokus auf betroffenes Parameterfeld');
 
-  // /preview/function-Fehler: Status + Fokus
+  // /preview/execute-Fehler: inline, Status + Fokus
   calls = [];
   previewResult = { status: 200, json: HTTP_PREVIEW };
   handler = baseHandler((call) => {
     const path = pathOf(call.url);
     if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
     if (call.method === 'POST' && path === '/capabilities/preview') return previewResult;
-    if (call.method === 'POST' && path === '/capabilities/preview/function') {
+    if (call.method === 'POST' && path === '/capabilities/preview/execute') {
       return { status: 400, json: { error: 'Parameter "Endpunkt-ID" ist erforderlich', code: 'param_required', param: 'endpoint_id' } };
     }
     return null;
@@ -4468,14 +4300,13 @@ test('Fehler aus /preview und /preview/function: Statusmeldung und Fokus auf bet
   openCapabilityCreate('shell-command');
   await settle();
   dialogBody.querySelector('#cap-title')!.value = 'Test';
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
   const endpoint = dialogBody.querySelector('#param-endpoint_id')!;
   endpoint.focusCalls.length = 0;
-  await dialogBody.querySelector('#cap-connection-test-go')!.dispatch('click')[0];
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
   await settle();
   assert.equal(dialogBody.querySelector('#cap-create-status')!.textContent, 'Parameter "Endpunkt-ID" ist erforderlich');
-  assert.ok(endpoint.focusCalls.length > 0, 'Fokus auf betroffenes Feld beim Verbindungstest');
+  assert.ok(endpoint.focusCalls.length > 0, 'Fokus auf betroffenes Feld bei der Vorschau-Ausfuehrung');
+  assert.match(dialogBody.querySelector('#cap-preview-run')!.innerHTML, /Parameter &quot;Endpunkt-ID&quot; ist erforderlich/);
 
   // Client-Pflichtfeld Titel: Fokus auf #cap-title
   calls = [];
@@ -4537,37 +4368,6 @@ test('KI-Panel: Bestaetigungs-Checkbox setzt context.dangerousAck, KI laeuft auc
   await settle();
   assert.equal(assistCalls().length, 2);
   assert.equal((assistCalls()[1]!.body?.context as Record<string, unknown>).dangerousAck, true);
-});
-
-test('Testziel-Wechsel leert nur das Testergebnis, nicht die Vorschau- oder Acks', async () => {
-  calls = [];
-  handler = baseHandler((call) => {
-    const path = pathOf(call.url);
-    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
-    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...HTTP_PREVIEW, similar: SIMILAR_PREVIEW.similar, confirmRequired: true } };
-    if (call.method === 'POST' && path === '/capabilities/preview/function') {
-      return { json: { ok: true, functionName: 'portainer_status', output: 'ok', durationMs: 1 } };
-    }
-    return null;
-  });
-  await loadCapabilities();
-  openCapabilityCreate('shell-command');
-  await settle();
-  dialogBody.querySelector('#cap-title')!.value = 'Test';
-  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
-  await settle();
-  const previewEl = dialogBody.querySelector('#cap-preview')!;
-  const select = previewEl.querySelector('#cap-connection-test-function')!;
-  assert.match(previewEl.innerHTML, /<option value="portainer_status" selected>portainer_status<\/option>/, 'erster Eintrag vorausgewaehlt');
-  assert.match(previewEl.innerHTML, /<option value="portainer_health">portainer_health<\/option>/);
-  const previewHtml = previewEl.innerHTML;
-  const resultEl = previewEl.querySelector('#cap-connection-test-result')!;
-  resultEl.innerHTML = '<p>altes Ergebnis</p>';
-  select.value = 'portainer_health';
-  select.dispatch('change');
-  assert.equal(resultEl.innerHTML, '', 'Wechsel des Testziels leert altes Ergebnis');
-  assert.equal(previewEl.innerHTML, previewHtml, 'Vorschau/Acks bleiben erhalten');
-  assert.equal(connectionTestCalls().length, 0, 'Wechsel loest keinen Test aus');
 });
 
 // ---- Experten-UI: HTTP-Verbindung inline und Funktionsabwahl ----------------

@@ -273,115 +273,45 @@ export const PACKAGES_MESSAGES = {
     en: 'I have read the notes and confirm the action.',
   },
 
-  // ---- Testlauf ----
-  'packages.testRun.button': { de: 'Befehl testweise ausführen', en: 'Run command as test' },
-  'packages.testRun.buttonHybrid': {
-    de: 'Befehl testweise ausführen + Hybrid-Antwort',
-    en: 'Run command as test + hybrid answer',
+  // ---- Vorschau-Ausfuehrung im Erstelldialog ----
+  'packages.previewRun.running': { de: 'Vorschau wird ausgeführt …', en: 'Preview is running …' },
+  'packages.previewRun.outputHeading': { de: 'Antwort der Fähigkeit', en: 'Capability output' },
+  'packages.previewRun.noOutput': {
+    de: 'Die Fähigkeit hat keine Ausgabe geliefert.',
+    en: 'The capability returned no output.',
   },
-  'packages.testRun.hybridHint': {
-    de: 'Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren.',
-    en: 'Hybrid: the test run executes the command once and has the LLM phrase the output as an answer.',
+  'packages.previewRun.modeLabel': { de: 'Modus', en: 'Mode' },
+  'packages.previewRun.duration': { de: 'Dauer: {durationMs} ms', en: 'Duration: {durationMs} ms' },
+  'packages.previewRun.inputHeading': { de: 'Testanfrage', en: 'Test request' },
+  'packages.previewRun.noInput': { de: '(keine Testanfrage)', en: '(no test request)' },
+  'packages.previewRun.toolsHeading': { de: 'Verwendete Funktionen', en: 'Functions used' },
+  'packages.previewRun.toolOk': { de: 'erfolgreich', en: 'succeeded' },
+  'packages.previewRun.toolFailed': { de: 'fehlgeschlagen', en: 'failed' },
+  'packages.previewRun.noTools': { de: 'Keine Funktionen verwendet.', en: 'No functions used.' },
+  'packages.previewRun.failed': { de: 'Vorschau fehlgeschlagen.', en: 'Preview failed.' },
+  'packages.previewRun.error.dangerousAck': {
+    de: 'Bitte zuerst die Gefahren-Bestätigung oben setzen und die Vorschau erneut starten.',
+    en: 'Please tick the danger confirmation above first and start the preview again.',
   },
-  'packages.testRun.questionLabel': {
-    de: 'Testfrage für die Hybrid-Formulierung',
-    en: 'Test question for the hybrid phrasing',
+  'packages.previewRun.error.rateLimited': {
+    de: 'Zu viele Vorschau-Ausführungen – bitte kurz warten und erneut versuchen.',
+    en: 'Too many preview runs – please wait a moment and try again.',
   },
-  'packages.testRun.questionHelp': {
-    de: 'Leer = erster Auslöser. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets in Ausgabe oder Testfrage.',
-    en: 'Empty = first trigger. Command output and test question are sent to the LLM provider – no secrets in the output or test question.',
+  'packages.previewRun.error.stale': {
+    de: 'Die Vorschau ist veraltet – bitte Vorschau erneut ausführen.',
+    en: 'The preview is out of date – please run the preview again.',
   },
-  'packages.testRun.ackFirst': {
-    de: 'Erst die Bestätigung oben setzen.',
-    en: 'First tick the confirmation above.',
+  'packages.previewRun.error.invalid': {
+    de: 'Die Vorschau ist ungültig – bitte Eingaben prüfen.',
+    en: 'The preview is invalid – please check the inputs.',
   },
-  'packages.testRun.heading': { de: 'Testlauf', en: 'Test run' },
-  'packages.testRun.intro': {
-    de: 'Führt den Befehl jetzt wirklich im Gateway-Container aus. Änderungen, die er vornimmt, bleiben bestehen. Angelegt wird nichts.',
-    en: 'Runs the command for real in the gateway container now. Changes it makes persist. Nothing is created.',
+  'packages.previewRun.error.timeout': {
+    de: 'Zeitüberschreitung – die Vorschau hat nicht rechtzeitig geantwortet.',
+    en: 'Timeout – the preview did not respond in time.',
   },
-  'packages.testRun.failed': { de: 'Testlauf fehlgeschlagen.', en: 'Test run failed.' },
-  'packages.testRun.executed': { de: 'Das hier wurde ausgeführt:', en: 'This was executed:' },
-  'packages.testRun.result': { de: 'Ergebnis:', en: 'Result:' },
-  'packages.testRun.noOutput': { de: '(keine Ausgabe)', en: '(no output)' },
-  'packages.testRun.failedWithError': { de: 'Fehlgeschlagen: {error}', en: 'Failed: {error}' },
-  'packages.testRun.commandFailed': { de: 'Befehl fehlgeschlagen', en: 'Command failed' },
-  'packages.testRun.assistantHeading': {
-    de: 'So antwortet der Assistent (Hybrid):',
-    en: 'This is how the assistant answers (hybrid):',
-  },
-  'packages.testRun.questionPrefix': { de: 'Testfrage:', en: 'Test question:' },
-  'packages.testRun.llmFallback': {
-    de: 'LLM nicht erreichbar – unveränderte Ausgabe',
-    en: 'LLM unreachable – unchanged output',
-  },
-  'packages.testRun.noAnswer': { de: '(keine Antwort)', en: '(no answer)' },
-  'packages.testRun.hybridFailed': {
-    de: 'Hybrid-Formulierung fehlgeschlagen.',
-    en: 'Hybrid phrasing failed.',
-  },
-
-  // ---- Verbindungstest (read-only HTTP-Funktionen) ----
-  'packages.connectionTest.heading': { de: 'Verbindung testen', en: 'Test connection' },
-  'packages.connectionTest.intro': {
-    de: 'Führt eine reine Lese-Anfrage (GET) mit den aktuellen Formularwerten aus, ohne etwas zu speichern.',
-    en: 'Runs a read-only request (GET) with the current form values without saving anything.',
-  },
-  'packages.connectionTest.functionLabel': { de: 'Testziel (Funktion)', en: 'Test target (function)' },
-  'packages.connectionTest.functionHelp': {
-    de: 'Testet die aktuell eingetragenen Formularwerte mit der gewählten Funktion (nur lesend/GET).',
-    en: 'Tests the currently entered form values with the selected function (read-only/GET only).',
-  },
-  'packages.connectionTest.button': { de: 'Verbindung testen', en: 'Test connection' },
-  'packages.connectionTest.running': { de: 'Wird getestet …', en: 'Testing …' },
-  'packages.connectionTest.okLine': {
-    de: 'OK · {functionName} · {durationMs} ms',
-    en: 'OK · {functionName} · {durationMs} ms',
-  },
-  'packages.connectionTest.noOutput': { de: '(keine Ausgabe)', en: '(no output)' },
-  'packages.connectionTest.failed': {
-    de: 'Verbindungstest fehlgeschlagen.',
-    en: 'Connection test failed.',
-  },
-  'packages.connectionTest.error.lan_or_ssrf_blocked': {
-    de: 'Zugriff auf lokale oder private Adressen ist blockiert (LAN-Freigabe prüfen).',
-    en: 'Access to local or private addresses is blocked (check LAN permission).',
-  },
-  'packages.connectionTest.error.auth_failed': {
-    de: 'Authentifizierung fehlgeschlagen – API-Schlüssel oder Zugangsdaten prüfen.',
-    en: 'Authentication failed – check API key or credentials.',
-  },
-  'packages.connectionTest.error.not_found': {
-    de: 'Ziel nicht gefunden (HTTP 404).',
-    en: 'Target not found (HTTP 404).',
-  },
-  'packages.connectionTest.error.http_status': {
-    de: 'Der Server hat mit einem Fehlerstatus geantwortet.',
-    en: 'The server responded with an error status.',
-  },
-  'packages.connectionTest.error.timeout': {
-    de: 'Zeitüberschreitung – der Server hat nicht rechtzeitig geantwortet.',
-    en: 'Timeout – the server did not respond in time.',
-  },
-  'packages.connectionTest.error.dns_failed': {
-    de: 'Hostname konnte nicht aufgelöst werden.',
-    en: 'Hostname could not be resolved.',
-  },
-  'packages.connectionTest.error.unreachable': {
-    de: 'Server nicht erreichbar.',
-    en: 'Server unreachable.',
-  },
-  'packages.connectionTest.error.connection_not_bound': {
-    de: 'Die HTTP-Verbindung ist nicht gebunden.',
-    en: 'The HTTP connection is not bound.',
-  },
-  'packages.connectionTest.error.function_not_testable': {
-    de: 'Diese Funktion kann nicht getestet werden (nur reine Lese-Funktionen ohne Pflicht-Parameter).',
-    en: 'This function cannot be tested (read-only functions without required parameters only).',
-  },
-  'packages.connectionTest.error.dangerous_ack': {
-    de: 'Bitte zuerst die Gefahren-Bestätigung oben setzen.',
-    en: 'Please tick the danger confirmation above first.',
+  'packages.previewRun.error.network': {
+    de: 'Netzwerkfehler – der Server ist nicht erreichbar.',
+    en: 'Network error – the server is unreachable.',
   },
 
   // ---- Gefahren / Konfiguration ----

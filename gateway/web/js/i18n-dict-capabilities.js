@@ -129,6 +129,7 @@ export const CAPABILITIES_MESSAGES = {
     en: 'This template asks no questions.',
   },
   'capabilities.action.preview': { de: 'Vorschau', en: 'Preview' },
+  'capabilities.action.previewRunning': { de: 'Vorschau läuft …', en: 'Preview running …' },
   'capabilities.action.create': { de: 'Fähigkeit anlegen', en: 'Create capability' },
 
   'capabilities.assist.applied': { de: 'Vorschlag übernommen.', en: 'Suggestion applied.' },
@@ -186,9 +187,6 @@ export const CAPABILITIES_MESSAGES = {
     en: 'Please confirm the risk for command/shell.',
   },
   'capabilities.error.title': { de: 'Bitte einen Titel angeben.', en: 'Please enter a title.' },
-  'capabilities.testrun.running': { de: 'Wird ausgeführt …', en: 'Running …' },
-  'capabilities.testrun.rerun': { de: 'Bitte Vorschau erneut ausführen.', en: 'Please run the preview again.' },
-  'capabilities.testrun.failed': { de: 'Testlauf fehlgeschlagen.', en: 'Test run failed.' },
   'capabilities.create.noticeCheck': {
     de: 'Bitte die Hinweise unter „Bitte prüfen“ beachten.',
     en: 'Please follow the notes under “Please check”.',

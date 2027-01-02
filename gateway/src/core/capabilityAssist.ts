@@ -31,6 +31,8 @@ import {
 } from './capabilityTestRun.js';
 import { isPrivateHost } from './ssrf.js';
 import { checkRateLimit } from '../rateLimit.js';
+import type { ParsedFunction } from '../db/functions.js';
+import type { ConnectionRunOptions } from './httpConnections.js';
 
 const WISH_MAX_LENGTH = 500;
 const TITLE_MAX_LENGTH = 60;
@@ -1324,7 +1326,39 @@ function assistToolErrorText(code: string, language: Language): string {
   return language === 'en' ? entry.en : entry.de;
 }
 
-function redactSensitive(text: string, sensitive: string[]): string {
+export interface ToolCallInfo {
+  name: string;
+  ok: boolean;
+  durationMs: number;
+}
+
+// Optionale Laufzeitumgebung fuer die Vorschau-Ausfuehrung: ephemere
+// Funktionen/Verbindungen, Redaktion und Fehler-/Limit-Signale. Ohne Runtime
+// verhaelt sich die Engine wie bisher (DB, keine Redaktion).
+export interface ActionRuntime {
+  /** Exklusive Funktionsliste (ephemere Vorschau-Funktionen). */
+  functions?: ParsedFunction[];
+  /** Render-Optionen (ephemere Verbindungen + Funktionen). */
+  renderOptions?: ConnectionRunOptions;
+  /** Basis-Index-Werkzeuge anbieten (Standard true). */
+  includeBasisTools?: boolean;
+  /** Argumentvalidierung vor der Funktionsausfuehrung (Vorschau). */
+  validateFunctionArgs?: (functionName: string, args: Record<string, unknown>) => string | null;
+  /** Absolutes Zeitlimit fuer den gesamten Lauf (Epoch ms). */
+  deadlineAt?: number;
+  /** Ergebnis je Werkzeugaufruf (ohne Argumente/Secrets). */
+  onToolResult?: (info: ToolCallInfo) => void;
+  /** Redaktion fuer LLM-Eingaenge (Prompt, Tool-Specs, Tool-Ergebnisse). */
+  redact?: (text: string) => string;
+  /** Hybrid: LLM-Fehler nicht per E7-Rohausgabe abfangen (Vorschau). */
+  hybridFallback?: boolean;
+  /** Signal: LLM-Aufruf ist fehlgeschlagen (nicht Timeout). */
+  onLlmError?: () => void;
+  /** Signal: Lauf endete wegen Deadline oder Rundenlimit. */
+  onLimit?: (reason: 'timeout' | 'loop_limit') => void;
+}
+
+export function redactSensitive(text: string, sensitive: string[]): string {
   let out = text;
   for (const value of sensitive) {
     if (!value) continue;
@@ -1333,11 +1367,27 @@ function redactSensitive(text: string, sensitive: string[]): string {
   return out;
 }
 
+// Redigiert alle Strings in verschachtelten Werten (fuer Tool-Schemata).
+export function redactStrings<T>(value: T, redact: (text: string) => string): T {
+  if (typeof value === 'string') {
+    return redact(value) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactStrings(item, redact)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [key, redactStrings(child, redact)])
+    ) as T;
+  }
+  return value;
+}
+
 function containsSensitive(text: string, sensitive: string[]): boolean {
   return sensitive.some((value) => value.length > 0 && text.includes(value));
 }
 
-function collectSensitiveValues(
+export function collectSensitiveValues(
   manifest: PackageManifest,
   applied: PackageManifest | null,
   values: Record<string, string>,

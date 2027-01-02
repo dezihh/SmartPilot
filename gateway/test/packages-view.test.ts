@@ -44,9 +44,6 @@ import {
   configDangerHtml,
   configHasRuleActions,
   configSaveControl,
-  connectionTestErrorText,
-  connectionTestResultHtml,
-  connectionTestSectionHtml,
   confirmSimilarSatisfied,
   dangerAckRequired,
   dangerAckSatisfied,
@@ -80,6 +77,8 @@ import {
   packageKindOf,
   packageKindLabel,
   paramForm,
+  previewRunErrorText,
+  previewRunResultHtml,
   parseFollowUpKeywords,
   previewCreateLines,
   restartHint,
@@ -94,9 +93,6 @@ import {
   TEMPLATE_SHELL_HINT,
   templateDangerHtml,
   templateParamList,
-  testRunButtonLabel,
-  testRunResultHtml,
-  testRunSectionHtml,
   tileStatusText,
   updateNotice,
   updatePreview,
@@ -1771,255 +1767,82 @@ test('Faehigkeiten-UI: Beispiel-Dropdown, Funktionen, LAN-Feld, PATCH-urlChanges
   assert.equal(src.includes('dangerSig === sig'), true);
 });
 
-test('testRunSectionHtml: nur bei ok und Befehlen, deaktiviert ohne Haken, Name bei mehreren', () => {
-  assert.equal(testRunSectionHtml({ ok: false, commands: [{ name: 'a', command: 'echo' }] }), '');
-  assert.equal(testRunSectionHtml({ ok: true, commands: [] }), '');
-  assert.equal(testRunSectionHtml(null), '');
-  assert.equal(testRunButtonLabel(1, 'run'), 'Befehl testweise ausführen');
-  assert.equal(testRunButtonLabel(2, 'run'), 'Befehl testweise ausführen (run)');
-
-  const one = testRunSectionHtml({ ok: true, commands: [{ name: 'run', command: 'echo <x>' }] });
-  assert.match(one, /<h4>Testlauf<\/h4>/);
-  assert.match(one, /Führt den Befehl jetzt wirklich im Gateway-Container aus\. Änderungen, die er vornimmt, bleiben bestehen\. Angelegt wird nichts\./);
-  assert.match(one, /<button[^>]*data-test-run="0"[^>]* disabled>Befehl testweise ausführen<\/button>/);
-  assert.match(one, /Erst die Bestätigung oben setzen\./);
-  assert.match(one, /id="cap-testrun-result"/);
-
-  const acked = testRunSectionHtml({ ok: true, commands: [{ name: 'run', command: 'echo hi' }] }, { ackChecked: true });
-  assert.doesNotMatch(acked, /data-test-run="0" disabled/);
-  assert.match(acked, /id="cap-testrun-hint"[^>]* hidden/);
-
-  const many = testRunSectionHtml(
-    { ok: true, commands: [{ name: 'eins', command: 'echo 1' }, { name: 'zwei', command: 'echo 2' }] },
-    { ackChecked: true },
-  );
-  assert.match(many, /data-test-run="0"[^>]*>Befehl testweise ausführen \(eins\)<\/button>/);
-  assert.match(many, /data-test-run="1"[^>]*>Befehl testweise ausführen \(zwei\)<\/button>/);
-});
-
-test('capabilityPreviewModel erkennt Hybrid-Aktion (Modus/Trigger/Prompt), deterministisch ohne hybrid', () => {
-  const hybrid = capabilityPreviewModel({
+test('previewRunResultHtml: Antwort prominent escaped, Testanfrage, Modus, Funktionen, Dauer', () => {
+  const html = previewRunResultHtml({
     ok: true,
-    actions: [
-      { name: 'hybrid_a', mode: 'hybrid', trigger_phrases: ['erster auslöser', 'zweiter'], system_prompt: 'Prompt {assistant_name}' },
+    mode: 'hybrid',
+    input: 'Wetter in <Berlin>?',
+    output: '<script>alert(1)</script>\nZeile 2',
+    tools: [
+      { name: 'wetter_aktuell', ok: true, durationMs: 12 },
+      { name: 'wetter_<kaputt>', ok: false },
     ],
+    durationMs: 42,
   });
-  assert.deepEqual(hybrid.hybrid, {
-    name: 'hybrid_a',
-    triggers: ['erster auslöser', 'zweiter'],
-    trigger: 'erster auslöser',
-    systemPrompt: 'Prompt {assistant_name}',
-  });
-  assert.equal(capabilityPreviewModel({ ok: true, actions: [{ name: 'det', mode: 'deterministic' }] }).hybrid, null);
-  assert.equal(capabilityPreviewModel(null).hybrid, null);
+  assert.match(html, /<h4>Antwort der Fähigkeit<\/h4>/);
+  assert.match(html, /<pre class="preview-result" id="cap-preview-output">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nZeile 2<\/pre>/);
+  assert.equal(html.includes('<script>'), false, 'Ausgabe escaped');
+  assert.match(html, /Modus: hybrid/);
+  assert.match(html, /Dauer: 42 ms/);
+  assert.match(html, /<h4>Testanfrage<\/h4>/);
+  assert.match(html, />Wetter in &lt;Berlin&gt;\?<\/pre>/);
+  assert.match(html, /<h4>Verwendete Funktionen<\/h4>/);
+  assert.match(html, /wetter_aktuell · erfolgreich · 12 ms/);
+  assert.match(html, /wetter_&lt;kaputt&gt; · fehlgeschlagen/);
+  assert.equal(html.includes('<kaputt>'), false, 'Funktionsname escaped');
+
+  const empty = previewRunResultHtml({ ok: true, mode: 'deterministic', input: '', output: '', tools: [], durationMs: 0 });
+  assert.match(empty, /Die Fähigkeit hat keine Ausgabe geliefert\./);
+  assert.match(empty, /\(keine Testanfrage\)/);
+  assert.match(empty, /Keine Funktionen verwendet\./);
+  assert.match(empty, /Modus: deterministisch/);
+  assert.match(empty, /Dauer: 0 ms/);
+  assert.equal(previewRunResultHtml(null), '');
+  assert.equal(previewRunResultHtml('x'), '');
 });
 
-test('testRunButtonLabel/testRunSectionHtml Hybrid: Testfrage-Feld, Hinweis, Label; deterministisch unveraendert', () => {
-  assert.equal(testRunButtonLabel(1, 'run', true), 'Befehl testweise ausführen + Hybrid-Antwort');
-  assert.equal(testRunButtonLabel(2, 'run', true), 'Befehl testweise ausführen + Hybrid-Antwort (run)');
-  assert.equal(testRunButtonLabel(1, 'run', false), 'Befehl testweise ausführen');
-
-  const model = capabilityPreviewModel({
-    ok: true,
-    commands: [{ name: 'hybrid_run', command: 'echo <x>' }],
-    actions: [{ name: 'hybrid', mode: 'hybrid', trigger_phrases: ['erster <auslöser>'] }],
-  });
-  const html = testRunSectionHtml(model);
-  assert.match(html, /<button[^>]*data-test-run="0"[^>]* disabled>Befehl testweise ausführen \+ Hybrid-Antwort<\/button>/);
-  assert.match(html, /Testfrage für die Hybrid-Formulierung/);
-  assert.match(html, /id="cap-testrun-question"[^>]*maxlength="500"[^>]*placeholder="erster &lt;auslöser&gt;"/);
-  assert.match(html, /Leer = erster Auslöser\. Befehlsausgabe und Testfrage gehen an den LLM-Anbieter – keine Secrets/);
-  assert.match(html, /Hybrid: Der Testlauf führt den Befehl einmal aus und lässt die Ausgabe vom LLM als Antwort formulieren\./);
-
-  const det = testRunSectionHtml({ ok: true, commands: [{ name: 'det_run', command: 'echo hi' }], hybrid: null }, { ackChecked: true });
-  assert.match(det, /data-test-run="0"[^>]*>Befehl testweise ausführen<\/button>/);
-  assert.doesNotMatch(det, /cap-testrun-question/);
-  assert.doesNotMatch(det, /Hybrid-Antwort/);
-});
-
-test('testRunResultHtml Hybrid: Rohausgabe plus formulierte Antwort (escaped), Fallback-Hinweis, generischer Fehler', () => {
-  const ok = testRunResultHtml({
-    name: 'hybrid_run',
-    command: 'echo <b>',
-    ok: true,
-    output: '<b>roh</b>',
-    error: '',
-    durationMs: 4,
-    hybrid: {
-      attempted: true,
-      ok: true,
-      fallback: false,
-      testQuestion: '<frage>',
-      answer: '<script>alert(1)</script>\nZeile 2',
-      durationMs: 3,
-    },
-  });
-  assert.match(ok, /Das hier wurde ausgeführt:/);
-  assert.match(ok, /<pre class="preview-result">&lt;b&gt;roh&lt;\/b&gt;<\/pre>/);
-  assert.match(ok, /<h4>So antwortet der Assistent \(Hybrid\):<\/h4>/);
-  assert.match(ok, /Testfrage: &lt;frage&gt;/);
-  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nZeile 2<\/pre>/);
-  assert.equal(ok.includes('<script>'), false, 'Antwort escaped');
-
-  const fallback = testRunResultHtml({
-    command: 'echo roh',
-    ok: true,
-    output: 'roh',
-    error: '',
-    hybrid: { attempted: true, ok: true, fallback: true, testQuestion: 'q', answer: 'roh', durationMs: 1 },
-  });
-  assert.match(fallback, /LLM nicht erreichbar – unveränderte Ausgabe/);
-  assert.match(fallback, /<pre class="preview-result">roh<\/pre>/);
-
-  const failed = testRunResultHtml({
-    command: 'echo roh',
-    ok: true,
-    output: 'roh',
-    error: '',
-    hybrid: { attempted: true, ok: false, fallback: false, testQuestion: 'q', answer: '', durationMs: 1, error: 'Providertext' },
-  });
-  assert.match(failed, /Hybrid-Formulierung fehlgeschlagen\./);
-  assert.equal(failed.includes('Providertext'), false, 'kein Providertext');
-  assert.match(failed, /<pre class="preview-result error-text">Hybrid-Formulierung fehlgeschlagen\.<\/pre>/);
-
-  const notAttempted = testRunResultHtml({
-    command: 'false',
-    ok: false,
-    output: '',
-    error: 'Exit-Code 1',
-    hybrid: { attempted: false, ok: false, fallback: false, testQuestion: 'q', answer: '', durationMs: 0 },
-  });
-  assert.doesNotMatch(notAttempted, /So antwortet der Assistent/);
-  assert.match(notAttempted, /Fehlgeschlagen: Exit-Code 1/);
-});
-
-test('testRunResultHtml: Erfolg, keine Ausgabe, Fehler, HTTP-Fehler, alles escaped', () => {
-  const ok = testRunResultHtml({
-    name: 'run',
-    command: 'echo <b>',
-    ok: true,
-    output: '<script>alert(1)</script>',
-    error: '',
-    durationMs: 3,
-  });
-  assert.match(ok, /Das hier wurde ausgeführt:/);
-  assert.match(ok, /<pre class="preview-result">echo &lt;b&gt;<\/pre>/);
-  assert.match(ok, /Ergebnis:/);
-  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/pre>/);
-  assert.equal(ok.includes('<script>'), false);
-
-  const empty = testRunResultHtml({ command: 'true', ok: true, output: '', error: '' });
-  assert.match(empty, /<pre class="preview-result">\(keine Ausgabe\)<\/pre>/);
-
-  const failed = testRunResultHtml({ command: 'false', ok: false, output: '', error: 'Exit-Code 1: <kaputt>' });
-  assert.match(failed, /Fehlgeschlagen: Exit-Code 1: &lt;kaputt&gt;/);
-  assert.equal(failed.includes('<kaputt>'), false);
-
-  const http = testRunResultHtml({ httpError: true, command: 'x', error: '<b>kaputt</b>' });
-  assert.match(http, /<pre class="preview-result error-text">&lt;b&gt;kaputt&lt;\/b&gt;<\/pre>/);
-  assert.equal(testRunResultHtml(null), '');
-});
-
-test('capabilityPreviewModel: testableFunctions werden abgebildet, fehlend = leer', () => {
-  const model = capabilityPreviewModel({
-    ok: true,
-    testableFunctions: [
-      { name: 'portainer_status', title: 'Container-Status', description: 'Listet Container' },
-      { name: '' },
-      { title: 'ohne Name' },
-    ],
-  });
-  assert.deepEqual(model.testableFunctions, [
-    { name: 'portainer_status', title: 'Container-Status', description: 'Listet Container' },
-  ]);
-  assert.deepEqual(capabilityPreviewModel({ ok: true }).testableFunctions, []);
-  assert.deepEqual(capabilityPreviewModel(null).testableFunctions, []);
-});
-
-test('connectionTestSectionHtml: nur bei ok+testableFunctions, Select/Button/Hinweis, Escaping', () => {
-  assert.equal(connectionTestSectionHtml({ ok: false, testableFunctions: [{ name: 'a' }] }), '');
-  assert.equal(connectionTestSectionHtml({ ok: true }), '');
-  assert.equal(connectionTestSectionHtml({ ok: true, testableFunctions: [] }), '');
-  assert.equal(connectionTestSectionHtml(null), '');
-
-  const html = connectionTestSectionHtml({
-    ok: true,
-    commands: [],
-    testableFunctions: [
-      { name: 'portainer_status', title: 'Container <Status>', description: 'desc' },
-      { name: 'portainer_health' },
-    ],
-  });
-  assert.match(html, /<h4>Verbindung testen<\/h4>/);
-  assert.match(html, /Führt eine reine Lese-Anfrage \(GET\) mit den aktuellen Formularwerten aus, ohne etwas zu speichern\./);
-  assert.match(html, /<label for="cap-connection-test-function">Testziel \(Funktion\)<\/label>/);
-  assert.match(html, /Testet die aktuell eingetragenen Formularwerte mit der gewählten Funktion \(nur lesend\/GET\)\./);
-  assert.match(html, /<select id="cap-connection-test-function"[^>]*>/);
-  assert.match(html, /<option value="portainer_status" selected>portainer_status<\/option>/);
-  assert.match(html, /<option value="portainer_health">portainer_health<\/option>/);
-  assert.equal(html.includes('Container &lt;Status&gt;'), false, 'kurzer Funktionsname statt Titel');
-  assert.match(html, /<button id="cap-connection-test-go"[^>]*>Verbindung testen<\/button>/);
-  assert.match(html, /id="cap-connection-test-result"/);
-  assert.equal(html.includes('<Status>'), false, 'Titel escaped');
-
-  const picked = connectionTestSectionHtml(
-    { ok: true, testableFunctions: [{ name: 'a' }, { name: 'b' }] },
-    { selected: 'b' },
-  );
-  assert.match(picked, /<option value="b" selected>b<\/option>/);
-  assert.doesNotMatch(picked, /<option value="a" selected>/);
-});
-
-test('connectionTestResultHtml: OK-Zeile, Output escaped, Fehlercodes DE/EN, Fallback error.message', () => {
-  const ok = connectionTestResultHtml({
-    ok: true,
-    functionName: 'portainer_status',
-    output: '<script>alert(1)</script>\nfertig',
-    durationMs: 12,
-  });
-  assert.match(ok, /<p>OK · portainer_status · 12 ms<\/p>/);
-  assert.match(ok, /<pre class="preview-result">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nfertig<\/pre>/);
-  assert.equal(ok.includes('<script>'), false, 'Output escaped');
-
-  const empty = connectionTestResultHtml({ ok: true, functionName: 'f', output: '', durationMs: 0 });
-  assert.match(empty, /<pre class="preview-result">\(keine Ausgabe\)<\/pre>/);
-
+test('previewRunResultHtml/previewRunErrorText: Fehlercodes DE/EN uebersetzt, Fallback und Listen escaped', () => {
   const codes = [
-    'lan_or_ssrf_blocked', 'auth_failed', 'not_found', 'http_status', 'timeout',
-    'dns_failed', 'unreachable', 'connection_not_bound', 'function_not_testable', 'dangerous_ack',
+    'dangerous_ack_required', 'dangerous_ack', 'rate_limited', 'preview_test_rate_limited',
+    'preview_rate_limited', 'too_many_requests', 'preview_stale', 'preview_invalid',
+    'timeout', 'preview_timeout', 'preview_execute_failed', 'network_error',
   ];
   try {
     for (const code of codes) {
       setUiLanguage('de');
-      const de = connectionTestResultHtml({ ok: false, functionName: 'f', error: { code, message: 'roh' } });
+      const de = previewRunResultHtml({ ok: false, error: { code, message: 'roh' } });
       assert.match(de, /<pre class="preview-result error-text">/);
-      assert.notEqual(de, '<pre class="preview-result error-text">roh</pre>', `${code} DE uebersetzt`);
-      assert.equal(de.includes('roh'), false, `${code} DE nutzt nicht die Rohmeldung`);
+      assert.equal(de.includes('roh'), false, `${code} DE uebersetzt`);
+      assert.notEqual(previewRunErrorText(code, 'roh'), 'roh');
       setUiLanguage('en');
-      const en = connectionTestResultHtml({ ok: false, functionName: 'f', error: { code, message: 'raw' } });
+      const en = previewRunResultHtml({ ok: false, error: { code, message: 'raw' } });
       assert.match(en, /<pre class="preview-result error-text">/);
-      assert.notEqual(en, '<pre class="preview-result error-text">raw</pre>', `${code} EN uebersetzt`);
-      assert.equal(en.includes('raw'), false, `${code} EN nutzt nicht die Rohmeldung`);
+      assert.equal(en.includes('raw'), false, `${code} EN uebersetzt`);
+      assert.match(en, /[A-Za-z]/);
     }
   } finally {
     setUiLanguage('de');
   }
+  const dangerousEn = (() => {
+    setUiLanguage('en');
+    const out = previewRunErrorText('dangerous_ack_required');
+    setUiLanguage('de');
+    return out;
+  })();
+  assert.match(dangerousEn, /danger confirmation/i);
 
-  const unknown = connectionTestResultHtml({
+  const fallback = previewRunResultHtml({
     ok: false,
-    functionName: 'f',
     error: { code: 'unbekannt', message: '<b>kaputt</b>' },
+    errors: ['<i>detail</i>'],
   });
-  assert.match(unknown, /<pre class="preview-result error-text">&lt;b&gt;kaputt&lt;\/b&gt;<\/pre>/);
-  assert.equal(unknown.includes('<b>kaputt</b>'), false, 'Fallback escaped');
-
-  const noMessage = connectionTestResultHtml({ ok: false, functionName: 'f', error: { code: 'unbekannt' } });
-  assert.match(noMessage, /Verbindungstest fehlgeschlagen\./);
-  assert.equal(connectionTestResultHtml(null), '');
-  assert.equal(
-    connectionTestErrorText('timeout'),
-    'Zeitüberschreitung – der Server hat nicht rechtzeitig geantwortet.',
-  );
+  assert.match(fallback, /&lt;b&gt;kaputt&lt;\/b&gt;/);
+  assert.equal(fallback.includes('<b>kaputt</b>'), false, 'Fallback escaped');
+  assert.match(fallback, /<li class="error-text">&lt;i&gt;detail&lt;\/i&gt;<\/li>/);
+  assert.equal(fallback.includes('<i>detail</i>'), false, 'Fehlerliste escaped');
+  assert.match(previewRunResultHtml({ ok: false }), /Vorschau fehlgeschlagen\./);
+  assert.equal(previewRunErrorText('', '<b>roh</b>'), '<b>roh</b>');
+  assert.equal(previewRunErrorText(''), 'Vorschau fehlgeschlagen.');
 });
 
 // ---- KI-Ausfuellhilfe (reine Helfer) ----

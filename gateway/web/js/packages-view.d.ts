@@ -336,7 +336,6 @@ export interface CapabilityPreviewModel {
   slug: string | null;
   functions: string[];
   actions: { name: string; mode: string; modeLabel: string; triggers: string[]; systemPrompt: string }[];
-  hybrid: { name: string; triggers: string[]; trigger: string; systemPrompt: string } | null;
   httpConnections: string[];
   indexes: string[];
   rules: PackageRules | null;
@@ -346,24 +345,13 @@ export interface CapabilityPreviewModel {
   dangerousItems: string[];
   infoItems: string[];
   commands: { name: string; command: string }[];
-  testableFunctions: { name: string; title?: string; description?: string }[];
   connections: { name: string; baseUrl: string; allowPrivate: boolean }[];
   urlChanges: { name: string; from: string; to: string }[];
 }
 
 export function capabilityPreviewModel(preview: unknown): CapabilityPreviewModel;
-export function testRunButtonLabel(count: unknown, name: unknown, hybrid?: boolean): string;
-export function testRunSectionHtml(
-  model: Partial<CapabilityPreviewModel> | null | undefined,
-  opts?: { ackChecked?: boolean }
-): string;
-export function testRunResultHtml(result: unknown): string;
-export function connectionTestSectionHtml(
-  model: Partial<CapabilityPreviewModel> | null | undefined,
-  opts?: { selected?: string }
-): string;
-export function connectionTestErrorText(code: unknown, message?: string): string;
-export function connectionTestResultHtml(result: unknown): string;
+export function previewRunErrorText(code: unknown, message?: string): string;
+export function previewRunResultHtml(result: unknown): string;
 export function previewCreateLines(model: Partial<CapabilityPreviewModel> | null | undefined): string[];
 export interface FormState {
   title: string;

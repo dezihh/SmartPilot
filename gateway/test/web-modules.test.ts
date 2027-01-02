@@ -73,7 +73,8 @@ test('Helfer aus lib.js werden importiert, nicht nur benutzt', () => {
     const imported = new Set([...(mod.imports.get('lib.js') ?? [])]);
     for (const helper of helpers) {
       if (own.has(helper) || imported.has(helper)) continue;
-      const used = new RegExp(`(^|[^.\\w$])${helper}\\s*\\(`, 'm').test(mod.source);
+      const escaped = helper.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const used = new RegExp(`(^|[^.\\w$])${escaped}\\s*\\(`, 'm').test(mod.source);
       assert.equal(used, false, `${mod.name}: benutzt ${helper}() ohne Import aus lib.js`);
     }
   }

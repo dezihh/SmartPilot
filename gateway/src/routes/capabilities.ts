@@ -78,6 +78,7 @@ import {
   runCapabilityTest,
   testableFunctionsOf,
 } from '../core/capabilityTestRun.js';
+import { runCapabilityPreviewExecute } from '../core/capabilityPreviewRun.js';
 import { checkRateLimit } from '../rateLimit.js';
 import type { TraceEvent } from '../types.js';
 
@@ -799,6 +800,89 @@ capabilitiesRoutes.post('/admin/api/capabilities/preview/function', requireAdmin
     });
   } catch (e) {
     res.status(400).json({ error: errMsg(e), code: 'preview_invalid' });
+  }
+});
+
+// Gesamter konfigurierter Vorgang als ephemere Vorschau-Ausfuehrung (wie der
+// spaetere Aufruf ueber die Allgemein-/Monitoring-Abfrage): gleiche Auswertung
+// wie /preview, keine DB-Persistenz, keine rohen Traces/Secrets in Antwort oder
+// Logs. Logzeile enthaelt nur templateId, mode, durationMs, toolCalls, code.
+capabilitiesRoutes.post('/admin/api/capabilities/preview/execute', requireAdminAuth, async (req, res) => {
+  const started = Date.now();
+  let templateId = '';
+  let mode = '';
+  let toolCalls = 0;
+  let code = 'ok';
+  try {
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : null;
+    const ev = evaluateCreate(req.body);
+    templateId = ev.templateId;
+    if (ev.paramError) {
+      code = ev.paramError.code || 'preview_invalid';
+      return res.status(400).json(invalidParamPayload(ev.paramError));
+    }
+    if (ev.errors.length || !ev.applied) {
+      code = 'preview_invalid';
+      return res
+        .status(400)
+        .json({ error: ev.errors.join('; ') || 'Vorschau ungueltig', code, errors: ev.errors });
+    }
+    const rawLanguage = body?.language;
+    if (rawLanguage !== undefined && rawLanguage !== 'de' && rawLanguage !== 'en') {
+      code = 'invalid_language';
+      return res.status(400).json({ error: 'language muss de oder en sein', code });
+    }
+    const language: Language =
+      rawLanguage === 'en' ? 'en' : rawLanguage === 'de' ? 'de' : getAssistantLanguage();
+    const outcome = await runCapabilityPreviewExecute({
+      applied: ev.applied,
+      manifestForSecrets: ev.snapshot ?? ev.withCap ?? ev.applied,
+      values: ev.values,
+      title: ev.title,
+      language,
+      dangerous: ev.dangerous.dangerous,
+      dangerousAck: body?.dangerousAck === true,
+      allowPrivateRequested: Array.isArray(body?.allowPrivate) && body.allowPrivate.length > 0,
+    });
+    if (outcome.ok) {
+      mode = outcome.mode;
+      toolCalls = outcome.tools.length;
+      return res.json({
+        ok: true,
+        mode: outcome.mode,
+        input: outcome.input,
+        output: outcome.output,
+        tools: outcome.tools,
+        durationMs: outcome.durationMs,
+      });
+    }
+    code = outcome.code;
+    if (outcome.mode) mode = outcome.mode;
+    toolCalls = outcome.toolCalls ?? 0;
+    if (outcome.code === 'dangerous_ack') {
+      return res.status(400).json(dangerAckPayload(outcome.error, ev.applied));
+    }
+    return res.status(outcome.status).json({ error: outcome.error, code: outcome.code });
+  } catch {
+    code = 'preview_execute_failed';
+    res.status(502).json({
+      error:
+        getAssistantLanguage() === 'en'
+          ? 'Preview execution failed.'
+          : 'Vorschau-Ausfuehrung fehlgeschlagen.',
+      code,
+    });
+  } finally {
+    log.info('Capability-Vorschau-Ausfuehrung', {
+      templateId,
+      mode,
+      durationMs: Date.now() - started,
+      toolCalls,
+      code,
+    });
   }
 });
 

@@ -32,9 +32,6 @@ import {
   clampRulesToTemplate,
   commandRiskHtml,
   configHasRuleActions,
-  connectionTestErrorText,
-  connectionTestResultHtml,
-  connectionTestSectionHtml,
   confirmSimilarSatisfied,
   deriveCapabilityTiles,
   emptyFormState,
@@ -46,15 +43,14 @@ import {
   paramForm,
   parseFollowUpKeywords,
   previewCreateLines,
+  previewRunErrorText,
+  previewRunResultHtml,
   ruleControls,
   ruleSummary,
   rulesSelectionError,
   similarHints,
   singleLineValue,
   templateHeadHtml,
-  testRunButtonLabel,
-  testRunResultHtml,
-  testRunSectionHtml,
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
 import { openExpert } from './expert.js';
@@ -654,12 +650,19 @@ function applyCreateFormState(body, state, { templateRules, ruleDefaults, params
 function clearCreatePreview(body) {
   const previewEl = body.querySelector('#cap-preview');
   if (previewEl) previewEl.innerHTML = '';
+  const previewBtn = body.querySelector('#cap-preview-go');
+  if (previewBtn) {
+    previewBtn.disabled = false;
+    previewBtn.textContent = t('capabilities.action.preview');
+  }
   if (capState.dialog) {
     capState.dialog.dangerSig = null;
     capState.dialog.dangerAck = false;
     capState.dialog.similarSig = null;
     capState.dialog.similarAck = false;
     capState.dialog.previewModel = null;
+    capState.dialog.previewEpoch = (capState.dialog.previewEpoch ?? 0) + 1;
+    capState.dialog.previewBusy = false;
   }
 }
 
@@ -951,6 +954,8 @@ function bindCreateForm(body, ctx) {
     dialog.similarSig = null;
     dialog.similarAck = false;
     dialog.previewModel = null;
+    dialog.previewEpoch = 0;
+    dialog.previewBusy = false;
   }
   const initialState = emptyFormState({ params, functions, templateRules, ruleDefaults, values });
   applyCreateFormState(body, initialState, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
@@ -1018,7 +1023,6 @@ function bindCreateForm(body, ctx) {
     if (!dialog || capState.dialog !== dialog) return;
     const target = e.target;
     if (inAssistTarget(target) || inFillModeTarget(target)) return;
-    if (target?.dataset?.testrunQuestion !== undefined) return;
     normalizeSingleLineField(target);
     if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
       const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
@@ -1061,8 +1065,6 @@ function renderPreviewPreview(el, model) {
   } else if ((model.dangerousItems ?? []).length) {
     parts.push(`<h4>${esc(t('capabilities.preview.note'))}</h4><ul class="pkg-items-list">${model.dangerousItems.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`);
   }
-  parts.push(testRunSectionHtml(model));
-  parts.push(connectionTestSectionHtml(model));
   if ((model.infoItems ?? []).length) {
     parts.push(`<p class="field-help">${model.infoItems.map((s) => esc(s)).join(' · ')}</p>`);
   }
@@ -1070,6 +1072,7 @@ function renderPreviewPreview(el, model) {
   if (model.needsConfirm && !model.ok) {
     parts.push(`<p class="pkg-check field-help">${esc(t('capabilities.preview.similarAckNotNeeded'))}</p>`);
   }
+  parts.push('<div id="cap-preview-run" class="cap-preview-run"></div>');
   el.innerHTML = parts.join('');
 }
 
@@ -1082,6 +1085,10 @@ function collectCreateForm(body, templateId, templateRules, ctx = {}) {
   const title = String(body.querySelector('#cap-title')?.value ?? '');
   if (!title.trim()) return { error: t('capabilities.error.title') };
   const ack = body.querySelector('#cap-similar-ack');
+  const dangerAck = body.querySelector('#cap-danger-ack');
+  const dangerousAck = Boolean(
+    capState.dialog?.dangerAck === true && dangerAck && dangerAck.checked === true
+  );
   const functions = ctx.hasFunctionChoice ? collectFunctions(body) : undefined;
   const payload = buildCapabilityCreateBody({
     templateId,
@@ -1091,24 +1098,13 @@ function collectCreateForm(body, templateId, templateRules, ctx = {}) {
     functions,
     allowPrivate: collectAllowPrivate(body),
     confirmSimilar: ack ? ack.checked === true : false,
+    dangerousAck,
   });
   return { payload, rules };
 }
 
 function commandSignature(model) {
   return capabilityAckSignature(model);
-}
-
-function syncTestRunState(root) {
-  if (!root) return;
-  const ack = root.querySelector('#cap-danger-ack');
-  const enabled = ack ? ack.checked === true : false;
-  for (const btn of root.querySelectorAll('[data-test-run]')) {
-    if (btn.dataset?.running === '1') continue;
-    btn.disabled = !enabled;
-  }
-  const hint = root.querySelector('#cap-testrun-hint');
-  if (hint) hint.hidden = enabled;
 }
 
 function bindCreateDangerAck(root, sig) {
@@ -1120,124 +1116,25 @@ function bindCreateDangerAck(root, sig) {
     if (!capState.dialog) return;
     capState.dialog.dangerSig = sig;
     capState.dialog.dangerAck = cb.checked === true;
-    syncTestRunState(root);
   });
-  syncTestRunState(root);
 }
 
-// Bindet die Testlauf-Knoepfe im Vorschau-Abschnitt: sendet den
-// Vorschau-Payload plus dangerousAck und dem gewaehlten Server-Eintrag.
-function bindTestRun(root, model, payload) {
-  if (!root) return;
-  const commands = model.commands ?? [];
-  const isHybrid = Boolean(model?.hybrid);
-  for (const btn of root.querySelectorAll('[data-test-run]')) {
-    const index = Number(btn.dataset.testRun);
-    const entry = commands[index];
-    if (!entry) continue;
-    const label = testRunButtonLabel(commands.length, entry.name, isHybrid);
-    btn.addEventListener('click', async () => {
-      const ack = root.querySelector('#cap-danger-ack');
-      if (!(ack && ack.checked === true)) return;
-      const resultEl = root.querySelector('#cap-testrun-result');
-      btn.disabled = true;
-      btn.dataset.running = '1';
-      btn.textContent = t('capabilities.testrun.running');
-      try {
-        const questionInput = root.querySelector('#cap-testrun-question');
-        const testQuestion = questionInput ? String(questionInput.value ?? '').trim() : '';
-        const runBody = { ...payload, dangerousAck: true, run: { name: entry.name, command: entry.command } };
-        if (isHybrid) {
-          runBody.formulateHybrid = true;
-          if (testQuestion) runBody.testQuestion = testQuestion;
-        }
-        const result = await api('/capabilities/preview/run', { method: 'POST', body: runBody });
-        if (resultEl) resultEl.innerHTML = testRunResultHtml(result);
-      } catch (e) {
-        const status = e?.status;
-        const detail = String(e?.data?.error ?? e?.message ?? '').trim();
-        const message = status === 409
-          ? t('capabilities.testrun.rerun')
-          : detail || t('capabilities.testrun.failed');
-        if (resultEl) {
-          resultEl.innerHTML = testRunResultHtml({ httpError: true, command: entry.command, error: message });
-        }
-      } finally {
-        delete btn.dataset.running;
-        btn.textContent = label;
-        btn.disabled = true;
-        syncTestRunState(root);
-      }
-    });
-  }
-  syncTestRunState(root);
-}
-
-function connectionTestErrorFromException(e) {
+function previewRunErrorFromException(e) {
   const data = e?.data && typeof e.data === 'object' ? e.data : null;
   const nested = data?.error && typeof data.error === 'object' ? data.error : null;
-  const code = String(data?.code ?? nested?.code ?? e?.code ?? '').trim();
+  const status = Number(e?.status);
+  let code = String(data?.code ?? nested?.code ?? e?.code ?? '').trim();
   const candidates = [
     nested?.message,
     typeof data?.error === 'string' ? data.error : '',
     e?.message,
   ];
   const message = candidates.map((value) => (typeof value === 'string' ? value.trim() : '')).find(Boolean) ?? '';
-  return { code, message };
-}
-
-// Bindet den Verbindungstest im Vorschau-Abschnitt: sendet denselben
-// Vorschau-Payload plus functionName und den aktuellen Gefahren-Ack.
-function bindConnectionTest(root, model, payload, opts = {}) {
-  if (!root) return;
-  const functions = Array.isArray(model?.testableFunctions) ? model.testableFunctions : [];
-  const select = root.querySelector('#cap-connection-test-function');
-  const btn = root.querySelector('#cap-connection-test-go');
-  const resultEl = root.querySelector('#cap-connection-test-result');
-  if (!functions.length || !btn) return;
-  const pageBody = opts.body ?? root;
-  const params = Array.isArray(opts.params) ? opts.params : [];
-  const label = t('packages.connectionTest.button');
-  select?.addEventListener('change', () => {
-    if (resultEl) resultEl.innerHTML = '';
-  });
-  btn.addEventListener('click', async () => {
-    if (btn.dataset?.running === '1') return;
-    const functionName = String(select?.value ?? '').trim() || String(functions[0]?.name ?? '');
-    if (!functionName) return;
-    const ack = root.querySelector('#cap-danger-ack');
-    const dangerousAck = ack ? ack.checked === true : false;
-    btn.disabled = true;
-    btn.dataset.running = '1';
-    btn.textContent = t('packages.connectionTest.running');
-    try {
-      const result = await api('/capabilities/preview/function', {
-        method: 'POST',
-        body: { ...payload, functionName, dangerousAck },
-      });
-      if (resultEl) resultEl.innerHTML = connectionTestResultHtml(result);
-      if (result && result.ok !== true) {
-        const error = result.error && typeof result.error === 'object' ? result.error : {};
-        const message = typeof error.message === 'string' ? error.message : '';
-        const errorText = connectionTestErrorText(error.code, message);
-        const statusEl = pageBody.querySelector('#cap-create-status');
-        if (statusEl) statusEl.textContent = errorText;
-        focusErrorTarget(pageBody, null, [message, String(error.code ?? '')], params);
-      }
-    } catch (e) {
-      const error = connectionTestErrorFromException(e);
-      if (resultEl) {
-        resultEl.innerHTML = connectionTestResultHtml({ ok: false, functionName, error });
-      }
-      const statusEl = pageBody.querySelector('#cap-create-status');
-      if (statusEl) statusEl.textContent = connectionTestErrorText(error.code, error.message);
-      focusErrorTarget(pageBody, e?.data, errorMessagesFrom(e), params);
-    } finally {
-      delete btn.dataset.running;
-      btn.textContent = label;
-      btn.disabled = false;
-    }
-  });
+  if (!code && /dangerous_ack/i.test(message)) code = 'dangerous_ack';
+  if (!code && status === 429) code = 'rate_limited';
+  if (!code && status === 408) code = 'timeout';
+  if (!code && !Number.isFinite(status)) code = 'network_error';
+  return { code, message, errors: Array.isArray(data?.errors) ? data.errors : [] };
 }
 
 function similarSignature(model) {
@@ -1256,9 +1153,52 @@ function bindCreateSimilarAck(root, sig) {
   });
 }
 
+function renderCreatePreview(root, model) {
+  renderPreviewPreview(root, model);
+  bindCreateDangerAck(root, commandSignature(model));
+  bindCreateSimilarAck(root, similarSignature(model));
+}
+
+async function runPreviewExecution(body, previewEl, status, payload, ctx, dialogRef, epoch, model) {
+  const runEl = previewEl?.querySelector('#cap-preview-run');
+  const ackBox = previewEl?.querySelector('#cap-danger-ack');
+  const ackChecked = Boolean(ackBox && ackBox.checked === true);
+  if ((model.dangerous || ackBox) && !ackChecked) {
+    if (runEl) {
+      runEl.innerHTML = previewRunResultHtml({ ok: false, error: { code: 'dangerous_ack' } });
+    }
+    return;
+  }
+  if (runEl) {
+    runEl.innerHTML = `<p class="field-help">${esc(t('packages.previewRun.running'))}</p>`;
+  }
+  const stale = () => capState.dialog !== dialogRef
+    || (dialogRef?.previewEpoch ?? 0) !== epoch
+    || body.querySelector('#cap-preview') !== previewEl;
+  try {
+    const result = await api('/capabilities/preview/execute', { method: 'POST', body: payload });
+    if (stale()) return;
+    if (runEl) runEl.innerHTML = previewRunResultHtml(result);
+  } catch (e) {
+    if (stale()) return;
+    const error = previewRunErrorFromException(e);
+    if (runEl) {
+      runEl.innerHTML = previewRunResultHtml({
+        ok: false,
+        error: { code: error.code, message: error.message },
+        errors: error.errors,
+      });
+    }
+    if (status) status.textContent = previewRunErrorText(error.code, error.message);
+    focusErrorTarget(body, e?.data, errorMessagesFrom(e), ctx.params);
+  }
+}
+
 async function handleCreate(body, templateId, templateRules, doCreate, ctx = {}) {
   const previewEl = body.querySelector('#cap-preview');
   const status = body.querySelector('#cap-create-status');
+  const dialogRef = capState.dialog;
+  if (!doCreate && dialogRef?.previewBusy) return;
   const collected = collectCreateForm(body, templateId, templateRules, ctx);
   if (collected.error) {
     if (status) status.textContent = collected.error;
@@ -1267,77 +1207,116 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
   }
   const payload = collected.payload;
   const btn = body.querySelector(doCreate ? '#cap-create-go' : '#cap-preview-go');
-  const cachedModel = doCreate && capState.dialog?.previewModel && previewEl?.innerHTML
-    ? capState.dialog.previewModel
+  const cachedModel = doCreate && dialogRef?.previewModel && previewEl?.innerHTML
+    ? dialogRef.previewModel
     : null;
-  if (btn) btn.disabled = true;
+  if (doCreate) {
+    if (btn) btn.disabled = true;
+    if (status) status.textContent = '';
+    try {
+      let model = cachedModel;
+      if (!model) {
+        const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
+        model = capabilityPreviewModel(preview);
+        renderCreatePreview(previewEl, model);
+        if (capState.dialog) capState.dialog.previewModel = model;
+      }
+      if (!model.ok) {
+        const messages = Array.isArray(model.errors) ? model.errors : [];
+        focusErrorTarget(body, null, messages, ctx.params);
+        if (status) status.textContent = messages.join('; ') || t('capabilities.create.noticeCheck');
+        return;
+      }
+      const ack = previewEl?.querySelector('#cap-similar-ack');
+      if (!confirmSimilarSatisfied(model.needsConfirm, ack ? ack.checked === true : false)) {
+        if (status) status.textContent = t('capabilities.create.similarHint');
+        return;
+      }
+      if (model.dangerous) {
+        const dangerAck = previewEl?.querySelector('#cap-danger-ack');
+        if (!(dangerAck && dangerAck.checked === true)) {
+          const warn = (model.commands ?? []).length
+            ? t('capabilities.create.shellWarning')
+            : t('capabilities.create.warning');
+          if (status) status.textContent = warn;
+          return;
+        }
+      }
+      const createBody = model.dangerous ? { ...payload, dangerousAck: true } : payload;
+      const res = await api('/capabilities', { method: 'POST', body: createBody });
+      alert(t('capabilities.create.alertCreated', { title: res?.title ?? payload.title }));
+      closeCapDialog();
+      await loadCapabilities();
+      const createdId = typeof res?.id === 'string' ? res.id : '';
+      if (createdId) await openCapabilityDialog(createdId);
+    } catch (e) {
+      const data = e?.data;
+      if (capState.dialog) capState.dialog.previewModel = null;
+      focusErrorTarget(body, data, errorMessagesFrom(e), ctx.params);
+      if (isDangerAckRejection(e)) {
+        const cmds = Array.isArray(data?.commands) ? data.commands : [];
+        if (previewEl) {
+          previewEl.innerHTML = commandRiskHtml({
+            commands: cmds,
+            reasons: data?.dangerousItems ?? [],
+            changes: data?.changes ?? [],
+            urlChanges: data?.urlChanges ?? [],
+            ackId: 'cap-danger-ack',
+          });
+          bindCreateDangerAck(previewEl, commandSignature({
+            commands: cmds,
+            changes: data?.changes ?? [],
+            urlChanges: data?.urlChanges ?? [],
+            connections: data?.connections ?? [],
+            dangerousItems: data?.dangerousItems ?? [],
+          }));
+        }
+        if (status) status.textContent = data?.error ?? t('capabilities.create.dangerAckError');
+        return;
+      }
+      if (data && (data.similar || data.exact)) {
+        const model = capabilityPreviewModel({
+          ok: false,
+          errors: [data.error ?? e.message],
+          similar: data.similar,
+          confirmRequired: Boolean(data.similar?.length),
+        });
+        renderCreatePreview(previewEl, model);
+      }
+      if (status) {
+        status.textContent = typeof data?.error === 'string' ? data.error : e.message;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return;
+  }
+
+  const epoch = dialogRef?.previewEpoch ?? 0;
+  if (dialogRef) dialogRef.previewBusy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t('capabilities.action.previewRunning');
+  }
   if (status) status.textContent = '';
   try {
-    let model = cachedModel;
-    if (!model) {
-      const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
-      model = capabilityPreviewModel(preview);
-      renderPreviewPreview(previewEl, model);
-      bindCreateDangerAck(previewEl, commandSignature(model));
-      bindCreateSimilarAck(previewEl, similarSignature(model));
-      bindTestRun(previewEl, model, payload);
-      bindConnectionTest(previewEl, model, payload, { body, params: ctx.params });
-      if (capState.dialog) capState.dialog.previewModel = model;
-    }
+    const preview = await api('/capabilities/preview', { method: 'POST', body: payload });
+    if (capState.dialog !== dialogRef || (dialogRef?.previewEpoch ?? 0) !== epoch) return;
+    const model = capabilityPreviewModel(preview);
+    renderCreatePreview(previewEl, model);
+    if (capState.dialog) capState.dialog.previewModel = model;
     if (!model.ok) {
       const messages = Array.isArray(model.errors) ? model.errors : [];
       focusErrorTarget(body, null, messages, ctx.params);
       if (status) status.textContent = messages.join('; ') || t('capabilities.create.noticeCheck');
       return;
     }
-    if (!doCreate) return;
-    const ack = previewEl?.querySelector('#cap-similar-ack');
-    if (!confirmSimilarSatisfied(model.needsConfirm, ack ? ack.checked === true : false)) {
-      if (status) status.textContent = t('capabilities.create.similarHint');
-      return;
-    }
-    if (model.dangerous) {
-      const dangerAck = previewEl?.querySelector('#cap-danger-ack');
-      if (!(dangerAck && dangerAck.checked === true)) {
-        const warn = (model.commands ?? []).length
-          ? t('capabilities.create.shellWarning')
-          : t('capabilities.create.warning');
-        if (status) status.textContent = warn;
-        return;
-      }
-    }
-    const createBody = model.dangerous ? { ...payload, dangerousAck: true } : payload;
-    const res = await api('/capabilities', { method: 'POST', body: createBody });
-    alert(t('capabilities.create.alertCreated', { title: res?.title ?? payload.title }));
-    closeCapDialog();
-    await loadCapabilities();
-    const createdId = typeof res?.id === 'string' ? res.id : '';
-    if (createdId) await openCapabilityDialog(createdId);
+    await runPreviewExecution(body, previewEl, status, payload, ctx, dialogRef, epoch, model);
   } catch (e) {
+    if (capState.dialog !== dialogRef || (dialogRef?.previewEpoch ?? 0) !== epoch) return;
     const data = e?.data;
     if (capState.dialog) capState.dialog.previewModel = null;
     focusErrorTarget(body, data, errorMessagesFrom(e), ctx.params);
-    if (isDangerAckRejection(e)) {
-      const cmds = Array.isArray(data?.commands) ? data.commands : [];
-      if (previewEl) {
-        previewEl.innerHTML = commandRiskHtml({
-          commands: cmds,
-          reasons: data?.dangerousItems ?? [],
-          changes: data?.changes ?? [],
-          urlChanges: data?.urlChanges ?? [],
-          ackId: 'cap-danger-ack',
-        });
-        bindCreateDangerAck(previewEl, commandSignature({
-          commands: cmds,
-          changes: data?.changes ?? [],
-          urlChanges: data?.urlChanges ?? [],
-          connections: data?.connections ?? [],
-          dangerousItems: data?.dangerousItems ?? [],
-        }));
-      }
-      if (status) status.textContent = data?.error ?? t('capabilities.create.dangerAckError');
-      return;
-    }
     if (data && (data.similar || data.exact)) {
       const model = capabilityPreviewModel({
         ok: false,
@@ -1345,13 +1324,19 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
         similar: data.similar,
         confirmRequired: Boolean(data.similar?.length),
       });
-      renderPreviewPreview(previewEl, model);
+      renderCreatePreview(previewEl, model);
     }
     if (status) {
       status.textContent = typeof data?.error === 'string' ? data.error : e.message;
     }
   } finally {
-    if (btn) btn.disabled = false;
+    if (capState.dialog === dialogRef && (dialogRef?.previewEpoch ?? 0) === epoch) {
+      if (dialogRef) dialogRef.previewBusy = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = t('capabilities.action.preview');
+      }
+    }
   }
 }
 

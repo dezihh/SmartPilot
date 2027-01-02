@@ -46,6 +46,7 @@ import { buildTools, toolSpecStats } from './tools.js';
 import { findIndexEntries, getIndexEntry } from './indexTools.js';
 import { invalidateIndex } from './entityIndex.js';
 import { traceUsage, sumUsageFromTrace } from './usage.js';
+import { redactStrings, type ActionRuntime } from './capabilityAssist.js';
 import { priorTurns as sessionPriorTurns, rememberTurn as sessionRememberTurn, isChatSession as sessionIsChat, setChatMode, setPendingConfirm, takePendingConfirm } from './session.js';
 import { getAssistantLanguage } from '../db/settings.js';
 import type { Language } from '../language.js';
@@ -210,25 +211,41 @@ async function runToolLoop(
   mcp: McpContext,
   trace: TraceEvent[],
   sessionId: string,
+  language: Language,
   allowlist: string[] | null = null,
   applyAgentToolLimit = true,
   toolParams?: Record<string, string[]>,
-  language: Language = 'de'
+  runtime?: ActionRuntime
 ): Promise<AssistantResponse> {
   const msgs = runtimeMessages(language);
-  const { specs, routes, budgets } = buildTools(mcp, allowlist, { applyAgentToolLimit, toolParams, language });
+  const { specs, routes, budgets } = buildTools(mcp, allowlist, {
+    applyAgentToolLimit,
+    toolParams,
+    language,
+    functions: runtime?.functions,
+    includeBasisTools: runtime?.includeBasisTools,
+  });
+  if (runtime?.redact) {
+    for (const spec of specs) {
+      if (typeof spec.function.description === 'string') {
+        spec.function.description = runtime.redact(spec.function.description);
+      }
+      spec.function.parameters = redactStrings(spec.function.parameters, runtime.redact);
+    }
+  }
   // Issue #9: Groesse des Tool-Angebots sichtbar machen (Naeherung chars/4);
   // die echte Prompt-Groesse steht in der LLM-Antwort als usage.prompt_tokens.
   log.debug('Tool-Specs', toolSpecStats(specs));
   // Tool-Runden mit eigenem (schnellen) Modell aus TOOL_MODEL; leer = LLM_MODEL.
   const roundModel = config.toolModel;
   const history = sessionId ? priorTurns(sessionId, queryText, language) : [];
+  const userText = runtime?.redact ? runtime.redact(queryText) : queryText;
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
     ...history,
-    { role: 'user', content: queryText },
+    { role: 'user', content: userText },
   ];
-  const overallDeadline = Date.now() + toolDeadline() * 2;
+  const overallDeadline = Math.min(Date.now() + toolDeadline() * 2, runtime?.deadlineAt ?? Infinity);
   const TimeoutAnswer = msgs.toolTimeout;
   // Zwei verschiedene Abbruchgruende brauchen zwei Meldungen: eine echte
   // Zeitueberschreitung und das Aufbrauchen der Tool-Runden. Vorher meldete
@@ -242,7 +259,7 @@ async function runToolLoop(
   ): Promise<unknown> => {
     switch (route.kind) {
       case 'function': {
-        const resp = await renderFunction(route.name, mcp, trace, args, language);
+        const resp = await renderFunction(route.name, mcp, trace, args, language, runtime?.renderOptions);
         return { bericht: (resp.ssml ? stripSsmlTags(resp.speech) : resp.speech).slice(0, TOOL_RESULT_MAX_CHARS) };
       }
       case 'index_find':
@@ -274,6 +291,11 @@ async function runToolLoop(
     });
     const results = await Promise.all(
       (message.tool_calls ?? []).map(async (call) => {
+        const startedAt = Date.now(); let recorded = false;
+        const finish = (ok: boolean): void => {
+          if (recorded) return; recorded = true;
+          runtime?.onToolResult?.({ name: call.function.name, ok, durationMs: Date.now() - startedAt });
+        };
         let result: string;
         let argsForLog: Record<string, unknown> = {};
         try {
@@ -288,6 +310,7 @@ async function runToolLoop(
               step: 'tool.budget_hit',
               detail: { tool: call.function.name, used },
             });
+            finish(false);
             return { id: call.id, content: result };
           }
           toolCalls[call.function.name] = used + 1;
@@ -300,6 +323,7 @@ async function runToolLoop(
             const extra = extraArgKeys(args, allowedArgs);
             if (extra.length) {
               trace.push({ ts: Date.now(), step: 'tool.param_blocked', detail: { tool: call.function.name, extra } });
+              finish(false);
               return {
                 id: call.id,
                 content: msgs.toolParamNotAllowed(extra.join(', '), allowedArgs.join(', ')),
@@ -309,21 +333,34 @@ async function runToolLoop(
           if (typeof args.num_results === 'number' && args.num_results > MAX_SEARCH_RESULTS) {
             args.num_results = MAX_SEARCH_RESULTS;
           }
+          if (route.kind === 'function' && runtime?.validateFunctionArgs) {
+            const invalid = runtime.validateFunctionArgs(route.name, args);
+            if (invalid) {
+              trace.push({ ts: Date.now(), step: 'tool.args_blocked', detail: { tool: call.function.name } });
+              finish(false);
+              return { id: call.id, content: `ERROR: ${invalid}` };
+            }
+          }
           const out = await executeRoute(route, args);
-          result = JSON.stringify(out).slice(0, TOOL_RESULT_JSON_MAX_CHARS);
+          result = JSON.stringify(out);
+          if (runtime?.redact) result = runtime.redact(result);
+          result = result.slice(0, TOOL_RESULT_JSON_MAX_CHARS);
           // Schreibvorgaenge koennen den Index-Zustand veraendern (z. B.
           // ha_call_service): nach jedem schreibenden MCP-/Funktions-Call den
           // Index-Cache verwerfen. Lesende Tools (side_effect 'read') und die
           // Basis-Lesetools (index_find/index_get) lassen den Cache unberuehrt.
           if ((route.kind === 'mcp' || route.kind === 'function') && route.sideEffect === 'write') invalidateIndex();
           trace.push({ ts: Date.now(), step: 'tool.call', detail: { tool: call.function.name, args } });
+          finish(true);
         } catch (e) {
           result = `ERROR: ${String(e)}`;
+          if (runtime?.redact) result = runtime.redact(result);
           trace.push({
             ts: Date.now(),
             step: 'tool.error',
             detail: { tool: call.function.name, args: argsForLog, error: String(e) },
           });
+          finish(false);
         }
         return { id: call.id, content: result };
       })
@@ -341,6 +378,7 @@ async function runToolLoop(
   for (let i = 0; i < maxIter; i++) {
     if (i > 0 && Date.now() >= overallDeadline) {
       trace.push({ ts: Date.now(), step: 'tool.deadline' });
+      runtime?.onLimit?.('timeout');
       return { speech: TimeoutAnswer };
     }
     const lastRound = i === maxIter - 1;
@@ -373,7 +411,10 @@ async function runToolLoop(
         message = await completeRound(true, retryMs, 'none');
       }
     } catch (e) {
-      if (!isTimeoutError(e)) throw e;
+      if (!isTimeoutError(e)) {
+        runtime?.onLlmError?.();
+        throw e;
+      }
       trace.push({ ts: Date.now(), step: 'llm.timeout', detail: { round: i } });
       if (i === 0) {
         try {
@@ -385,11 +426,14 @@ async function runToolLoop(
           const final = await completeRound(false, LLM_TIMEOUT_RETRY_MS);
           return parseAgentAnswer(final.content ?? '', trace, language);
         } catch (e2) {
+          if (!isTimeoutError(e2)) runtime?.onLlmError?.();
+          runtime?.onLimit?.('timeout');
           trace.push({ ts: Date.now(), step: 'tool.deadline', detail: String(e2).slice(0, 60) });
           return { speech: TimeoutAnswer };
         }
       }
       trace.push({ ts: Date.now(), step: 'tool.deadline' });
+      runtime?.onLimit?.('timeout');
       return { speech: TimeoutAnswer };
     }
     if (!message.tool_calls || message.tool_calls.length === 0) {
@@ -400,11 +444,13 @@ async function runToolLoop(
       // Timeout-Meldung als Antwort ausgeben.
       trace.push({ ts: Date.now(), step: 'tool.iter_limit', detail: { round: i, maxIter } });
       if (message.content?.trim()) return parseAgentAnswer(message.content, trace, language);
+      runtime?.onLimit?.('loop_limit');
       return { speech: LoopLimitAnswer };
     }
     await runTools(message);
   }
   trace.push({ ts: Date.now(), step: 'tool.iter_limit', detail: { maxIter } });
+  runtime?.onLimit?.('loop_limit');
   return { speech: LoopLimitAnswer };
 }
 
@@ -419,19 +465,20 @@ async function runAgent(
   // Komma-Liste = genau diese. Kein stiller "leer = alle"-Fall.
   const allowlist = agentFnAllowlist();
   const system = agentSystemPrompt(mcp, allowlist, language);
-  const response = await runToolLoop(system, query.text, mcp, trace, query.sessionId, allowlist, true, undefined, language);
+  const response = await runToolLoop(system, query.text, mcp, trace, query.sessionId, language, allowlist, true, undefined);
   rememberTurn(query.sessionId, query.text, response.speech);
   return response;
 }
 
-async function executeAction(
+export async function executeAction(
   action: ParsedAction,
   query: VoiceQuery,
   mcp: McpContext,
   trace: TraceEvent[],
   helpAllow?: string[] | null,
   confirmed = false,
-  language: Language = 'de'
+  language: Language = 'de',
+  runtime?: ActionRuntime
 ): Promise<AssistantResponse> {
   const msgs = runtimeMessages(language);
   // Issue #4: schreibender Vorgang mit Bestaetigungspflicht fragt zuerst nach.
@@ -449,7 +496,7 @@ async function executeAction(
   // Beschreibung/Parametern, Systeme soweit nutzbar) - auch von Tools ohne
   // inventory_prompt. So nennt das LLM zuverlaessig alle Tools und deren Nutzung
   // in einfacher Sprache. Keine Tool-Aufrufe.
-  if (isSeededHelp(action)) {
+  if (!runtime && isSeededHelp(action)) {
     const allow = helpAllow === undefined ? agentFnAllowlist() : helpAllow;
     const filter = { allow, servers: activeServerNames(mcp, allow) };
     const catalog = renderHelpCatalog(filter, language);
@@ -491,28 +538,58 @@ async function executeAction(
     const showsCatalog = action.system_prompt?.includes('{agent_inventory}') ?? false;
     const noTools = !action.toolList || action.toolList.length === 0;
     const inventoryScope = showsCatalog && noTools ? null : activeServerNames(mcp, action.toolList);
-    const system = (action.system_prompt
+    const baseSystem = (action.system_prompt
       ? resolveHybridPrompt(action.system_prompt, language)
       : agentSystemPrompt(mcp, action.toolList, language)
     ).replace('{agent_inventory}', buildInventoryPrompt(inventoryScope, language));
-    return runToolLoop(system, query.text, mcp, trace, query.sessionId, action.toolList, false, action.toolParams, language);
+    const system = runtime?.redact ? runtime.redact(baseSystem) : baseSystem;
+    return runToolLoop(system, query.text, mcp, trace, query.sessionId, language, action.toolList, false, action.toolParams, runtime);
   }
   // deterministic/hybrid: Daten kommen ausschliesslich aus einer Funktion
   if (!action.function_ref) {
     trace.push({ ts: Date.now(), step: 'action.error', detail: { action: action.name, reason: 'keine Funktion zugewiesen' } });
     return { speech: msgs.actionNoFunction };
   }
-  const rendered = await renderFunction(action.function_ref, mcp, trace, action.functionArgs ?? {}, language);
+  const fnRow = runtime?.renderOptions?.functions
+    ? runtime.renderOptions.functions.get(action.function_ref)
+    : getFunctionByName(action.function_ref);
+  const fnStartedAt = Date.now();
+  let rendered: AssistantResponse;
+  try {
+    rendered = await renderFunction(
+      action.function_ref,
+      mcp,
+      trace,
+      action.functionArgs ?? {},
+      language,
+      runtime?.renderOptions
+    );
+    runtime?.onToolResult?.({
+      name: `fn_${action.function_ref}`,
+      ok: true,
+      durationMs: Date.now() - fnStartedAt,
+    });
+  } catch (e) {
+    runtime?.onToolResult?.({
+      name: `fn_${action.function_ref}`,
+      ok: false,
+      durationMs: Date.now() - fnStartedAt,
+    });
+    throw e;
+  }
   // Auch ein direkter Funktionsaufruf (deterministic/hybrid) kann via mcp.call
   // den Index-Zustand veraendern - schreibende Funktionen verwerfen den Cache.
-  if (getFunctionByName(action.function_ref)?.side_effect === 'write') invalidateIndex();
+  if (fnRow?.side_effect === 'write') invalidateIndex();
   if (action.mode === 'deterministic') return rendered;
-  const system = action.system_prompt
+  const baseSystem = action.system_prompt
     ? resolveHybridPrompt(action.system_prompt, language)
     : agentSystemPrompt(mcp, action.toolList, language);
+  const system = runtime?.redact ? runtime.redact(baseSystem) : baseSystem;
+  const dataText = runtime?.redact ? runtime.redact(rendered.speech) : rendered.speech;
+  const questionText = runtime?.redact ? runtime.redact(query.text) : query.text;
   const messages: ChatMessage[] = [
     { role: 'system', content: system },
-    { role: 'user', content: hybridUserMessage(rendered.speech, query.text, language) },
+    { role: 'user', content: hybridUserMessage(dataText, questionText, language) },
   ];
   let result: Awaited<ReturnType<typeof chatCompletion>>;
   try {
@@ -521,7 +598,7 @@ async function executeAction(
   } catch (e) {
     // E7: Der Befehl lief bereits - bei LLM-Fehler die Funktionsausgabe
     // zurueckgeben, sofern sie kurz und kein JSON ist (kein erneuter Lauf).
-    if (canFallbackToRawHybrid(rendered.speech)) {
+    runtime?.onLlmError?.(); if (runtime?.hybridFallback !== false && canFallbackToRawHybrid(rendered.speech)) {
       trace.push({ ts: Date.now(), step: 'hybrid.fallback', detail: String(e) });
       return rendered;
     }

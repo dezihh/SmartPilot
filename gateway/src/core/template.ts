@@ -310,7 +310,7 @@ async function preheat(
       fnMap.set(name, null);
       continue;
     }
-    const row = getFunctionByName(name);
+    const row = runOpts?.functions ? runOpts.functions.get(name) : getFunctionByName(name);
     if (!row) {
       trace.push({ ts: Date.now(), step: 'fn.error', detail: { name, reason: 'unbekannt oder inaktiv' } });
       fnMap.set(name, null);
@@ -449,11 +449,12 @@ export async function renderFunction(
   mcp: McpContext,
   trace: TraceEvent[],
   args: Record<string, unknown> = {},
-  language: Language = 'de'
+  language: Language = 'de',
+  runOpts?: ConnectionRunOptions
 ): Promise<AssistantResponse> {
-  const row = getFunctionByName(name);
+  const row = runOpts?.functions ? runOpts.functions.get(name) : getFunctionByName(name);
   if (!row) throw new Error(runtimeMessages(language).functionNotFound(name));
-  return renderActionTemplate(row.template, mcp, trace, args, language);
+  return renderActionTemplate(row.template, mcp, trace, args, language, runOpts);
 }
 
 export async function renderActionTemplate(
