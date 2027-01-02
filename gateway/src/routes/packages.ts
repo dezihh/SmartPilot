@@ -518,6 +518,7 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
         enabled: pkg.enabled !== 0,
         legacy: true,
         manifestSource: 'none',
+        manifestHash: pkg.manifest_hash ?? null,
         manifest: view,
         params: [],
         values: {},
@@ -570,6 +571,9 @@ packagesRoutes.get('/admin/api/packages/:id/config', requireAdminAuth, async (re
       attention: pkg.attention,
       enabled: pkg.enabled !== 0,
       manifestSource,
+      // Hash des gespeicherten Manifests fuer optimistische Bearbeitung
+      // (expectedManifestHash im PATCH /capabilities/:id).
+      manifestHash: pkg.manifest_hash ?? null,
       // Manifest-JSON fuer die Experten-Sicht (read-only, Secrets maskiert).
       manifest: maskManifestSecrets(manifest),
       params: manifest.params ?? [],

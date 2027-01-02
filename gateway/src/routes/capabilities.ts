@@ -114,6 +114,98 @@ function mapFunctionSelection(raw: unknown, m: PackageManifest, slug: string): u
   });
 }
 
+// PATCH-Funktionsauswahl: nur auf den im Snapshot vorhandenen Funktionen,
+// keine Rueckkehr zu Vorlagen-Funktionen; Doppelte sind ein Fehler.
+function applyPatchFunctionSelection(
+  raw: unknown,
+  snapshot: PackageManifest,
+  slug: string
+): { ok: true; manifest: PackageManifest } | { ok: false; errors: string[] } {
+  if (raw === undefined) return { ok: true, manifest: snapshot };
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { ok: false, errors: ['functions muss ein nicht-leeres String-Array sein'] };
+  }
+  const mapped = mapFunctionSelection(raw, snapshot, slug) as unknown[];
+  const seen = new Set<string>();
+  const errors: string[] = [];
+  for (const name of mapped) {
+    if (typeof name !== 'string' || !name.trim()) {
+      errors.push('functions muss ein nicht-leeres String-Array sein');
+      continue;
+    }
+    if (seen.has(name)) errors.push(`Funktion "${name}" doppelt angegeben`);
+    seen.add(name);
+  }
+  if (errors.length) return { ok: false, errors };
+  const selected = selectFunctions(snapshot, mapped);
+  if (!selected.ok) return { ok: false, errors: selected.errors };
+  return { ok: true, manifest: selected.manifest };
+}
+
+// installPackage schuetzt nicht mehr gewaehlte Funktionen noch ueber die alte
+// Fassung der eigenen Aktion (planOrphans liest die Aktion vor dem Update).
+// Innerhalb derselben Transaktion bleiben nur Funktionen erhalten, die
+// tatsaechlich noch von einer Aktion, einem anderen Paket oder Index genutzt
+// werden; sonst werden sie entfernt und im Report als entfernt gefuehrt.
+function cleanupDeselectedFunctions(
+  packageId: string,
+  names: string[],
+  report: PackageReport
+): void {
+  if (!names.length) return;
+  const db = getDb();
+  for (const name of names) {
+    if (!db.prepare('SELECT 1 FROM tpl_functions WHERE name = ?').get(name)) continue;
+    const tool = `fn_${name}`;
+    let shared = false;
+    const others = db
+      .prepare('SELECT kind, name FROM package_items WHERE package_id != ?')
+      .all(packageId) as { kind: string; name: string }[];
+    for (const item of others) {
+      if (item.kind === 'function' && item.name === name) shared = true;
+      if (
+        item.kind === 'allowTools' &&
+        item.name.split(',').some((entry) => entry.trim() === tool)
+      ) {
+        shared = true;
+      }
+    }
+    const actions = db
+      .prepare('SELECT function_ref, tools FROM actions')
+      .all() as { function_ref: string | null; tools: string | null }[];
+    for (const action of actions) {
+      if (action.function_ref === name) shared = true;
+      if (action.tools) {
+        try {
+          const parsed = JSON.parse(action.tools) as unknown;
+          if (Array.isArray(parsed) && parsed.includes(tool)) shared = true;
+        } catch {
+          shared = true;
+        }
+      }
+    }
+    const indexes = db
+      .prepare("SELECT value FROM settings WHERE key LIKE 'entity_index%'")
+      .all() as { value: string }[];
+    for (const index of indexes) {
+      try {
+        const parsed = JSON.parse(index.value) as { tool?: unknown } | null;
+        if (parsed && parsed.tool === tool) shared = true;
+      } catch {
+        /* unlesbare Index-Konfiguration schuetzt nicht */
+      }
+    }
+    if (shared) continue;
+    db.prepare('DELETE FROM tpl_functions WHERE name = ?').run(name);
+    const key = `function:${name}`;
+    for (const bucket of [report.keptShared, report.keptLocal, report.kept]) {
+      const pos = bucket.indexOf(key);
+      if (pos >= 0) bucket.splice(pos, 1);
+    }
+    if (!report.removed.includes(key)) report.removed.push(key);
+  }
+}
+
 function stripExamples(m: PackageManifest): PackageManifest {
   const copy: PackageManifest = { ...m };
   delete copy.examples;
@@ -1008,6 +1100,12 @@ function patchLegacyCapability(
     });
     return;
   }
+  if (body.functions !== undefined) {
+    res.status(400).json({
+      error: 'Funktionen koennen bei einer Faehigkeit ohne gespeichertes Manifest nicht geaendert werden',
+    });
+    return;
+  }
   const decisionsRes = parseDecisions(body.decisions);
   if (!decisionsRes.ok) {
     res.status(400).json({ error: decisionsRes.error });
@@ -1183,7 +1281,11 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     }
     const lanRes = applyLanTargets({ ...stripExamples(snapshot), id, name: title }, body.allowPrivate);
     if (!lanRes.ok) return res.status(400).json({ error: lanRes.errors.join('; '), errors: lanRes.errors });
-    const updatedSnapshot: PackageManifest = lanRes.manifest;
+    const selectionRes = applyPatchFunctionSelection(body.functions, lanRes.manifest, slug);
+    if (!selectionRes.ok) {
+      return res.status(400).json({ error: selectionRes.errors.join('; '), errors: selectionRes.errors });
+    }
+    const updatedSnapshot: PackageManifest = selectionRes.manifest;
     const withCap: PackageManifest = { ...substituteTemplateCap(updatedSnapshot, slug), id, name: title };
     let applied: PackageManifest;
     try {
@@ -1279,22 +1381,34 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
       });
     }
 
+    const selectedFnNames = new Set((updatedSnapshot.functions ?? []).map((f) => f.name));
+    const deselectedFunctions =
+      body.functions === undefined
+        ? []
+        : (snapshot.functions ?? [])
+            .filter((f) => !selectedFnNames.has(f.name))
+            .map((f) => substituteTemplateCap(f.name, slug));
     let report;
     try {
-      report = installPackage(withCap, {
-        source: pkg.source,
-        registryUrl: pkg.registry_url,
-        values,
-        dangerousAck: body.dangerousAck === true,
-        decisions: decisionsRes.value,
-        configOnly: true,
-        capability: {
-          templateId: pkg.template_id ?? snapshot.id,
-          title,
-          rules,
-          snapshot: updatedSnapshot,
-        },
+      const runPatch = getDb().transaction(() => {
+        const result = installPackage(withCap, {
+          source: pkg.source,
+          registryUrl: pkg.registry_url,
+          values,
+          dangerousAck: body.dangerousAck === true,
+          decisions: decisionsRes.value,
+          configOnly: true,
+          capability: {
+            templateId: pkg.template_id ?? snapshot.id,
+            title,
+            rules,
+            snapshot: updatedSnapshot,
+          },
+        });
+        cleanupDeselectedFunctions(id, deselectedFunctions, result);
+        return result;
       });
+      report = runPatch();
     } catch (e) {
       if (e instanceof DangerAckRequiredError) {
         return res.status(400).json(

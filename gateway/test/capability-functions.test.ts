@@ -456,9 +456,11 @@ test('PATCH holt abgewaehlte Funktionen nicht zurueck (ohne Ack, nur Titel)', as
   assert.deepEqual(fns, ['abruf_test_abruf']);
   const conns = listPackageItems('cap_abruf_test').filter((i) => i.kind === 'httpConnection').map((i) => i.name);
   assert.deepEqual(conns, ['abruf_test_url']);
-  // Auch explizites functions im PATCH aendert nichts.
+  // Explizites functions mit Vorlagen-Funktion ausserhalb des Snapshots -> 400,
+  // Vorlagen-Funktionen werden nicht nachgeruestet.
   const again = await call('PATCH', '/admin/api/capabilities/cap_abruf_test', { functions: ['${cap}_abruf', '${cap}_ip'] });
-  assert.equal(again.status, 200, again.text);
+  assert.equal(again.status, 400, again.text);
+  assert.match(String(again.json.error), /unbekannt/);
   const fns2 = listPackageItems('cap_abruf_test').filter((i) => i.kind === 'function').map((i) => i.name);
   assert.deepEqual(fns2, ['abruf_test_abruf']);
 });
