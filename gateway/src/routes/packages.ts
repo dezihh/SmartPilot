@@ -48,7 +48,7 @@ import {
 } from '../core/capabilityAssist.js';
 import { packageEffects } from '../db/packageEffects.js';
 import { DEFAULT_PACKAGE_RULES, meetsMinVersion, verifyManifestIntegrity, isSecretParam, isValidLogo, derivePackageKind, normalizeRules, substituteTemplateCap, maskManifestSecrets, isCapabilityOnlyParam, manifestUsesShell, ParamValueError } from '../core/packages.js';
-import { extractLiterals } from '../core/extract.js';
+import { functionParamKeys } from '../core/functionDependencies.js';
 import { log } from '../core/logger.js';
 import { GATEWAY_VERSION } from '../version.js';
 import { config } from '../config.js';
@@ -181,59 +181,6 @@ packagesRoutes.get('/admin/api/packages/registry', requireAdminAuth, async (req,
     res.status(400).json({ error, registryError: error });
   }
 });
-
-// Param-Schluessel, die eine Funktion (direkt oder ueber ihre HTTP-Verbindung)
-// verwendet. Fuer die Funktionsauswahl in der Konfigurationsansicht.
-function functionParamKeys(m: PackageManifest, fnIndex: number): string[] {
-  const fn = (m.functions ?? [])[fnIndex];
-  if (!fn) return [];
-  const paramKeys = (m.params ?? []).map((p) => p.key);
-  const keySet = new Set(paramKeys);
-  const used = new Set<string>();
-  const scan = (value: unknown): void => {
-    if (typeof value === 'string') {
-      for (const hit of value.matchAll(/\$\{([a-z0-9_]+)\}/g)) {
-        if (keySet.has(hit[1]!)) used.add(hit[1]!);
-      }
-      return;
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) scan(item);
-      return;
-    }
-    if (value && typeof value === 'object') {
-      for (const item of Object.values(value as Record<string, unknown>)) scan(item);
-    }
-  };
-  // ${cap} durch einen Dummy ersetzen, damit Verbindungsnamen mit ${cap}
-  // erkannt werden (runtime sind sie aufgeloest).
-  const resolvedManifest = substituteTemplateCap(m, 'capdemo');
-  const resolvedFn = (resolvedManifest.functions ?? [])[fnIndex];
-  if (!resolvedFn) return [];
-  scan(fn.template);
-  scan(fn.description);
-  scan(fn.inventory_prompt);
-  scan(fn.parameters);
-  const lit = extractLiterals(resolvedFn.template);
-  const connectionNames = new Set<string>();
-  for (const call of lit.httpCalls) {
-    const prefix = /^([a-zA-Z0-9_]{2,40}):/.exec(call.url);
-    if (prefix && prefix[1] !== 'http' && prefix[1] !== 'https') connectionNames.add(prefix[1]!);
-  }
-  for (const req of lit.httpRequests) {
-    const first = (req.expr.split(',').map((s) => s.trim())[0] ?? '');
-    const unquoted = /^(['"])([^'"]*)\1$/.exec(first);
-    if (unquoted) connectionNames.add(unquoted[2]!);
-  }
-  for (const c of resolvedManifest.httpConnections ?? []) {
-    if (!connectionNames.has(c.name)) continue;
-    // Scan auf dem aufgeloesten Verbindungs-Objekt; ${cap} ist kein Param.
-    scan(c.baseUrl);
-    scan(c.headers);
-    scan(c.description);
-  }
-  return paramKeys.filter((key) => used.has(key));
-}
 
 // Parameter-Keys, deren URL-Verbindung im Snapshot LAN-Freigabe hat.
 function capabilityAllowPrivateKeys(m: PackageManifest): string[] {

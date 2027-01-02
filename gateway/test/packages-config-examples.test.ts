@@ -133,9 +133,14 @@ test('GET /admin/api/packages/portainer/config liefert die Beispiel-Liste der Vo
     ['container-details', 'containers', 'images', 'system-status'],
   );
   for (const example of examples) {
-    assert.equal(example.params, undefined, `portainer/${example.id}: params darf nicht gesetzt sein`);
+    const keys = Object.keys(example.params ?? {});
+    assert.deepEqual(keys, ['triggers'], `portainer/${example.id}: nur params.triggers erlaubt`);
+    const triggers = example.params?.triggers;
+    assert.equal(typeof triggers, 'string', `portainer/${example.id}: triggers muss ein String sein`);
+    assert.ok(String(triggers).trim().length > 0, `portainer/${example.id}: triggers leer`);
+    assert.doesNotMatch(String(triggers), /https?:\/\/|secret|api[_-]?key/i, `portainer/${example.id}: Secret/URL in triggers`);
   }
-  assert.equal(res.json.version, '1.5.0');
+  assert.equal(res.json.version, '1.5.1');
   const values = res.json.values as Record<string, string>;
   assert.equal('base_url' in values, false, 'Vorlagen-Config speichert base_url nicht');
   assert.equal('api_key' in values, false, 'Vorlagen-Config speichert api_key nicht');

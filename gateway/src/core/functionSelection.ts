@@ -2,35 +2,10 @@
 // Freigabe fuer url-Parameter (E6). Reine Funktionen auf einem Manifest.
 import type { PackageManifest } from './packages.js';
 import { substituteTemplateCap } from './packages.js';
-import { extractLiterals } from './extract.js';
+import { analyzeConnectionUsage, extractConnectionReferences } from './functionDependencies.js';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function unquoteSingleArg(expr: string): string | null {
-  const first = expr.split(',').map((s) => s.trim())[0] ?? '';
-  const m = /^(['"])([^'"]*)\1$/.exec(first);
-  return m ? m[2]! : null;
-}
-
-// Verbindungsnamen, die eine Funktion ueber http('name:/pfad') oder
-// http.request('name', ...) nutzt (aufgeloest gegen ${cap}).
-function usedConnectionNames(functions: PackageManifest['functions']): Set<string> {
-  const out = new Set<string>();
-  for (const f of functions ?? []) {
-    if (typeof f?.template !== 'string') continue;
-    const lit = extractLiterals(f.template);
-    for (const call of lit.httpCalls) {
-      const prefix = /^([a-zA-Z0-9_]{2,40}):/.exec(call.url);
-      if (prefix && prefix[1] !== 'http' && prefix[1] !== 'https') out.add(prefix[1]!);
-    }
-    for (const req of lit.httpRequests) {
-      const name = unquoteSingleArg(req.expr);
-      if (name) out.add(name);
-    }
-  }
-  return out;
 }
 
 export type SelectFunctionsResult =
@@ -88,12 +63,15 @@ export function selectFunctions(m: PackageManifest, names: unknown): SelectFunct
   out.functions = (out.functions ?? []).filter((f) => selected.has(f.name));
 
   // Verbindungen bleiben nur, wenn eine verbleibende Funktion sie nutzt.
+  // Ist der Verbindungsname nicht statisch bestimmbar oder unbekannt, werden
+  // konservativ alle Verbindungen behalten.
   const resolved = substituteTemplateCap(out, 'capdemo');
-  const usedConnections = usedConnectionNames(resolved.functions);
+  const usage = analyzeConnectionUsage(resolved);
   if (out.httpConnections) {
-    out.httpConnections = out.httpConnections.filter((c) =>
-      usedConnections.has(substituteTemplateCap(c.name, 'capdemo'))
-    );
+    out.httpConnections = out.httpConnections.filter((c) => {
+      const name = substituteTemplateCap(c.name, 'capdemo');
+      return usage.all || usage.used.has(name);
+    });
   }
 
   // Aktionen: function_ref abgewaehlt -> Vorgang entfaellt; fn_<abgewaehlt>
@@ -126,6 +104,25 @@ export function selectFunctions(m: PackageManifest, names: unknown): SelectFunct
       if (typeof tool === 'string' && tool.startsWith('fn_') && deselected.has(tool.slice(3))) return false;
       return true;
     });
+  }
+
+  // Referenzintegritaet: jede statisch erkannte Verbindungsreferenz einer
+  // verbleibenden Funktion muss in out.httpConnections vorhanden sein.
+  const finalResolved = substituteTemplateCap(out, 'capdemo');
+  const finalNames = new Set((finalResolved.httpConnections ?? []).map((c) => c.name));
+  const originalResolved = substituteTemplateCap(m, 'capdemo');
+  for (const fn of finalResolved.functions ?? []) {
+    if (typeof fn?.template !== 'string') continue;
+    const refs = extractConnectionReferences(fn.template);
+    for (const name of refs.names) {
+      if (finalNames.has(name)) continue;
+      const index = (originalResolved.httpConnections ?? []).findIndex((c) => c.name === name);
+      const raw = index >= 0 ? (m.httpConnections ?? [])[index] : undefined;
+      if (!raw) continue;
+      out.httpConnections = out.httpConnections ?? [];
+      out.httpConnections.push(clone(raw));
+      finalNames.add(name);
+    }
   }
 
   // Params ohne verbleibenden ${key}-Platzhalter entfernen (nach dem Filtern).

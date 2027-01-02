@@ -1,6 +1,6 @@
 {
   "id": "portainer",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "name": "Portainer",
   "summary": "Read containers, stacks, images and system status directly from Portainer.",
   "description": "Recipe for direct read access to the Portainer REST API (without MCP sidecar): creating a capability sets Portainer URL, API key, endpoint ID and triggers per capability and creates a named HTTP connection; all functions are read-only, the LLM query is fixed (no mode selection per capability). Portainer on the LAN requires the \"local network\" checkbox and a confirmation per capability; loopback/localhost is not allowed.",
@@ -10,7 +10,7 @@
   "homepage": "https://github.com/dezihh/SmartPilot",
   "requires": "Reachable Portainer instance (REST API, port 9000/9443) and an API key with read access. The gateway container must be able to reach the instance.",
   "minGatewayVersion": "0.19.0",
-  "changelog": "1.5.0: Triggers configurable per capability: new required parameter triggers (scope capability, type text, single-line, comma-separated, default = previous fixed triggers) feeds action ${cap} via trigger_phrases [\"${triggers}\"]; the LLM query is fixed (mode llm, no mode selection per capability), rules.modes only [\"llm\"]. An exact collision with the triggers of another capability prevents creation; choose your own disjoint triggers for a second Portainer instance. Existing capabilities and snapshots remain unchanged; to use configurable triggers update the template and create a new capability.\n1.4.0: New LLM query as a dedicated action ${cap} (mode llm, read-only, no confirmation): answers free-form questions about system status, environments, containers, stacks and images exclusively via the six approved Portainer functions fn_${cap}_* (default endpoint ${endpoint_id}); if the connection is missing or access fails it answers honestly instead of guessing. Function fallback texts now name the possible causes (Portainer does not respond or denies access; check URL, LAN checkbox and API key) without URLs or keys. Existing capabilities and snapshots remain unchanged; for the new query update the template and create a new capability.\n1.3.0: base_url, api_key and endpoint_id are now capability parameters (scope capability, required); the template no longer stores connection data, so each capability can target its own Portainer instance. base_url is a URL field: loopback/localhost are always blocked, a LAN target requires the \"local network\" checkbox and a confirmation per capability (no allowPrivate in the manifest anymore). Existing capabilities and snapshots remain unchanged; to use the new storage, update the template and create a new capability.\n1.2.0: endpoint_id is now a capability parameter (scope capability, required, default 1) and is asked for when creating a capability and stored in the capability instead of during template installation; existing capabilities and snapshots remain unchanged, new capabilities use default 1 (a previous global value is not migrated).\n1.1.2: Help text, parameter descriptions, guide and READMEs now point to Portainer -> Environments (usually 1 locally) for the endpoint ID instead of the function ${cap}_endpoints, which is only visible after creation; the _endpoints function distinguishes an unreachable/invalid response from an empty list.\n1.1.1: Help text, parameter descriptions and guide refer to the function ${cap}_endpoints instead of a non-existent endpoint function.\n1.1.0: Examples for Portainer status, container overview, container details and images (no secrets, no base_url/api_key and no endpoint override; the configured endpoint_id value is kept); note on offline/Edge endpoints in guide and README; endpoint output falls back to PublicURL or neutral text when URL is missing; image output falls back to the image ID when RepoTags is empty/missing or the first tag is empty; container output shows a neutral placeholder when state is missing.\n1.0.3: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.2: Texts switched to recipe character (questions when creating a capability, editing the capability instead of a new installation). 1.0.1 - Containers/Images/Inspect optionally take an endpoint ID (default from configuration); portainer_endpoints names the ID; unreachable environments are named; all Portainer functions are in the agent allowlist.\n1.0.0 - First release: direct Portainer REST integration via a named HTTP connection (without MCP sidecar).",
+  "changelog": "1.5.1: Examples choose their own disjoint triggers per function set (Portainer status, containers, container details, images); the system prompt of the LLM query no longer lists the tools rigidly but refers to the approved tool list. Function selection keeps required HTTP connections and parameters even for dynamic http calls (e.g. container, image and inspect functions). Existing capabilities and snapshots remain unchanged.\n1.5.0: Triggers configurable per capability: new required parameter triggers (scope capability, type text, single-line, comma-separated, default = previous fixed triggers) feeds action ${cap} via trigger_phrases [\"${triggers}\"]; the LLM query is fixed (mode llm, no mode selection per capability), rules.modes only [\"llm\"]. An exact collision with the triggers of another capability prevents creation; choose your own disjoint triggers for a second Portainer instance. Existing capabilities and snapshots remain unchanged; to use configurable triggers update the template and create a new capability.\n1.4.0: New LLM query as a dedicated action ${cap} (mode llm, read-only, no confirmation): answers free-form questions about system status, environments, containers, stacks and images exclusively via the six approved Portainer functions fn_${cap}_* (default endpoint ${endpoint_id}); if the connection is missing or access fails it answers honestly instead of guessing. Function fallback texts now name the possible causes (Portainer does not respond or denies access; check URL, LAN checkbox and API key) without URLs or keys. Existing capabilities and snapshots remain unchanged; for the new query update the template and create a new capability.\n1.3.0: base_url, api_key and endpoint_id are now capability parameters (scope capability, required); the template no longer stores connection data, so each capability can target its own Portainer instance. base_url is a URL field: loopback/localhost are always blocked, a LAN target requires the \"local network\" checkbox and a confirmation per capability (no allowPrivate in the manifest anymore). Existing capabilities and snapshots remain unchanged; to use the new storage, update the template and create a new capability.\n1.2.0: endpoint_id is now a capability parameter (scope capability, required, default 1) and is asked for when creating a capability and stored in the capability instead of during template installation; existing capabilities and snapshots remain unchanged, new capabilities use default 1 (a previous global value is not migrated).\n1.1.2: Help text, parameter descriptions, guide and READMEs now point to Portainer -> Environments (usually 1 locally) for the endpoint ID instead of the function ${cap}_endpoints, which is only visible after creation; the _endpoints function distinguishes an unreachable/invalid response from an empty list.\n1.1.1: Help text, parameter descriptions and guide refer to the function ${cap}_endpoints instead of a non-existent endpoint function.\n1.1.0: Examples for Portainer status, container overview, container details and images (no secrets, no base_url/api_key and no endpoint override; the configured endpoint_id value is kept); note on offline/Edge endpoints in guide and README; endpoint output falls back to PublicURL or neutral text when URL is missing; image output falls back to the image ID when RepoTags is empty/missing or the first tag is empty; container output shows a neutral placeholder when state is missing.\n1.0.3: Introduction of the UI notes (guide) worded neutrally; guide is pure UI display and not an agent prompt.\n1.0.2: Texts switched to recipe character (questions when creating a capability, editing the capability instead of a new installation). 1.0.1 - Containers/Images/Inspect optionally take an endpoint ID (default from configuration); portainer_endpoints names the ID; unreachable environments are named; all Portainer functions are in the agent allowlist.\n1.0.0 - First release: direct Portainer REST integration via a named HTTP connection (without MCP sidecar).",
   "category": "function",
   "params": [
     {
@@ -173,7 +173,7 @@
         "${triggers}"
       ],
       "fuzzy_threshold": 0.85,
-      "system_prompt": "You are the Portainer assistant and answer questions about system status, environments (endpoints), containers, stacks and images exclusively with the approved Portainer functions fn_${cap}_system, fn_${cap}_endpoints, fn_${cap}_containers, fn_${cap}_stacks, fn_${cap}_images and fn_${cap}_container_inspect. Do not invent data, names or IDs and do not use any other tools. For container details use the container name or ID; if the user does not name an endpoint ID, use the configured endpoint ID ${endpoint_id}. Name the source [Portainer]. If a connection is missing or a call fails, answer honestly (e.g. Portainer does not respond or denies access; check URL, LAN checkbox and API key) instead of guessing. Never output API keys, tokens or internal URLs. Answer briefly and spoken in English; your final answer is EXCLUSIVELY a JSON object: {\"speech\": \"...\", \"keep_open\": false}.",
+      "system_prompt": "You are the Portainer assistant and answer questions about system status, environments (endpoints), containers, stacks and images exclusively with the approved Portainer functions (see tool list). Do not invent data, names or IDs and do not use any other tools. For container details use the container name or ID; if the user does not name an endpoint ID, use the configured endpoint ID ${endpoint_id}. Name the source [Portainer]. If a connection is missing or a call fails, answer honestly (e.g. Portainer does not respond or denies access; check URL, LAN checkbox and API key) instead of guessing. Never output API keys, tokens or internal URLs. Answer briefly and spoken in English; your final answer is EXCLUSIVELY a JSON object: {\"speech\": \"...\", \"keep_open\": false}.",
       "tools": [
         "fn_${cap}_system",
         "fn_${cap}_endpoints",
@@ -206,6 +206,9 @@
       "label": "Portainer status",
       "description": "Query the version and reachability of Portainer and the available environments (endpoints).",
       "title": "Portainer status",
+      "params": {
+        "triggers": "portainer, portainer status, portainer system status, list endpoints, portainer endpoints"
+      },
       "rules": {
         "write": false
       },
@@ -219,6 +222,9 @@
       "label": "Container overview",
       "description": "List all containers on the Portainer environment with name and state (including stopped ones).",
       "title": "Container overview",
+      "params": {
+        "triggers": "which containers are running, what containers are running, list containers, container status, portainer containers"
+      },
       "rules": {
         "write": false
       },
@@ -231,6 +237,9 @@
       "label": "Container details",
       "description": "List containers and query details (state, image) for one container by ID or name.",
       "title": "Container details",
+      "params": {
+        "triggers": "container details, container-detail, details for a container, container information, portainer container details"
+      },
       "rules": {
         "write": false
       },
@@ -244,6 +253,9 @@
       "label": "Images",
       "description": "List Docker images on the Portainer environment with repo tags.",
       "title": "Images",
+      "params": {
+        "triggers": "list images, images list, portainer images"
+      },
       "rules": {
         "write": false
       },

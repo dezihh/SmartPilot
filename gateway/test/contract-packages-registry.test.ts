@@ -354,7 +354,7 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
   assert.deepEqual([...new Set(portainer.map((s) => s.lang))].sort(), ['de', 'en'], 'portainer DE/EN fehlt');
   for (const s of portainer) {
     const prefix = `${s.lang}/portainer`;
-    assert.equal(s.manifest.version, '1.5.0', `${prefix}: Version`);
+    assert.equal(s.manifest.version, '1.5.1', `${prefix}: Version`);
     assert.equal(s.manifest.minGatewayVersion, '0.19.0', `${prefix}: minGatewayVersion`);
     const params = (s.manifest.params ?? []) as {
       key: string;
@@ -446,7 +446,11 @@ t('portainer: Beispiele DE/EN ohne Secrets und ohne Endpoint-Vorgabe', () => {
         `${prefix}/${example.id}: Funktionen`,
       );
       const keys = Object.keys(example.params ?? {});
-      assert.deepEqual(keys, [], `${prefix}/${example.id}: Beispiel darf keine params setzen`);
+      assert.deepEqual(keys, ['triggers'], `${prefix}/${example.id}: nur params.triggers erlaubt`);
+      const triggers = (example.params as Record<string, unknown> | undefined)?.triggers;
+      assert.equal(typeof triggers, 'string', `${prefix}/${example.id}: triggers muss ein String sein`);
+      assert.ok(String(triggers).trim().length > 0, `${prefix}/${example.id}: triggers leer`);
+      assert.doesNotMatch(String(triggers), /https?:\/\/|secret|api[_-]?key/i, `${prefix}/${example.id}: Secret/URL in triggers`);
       assert.equal(example.rules?.write, false, `${prefix}/${example.id}: write muss aus sein`);
     }
   }

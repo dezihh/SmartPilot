@@ -5,7 +5,7 @@ from Portainer - without MCP sidecar. Creating a capability sets the Portainer
 URL, API key, endpoint ID and triggers per capability and creates the named
 HTTP connection `${cap}_api`; all functions are read-only, the LLM query is
 fixed to LLM mode (no mode selection per capability). Each capability can
-target its own Portainer instance. The template is version 1.5.0.
+target its own Portainer instance. The template is version 1.5.1.
 
 ## Questions during template installation
 
@@ -57,10 +57,8 @@ when installing the template.
 The template includes a dedicated action `${cap}` (`mode: "llm"`, read-only,
 no confirmation): it answers free-form questions about system status,
 environments (endpoints), containers, stacks and images exclusively via the
-six Portainer functions (`fn_${cap}_system`, `fn_${cap}_endpoints`,
-`fn_${cap}_containers`, `fn_${cap}_stacks`, `fn_${cap}_images`,
-`fn_${cap}_container_inspect`); the action tool list is fixed to these six
-functions. The mode is fixed to `llm` (no mode selection per capability); the
+approved Portainer functions (see tool list); the action tool list is fixed
+to the Portainer functions. The mode is fixed to `llm` (no mode selection per capability); the
 triggers come from the `triggers` field (comma-separated, default = previous
 fixed triggers, e.g. `portainer, which containers are running`). If the user
 does not name an endpoint ID, it uses the `${endpoint_id}` configured in the
@@ -73,17 +71,19 @@ and apply it in the form).
 
 ## Examples
 
-| ID | Title | Functions |
-|---|---|---|
-| `system-status` | Portainer status | `${cap}_system`, `${cap}_endpoints` |
-| `containers` | Container overview | `${cap}_containers` |
-| `container-details` | Container details | `${cap}_containers`, `${cap}_container_inspect` |
-| `images` | Images | `${cap}_images` |
+| ID | Title | Functions | Triggers (`params.triggers`) |
+|---|---|---|---|
+| `system-status` | Portainer status | `${cap}_system`, `${cap}_endpoints` | Portainer status and environments |
+| `containers` | Container overview | `${cap}_containers` | Container list and state |
+| `container-details` | Container details | `${cap}_containers`, `${cap}_container_inspect` | Details for one container |
+| `images` | Images | `${cap}_images` | Image list |
 
-The examples set no `params` (neither `base_url`/`api_key` nor `endpoint_id`
-or `triggers`) and contain no secrets; the capability uses the values entered
-on creation (default endpoint `1`, default triggers). For a second Portainer
-instance enter your own disjoint triggers in the `triggers` field.
+The examples are client presets and contain no secrets, no `base_url`/`api_key`
+and no `endpoint_id`; each example ships its own disjoint `params.triggers`
+matching its function set. All fields (including `triggers`, `base_url`,
+`api_key` and `endpoint_id`) can be edited in the form before creation; otherwise
+the capability uses the values entered on creation (default endpoint `1`). For
+a second Portainer instance enter your own disjoint triggers.
 
 ## Endpoint note
 
@@ -98,7 +98,7 @@ Existing capabilities and snapshots remain unchanged. For the configurable
 triggers and the fixed LLM query, update the template and then create a new
 capability from the template (or recreate the capability from the updated
 template); only then does the capability receive the action `${cap}` with the
-six approved tools and the `triggers` field.
+approved Portainer tools and the `triggers` field.
 
 ## Test connection
 

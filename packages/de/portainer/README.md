@@ -6,7 +6,7 @@ Portainer-URL, API-Key, Endpoint-ID und Auslöser pro Fähigkeit gesetzt und die
 benannte HTTP-Verbindung `${cap}_api` erzeugt; alle Funktionen sind lesend,
 die LLM-Abfrage ist fest im LLM-Modus (keine Moduswahl pro Fähigkeit). Jede
 Fähigkeit kann ihre eigene Portainer-Instanz ansprechen. Die Vorlage trägt
-Version 1.5.0.
+Version 1.5.1.
 
 ## Fragen bei der Vorlagen-Installation
 
@@ -59,10 +59,8 @@ Vorlage werden keine Portainer-Parameter abgefragt.
 Die Vorlage bringt einen eigenen Vorgang `${cap}` (`mode: "llm"`, nur
 lesend, ohne Bestätigung) mit: Er beantwortet freie Fragen zu Systemstatus,
 Umgebungen (Endpoints), Containern, Stacks und Images ausschließlich über die
-sechs Portainer-Funktionen (`fn_${cap}_system`, `fn_${cap}_endpoints`,
-`fn_${cap}_containers`, `fn_${cap}_stacks`, `fn_${cap}_images`,
-`fn_${cap}_container_inspect`); die Werkzeugliste des Vorgangs ist fest auf
-diese sechs Funktionen begrenzt. Die Arbeitsweise ist fest `llm` (keine
+freigegebenen Portainer-Funktionen (siehe Werkzeugliste); die Werkzeugliste
+des Vorgangs ist fest auf die Portainer-Funktionen begrenzt. Die Arbeitsweise ist fest `llm` (keine
 Moduswahl pro Fähigkeit); die Auslöser kommen aus dem Feld `triggers`
 (kommagetrennt, Standard = bisherige feste Auslöser, z. B.
 `portainer, welche container laufen`). Ohne genannte Endpoint-ID nutzt er die
@@ -75,18 +73,20 @@ es?“. Die KI-Ausfüllhilfe schlägt beim Anlegen Titel und Auslöser vor
 
 ## Beispiele
 
-| ID | Titel | Funktionen |
-|---|---|---|
-| `system-status` | Portainer-Status | `${cap}_system`, `${cap}_endpoints` |
-| `containers` | Container-Übersicht | `${cap}_containers` |
-| `container-details` | Container-Details | `${cap}_containers`, `${cap}_container_inspect` |
-| `images` | Images | `${cap}_images` |
+| ID | Titel | Funktionen | Auslöser (`params.triggers`) |
+|---|---|---|---|
+| `system-status` | Portainer-Status | `${cap}_system`, `${cap}_endpoints` | Portainer-Status und Umgebungen |
+| `containers` | Container-Übersicht | `${cap}_containers` | Container-Liste und -Status |
+| `container-details` | Container-Details | `${cap}_containers`, `${cap}_container_inspect` | Details zu einem Container |
+| `images` | Images | `${cap}_images` | Image-Liste |
 
-Die Beispiele setzen keine `params` (weder `base_url`/`api_key` noch
-`endpoint_id` oder `triggers`) und enthalten keine Secrets; die Fähigkeit
-nutzt die beim Anlegen angegebenen Werte (Standard-Endpoint `1`, Standard-
-Auslöser). Für eine zweite Portainer-Instanz im Feld `triggers` eigene,
-disjunkte Auslöser eintragen.
+Die Beispiele sind Client-Voreinstellungen und enthalten keine Secrets sowie
+keine `base_url`/`api_key` und keine `endpoint_id`; jedes Beispiel bringt
+eigene, untereinander disjunkte `params.triggers` passend zu seinem
+Funktionsumfang mit. Alle Felder (auch `triggers`, `base_url`, `api_key` und
+`endpoint_id`) lassen sich vor dem Anlegen im Formular bearbeiten; die
+Fähigkeit nutzt sonst die beim Anlegen angegebenen Werte (Standard-Endpoint
+`1`). Für eine zweite Portainer-Instanz eigene, disjunkte Auslöser eintragen.
 
 ## Endpoint-Hinweis
 
@@ -101,7 +101,7 @@ Bestehende Fähigkeiten und Snapshots bleiben unverändert. Für die
 konfigurierbaren Auslöser und die feste LLM-Abfrage die Vorlage aktualisieren
 und danach eine neue Fähigkeit aus der Vorlage anlegen (oder die Fähigkeit aus
 der aktualisierten Vorlage neu erstellen); nur so erhält die Fähigkeit den
-Vorgang `${cap}` mit den sechs freigegebenen Werkzeugen und dem Feld
+Vorgang `${cap}` mit den freigegebenen Portainer-Werkzeugen und dem Feld
 `triggers`.
 
 ## Verbindung testen

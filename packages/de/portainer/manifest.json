@@ -1,6 +1,6 @@
 {
   "id": "portainer",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "name": "Portainer",
   "summary": "Container, Stacks, Images und Systemstatus direkt aus Portainer lesen.",
   "description": "Rezept für den direkten Lesezugriff auf die Portainer-REST-API (ohne MCP-Sidecar): Beim Anlegen einer Fähigkeit werden Portainer-URL, API-Key, Endpoint-ID und Auslöser pro Fähigkeit gesetzt und eine benannte HTTP-Verbindung erzeugt; alle Funktionen lesen nur, die LLM-Abfrage ist fest (keine Moduswahl pro Fähigkeit). Portainer im LAN braucht pro Fähigkeit den Haken „lokales Netz“ und eine Bestätigung; Loopback/localhost ist nicht erlaubt.",
@@ -10,7 +10,7 @@
   "homepage": "https://github.com/dezihh/SmartPilot",
   "requires": "Erreichbare Portainer-Instanz (REST-API, Port 9000/9443) und ein API-Key mit Lesezugriff. Der Gateway-Container muss die Instanz erreichen.",
   "minGatewayVersion": "0.19.0",
-  "changelog": "1.5.0: Ausloeser pro Faehigkeit konfigurierbar: neuer Pflicht-Parameter triggers (scope capability, type text, Einzeilenfeld, kommagetrennt, Standard = bisherige feste Ausloeser) speist den Vorgang ${cap} ueber trigger_phrases [\"${triggers}\"]; die LLM-Abfrage ist fest (mode llm, keine Moduswahl pro Faehigkeit), rules.modes nur noch [\"llm\"]. Eine exakte Kollision mit den Ausloesern einer anderen Faehigkeit verhindert das Anlegen; fuer eine zweite Portainer-Instanz eigene, disjunkte Ausloeser waehlen. Bestehende Faehigkeiten und Snapshots bleiben unveraendert; fuer die konfigurierbaren Ausloeser die Vorlage aktualisieren und eine neue Faehigkeit anlegen.\n1.4.0: Neue LLM-Abfrage als eigener Vorgang ${cap} (mode llm, nur lesend, ohne Bestaetigung): beantwortet freie Fragen zu Systemstatus, Umgebungen, Containern, Stacks und Images ausschliesslich ueber die sechs freigegebenen Portainer-Funktionen fn_${cap}_* (Standard-Endpoint ${endpoint_id}); bei fehlender Verbindung oder Zugriffsfehler wird ehrlich geantwortet statt zu raten. Fallback-Texte der Funktionen nennen die moeglichen Ursachen (Portainer antwortet nicht oder verweigert den Zugriff; URL, LAN-Haken und API-Key pruefen) ohne URLs oder Keys. Bestehende Faehigkeiten und Snapshots bleiben unveraendert; fuer die neue Abfrage die Vorlage aktualisieren und eine neue Faehigkeit anlegen.\n1.3.0: base_url, api_key und endpoint_id sind jetzt Faehigkeits-Parameter (scope capability, Pflicht); die Vorlage speichert keine Verbindungsdaten mehr, jede Faehigkeit kann ihre eigene Portainer-Instanz ansprechen. base_url ist ein URL-Feld: Loopback/localhost sind immer gesperrt, ein LAN-Ziel braucht pro Faehigkeit den Haken \"lokales Netz\" und eine Bestaetigung (kein allowPrivate mehr im Manifest). Bestehende Faehigkeiten und Snapshots bleiben unveraendert; fuer die neue Ablage die Vorlage aktualisieren und eine neue Faehigkeit anlegen.\n1.2.0: endpoint_id ist jetzt ein Faehigkeits-Parameter (scope capability, Pflicht, Standard 1) und wird beim Anlegen einer Faehigkeit abgefragt und in der Faehigkeit gespeichert statt beim Vorlagen-Install; bestehende Faehigkeiten und Snapshots bleiben unveraendert, neue Faehigkeiten nutzen Standard 1 (ein frueherer globaler Wert wird nicht uebernommen).\n1.1.2: Hilfetext, Parameterbeschreibungen, guide und READMEs nennen fuer die Endpoint-ID zuerst Portainer -> Environments (lokal meist 1) statt der erst nach dem Anlegen sichtbaren Funktion ${cap}_endpoints; die Funktion _endpoints unterscheidet nicht erreichbare/fehlerhafte Antwort von einer leeren Liste.\n1.1.1: Hilfetext, Parameterbeschreibungen und guide verweisen auf die Funktion ${cap}_endpoints statt auf eine nicht existierende Endpoint-Funktion.\n1.1.0: Beispiele fuer Portainer-Status, Container-Uebersicht, Container-Details und Images (ohne Secrets, ohne base_url/api_key und ohne Endpoint-Vorgabe; der konfigurierte endpoint_id-Wert bleibt erhalten); Hinweis zu offline/Edge-Endpoints in guide und README; Endpoints-Ausgabe faellt bei fehlender URL auf PublicURL oder neutralen Text zurueck; Images-Ausgabe faellt bei leeren/fehlenden RepoTags oder leerem Tag auf die Image-ID zurueck; Container-Ausgabe zeigt bei fehlendem State einen neutralen Platzhalter.\n1.0.3: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.2: Texte auf Rezept-Charakter umgestellt (Fragen beim Anlegen einer Faehigkeit, Bearbeiten der Faehigkeit statt Neu-Installation). 1.0.1 — Containers/Images/Inspect nehmen optional eine Endpoint-ID (Standard aus der Konfiguration); portainer_endpoints nennt die ID; nicht erreichbare Umgebungen werden benannt; alle Portainer-Funktionen stehen in der Agent-Allowlist.\n1.0.0 — Erstveroeffentlichung: direkte Portainer-REST-Anbindung ueber eine benannte HTTP-Verbindung (ohne MCP-Sidecar).",
+  "changelog": "1.5.1: Beispiele waehlen eigene, disjunkte Ausloeser pro Funktionsumfang (Portainer-Status, Container, Container-Details, Images); der System-Prompt der LLM-Abfrage zaehlt die Werkzeuge nicht mehr starr auf, sondern verweist auf die freigegebene Werkzeugliste. Funktionsauswahl behaelt benoetigte HTTP-Verbindungen und Parameter auch bei dynamischen http-Aufrufen (z. B. Container-, Image- und Inspect-Funktionen). Bestehende Faehigkeiten und Snapshots bleiben unveraendert.\n1.5.0: Ausloeser pro Faehigkeit konfigurierbar: neuer Pflicht-Parameter triggers (scope capability, type text, Einzeilenfeld, kommagetrennt, Standard = bisherige feste Ausloeser) speist den Vorgang ${cap} ueber trigger_phrases [\"${triggers}\"]; die LLM-Abfrage ist fest (mode llm, keine Moduswahl pro Faehigkeit), rules.modes nur noch [\"llm\"]. Eine exakte Kollision mit den Ausloesern einer anderen Faehigkeit verhindert das Anlegen; fuer eine zweite Portainer-Instanz eigene, disjunkte Ausloeser waehlen. Bestehende Faehigkeiten und Snapshots bleiben unveraendert; fuer die konfigurierbaren Ausloeser die Vorlage aktualisieren und eine neue Faehigkeit anlegen.\n1.4.0: Neue LLM-Abfrage als eigener Vorgang ${cap} (mode llm, nur lesend, ohne Bestaetigung): beantwortet freie Fragen zu Systemstatus, Umgebungen, Containern, Stacks und Images ausschliesslich ueber die sechs freigegebenen Portainer-Funktionen fn_${cap}_* (Standard-Endpoint ${endpoint_id}); bei fehlender Verbindung oder Zugriffsfehler wird ehrlich geantwortet statt zu raten. Fallback-Texte der Funktionen nennen die moeglichen Ursachen (Portainer antwortet nicht oder verweigert den Zugriff; URL, LAN-Haken und API-Key pruefen) ohne URLs oder Keys. Bestehende Faehigkeiten und Snapshots bleiben unveraendert; fuer die neue Abfrage die Vorlage aktualisieren und eine neue Faehigkeit anlegen.\n1.3.0: base_url, api_key und endpoint_id sind jetzt Faehigkeits-Parameter (scope capability, Pflicht); die Vorlage speichert keine Verbindungsdaten mehr, jede Faehigkeit kann ihre eigene Portainer-Instanz ansprechen. base_url ist ein URL-Feld: Loopback/localhost sind immer gesperrt, ein LAN-Ziel braucht pro Faehigkeit den Haken \"lokales Netz\" und eine Bestaetigung (kein allowPrivate mehr im Manifest). Bestehende Faehigkeiten und Snapshots bleiben unveraendert; fuer die neue Ablage die Vorlage aktualisieren und eine neue Faehigkeit anlegen.\n1.2.0: endpoint_id ist jetzt ein Faehigkeits-Parameter (scope capability, Pflicht, Standard 1) und wird beim Anlegen einer Faehigkeit abgefragt und in der Faehigkeit gespeichert statt beim Vorlagen-Install; bestehende Faehigkeiten und Snapshots bleiben unveraendert, neue Faehigkeiten nutzen Standard 1 (ein frueherer globaler Wert wird nicht uebernommen).\n1.1.2: Hilfetext, Parameterbeschreibungen, guide und READMEs nennen fuer die Endpoint-ID zuerst Portainer -> Environments (lokal meist 1) statt der erst nach dem Anlegen sichtbaren Funktion ${cap}_endpoints; die Funktion _endpoints unterscheidet nicht erreichbare/fehlerhafte Antwort von einer leeren Liste.\n1.1.1: Hilfetext, Parameterbeschreibungen und guide verweisen auf die Funktion ${cap}_endpoints statt auf eine nicht existierende Endpoint-Funktion.\n1.1.0: Beispiele fuer Portainer-Status, Container-Uebersicht, Container-Details und Images (ohne Secrets, ohne base_url/api_key und ohne Endpoint-Vorgabe; der konfigurierte endpoint_id-Wert bleibt erhalten); Hinweis zu offline/Edge-Endpoints in guide und README; Endpoints-Ausgabe faellt bei fehlender URL auf PublicURL oder neutralen Text zurueck; Images-Ausgabe faellt bei leeren/fehlenden RepoTags oder leerem Tag auf die Image-ID zurueck; Container-Ausgabe zeigt bei fehlendem State einen neutralen Platzhalter.\n1.0.3: Einleitung der UI-Hinweise (guide) neutral formuliert; guide ist reine UI-Anzeige und kein Agent-Prompt.\n1.0.2: Texte auf Rezept-Charakter umgestellt (Fragen beim Anlegen einer Faehigkeit, Bearbeiten der Faehigkeit statt Neu-Installation). 1.0.1 — Containers/Images/Inspect nehmen optional eine Endpoint-ID (Standard aus der Konfiguration); portainer_endpoints nennt die ID; nicht erreichbare Umgebungen werden benannt; alle Portainer-Funktionen stehen in der Agent-Allowlist.\n1.0.0 — Erstveroeffentlichung: direkte Portainer-REST-Anbindung ueber eine benannte HTTP-Verbindung (ohne MCP-Sidecar).",
   "category": "function",
   "params": [
     {
@@ -173,7 +173,7 @@
         "${triggers}"
       ],
       "fuzzy_threshold": 0.85,
-      "system_prompt": "Du bist der Portainer-Assistent und beantwortest Fragen zu Systemstatus, Umgebungen (Endpoints), Containern, Stacks und Images ausschließlich mit den freigegebenen Portainer-Funktionen fn_${cap}_system, fn_${cap}_endpoints, fn_${cap}_containers, fn_${cap}_stacks, fn_${cap}_images und fn_${cap}_container_inspect. Erfinde keine Daten, Namen oder IDs und nutze keine anderen Werkzeuge. Nenne bei Container-Details den Container-Namen oder die ID; wenn der Nutzer keine Endpoint-ID nennt, nutze die konfigurierte Endpoint-ID ${endpoint_id}. Nenne die Quelle [Portainer]. Wenn eine Verbindung fehlt oder ein Aufruf fehlschlägt, antworte ehrlich (z. B. Portainer antwortet nicht oder verweigert den Zugriff; URL, LAN-Haken und API-Key prüfen) statt zu raten. Gib keine API-Keys, Tokens oder internen URLs aus. Antworte kurz und gesprochen auf Deutsch; deine finale Antwort ist AUSSCHLIESSLICH ein JSON-Objekt: {\"speech\": \"...\", \"keep_open\": false}.",
+      "system_prompt": "Du bist der Portainer-Assistent und beantwortest Fragen zu Systemstatus, Umgebungen (Endpoints), Containern, Stacks und Images ausschließlich mit den freigegebenen Portainer-Funktionen (siehe Werkzeugliste). Erfinde keine Daten, Namen oder IDs und nutze keine anderen Werkzeuge. Nenne bei Container-Details den Container-Namen oder die ID; wenn der Nutzer keine Endpoint-ID nennt, nutze die konfigurierte Endpoint-ID ${endpoint_id}. Nenne die Quelle [Portainer]. Wenn eine Verbindung fehlt oder ein Aufruf fehlschlägt, antworte ehrlich (z. B. Portainer antwortet nicht oder verweigert den Zugriff; URL, LAN-Haken und API-Key prüfen) statt zu raten. Gib keine API-Keys, Tokens oder internen URLs aus. Antworte kurz und gesprochen auf Deutsch; deine finale Antwort ist AUSSCHLIESSLICH ein JSON-Objekt: {\"speech\": \"...\", \"keep_open\": false}.",
       "tools": [
         "fn_${cap}_system",
         "fn_${cap}_endpoints",
@@ -206,6 +206,9 @@
       "label": "Portainer-Status",
       "description": "Version und Erreichbarkeit von Portainer sowie die vorhandenen Umgebungen (Endpoints) abfragen.",
       "title": "Portainer-Status",
+      "params": {
+        "triggers": "portainer, portainer status, portainer systemstatus, welche endpoints gibt es, portainer endpoints"
+      },
       "rules": {
         "write": false
       },
@@ -219,6 +222,9 @@
       "label": "Container-Übersicht",
       "description": "Alle Container auf der Portainer-Umgebung mit Name und Status (auch gestoppte) auflisten.",
       "title": "Container-Übersicht",
+      "params": {
+        "triggers": "welche container laufen, welche container gibt es, container status, portainer container"
+      },
       "rules": {
         "write": false
       },
@@ -231,6 +237,9 @@
       "label": "Container-Details",
       "description": "Container auflisten und Details (Status, Image) zu einem Container per ID oder Name abfragen.",
       "title": "Container-Details",
+      "params": {
+        "triggers": "container details, container-details, details zu einem container, container informationen, portainer container details"
+      },
       "rules": {
         "write": false
       },
@@ -244,6 +253,9 @@
       "label": "Images",
       "description": "Docker-Images auf der Portainer-Umgebung mit Repo-Tags auflisten.",
       "title": "Images",
+      "params": {
+        "triggers": "welche images gibt es, images liste, portainer images"
+      },
       "rules": {
         "write": false
       },

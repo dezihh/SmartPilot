@@ -1,4 +1,4 @@
-// Portainer-Vorlage 1.5.0: DE/EN-Paritaet, konfigurierbare Ausloeser
+// Portainer-Vorlage 1.5.1: DE/EN-Paritaet, konfigurierbare Ausloeser
 // (triggers, kommagetrennt), feste LLM-Aktion mit exakt sechs fn_-Werkzeugen,
 // Funktionsauswahl, Platzhalter-Substitution und verstaendliche Fallback-Texte
 // ohne Secrets/URLs. Kein Netz, kein DB-Zugriff.
@@ -121,7 +121,11 @@ function resolvedManifest(lang: 'de' | 'en'): PackageManifest {
     api_key: 'test-key',
     endpoint_id: '4',
   });
-  return substituteManifest(withCap, values);
+  const applied = substituteManifest(withCap, values);
+  // Faehigkeits-Snapshots tragen keine Beispiele (und substituteManifest
+  // entfernt params; Beispiel-Params waeren dann ohne Definition).
+  delete applied.examples;
+  return applied;
 }
 
 function compareSemver(a: string, b: string): number {
@@ -149,7 +153,7 @@ function gatewayVersion(): string {
 
 const env = new nunjucks.Environment(null, { autoescape: false });
 
-test('Portainer DE/EN: Version 1.5.0, Paritaet, triggers-Parameter und feste LLM-Aktion', { skip: SKIP }, () => {
+test('Portainer DE/EN: Version 1.5.1, Paritaet, triggers-Parameter und feste LLM-Aktion', { skip: SKIP }, () => {
   const manifests = { de: readManifest('de'), en: readManifest('en') } as const;
   const gwVersion = gatewayVersion();
   for (const lang of ['de', 'en'] as const) {
@@ -158,8 +162,8 @@ test('Portainer DE/EN: Version 1.5.0, Paritaet, triggers-Parameter und feste LLM
     assert.equal(parsed.ok, true, `${lang}: ${parsed.ok ? '' : parsed.errors.join('; ')}`);
     const m = parsed.manifest;
 
-    assert.equal(m.version, '1.5.0', `${lang}: Version`);
-    assert.ok((m.changelog ?? '').startsWith('1.5.0'), `${lang}: Changelog beginnt nicht mit 1.5.0`);
+    assert.equal(m.version, '1.5.1', `${lang}: Version`);
+    assert.ok((m.changelog ?? '').startsWith('1.5.1'), `${lang}: Changelog beginnt nicht mit 1.5.1`);
     assert.equal(typeof m.minGatewayVersion, 'string', `${lang}: minGatewayVersion fehlt`);
     assert.match(m.minGatewayVersion!, /^\d+\.\d+\.\d+$/, `${lang}: minGatewayVersion kein Semver`);
     assert.ok(
@@ -226,11 +230,15 @@ test('Portainer DE/EN: Version 1.5.0, Paritaet, triggers-Parameter und feste LLM
 
     const prompt = action.system_prompt ?? '';
     assert.ok(prompt.trim().length > 0, `${lang}: System-Prompt leer`);
-    assert.ok(prompt.includes('${cap}'), `${lang}: ${'${cap}'} fehlt im Prompt`);
     assert.ok(prompt.includes('${endpoint_id}'), `${lang}: ${'${endpoint_id}'} fehlt im Prompt`);
     for (const tool of TOOL_NAMES) {
-      assert.ok(prompt.includes(tool), `${lang}: ${tool} fehlt im Prompt`);
+      assert.equal(prompt.includes(tool), false, `${lang}: ${tool} starr im Prompt`);
     }
+    assert.match(
+      prompt,
+      lang === 'de' ? /Werkzeugliste/ : /tool list/,
+      `${lang}: Prompt verweist nicht auf die Werkzeugliste`
+    );
   }
 
   const de = manifests.de;
@@ -254,6 +262,40 @@ test('Portainer DE/EN: Version 1.5.0, Paritaet, triggers-Parameter und feste LLM
   const deDefault = de.params?.find((p) => p.key === 'triggers')?.default;
   const enDefault = en.params?.find((p) => p.key === 'triggers')?.default;
   assert.notDeepEqual(deDefault, enDefault, 'triggers-Default ist sprachspezifisch');
+});
+
+test('Portainer DE/EN: Beispiel-Triggers vorhanden, paarweise disjunkt und ohne Secrets', { skip: SKIP }, () => {
+  for (const lang of ['de', 'en'] as const) {
+    const raw = readManifest(lang);
+    const examples = raw.examples ?? [];
+    assert.equal(examples.length, 4, `${lang}: vier Beispiele erwartet`);
+    const phraseSets = new Map<string, Set<string>>();
+    for (const example of examples) {
+      const params = (example.params ?? {}) as Record<string, unknown>;
+      assert.deepEqual(Object.keys(params), ['triggers'], `${lang}/${example.id}: nur triggers`);
+      assert.equal(typeof params.triggers, 'string', `${lang}/${example.id}: triggers String`);
+      const text = String(params.triggers);
+      assert.ok(text.trim().length > 0, `${lang}/${example.id}: triggers leer`);
+      assert.equal(/\$\{/.test(text), false, `${lang}/${example.id}: Platzhalter in triggers`);
+      assert.doesNotMatch(text, /https?:\/\/|secret|api[_-]?key/i, `${lang}/${example.id}: Secret/URL in triggers`);
+      const phrases = text.split(',').map((p) => p.trim().toLowerCase()).filter(Boolean);
+      assert.equal(
+        new Set(phrases).size,
+        phrases.length,
+        `${lang}/${example.id}: doppelte Phrase innerhalb des Beispiels`
+      );
+      phraseSets.set(example.id, new Set(phrases));
+    }
+    const ids = [...phraseSets.keys()];
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const a = phraseSets.get(ids[i]!)!;
+        const b = phraseSets.get(ids[j]!)!;
+        const overlap = [...a].filter((p) => b.has(p));
+        assert.deepEqual(overlap, [], `${lang}: Trigger-Überschneidung ${ids[i]}/${ids[j]}`);
+      }
+    }
+  }
 });
 
 test('Portainer DE/EN: Manifest-Validierung nach vollstaendiger Substitution', { skip: SKIP }, () => {
@@ -368,8 +410,11 @@ test('substituteManifest loest ${cap} und ${endpoint_id} in Aktion, Prompt und T
     );
     assert.ok((action.tools ?? []).every((tool) => !tool.includes('${')), `${lang}: Platzhalter in Tools`);
     const prompt = action.system_prompt ?? '';
-    assert.ok(prompt.includes('fn_homelab_system'), `${lang}: Werkzeugname im Prompt nicht aufgeloest`);
-    assert.ok(prompt.includes('fn_homelab_container_inspect'), `${lang}: Inspect-Werkzeug im Prompt nicht aufgeloest`);
+    assert.match(
+      prompt,
+      lang === 'de' ? /Werkzeugliste/ : /tool list/,
+      `${lang}: Prompt verweist nicht auf die Werkzeugliste`
+    );
     assert.equal(prompt.includes('${cap}'), false, `${lang}: ${'${cap}'} im Prompt nicht aufgeloest`);
     assert.equal(prompt.includes('${endpoint_id}'), false, `${lang}: ${'${endpoint_id}'} im Prompt nicht aufgeloest`);
     assert.match(
