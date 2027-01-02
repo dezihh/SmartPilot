@@ -1007,6 +1007,183 @@ test('Create-Formular: Portainer zeigt base_url, api_key und endpoint_id mit Def
   assert.match(dialogBody.innerHTML, /Endpoint-ID \*/);
 });
 
+test('Create-Formular Portainer 1.5.0: manuelle Felder, KI-Hinweis/Sprung und Secret-Ausschluss', async () => {
+  calls = [];
+  const portainer = { id: 'portainer', kind: 'template', title: 'Portainer', version: '1.5.0', summary: 'Container' };
+  const portainerCfg = {
+    ...TEMPLATE_CONFIG,
+    id: 'portainer',
+    title: 'Portainer',
+    version: '1.5.0',
+    manifest: { actions: [{ name: '${cap}', mode: 'llm' }] },
+    rules: { ...TEMPLATE_CONFIG.rules, modes: ['llm'] },
+    params: [
+      {
+        key: 'base_url',
+        label: 'Portainer-URL',
+        type: 'url',
+        scope: 'capability',
+        required: true,
+        placeholder: 'http://192.168.1.10:9000',
+      },
+      {
+        key: 'api_key',
+        label: 'Portainer API-Key',
+        type: 'password',
+        secret: true,
+        scope: 'capability',
+        required: true,
+      },
+      {
+        key: 'endpoint_id',
+        label: 'Endpoint-ID',
+        scope: 'capability',
+        required: true,
+        default: '1',
+        placeholder: '1',
+      },
+      {
+        key: 'triggers',
+        label: 'Auslöser',
+        type: 'text',
+        scope: 'capability',
+        required: true,
+        default: 'portainer, container status',
+      },
+    ],
+    functions: [
+      { name: 'portainer_system', description: 'Systemstatus', params: [] },
+      { name: 'portainer_endpoints', description: 'Endpunkte', params: [] },
+      { name: 'portainer_containers', description: 'Container', params: ['endpoint_id'] },
+    ],
+    examples: [
+      {
+        id: 'system-status',
+        label: 'Portainer-Status',
+        title: 'Portainer-Status',
+        params: {},
+        functions: ['portainer_system', 'portainer_endpoints'],
+        rules: { write: false },
+      },
+    ],
+    assist: {
+      status: 'passed',
+      fields: [
+        { key: 'title', label: 'Titel' },
+        { key: 'triggers', label: 'Auslöser' },
+      ],
+    },
+    values: {},
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path.startsWith('/packages?kind=template')) {
+      return { json: { installed: [TEMPLATE, portainer] } };
+    }
+    if (call.method === 'GET' && path === '/packages/portainer/config') return { json: portainerCfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return {
+        json: {
+          suggestion: { title: 'Container-Status', triggers: 'container status, container' },
+          explanation: 'E',
+          warnings: [],
+        },
+      };
+    }
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('portainer');
+  await settle();
+
+  for (const mode of ['example', 'assist', 'self']) {
+    const radio = dialogBody.querySelector(`[data-fill-mode="${mode}"]`);
+    assert.ok(radio, `${mode}: Füllmodus vorhanden`);
+    radio.checked = true;
+    radio.dispatch('change');
+    for (const key of ['base_url', 'api_key', 'endpoint_id', 'triggers']) {
+      const input = dialogBody.querySelector(`[data-param="${key}"]`);
+      assert.ok(input, `${mode}: ${key} gerendert`);
+      assert.equal(isHidden(input), false, `${mode}: ${key} nicht hidden`);
+      const field = input.closest('.field');
+      if (field) assert.equal(isHidden(field), false, `${mode}: ${key} Feld nicht hidden`);
+    }
+  }
+
+  assert.match(
+    dialogBody.innerHTML,
+    /Einige Angaben \(z\. B\. URL, API-Key\) werden nicht an die KI gesendet – bitte unten im Abschnitt „Fragen der Vorlage“ manuell eintragen\./,
+  );
+  assert.match(dialogBody.innerHTML, /id="cap-assist-goto-manual"[^>]*type="button"[^>]*>Zu den manuellen Feldern<\/button>/);
+  const gotoBtn = dialogBody.querySelector('#cap-assist-goto-manual');
+  assert.ok(gotoBtn, 'Sprung-Button im KI-Panel vorhanden');
+
+  const base = dialogBody.querySelector('[data-param="base_url"]')!;
+  const baseField = base.closest('.field')!;
+  base.focusCalls.length = 0;
+  baseField.scrollCalls.length = 0;
+  gotoBtn.dispatch('click');
+  assert.deepEqual(base.focusCalls, [{ preventScroll: true }], 'Sprung fokussiert base_url');
+  assert.ok(
+    baseField.scrollCalls.some((opts) => (opts as { block?: string } | null)?.block === 'center'),
+    'Sprung scrollt base_url in die Mitte',
+  );
+
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  base.value = 'http://192.168.1.50:9000';
+  dialogBody.querySelector('[data-param="api_key"]')!.value = 'secret-token';
+  dialogBody.querySelector('[data-param="endpoint_id"]')!.value = '3';
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Zeige Container';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+
+  assert.equal(assistCalls().length, 1, 'genau eine KI-Anfrage');
+  const requestBody = assistCalls()[0]!.body ?? {};
+  const requestText = JSON.stringify(requestBody);
+  assert.equal(requestText.includes('http://192.168.1.50:9000'), false, 'base_url nicht im KI-Request');
+  assert.equal(requestText.includes('secret-token'), false, 'api_key nicht im KI-Request');
+  const current = (requestBody.current ?? {}) as Record<string, unknown>;
+  for (const key of ['base_url', 'api_key', 'endpoint_id']) {
+    assert.equal(Object.hasOwn(requestBody, key), false, `${key} nicht top-level im KI-Request`);
+    assert.equal(Object.hasOwn(current, key), false, `${key} nicht in current des KI-Requests`);
+  }
+
+  const resultEl = dialogBody.querySelector('#cap-assist-result')!;
+  assert.match(resultEl.innerHTML, /werden nicht an die KI gesendet/);
+  assert.match(resultEl.innerHTML, /id="cap-assist-goto-manual-card"[^>]*type="button"[^>]*>Zu den manuellen Feldern<\/button>/);
+  const cardBtn = resultEl.querySelector('#cap-assist-goto-manual-card');
+  assert.ok(cardBtn, 'Sprung-Button in der Vorschlagskarte vorhanden');
+  base.focusCalls.length = 0;
+  baseField.scrollCalls.length = 0;
+  cardBtn.dispatch('click');
+  assert.deepEqual(base.focusCalls, [{ preventScroll: true }], 'Karten-Sprung fokussiert base_url');
+
+  base.focusCalls.length = 0;
+  baseField.scrollCalls.length = 0;
+  resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Container-Status');
+  assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'container status, container');
+  assert.deepEqual(base.focusCalls, [{ preventScroll: true }], 'Übernehmen fokussiert base_url');
+  assert.ok(
+    baseField.scrollCalls.some((opts) => (opts as { block?: string } | null)?.block === 'center'),
+    'Übernehmen scrollt base_url in die Mitte',
+  );
+  assert.equal(
+    dialogBody.querySelector('#cap-assist-status')!.textContent,
+    'Vorschlag übernommen.',
+  );
+
+  const select = dialogBody.querySelector('[data-example-select]')!;
+  select.value = 'system-status';
+  select.dispatch('change');
+  assert.equal(isHidden(dialogBody.querySelector('[data-param="endpoint_id"]')!), true, 'endpoint_id bei Funktions-Teilmenge ausgeblendet');
+  assert.equal(isHidden(dialogBody.querySelector('[data-param="base_url"]')!), false, 'base_url bleibt sichtbar');
+  assert.equal(isHidden(dialogBody.querySelector('[data-param="api_key"]')!), false, 'api_key bleibt sichtbar');
+});
+
 test('Arbeitsweise bearbeiten: Altmodus hybrid wird mit Deterministisch gespeichert, Det-only laesst Hybrid aus', async () => {
   const templateRules = { ...TEMPLATE_CONFIG.rules, modes: ['deterministic', 'hybrid'] };
   const openWith = async (modes: string[]) => {

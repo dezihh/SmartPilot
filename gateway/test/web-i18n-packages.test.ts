@@ -984,6 +984,65 @@ test('Sprache: Dialog ohne Mismatch nutzt Standardlabel und keine Meta-Zeile', a
   assert.match(legacy.dialogBody.innerHTML, /<button id="pkg-dialog-reinstall" class="btn" type="button">Neu installieren<\/button>/);
 });
 
+test('Vorlagen-Konfigdialog: Capability-Parameter zeigen Hinweis statt templateHelp/templateNoValues', async () => {
+  const portainer = { id: 'portainer', name: 'Portainer', version: '1.5.0', kind: 'template', summary: 'Container', language: 'de', items: [] };
+  const params = [
+    { key: 'base_url', label: 'Portainer-URL', type: 'url', scope: 'capability', required: true },
+    { key: 'api_key', label: 'Portainer API-Key', type: 'password', secret: true, scope: 'capability', required: true },
+    { key: 'endpoint_id', label: 'Endpoint-ID', scope: 'capability', required: true, default: '1' },
+    { key: 'triggers', label: 'Auslöser', scope: 'capability', required: true },
+  ];
+  const dom = await loadFixture('de', {
+    installed: [portainer],
+    registry: [{ id: 'portainer', name: 'Portainer', version: '1.5.0', kind: 'template' }],
+    language: 'de',
+  });
+  fetchHandler = (call) => {
+    if (call.method === 'GET' && call.path === '/packages') {
+      return {
+        json: {
+          installed: [portainer],
+          registry: [{ id: 'portainer', name: 'Portainer', version: '1.5.0', kind: 'template' }],
+          language: 'de',
+          registryError: null,
+        },
+      };
+    }
+    if (call.method === 'GET' && call.path === '/packages/portainer/config') {
+      return {
+        json: {
+          id: 'portainer', title: 'Portainer', version: '1.5.0', source: 'registry',
+          kind: 'template', params, values: {}, rules: {}, dangerous: false, dangerousItems: [],
+        },
+      };
+    }
+    if (call.method === 'GET' && call.path === '/packages/manifest/portainer') {
+      return {
+        json: {
+          manifest: { id: 'portainer', name: 'Portainer', version: '1.5.0', kind: 'template', params },
+          dangerous: false,
+          dangerousItems: [],
+          infoItems: [],
+        },
+      };
+    }
+    return { status: 404, json: { error: `unexpected: ${call.method} ${call.path}` } };
+  };
+  const tileBtn = dom.installedGrid.querySelectorAll('[data-pkg-open]')[0];
+  assert.ok(tileBtn, 'Kachel gerendert');
+  tileBtn.dispatch('click');
+  await settle();
+  await settle();
+  await settle();
+  assert.match(
+    dom.dialogBody.innerHTML,
+    /<p class="field-help pkg-template-capability-params">Verbindungsdaten und weitere Angaben \(URL, API-Key, …\) werden pro Fähigkeit beim Anlegen auf der Seite „Fähigkeiten“ erfasst\.<\/p>/,
+  );
+  assert.equal(dom.dialogBody.innerHTML.includes('Neue Fähigkeiten übernehmen diese Werte'), false, 'irrefuehrender templateHelp fehlt');
+  assert.equal(dom.dialogBody.innerHTML.includes('Diese Vorlage hat keine einstellbaren Werte'), false, 'kein templateNoValues');
+  assert.equal(dom.dialogBody.innerHTML.includes('data-param="base_url"'), false, 'Verbindungsparameter nicht im Vorlagen-Dialog');
+});
+
 // ---- Statischer Check: keine verbliebenen hartkodierten DE-UI-Literale ----
 // Kleine Allowlist fuer technische Tokens/IDs/Platzhalter (keine UI-Texte).
 const ALLOWED_LITERALS: Record<string, string[]> = {

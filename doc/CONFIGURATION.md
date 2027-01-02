@@ -512,7 +512,9 @@ Längengrad, Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben =
 aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Vorschlags);
 `portainer` füllt nur Titel und Auslöser (ungeprüft) — URL, API-Key und
 Endpoint-ID nimmt die KI nicht entgegen und schlägt sie nicht vor, sie bleiben
-manuelle Eingaben. Die
+manuelle Eingaben. Ein Hinweis im Assist-Panel und auf der Vorschlagskarte
+erinnert daran; der Knopf „Zu den manuellen Feldern“ springt zum ersten
+sichtbaren manuellen Pflichtfeld (auch automatisch nach der Übernahme). Die
 KI schätzt Koordinaten aus dem genannten Ort (0.15.0: vom LLM, Warnung
 „Koordinaten … geschätzt“, bitte im Formular prüfen); ein Geocoding-Dienst ist
 nicht eingebunden.

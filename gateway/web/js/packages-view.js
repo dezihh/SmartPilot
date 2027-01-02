@@ -498,6 +498,40 @@ export function assistBlocked(cfg) {
   return assistSupported(cfg) && cfg.assist.status !== 'passed';
 }
 
+// Manuelle Parameter: nicht von der KI-Feldsliste abgedeckt, nicht bedingt
+// ausgeblendet und ohne reinen Vorgabewert (z. B. Verbindungsdaten wie URL
+// oder API-Key). Generisch aus den Parametern der Vorlage abgeleitet.
+export function assistManualParams(source, opts = {}) {
+  const params = Array.isArray(source?.params)
+    ? source.params
+    : Array.isArray(opts?.params)
+      ? opts.params
+      : [];
+  const fields = Array.isArray(opts?.fields) && opts.fields.length
+    ? normalizeAssistFields(opts.fields)
+    : assistFields(source, opts?.templateId);
+  const assistKeys = new Set(fields.map(({ key }) => key));
+  const out = [];
+  const seen = new Set();
+  for (const p of params) {
+    const key = typeof p?.key === 'string' ? p.key.trim() : '';
+    if (!key || seen.has(key) || assistKeys.has(key)) continue;
+    if (p.hidden === true || p.showWhenMode) continue;
+    const hasDefault = p.default !== undefined && p.default !== null && String(p.default) !== '';
+    if (p.required !== true && hasDefault) continue;
+    seen.add(key);
+    out.push(p);
+  }
+  return out;
+}
+
+function manualHintHtml(buttonId) {
+  return `<div class="cap-assist-manual" id="${esc(buttonId)}-wrap">
+      <p class="field-help">${esc(t('packages.assist.manualConnectionHint'))}</p>
+      <button id="${esc(buttonId)}" class="btn small" type="button" data-goto-manual="1">${esc(t('packages.assist.gotoManualFields'))}</button>
+    </div>`;
+}
+
 // Markup des Panels „Mit KI vorschlagen“ im Create-Dialog (Teil von
 // #cap-prefill; die Radio-Auswahl in capabilities.js blendet es ein/aus).
 export function assistSectionHtml(cfg, opts = {}) {
@@ -505,12 +539,16 @@ export function assistSectionHtml(cfg, opts = {}) {
   const blocked = assistBlocked(cfg);
   const hidden = opts?.hidden === true ? ' hidden' : '';
   const wishPlaceholder = assistWishPlaceholder(cfg, opts?.templateId);
+  const manualHtml = assistManualParams(cfg, opts).length
+    ? manualHintHtml('cap-assist-goto-manual')
+    : '';
   return `<div id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist"${hidden}>
     <div class="field">
       <div class="field-head"><label for="cap-assist-wish">${esc(t('packages.assist.wishLabel'))}</label></div>
       <textarea id="cap-assist-wish" data-cap-assist="1" rows="2" maxlength="${ASSIST_WISH_MAX_LENGTH}" placeholder="${esc(wishPlaceholder)}"></textarea>
       <div class="field-help">${esc(t('packages.assist.privacyHint'))}</div>
     </div>
+    ${manualHtml}
     ${blocked ? `<p id="cap-assist-blocked" class="field-help">${esc(t('packages.assist.disabledHint'))}</p>` : ''}
     <div class="pkg-dialog-actions">
       <button id="cap-assist-go" class="btn" type="button"${blocked ? ' disabled' : ''}>${esc(t('packages.assist.generate'))}</button>
@@ -590,6 +628,9 @@ export function assistSuggestionHtml(response, opts = {}) {
   }
   if (typeof suggestion !== 'object') return '';
   const specs = resolveAssistFields(opts);
+  const manualHtml = assistManualParams(opts?.cfg ?? opts, { fields: specs, templateId: opts?.templateId }).length
+    ? manualHintHtml('cap-assist-goto-manual-card')
+    : '';
   const explanation = String(response.explanation ?? '');
   const warnings = (Array.isArray(response.warnings) ? response.warnings : [])
     .map((w) => String(w ?? '').trim())
@@ -621,6 +662,7 @@ export function assistSuggestionHtml(response, opts = {}) {
     ${fieldHtml}
     <p class="cap-assist-field" id="cap-assist-explanation"><strong>${esc(t('packages.assist.explanation'))}</strong> <span>${esc(explanation)}</span></p>
     ${warningHtml}
+    ${manualHtml}
     <div id="cap-assist-notes">${notes}</div>
     <div class="pkg-dialog-actions">
       <button id="cap-assist-apply" class="btn primary" type="button">${esc(t('packages.assist.apply'))}</button>
@@ -638,6 +680,29 @@ export function isCapabilityOnlyParam(param) {
 
 export function templateParamList(params) {
   return (Array.isArray(params) ? params : []).filter((p) => !isCapabilityOnlyParam(p));
+}
+
+export function templateHasCapabilityParams(params) {
+  return (Array.isArray(params) ? params : [])
+    .some((p) => p && typeof p === 'object' && p.scope === 'capability');
+}
+
+// Parameterbereich im Vorlagen-Konfig-/Install-Dialog: stellt einstellbare
+// Vorlagenwerte dar oder erklaert fehlende Werte (bei Faehigkeits-Parametern
+// mit Verweis auf die Faehigkeits-Seite statt des irrefuehrenden Vorlagen-Hilfetexts).
+export function configParamsHtml({ isTemplate = false, params = [], values = {} } = {}) {
+  const raw = Array.isArray(params) ? params : [];
+  const visible = isTemplate ? templateParamList(raw) : raw;
+  if (visible.length) {
+    return `<div class="form-grid">${paramForm({ params: visible }, values)}</div>`;
+  }
+  if (isTemplate) {
+    if (templateHasCapabilityParams(raw)) {
+      return `<p class="field-help pkg-template-capability-params">${esc(t('packages.config.templateCapabilityParams'))}</p>`;
+    }
+    return `<p class="field-help">${esc(t('packages.config.templateNoValues'))}</p>`;
+  }
+  return `<p class="field-help">${esc(t('packages.dialog.noParams'))}</p>`;
 }
 
 // Warnbox fuer Shell-Befehle: vollstaendiger Befehl (bzw. alt -> neu) und

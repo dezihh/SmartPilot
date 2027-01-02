@@ -13,6 +13,7 @@ import {
   assistApplyValues,
   assistBlocked,
   assistFields,
+  assistManualParams,
   assistCardNotesHtml,
   assistOverwrittenFields,
   assistSectionHtml,
@@ -302,6 +303,34 @@ function revealModeField(input) {
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   if (typeof input.focus === 'function') input.focus({ preventScroll: true });
+}
+
+function visibleParamInput(root, key) {
+  const input = root.querySelector(`[data-param="${key}"]`);
+  if (!input || input.hidden === true || input.disabled === true) return null;
+  const field = typeof input.closest === 'function' ? input.closest('.field') : null;
+  if (field && (field.hidden === true || field.classList?.contains('hidden'))) return null;
+  return input;
+}
+
+// Sprungziel: erstes sichtbares manuelles Pflichtfeld, sonst erstes sichtbares
+// manuelles Feld. Ausgeblendete Parameter (syncParamVisibility) werden uebersprungen.
+function revealManualParam(root, manualParams = []) {
+  const list = Array.isArray(manualParams) ? manualParams : [];
+  const keysOf = (filter) => list
+    .filter(filter)
+    .map((p) => String(p?.key ?? '').trim())
+    .filter(Boolean);
+  const target = keysOf((p) => p?.required === true)
+    .map((key) => visibleParamInput(root, key))
+    .find(Boolean)
+    ?? keysOf(() => true)
+      .map((key) => visibleParamInput(root, key))
+      .find(Boolean)
+    ?? null;
+  if (!target) return false;
+  revealModeField(target);
+  return true;
 }
 
 function syncParamVisibility(root, params, functions, hasFunctionChoice, opts = {}) {
@@ -629,6 +658,8 @@ function bindAssist(body, ctx) {
     label: serverFields ? assistFieldLabel(field.key, field.label) : field.label,
   }));
   const fieldKeys = fields.map((field) => field.key);
+  const manualParams = assistManualParams(cfg, { fields });
+  const gotoManual = () => { revealManualParam(body, manualParams); };
   const collect = () => collectAssistFields(body, fieldKeys);
   const dialog = capState.dialog;
   const noop = {
@@ -651,6 +682,7 @@ function bindAssist(body, ctx) {
   const statusEl = body.querySelector('#cap-assist-status');
   const resultEl = body.querySelector('#cap-assist-result');
   const blocked = assistBlocked(cfg);
+  section.querySelector('#cap-assist-goto-manual')?.addEventListener('click', gotoManual);
 
   const setCommandNote = (visible) => {
     const note = body.querySelector('#cap-assist-command-note');
@@ -711,6 +743,7 @@ function bindAssist(body, ctx) {
     setCommandNote(Boolean(note));
     if (resultEl) resultEl.innerHTML = '';
     setStatus(t('capabilities.assist.applied'));
+    if (manualParams.length) revealManualParam(body, manualParams);
   };
 
   const discardSuggestion = () => {
@@ -756,6 +789,7 @@ function bindAssist(body, ctx) {
       if (resultEl) {
         resultEl.innerHTML = assistSuggestionHtml(response, {
           fields,
+          params,
           overwritten: assistOverwrittenFields(collect(), dialogRef.assistSuggestion ?? undefined, { fields }),
           exampleSelected: Boolean(dialogRef.exampleId),
         });
@@ -763,6 +797,7 @@ function bindAssist(body, ctx) {
           applySuggestion(dialogRef.assistSuggestion);
         });
         resultEl.querySelector('#cap-assist-discard')?.addEventListener('click', discardSuggestion);
+        resultEl.querySelector('#cap-assist-goto-manual-card')?.addEventListener('click', gotoManual);
       }
     } catch (e) {
       if (capState.dialog !== dialogRef || dialogRef.templateId !== templateId) return;

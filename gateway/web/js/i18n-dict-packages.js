@@ -215,6 +215,14 @@ export const PACKAGES_MESSAGES = {
     de: '(leer – wird ausgeblendet)',
     en: '(empty – will be hidden)',
   },
+  'packages.assist.manualConnectionHint': {
+    de: 'Einige Angaben (z. B. URL, API-Key) werden nicht an die KI gesendet – bitte unten im Abschnitt „Fragen der Vorlage“ manuell eintragen.',
+    en: 'Some details (e.g. URL, API key) are not sent to the AI – please enter them manually below in the “Template questions” section.',
+  },
+  'packages.assist.gotoManualFields': {
+    de: 'Zu den manuellen Feldern',
+    en: 'Go to manual fields',
+  },
   'packages.assist.cardTitle': { de: 'KI-Vorschlag', en: 'AI suggestion' },
   'packages.assist.pending': {
     de: 'Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben.',
@@ -393,6 +401,10 @@ export const PACKAGES_MESSAGES = {
   'packages.config.templateNoValues': {
     de: 'Diese Vorlage hat keine einstellbaren Werte.',
     en: 'This template has no adjustable values.',
+  },
+  'packages.config.templateCapabilityParams': {
+    de: 'Verbindungsdaten und weitere Angaben (URL, API-Key, …) werden pro Fähigkeit beim Anlegen auf der Seite „Fähigkeiten“ erfasst.',
+    en: 'Connection data and other details (URL, API key, …) are recorded per capability when creating it on the “Capabilities” page.',
   },
   'packages.config.saveTemplate': {
     de: 'Vorlagen-Werte speichern',

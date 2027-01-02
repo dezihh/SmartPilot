@@ -123,6 +123,17 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Behoben
 
+- **Manuelle Verbindungsdaten im Fähigkeiten-/Assist-Flow:** Assist-Panel und
+  Vorschlagskarte weisen (DE/EN) darauf hin, dass Angaben wie URL und API-Key
+  nicht an die KI gesendet werden; ein Knopf „Zu den manuellen Feldern“
+  springt zum ersten sichtbaren manuellen Pflichtfeld, und nach „In Felder
+  übernehmen“ wird dorthin fokussiert (Shell und Wetter ohne Hinweis; der
+  Assist-Request bleibt ohne `base_url`/`api_key`/`endpoint_id`). Der
+  Vorlagen-Konfigurieren-/Install-Dialog erklärt bei leerer Vorlagen-Param-
+  Liste mit Fähigkeits-Parametern, dass Verbindungsdaten pro Fähigkeit auf der
+  Seite „Fähigkeiten“ erfasst werden, und der Vorlagen-Hilfetext erscheint nur
+  noch bei tatsächlich einstellbaren Werten.
+
 - **URL-Eingabefelder:** `input[type="url"]` nutzt die Basis-Eingabestilregel
   wie Textfelder, statt ohne Styling zu bleiben.
 

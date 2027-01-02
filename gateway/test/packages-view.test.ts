@@ -2106,6 +2106,153 @@ test('Portainer: Assist-Fallback nur title und triggers, Platzhalter, Uebernehme
   assert.equal(assistWishPlaceholder(undefined, 'portainer'), 'z. B. Zeige den Status meiner Container');
 });
 
+test('Manuelle Parameter: Hinweis und Sprung-Button nur bei nicht abgedeckten Parametern (DE/EN)', () => {
+  const portainerParams = [
+    { key: 'base_url', label: 'Portainer-URL', type: 'url', scope: 'capability', required: true },
+    { key: 'api_key', label: 'Portainer API-Key', type: 'password', secret: true, scope: 'capability', required: true },
+    { key: 'endpoint_id', label: 'Endpoint-ID', scope: 'capability', required: true, default: '1' },
+    { key: 'triggers', label: 'Auslöser', type: 'text', scope: 'capability', required: true },
+  ];
+  const portainerFields = [
+    { key: 'title', label: 'Titel' },
+    { key: 'triggers', label: 'Auslöser' },
+  ];
+  const portainerCfg = {
+    id: 'portainer',
+    params: portainerParams,
+    assist: { status: 'passed', fields: portainerFields },
+  };
+  assert.equal(PACKAGES_MESSAGES['packages.assist.gotoManualFields']!.de, 'Zu den manuellen Feldern');
+  assert.equal(PACKAGES_MESSAGES['packages.assist.gotoManualFields']!.en, 'Go to manual fields');
+  assert.match(PACKAGES_MESSAGES['packages.assist.manualConnectionHint']!.de, /werden nicht an die KI gesendet/);
+  assert.match(PACKAGES_MESSAGES['packages.assist.manualConnectionHint']!.de, /Fragen der Vorlage/);
+  assert.match(PACKAGES_MESSAGES['packages.assist.manualConnectionHint']!.en, /not sent to the AI/);
+  assert.match(PACKAGES_MESSAGES['packages.assist.manualConnectionHint']!.en, /Template questions/);
+  assert.match(PACKAGES_MESSAGES['packages.config.templateCapabilityParams']!.de, /pro Fähigkeit/);
+  assert.match(PACKAGES_MESSAGES['packages.config.templateCapabilityParams']!.en, /per capability/);
+
+  setUiLanguage('de');
+  const panel = assistSectionHtml(portainerCfg);
+  assert.match(panel, /Einige Angaben \(z\. B\. URL, API-Key\) werden nicht an die KI gesendet/);
+  assert.match(panel, /id="cap-assist-goto-manual"[^>]*type="button"[^>]*>Zu den manuellen Feldern<\/button>/);
+  assert.match(panel, /id="cap-assist-goto-manual-wrap"/);
+  const card = assistSuggestionHtml(
+    { suggestion: { title: '<script>x</script>', triggers: 'container' }, explanation: 'E', warnings: [] },
+    { fields: portainerFields, cfg: portainerCfg },
+  );
+  assert.match(card, /werden nicht an die KI gesendet/);
+  assert.match(card, /id="cap-assist-goto-manual-card"[^>]*type="button"[^>]*>Zu den manuellen Feldern<\/button>/);
+  assert.equal(card.includes('<script>x</script>'), false, 'Vorschlag bleibt maskiert');
+
+  setUiLanguage('en');
+  const panelEn = assistSectionHtml(portainerCfg);
+  assert.match(panelEn, /Some details \(e\.g\. URL, API key\) are not sent to the AI/);
+  assert.match(panelEn, /id="cap-assist-goto-manual"[^>]*type="button"[^>]*>Go to manual fields<\/button>/);
+  const cardEn = assistSuggestionHtml(
+    { suggestion: { title: 'T', triggers: 'container' }, explanation: 'E', warnings: [] },
+    { fields: portainerFields, cfg: portainerCfg },
+  );
+  assert.match(cardEn, /not sent to the AI/);
+  assert.match(cardEn, /Go to manual fields/);
+  setUiLanguage('de');
+
+  const shellParams = [
+    { key: 'description', scope: 'capability', required: true },
+    { key: 'command', type: 'command', scope: 'capability', required: true },
+    { key: 'triggers', scope: 'capability', required: true },
+    { key: 'hybrid_prompt', scope: 'capability', showWhenMode: 'hybrid', default: 'x' },
+  ];
+  const shellCfg = { id: 'shell-command', params: shellParams, assist: { status: 'passed' } };
+  const shellPanel = assistSectionHtml(shellCfg);
+  assert.equal(shellPanel.includes('Einige Angaben'), false, 'Shell ohne manuelle Parameter');
+  assert.equal(shellPanel.includes('cap-assist-goto-manual'), false, 'Shell ohne Sprung-Button');
+  const shellCard = assistSuggestionHtml(
+    { suggestion: { title: 'T', description: 'D', command: 'echo x' }, explanation: 'E', warnings: [] },
+    { templateId: 'shell-command', fields: assistFields(shellCfg, 'shell-command'), cfg: shellCfg },
+  );
+  assert.equal(shellCard.includes('werden nicht an die KI gesendet'), false, 'Shell-Karte ohne Hinweis');
+
+  const weatherParams = [
+    { key: 'latitude', required: true, default: '52.52' },
+    { key: 'longitude', required: true, default: '13.405' },
+    { key: 'timezone', default: 'auto' },
+    { key: 'description', scope: 'capability', required: true },
+    { key: 'triggers', scope: 'capability', required: true },
+    { key: 'attribution', scope: 'capability', default: 'Quelle: Open-Meteo.com' },
+    { key: 'forecast_days', scope: 'capability', default: '3' },
+    { key: 'hybrid_prompt', scope: 'capability', showWhenMode: 'hybrid', default: 'x' },
+  ];
+  const weatherCfg = { id: 'open-meteo-wetter', params: weatherParams, assist: { status: 'passed' } };
+  const weatherPanel = assistSectionHtml(weatherCfg, { templateId: 'open-meteo-wetter' });
+  assert.equal(weatherPanel.includes('Einige Angaben'), false, 'Wetter ohne manuelle Parameter');
+  assert.equal(weatherPanel.includes('cap-assist-goto-manual'), false, 'Wetter ohne Sprung-Button');
+
+  const hiddenManual = assistSectionHtml({
+    id: 'andere-vorlage',
+    params: [{ key: 'hidden_url', type: 'url', scope: 'capability', required: true, hidden: true }],
+    assist: { status: 'passed' },
+  });
+  assert.equal(hiddenManual.includes('Einige Angaben'), false, 'hidden-Parameter zaehlt nicht als manuell');
+  const optionalManual = assistSectionHtml({
+    id: 'andere-vorlage',
+    params: [{ key: 'optional_url', type: 'url', scope: 'capability' }],
+    assist: { status: 'passed' },
+  });
+  assert.match(optionalManual, /Einige Angaben/);
+});
+
+test('Vorlagen-Konfig: Capability-Params zeigen Hinweis, templateHelp nur mit Werten', async () => {
+  const view = await import('../web/js/packages-view.js') as unknown as {
+    configParamsHtml?: (opts: Record<string, unknown>) => string;
+    templateHasCapabilityParams?: (params: unknown) => boolean;
+  };
+  assert.equal(typeof view.configParamsHtml, 'function');
+  assert.equal(typeof view.templateHasCapabilityParams, 'function');
+  const htmlFor = view.configParamsHtml!;
+  const hasCapability = view.templateHasCapabilityParams!;
+  setUiLanguage('de');
+
+  const portainerParams = [
+    { key: 'base_url', label: 'Portainer-URL', type: 'url', scope: 'capability', required: true },
+    { key: 'api_key', label: 'API-Key', type: 'password', scope: 'capability', required: true },
+  ];
+  assert.equal(hasCapability(portainerParams), true);
+  assert.deepEqual(templateParamList(portainerParams), []);
+  const capabilityHint = htmlFor({ isTemplate: true, params: portainerParams, values: {} });
+  assert.match(capabilityHint, /<p class="field-help pkg-template-capability-params">/);
+  assert.match(capabilityHint, /Verbindungsdaten und weitere Angaben \(URL, API-Key, …\) werden pro Fähigkeit beim Anlegen auf der Seite „Fähigkeiten“ erfasst\./);
+  assert.equal(capabilityHint.includes('Neue Fähigkeiten übernehmen'), false, 'templateHelp nicht bei leerer Liste');
+  assert.equal(capabilityHint.includes('keine einstellbaren Werte'), false, 'kein templateNoValues bei Capability-Params');
+  assert.equal(capabilityHint.includes('data-param'), false, 'keine Felder im Vorlagen-Dialog');
+
+  const noValues = htmlFor({ isTemplate: true, params: [], values: {} });
+  assert.match(noValues, /Diese Vorlage hat keine einstellbaren Werte\./);
+  const driverHtml = htmlFor({ isTemplate: false, params: [], values: {} });
+  assert.match(driverHtml, /Dieses Paket hat keine konfigurierbaren Parameter\./);
+
+  const mixed = [
+    { key: 'host', label: '<b>Host</b>', default: 'example' },
+    { key: 'base_url', scope: 'capability', required: true },
+  ];
+  const withValues = htmlFor({ isTemplate: true, params: mixed, values: { host: 'a"b' } });
+  assert.match(withValues, /data-param="host"/);
+  assert.equal(withValues.includes('data-param="base_url"'), false, 'Capability-Parameter bleiben gefiltert');
+  assert.equal(withValues.includes('<b>Host</b>'), false, 'Label wird maskiert');
+  assert.match(withValues, /&lt;b&gt;Host&lt;\/b&gt;/);
+  assert.match(withValues, /value="a&quot;b"/);
+  assert.equal(withValues.includes('pro Fähigkeit'), false, 'kein Capability-Hinweis bei Vorlagenwerten');
+
+  const packagesSrc = readFileSync(join(process.cwd(), 'web', 'js', 'packages.js'), 'utf8');
+  assert.match(
+    packagesSrc,
+    /const configHelp = isTemplate && hasParams \? t\('packages\.config\.templateHelp'\) : '';/,
+    'templateHelp nur bei einstellbaren Vorlagenwerten',
+  );
+  assert.match(packagesSrc, /configParamsHtml\(\{ isTemplate, params: rawParams, values: cfg\.values \?\? \{\} \}\)/);
+  assert.match(packagesSrc, /configParamsHtml\(\{ isTemplate, params: m\.params \?\? \[\], values: \{\} \}\)/);
+  setUiLanguage('de');
+});
+
 test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
   const shellFields = [
     { key: 'title', label: 'Titel' },

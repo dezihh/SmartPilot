@@ -30,7 +30,9 @@ serverseitige Feldliste (`GET /admin/api/packages/:id/config` liefert
 für `open-meteo-wetter` Titel, Beschreibung, Auslöser, Breitengrad, Längengrad,
 Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus), für
 `portainer` nur Titel und Auslöser (URL, API-Key und Endpoint-ID bleiben
-manuell). Die
+manuell). Assist-Panel und Vorschlagskarte weisen bei manuellen Parametern
+darauf hin und springen per Knopf oder nach der Übernahme zum ersten
+sichtbaren manuellen Pflichtfeld. Die
 Titel-Platzhalter im Dialog sind für alle Vorlagen konkret (DE/EN); die
 KI-Wunsch-Platzhalter sind auf die unterstützten Vorlagen (`shell-command`,
 `open-meteo-wetter`, `portainer`) zugeschnitten. Bei
@@ -40,7 +42,10 @@ Wetter-Koordinaten ist der Vorschlag geschätzt; ein Open-Meteo-Geocoding ist in
 und Fähigkeits-Parameter werden vererbt: Parameter ohne `scope` (z. B.
 `latitude`/`longitude`/`timezone` des Wetters) gehören zur Paket-Konfiguration
 und sind in der Fähigkeit überschreibbar; `scope: "capability"` (z. B.
-`description`, `triggers`, `command`, `url`) gilt nur je Fähigkeit. Beispiel
+`description`, `triggers`, `command`, `url`) gilt nur je Fähigkeit. Gibt es
+keine einstellbaren Vorlagenwerte, aber Fähigkeits-Parameter, erklärt der
+Vorlagen-Dialog, dass diese pro Fähigkeit auf der Seite „Fähigkeiten“ erfasst
+werden. Beispiel
 und Assist-Reset übernehmen Paketwerte (`cfg.values`) bzw. die aktuellen
 Formularwerte statt der Manifest-Defaults; ein leeres Pflichtfeld übernimmt
 beim Anlegen den Paketwert, abweichende Koordinaten bleiben bei Beispiel und
@@ -334,7 +339,10 @@ Auslöser**, bei `open-meteo-wetter` **Titel, Beschreibung, Auslöser,
 Breitengrad, Längengrad, Zeitzone und Quellenangabe** (Quellenangabe darf leer
 sein = aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Assists),
 bei `portainer` **nur Titel und Auslöser** (ungeprüft; URL, API-Key und
-Endpoint-ID bleiben manuell).
+Endpoint-ID bleiben manuell). Ein Hinweis im Assist-Panel und auf der
+Vorschlagskarte nennt die nicht an die KI gesendeten Angaben; der Knopf „Zu
+den manuellen Feldern“ springt zum ersten sichtbaren manuellen Pflichtfeld,
+dorthin wird auch nach „In Felder übernehmen“ fokussiert.
 Koordinaten werden vom LLM aus dem genannten Ort geschätzt (dezimal mit Punkt,
 Breitengrad −90 bis 90, Längengrad −180 bis 180); der Server ergänzt die
 Warnung „Koordinaten … geschätzt“ und die UI bittet um Prüfung im Formular.

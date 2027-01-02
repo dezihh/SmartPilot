@@ -6,6 +6,7 @@ import {
   buildInstallBody,
   capabilityEffectLines,
   configDangerHtml,
+  configParamsHtml,
   configSaveControl,
   dangerAckRequired,
   dangerAckSatisfied,
@@ -500,7 +501,6 @@ function renderAvailableDialog(id, preview, offlineManifest) {
           </select></li>`;
       }).join('')}</ul>
     </div>` : '';
-  const params = isTemplate ? templateParamList(m.params ?? []) : (m.params ?? []);
   const templateHint = isTemplate
     ? `<p class="field-help">${TEMPLATE_DIALOG_HINT}</p>`
     : '';
@@ -522,7 +522,7 @@ function renderAvailableDialog(id, preview, offlineManifest) {
     ${docsHtml(m)}
     <div class="pkg-dialog-section">
       <h4>${esc(t('packages.dialog.parameters'))}</h4>
-      ${params.length ? `<div class="form-grid">${paramForm(m, {})}</div>` : `<p class="field-help">${esc(t('packages.dialog.noParams'))}</p>`}
+      ${configParamsHtml({ isTemplate, params: m.params ?? [], values: {} })}
     </div>
     ${required ? `<label class="pkg-check"><input id="pkg-install-ack" type="checkbox"> ${esc(t('packages.dialog.installAck'))}</label>` : ''}
     <div class="pkg-dialog-actions">
@@ -723,14 +723,14 @@ function renderInstalledDialog(tile, row, cfg, cfgError, manifestPreview) {
   const params = isTemplate ? templateParamList(rawParams) : rawParams;
   const hasParams = params.length > 0;
   const configHeading = isTemplate ? t('packages.config.templateHeading') : t('packages.config.heading');
-  const configHelp = isTemplate ? t('packages.config.templateHelp') : '';
+  const configHelp = isTemplate && hasParams ? t('packages.config.templateHelp') : '';
   const manifestSuffix = cfg?.manifestSource === 'registry' ? t('packages.config.manifestFromRegistry') : '';
   const configHtml = cfg ? `
     <div class="pkg-dialog-section">
       <h4>${esc(configHeading)}</h4>
       ${configHelp ? `<p class="field-help">${esc(configHelp)}</p>` : ''}
       <p class="field-help">${esc(t('packages.config.sourceLine', { id, source: cfg.source ?? row?.source ?? tile.source ?? '' }))}${esc(manifestSuffix)}</p>
-      ${hasParams ? `<div class="form-grid">${paramForm({ params }, cfg.values ?? {})}</div>` : `<p class="field-help">${esc(isTemplate ? t('packages.config.templateNoValues') : t('packages.dialog.noParams'))}</p>`}
+      ${configParamsHtml({ isTemplate, params: rawParams, values: cfg.values ?? {} })}
       <div id="pkg-config-ack-box" class="hidden">
         ${configDangerHtml(cfg)}
         <div class="error-text pkg-danger">${esc(t('packages.config.dangerDetected'))}</div>

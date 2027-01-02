@@ -341,7 +341,10 @@ nötig.
   Portainer-Instanz braucht eigene, disjunkte Auslöser; exakt gleiche Auslöser
   einer anderen Fähigkeit verhindern das Anlegen (409). Die KI-Ausfüllhilfe
   unterstützt Portainer, schlägt aber nur Titel und Auslöser vor
-  (ungeprüft); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben.
+  (ungeprüft); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben unter
+  „Fragen der Vorlage“ — Hinweis und Knopf „Zu den manuellen Feldern“ im
+  Assist-Flow führen dorthin (auch nach der Übernahme); keine Secrets an die
+  KI.
   Bestehende Fähigkeiten bleiben nach einem Vorlagen-Update unverändert — für
   die konfigurierbaren Auslöser die Vorlage aktualisieren und eine neue
   Fähigkeit anlegen; die Fallback-Texte nennen mögliche Ursachen (URL,

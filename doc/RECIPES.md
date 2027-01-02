@@ -70,7 +70,9 @@ nennen mögliche Ursachen (Portainer antwortet nicht oder verweigert den
 Zugriff; URL, LAN-Haken und API-Key prüfen) ohne URLs oder Keys. Die
 KI-Ausfüllhilfe unterstützt Portainer und schlägt nur Titel und Auslöser vor
 (ungeprüft); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben (keine
-Verbindungsdaten im Vorschlag). Im Vorschau-Bereich des Fähigkeiten-Dialogs
+Verbindungsdaten im Vorschlag). Hinweis und Knopf „Zu den manuellen Feldern“
+im Assist-Flow führen zum ersten sichtbaren manuellen Pflichtfeld (auch nach
+der Übernahme). Im Vorschau-Bereich des Fähigkeiten-Dialogs
 prüft **„Verbindung testen“** die Verbindung per reinem GET mit den aktuellen
 Formularwerten (kein Speichern, kein Cache, LAN-Haken/Ack nötig); die reinen
 Lese-Funktionen werden dafür in der Vorschau als `testableFunctions`
