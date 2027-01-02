@@ -319,8 +319,18 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
   vertraut. Der Vorschau-Verbindungstest (`POST
   /admin/api/capabilities/preview/function`) ist auf Admin-Auth, read-only
   GET-Funktionen ohne Pflicht-Argumente, ephemere Verbindungen (keine
-  DB-/Cache-Schreibung), GET-Zwang, LAN-/Ack-/SSRF-Prüfung, Timeout ≤ 5 s und
-  Ausgabe ≤ 4000 Zeichen begrenzt und gibt weder Trace noch Secrets aus. Freie URL-Felder (`type: "url"`) stehen demgegenüber nie im
+  DB-/Cache-Schreibung), GET-Zwang, LAN-/Ack-/SSRF-Prüfung, Timeout ≤ 5 s,
+  Ausgabe ≤ 4000 Zeichen und 20 Testläufe pro Minute begrenzt und gibt weder
+  Trace noch Secrets aus. Das KI-Testwerkzeug der Ausfüllhilfe (`POST
+  /admin/api/capabilities/assist`, nur `open-meteo-wetter`/`portainer` mit
+  `context`) führt höchstens 4 read-only GET-Tests je Anfrage aus (Timeout
+  ≤ 4 s, Ausgabe redigiert und ≤ 1500 Zeichen, 30 Tests/Minute, 60 s
+  Gesamtzeit, höchstens 6 Modellaufrufe); Verbindungsdaten und Secrets bleiben
+  serverseitig und gehen nie an das Modell, ein privates Ziel verlangt
+  `allowPrivate` und `dangerousAck`, Shell-/MCP-Aufrufe blockieren
+  (`side_effect_blocked`). Die Ausfüllhilfe ist auf 10 Anfragen pro Minute
+  begrenzt (`assist_rate_limited`); beides schreibt nichts in die Datenbank
+  und liefert kein Ack. Freie URL-Felder (`type: "url"`) stehen demgegenüber nie im
   Template-Code, sondern nur in `httpConnections[].baseUrl`:
   `validateUrlValue` blockt Loopback/Metadaten immer, öffentliche Ziele
   brauchen keinen Ack, ein LAN-Ziel im Formular verlangt Checkbox und Ack

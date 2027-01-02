@@ -14,6 +14,39 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **KI-Testwerkzeug in der KI-Ausfüllhilfe (begrenzt, nur lesend):** Die
+  KI-Ausfüllhilfe für `open-meteo-wetter` und `portainer` darf über das
+  optionale Werkzeug `test_capability_function` höchstens vier lesende
+  GET-Tests je Anfrage ausführen. Der Request darf dafür ein optionales
+  `context` (`params`, `functions`, `allowPrivate`, `dangerousAck`) tragen;
+  Verbindungsdaten und Secrets bleiben ausschließlich serverseitig und werden
+  nie an das Modell gesendet oder geloggt. Das Modell sieht nur gekürzte,
+  redigierte Ergebnisse (≤ 1500 Zeichen) oder Fehlercodes; die Antwort liefert
+  zusätzlich `testRuns` (≤ 5 Einträge `{ functionName, ok, code? }`), die UI
+  zeigt eine Testabfragen-Zusammenfassung. Es gelten dieselben Grenzen wie im
+  Vorschau-Testlauf (nur read-only/GET, kein Shell-/MCP-/`fn()`-/Index-Aufruf,
+  GET-Zwang, Timeout ≤ 4 s, LAN-/SSRF-Prüfung; ein privates Ziel verlangt
+  `allowPrivate` und `dangerousAck`), zusätzlich 30 Tests/Minute, ein
+  Gesamtzeitlimit von 60 s, höchstens 6 Modellaufrufe und ein Ratenlimit von
+  10 Assist-Anfragen/Minute (`assist_rate_limited`, HTTP 429). Der Testlauf
+  schreibt nichts in die Datenbank und liefert kein Ack.
+
+- **KI-Funktionsauswahl für `portainer`:** Die KI-Ausfüllhilfe schlägt für die
+  Vorlage `portainer` zusätzlich zur Funktionsauswahl passende Funktionsnamen
+  aus der installierten Vorlage vor (`suggestion.functions`); unbekannte
+  Funktionsnamen in `current.functions` und `context.functions` werden
+  abgelehnt (HTTP 400 `assist_bad_request`). Beim Übernehmen wird die
+  Funktionsauswahl nur gesetzt, wenn der Vorschlag bekannte Namen enthält.
+
+- **Paketvorlage `portainer` 1.5.1 (DE+EN):** Die vier Beispiele setzen eigene,
+  paarweise disjunkte Auslöser (`params.triggers`) für Portainer-Status,
+  Container, Container-Details und Images; der System-Prompt der LLM-Abfrage
+  zählt die Werkzeuge nicht mehr starr auf, sondern verweist auf die
+  freigegebene Werkzeugliste. Die Funktionsauswahl behält für dynamische
+  `http`-Aufrufe (z. B. Container-, Image- und Inspect-Funktionen) die
+  benötigten HTTP-Verbindungen und Parameter. Bestehende Fähigkeiten und
+  Snapshots bleiben unverändert.
+
 - **Platzhalter `${triggers}` für LLM-Aktionen:** Aktionen mit
   `trigger_phrases: ["${triggers}"]` beziehen ihre Auslöser aus dem
   gleichnamigen Parameter — unabhängig von `mode_from_rules` (also z. B. auch
@@ -122,6 +155,34 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   unverändert.
 
 ### Behoben
+
+- **Dynamische HTTP-Abhängigkeiten und Referenzintegrität:** Funktionsauswahl
+  und Konfigurationsansicht nutzen dieselbe Abhängigkeitsanalyse
+  (`functionDependencies.ts`). Funktionen mit dynamischen `http`-Aufrufen oder
+  nicht statisch bestimmbarer Verbindung behalten konservativ alle
+  HTTP-Verbindungen; statisch erkannte Verbindungsreferenzen bleiben in der
+  Auswahl erhalten (Referenzintegrität) und die zugehörigen Parameter werden
+  nicht mehr weggeschnitten. Die Konfigurationsansicht zeigt für eine Funktion
+  wieder alle Parameter, die direkt oder über ihre Verbindungen genutzt werden.
+
+- **Formular- und Moduswechsel-Semantik im Fähigkeiten-Dialog:** Ein neues
+  Formular startet leer bis auf URL-, Secret-Felder (aus Paketwerten) und den
+  LAN-Haken. Ein Moduswechsel (Beispiel/KI/selbst) und das Anwenden eines
+  Beispiels fragen nur nach, wenn verlierbare Werte vorhanden sind, und leeren
+  bzw. ersetzen danach alle Felder außer URL, API-Key und LAN-Haken; Secrets
+  bleiben beim aktuellen Feldwert. Ein Beispiel wird nie still angewendet
+  (Auswahl „Beispiel wählen …“ setzt den leeren Ausgangszustand). Die
+  Parameterfelder werden nicht mehr anhand der Funktionsauswahl versteckt;
+  ausgeblendet sind nur Hybrid-Felder bei ausgeschalteter Hybrid-Unterstützung,
+  und die Funktionsauswahl blendet keine Parameterwerte mehr aus. KI-Vorschläge
+  setzen keine Beispielauswahl mehr zurück.
+
+- **Vorschau-Testziel geklärt:** Der Block „Verbindung testen“ nennt das
+  Auswahlfeld „Testziel (Funktion)“ mit Funktionsnamen und Hilfetext, dass die
+  aktuell eingetragenen Formularwerte mit der gewählten Funktion getestet
+  werden (nur lesend/GET). Validierungsfehler aus Vorschau, Testlauf und
+  Anlegen fokussieren das betroffene Feld (Titel oder Parameter) und zeigen die
+  Servermeldung im Status.
 
 - **Manuelle Verbindungsdaten im Fähigkeiten-/Assist-Flow:** Assist-Panel und
   Vorschlagskarte weisen (DE/EN) darauf hin, dass Angaben wie URL und API-Key

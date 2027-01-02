@@ -68,8 +68,10 @@ mit eigenen, disjunkten Auslösern möglich; exakt gleiche Auslöser einer ander
 Fähigkeit verhindern das Anlegen (409). Die Fallback-Texte der Funktionen
 nennen mögliche Ursachen (Portainer antwortet nicht oder verweigert den
 Zugriff; URL, LAN-Haken und API-Key prüfen) ohne URLs oder Keys. Die
-KI-Ausfüllhilfe unterstützt Portainer und schlägt nur Titel und Auslöser vor
-(ungeprüft); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben (keine
+KI-Ausfüllhilfe unterstützt Portainer und schlägt Titel, Auslöser und eine
+Funktionsauswahl aus der Vorlage vor (ungeprüft; optional begrenzte lesende
+GET-Tests mit den manuell eingetragenen Verbindungsdaten, die nie an das
+Modell gehen); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben (keine
 Verbindungsdaten im Vorschlag). Hinweis und Knopf „Zu den manuellen Feldern“
 im Assist-Flow führen zum ersten sichtbaren manuellen Pflichtfeld (auch nach
 der Übernahme). Im Vorschau-Bereich des Fähigkeiten-Dialogs

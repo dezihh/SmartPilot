@@ -20,17 +20,23 @@ Die Vorlage ist der **Rahmen**; optionale **Beispiele** (`examples`) und die
 Vorbefüllhilfen vor. Im Abschnitt „Vorlage ausfüllen“ wählt man per Radio
 zwischen **„Beispiel der Vorlage“**, **„Mit der KI vorschlagen“** und
 **„Selbst entwerfen“**; nur der gewählte Weg zeigt sein Panel, der erste
-verfügbare Vorbefüllweg ist voreingestellt, und das Umschalten leert keine
-Felder. Alles bleibt änderbar; wirksam wird nur, was beim Anlegen im Formular
-steht (die Oberfläche zeigt „Beispiel – vor dem Anlegen prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
+verfügbare Vorbefüllweg ist voreingestellt. Das Formular startet leer bis auf
+URL- und Secret-Felder (aus den Paketwerten) sowie den LAN-Haken. Ein
+Moduswechsel und das Anwenden eines Beispiels fragen nur nach, wenn
+verlierbare Eingaben vorhanden sind, und leeren bzw. ersetzen danach alle
+Felder außer URL, API-Key und LAN-Haken; Secrets bleiben beim aktuellen
+Feldwert, ein Beispiel wird nie still angewendet („Beispiel wählen …“ setzt
+den leeren Ausgangszustand). Alles bleibt änderbar; wirksam wird nur, was
+beim Anlegen im Formular steht (die Oberfläche zeigt „Beispiel – vor dem
+Anlegen prüfen“). Ein Beispiel wird nicht gespeichert, und der Server liest
 `examples` weder beim Anlegen noch beim Bearbeiten. Die Vorbefüllung ist
 vorlagenabhängig und generisch: Die KI-Ausfüllhilfe kennt je Vorlage eine
 serverseitige Feldliste (`GET /admin/api/packages/:id/config` liefert
 `assist.fields`), für `shell-command` Titel, Beschreibung, Befehl und Auslöser,
 für `open-meteo-wetter` Titel, Beschreibung, Auslöser, Breitengrad, Längengrad,
 Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben = aus), für
-`portainer` nur Titel und Auslöser (URL, API-Key und Endpoint-ID bleiben
-manuell). Assist-Panel und Vorschlagskarte weisen bei manuellen Parametern
+`portainer` Titel, Auslöser und Funktionsauswahl (URL, API-Key und Endpoint-ID
+bleiben manuell). Assist-Panel und Vorschlagskarte weisen bei manuellen Parametern
 darauf hin und springen per Knopf oder nach der Übernahme zum ersten
 sichtbaren manuellen Pflichtfeld. Die
 Titel-Platzhalter im Dialog sind für alle Vorlagen konkret (DE/EN); die
@@ -45,11 +51,15 @@ und sind in der Fähigkeit überschreibbar; `scope: "capability"` (z. B.
 `description`, `triggers`, `command`, `url`) gilt nur je Fähigkeit. Gibt es
 keine einstellbaren Vorlagenwerte, aber Fähigkeits-Parameter, erklärt der
 Vorlagen-Dialog, dass diese pro Fähigkeit auf der Seite „Fähigkeiten“ erfasst
-werden. Beispiel
-und Assist-Reset übernehmen Paketwerte (`cfg.values`) bzw. die aktuellen
-Formularwerte statt der Manifest-Defaults; ein leeres Pflichtfeld übernimmt
-beim Anlegen den Paketwert, abweichende Koordinaten bleiben bei Beispiel und
-KI-Assist erhalten, Secrets bleiben leer. Eine Vorlage legt nichts
+werden. Beim Start übernimmt das Formular nur URL- und Secret-Felder aus den
+Paketwerten (`cfg.values`), alle übrigen Felder starten leer. Ein Beispiel
+setzt Titel, übrige Parameter (Beispielwert oder Manifest-Default), Regeln
+und Funktionsauswahl; URL, API-Key und LAN-Haken bleiben erhalten (eine URL
+aus dem Beispiel überschreibt den aktuellen Wert), Secrets bleiben beim
+aktuellen Feldwert. Die KI-Ausfüllhilfe setzt nur ihre Spec-Felder (bei
+`portainer` zusätzlich die Funktionsauswahl) und lässt die übrigen
+Formularwerte stehen. Ein leeres Pflichtfeld übernimmt beim Anlegen den
+Paketwert; Secrets werden nie vorbefüllt. Eine Vorlage legt nichts
 Funktionierendes an und wird **ohne** Installationsbestätigung installiert.
 Gefährliche Bausteine wie `shell()` oder eine LAN-Freigabe (sowie explizite
 `dangerousItems`) bestätigt erst das Anlegen (und bei Befehls-/Zieländerungen
@@ -70,9 +80,10 @@ Seite **Fähigkeiten** aus einer installierten Vorlage und trägt einen eigenen
 Titel (z. B. „Wetter Berlin“). Beim Anlegen wählt man im Abschnitt „Vorlage
 ausfüllen“ per Radio ein Beispiel, „Mit der KI vorschlagen“ oder „Selbst
 entwerfen“, bei mehreren Funktionen die **Funktionsauswahl** (Checkboxen,
-Vorgabe alle; Parameterfelder nur für angewählte Funktionen, ausgeblendete Werte werden
-nicht gesendet) und eine **Vorschau** zeigt, welche Funktionen, Vorgänge und
-Verbindungen entstehen; ähnliche Namen müssen bestätigt werden. Jede
+Vorgabe alle; die Auswahl blendet keine Parameterfelder mehr aus, und alle
+sichtbaren Felder werden gesendet) und eine **Vorschau** zeigt, welche
+Funktionen, Vorgänge und Verbindungen entstehen; ähnliche Namen müssen
+bestätigt werden. Jede
 Formularänderung leert die Vorschau und verwirft einen gesetzten
 Bestätigungshaken. Bei Fähigkeiten mit Shell-Befehl erscheint direkt unter dem
 Warnblock im Vorschau-Bereich ein Abschnitt **Testlauf**: Erst mit gesetztem
@@ -88,7 +99,10 @@ mit den aktuellen Formularwerten und den in der Vorschau erzeugten
 Verbindungen aus (`POST /admin/api/capabilities/preview/function`), ohne etwas
 zu speichern, ohne HTTP-Cache und ohne Trace-/Secret-Ausgabe; es gelten
 dieselbe LAN-/Ack-/SSRF-Prüfung (bei Gefahren-/LAN-Vorschau mit Bestätigungshaken),
-Timeout ≤ 5 s und Ausgabe ≤ 4000 Zeichen. Die Vorschau liefert die testbaren
+Timeout ≤ 5 s und Ausgabe ≤ 4000 Zeichen; höchstens 20 Testläufe pro Minute
+(`preview_test_rate_limited`). Das Auswahlfeld heißt **„Testziel (Funktion)“**
+und zeigt den Funktionsnamen; getestet werden die aktuell eingetragenen
+Formularwerte mit der gewählten Funktion. Die Vorschau liefert die testbaren
 Funktionen als `testableFunctions`; Fehlercodes werden im UI DE/EN übersetzt. Bei einer
 Hybrid-Fähigkeit zeigt der Testlauf zusätzlich ein Feld **„Testfrage für die
 Hybrid-Formulierung“** (leer = erster Auslöser) und den Knopf „Befehl testweise
@@ -128,10 +142,11 @@ ist.
 anlegen, der bei erkanntem Auslöser ihre Funktion ausführt. Bei
 `shell-command` 1.2.1 und `open-meteo-wetter` 1.2.0 sind die Auslöser ein
 Pflicht-Parameter (`triggers`, kommagetrennt oder je Zeile); bei `portainer`
-1.5.0 ebenso über `triggers` (einzeilig, kommagetrennt), hier für die feste
-LLM-Abfrage `${cap}` (`mode: "llm"`, keine Moduswahl pro Fähigkeit). Mehrere
-Portainer-Instanzen brauchen eigene, disjunkte Auslöser; exakt gleiche
-Auslöser einer anderen Fähigkeit verhindern das Anlegen. Auslöser werden
+1.5.x ebenso über `triggers` (einzeilig, kommagetrennt), hier für die feste
+LLM-Abfrage `${cap}` (`mode: "llm"`, keine Moduswahl pro Fähigkeit). Seit
+1.5.1 setzen die vier Portainer-Beispiele eigene, paarweise disjunkte
+Auslöser. Mehrere Portainer-Instanzen brauchen eigene, disjunkte Auslöser;
+exakt gleiche Auslöser einer anderen Fähigkeit verhindern das Anlegen. Auslöser werden
 als Wortfolge (Phrase) erkannt — ganze Wörter in Reihenfolge; ein Stichwort
 wie „speicherplatz“ trifft „Wie viel Speicherplatz ist frei?“, „wetter
 münchen“ trifft „Wie ist das Wetter in München?“ dagegen nicht (dafür z. B.
@@ -338,11 +353,22 @@ begründete Ablehnung). Die Feldliste kommt aus der serverseitigen Vorlagen-Spec
 Auslöser**, bei `open-meteo-wetter` **Titel, Beschreibung, Auslöser,
 Breitengrad, Längengrad, Zeitzone und Quellenangabe** (Quellenangabe darf leer
 sein = aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Assists),
-bei `portainer` **nur Titel und Auslöser** (ungeprüft; URL, API-Key und
-Endpoint-ID bleiben manuell). Ein Hinweis im Assist-Panel und auf der
-Vorschlagskarte nennt die nicht an die KI gesendeten Angaben; der Knopf „Zu
-den manuellen Feldern“ springt zum ersten sichtbaren manuellen Pflichtfeld,
-dorthin wird auch nach „In Felder übernehmen“ fokussiert.
+bei `portainer` **Titel, Auslöser und Funktionsauswahl** (aus der
+Funktionsliste der installierten Vorlage; URL, API-Key und Endpoint-ID bleiben
+manuell). Ein Hinweis im Assist-Panel und auf der Vorschlagskarte nennt die
+nicht an die KI gesendeten Angaben; der Knopf „Zu den manuellen Feldern“
+springt zum ersten sichtbaren manuellen Pflichtfeld, dorthin wird auch nach
+„In Felder übernehmen“ fokussiert. Für `open-meteo-wetter` und `portainer`
+darf die KI über das optionale Werkzeug `test_capability_function` höchstens
+vier lesende GET-Tests ausführen: Der Server führt sie mit den im Request
+mitgeschickten `context`-Verbindungsdaten (URL, API-Key, `functions`,
+`allowPrivate`, `dangerousAck`) aus, die nie an das Modell gehen. Das Modell
+sieht nur gekürzte, redigierte Ergebnisse (≤ 1500 Zeichen) oder Fehlercodes;
+ein privates Ziel verlangt `allowPrivate` und `dangerousAck`, Shell-/MCP-/
+`fn()`-/Index-Aufrufe sind ausgeschlossen, es gilt GET-Zwang, Timeout ≤ 4 s,
+höchstens 4 Tests je Anfrage und 30 Tests/Minute. Die Antwort liefert
+`testRuns` (≤ 5 Einträge), die Vorschlagskarte zeigt eine
+Testabfragen-Zusammenfassung.
 Koordinaten werden vom LLM aus dem genannten Ort geschätzt (dezimal mit Punkt,
 Breitengrad −90 bis 90, Längengrad −180 bis 180); der Server ergänzt die
 Warnung „Koordinaten … geschätzt“ und die UI bittet um Prüfung im Formular.
@@ -352,22 +378,24 @@ Nutzer übernimmt den Vorschlag ausdrücklich oder verwirft ihn, kann ihn per
 neuem Wunsch verfeinern (mit dem offenen Vorschlag als Kontext, ohne Verlauf)
 und sieht bei Shell-Befehlen am Befehlsfeld den Hinweis „KI-Vorschlag,
 ungeprüft – bitte lesen“, bis er den Befehl ändert oder ein Beispiel wählt.
-„In Felder übernehmen“ füllt nur die Felder der Vorlagen-Feldliste, leert
-Vorschau und Bestätigungen und setzt eine gewählte Beispielauswahl zurück auf
-leer samt Vorlagen-Regeln (Beispiele setzen `write: false`, neue Fähigkeiten
-starten dank `ruleDefaults.write: false` ebenfalls mit `write` aus). Paket-
-und aktuelle Formularwerte (z. B. abweichende Koordinaten) bleiben dabei
-erhalten; Secrets werden nie vorbefüllt. Danach bleibt der Weg unverändert:
-**Vorschau, Bestätigung (`dangerousAck`), Testlauf und Anlegen** — die KI
-speichert nichts, führt nichts aus, liefert kein Ack und ändert keine Regeln;
-sie ist ein reiner Formularfüller ohne eigenen Schreibweg. Voraussetzung ist
+„In Felder übernehmen“ füllt nur die Felder der Vorlagen-Feldliste (bei
+`portainer` zusätzlich die vorgeschlagene Funktionsauswahl) und leert Vorschau
+und Bestätigungen; übrige Formularwerte und eine gewählte Beispielauswahl
+bleiben erhalten (Beispiele setzen `write: false`, neue Fähigkeiten starten
+dank `ruleDefaults.write: false` ebenfalls mit `write` aus). Secrets werden
+nie vorbefüllt. Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
+(`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, schreibt
+nichts, liefert kein Ack und ändert keine Regeln; die lesenden GET-Tests
+führt der Server nur auf Anfrage der KI mit dem mitgeschickten `context` aus.
+Voraussetzung ist
 der bestandene KI-Akzeptanztest (`passed`); sonst ist der Abschnitt gesperrt.
 Es gelten die Grenzen: keine Secrets/Passwörter in den Freitext (Hinweis in
-der UI, Werte gehen an den Provider), keine Zusage „nur lesen“ (ohne Sandbox
-nicht erzwingbar), keine Secrets in den Befehl, keine anderen Vorlagen als die
-unterstützten (`shell-command`, `open-meteo-wetter`, `portainer`). Weitere Vorlagen und das
-harte „nur lesen“ bleiben offen. Details: `doc/REFERENCE.md`,
-`packages/README.md`.
+der UI, Werte gehen an den Provider), keine Secrets in den Befehl, keine
+anderen Vorlagen als die unterstützten (`shell-command`, `open-meteo-wetter`,
+`portainer`), höchstens 10 Assist-Anfragen pro Minute (`assist_rate_limited`),
+60 s Gesamtzeit, höchstens 6 Modellaufrufe und 30 Testabfragen pro Minute; für
+Shell-Befehle bleibt das harte „nur lesen“ ohne Sandbox offen. Details:
+`doc/REFERENCE.md`, `packages/README.md`.
 
 Manuelle Shell-Funktionen im Tab **Funktionen** bleiben der Expertenweg: Sie
 unterliegen denselben Laufzeitgrenzen, aber **nicht** den Fähigkeitsregeln
@@ -465,17 +493,24 @@ erreichbar (sonst HTTP 422 `llm_check_required`). Geprüft wird nur das
 konfigurierte `LLM_MODEL`, nicht `TOOL_MODEL`. Der Endpunkt lädt die
 vorlagenabhängige Feldliste und den Vorlagenkontext serverseitig, schickt
 ausschließlich Wunsch und optionale aktuelle Formularwerte der Spec-Felder als
-Daten an das Modell (keine Keys, keine Konfigurationswerte, keine Tools),
-prüft die Antwort streng gegen die Spec (reines JSON-Objekt mit erlaubten
-Schlüsseln, Längen und Feldformate, z. B. einzeiliger gültiger Befehl bzw.
-Koordinatenbereiche/Zeitzonenmuster; Quellenangabe darf leer sein), erlaubt
-höchstens zwei Aufrufe (ein Reparaturversuch) mit 30 s Timeout und schreibt
-weder in die Datenbank noch führt er Befehle aus. Für Wetter-Vorschläge mit
-Koordinaten ergänzt der Server die Warnung „Koordinaten … geschätzt“.
-Protokolliert werden nur Vorlagen-ID, Dauer, Ergebniscode und Aufrufanzahl.
+Daten an das Modell (keine Keys, keine Verbindungsdaten, keine
+Konfigurationswerte; bei `portainer` zusätzlich die Funktionsliste der
+Vorlage). Für `open-meteo-wetter` und `portainer` steht dem Modell ein
+begrenztes Testwerkzeug (`test_capability_function`) zur Verfügung, das der
+Server mit den mitgeschickten `context`-Daten ausführt (siehe oben, höchstens
+4 GET-Tests, keine Shell-/MCP-Aufrufe). Er prüft die Antwort streng gegen die
+Spec (reines JSON-Objekt mit erlaubten Schlüsseln, Längen und Feldformate,
+z. B. einzeiliger gültiger Befehl bzw. Koordinatenbereiche/Zeitzonenmuster;
+Quellenangabe darf leer sein), erlaubt insgesamt höchstens 6 Modellaufrufe
+(inklusive eines Reparaturversuchs) mit 30 s pro Aufruf und 60 s Gesamtzeit
+und schreibt nicht in die Datenbank; ausgeführt werden nur die lesenden
+GET-Tests. Für Wetter-Vorschläge mit Koordinaten ergänzt der Server die
+Warnung „Koordinaten … geschätzt“. Protokolliert werden nur Vorlagen-ID,
+Dauer, Ergebniscode, Aufrufanzahl und Testaufrufe.
 Ein Vorschlag ist **ungeprüft**; die Grenzen (keine Secrets, kein
-Auto-Ack/Ausführen/Speichern, keine Regeländerung, keine „nur lesen“-Zusage,
-keine weiteren Vorlagen) stehen in `doc/CONCEPTS.md` und `packages/README.md`.
+Auto-Ack/Schreiben/Anlegen, kein Shell-/MCP-Ausführen, keine Regeländerung,
+für Shell-Befehle keine „nur lesen“-Zusage, keine weiteren Vorlagen) stehen
+in `doc/CONCEPTS.md` und `packages/README.md`.
 
 ## Wo Regeln hingehören
 

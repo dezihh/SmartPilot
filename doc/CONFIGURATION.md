@@ -510,9 +510,11 @@ Feldliste der jeweiligen Vorlage (`GET /admin/api/packages/:id/config` →
 Auslöser; `open-meteo-wetter` füllt Titel, Beschreibung, Auslöser, Breitengrad,
 Längengrad, Zeitzone und Quellenangabe (die Quellenangabe darf leer bleiben =
 aus; `hybrid_prompt` und `forecast_days` sind nicht Teil des Vorschlags);
-`portainer` füllt nur Titel und Auslöser (ungeprüft) — URL, API-Key und
-Endpoint-ID nimmt die KI nicht entgegen und schlägt sie nicht vor, sie bleiben
-manuelle Eingaben. Ein Hinweis im Assist-Panel und auf der Vorschlagskarte
+`portainer` füllt Titel, Auslöser und optional eine Funktionsauswahl aus der
+Vorlage (ungeprüft; optional begrenzte lesende GET-Tests mit den manuell
+eingetragenen Verbindungsdaten, die nie an das Modell gehen) — URL, API-Key
+und Endpoint-ID nimmt die KI nicht entgegen und schlägt sie nicht vor, sie
+bleiben manuelle Eingaben. Ein Hinweis im Assist-Panel und auf der Vorschlagskarte
 erinnert daran; der Knopf „Zu den manuellen Feldern“ springt zum ersten
 sichtbaren manuellen Pflichtfeld (auch automatisch nach der Übernahme). Die
 KI schätzt Koordinaten aus dem genannten Ort (0.15.0: vom LLM, Warnung

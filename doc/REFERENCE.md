@@ -126,13 +126,15 @@ zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
   `name_conflict_similar` (409, zusätzlich `needsConfirmation: true`),
   `preview_stale` (409), `hybrid_unavailable` (422),
   `llm_check_required`/`assist_unsupported_template` (422),
-  `assist_bad_request` (400), `assist_llm_error`/`assist_invalid_response`
-  (502), `preview_invalid` (400), `function_not_found` (404),
-  `function_not_testable` (422), `invalid_test_args` (400),
-  `preview_test_rate_limited` (429), sowie die Vorschau-Testlauf-Codes
-  `method_not_allowed`, `render_failed`, `lan_or_ssrf_blocked`, `auth_failed`,
-  `not_found`, `http_status`, `timeout`, `dns_failed`, `unreachable` und
-  `connection_not_bound` (im Ergebnis bzw. als UI-Übersetzung).
+  `assist_bad_request` (400), `assist_rate_limited` (429),
+  `assist_llm_error`/`assist_invalid_response` (502), `preview_invalid`
+  (400), `function_not_found` (404), `function_not_testable` (422),
+  `invalid_test_args` (400), `preview_test_rate_limited` (429), sowie die
+  Vorschau-Testlauf-Codes `method_not_allowed`, `render_failed`,
+  `lan_or_ssrf_blocked`, `auth_failed`, `not_found`, `http_status`, `timeout`,
+  `dns_failed`, `unreachable`, `connection_not_bound` und
+  `side_effect_blocked` (im Ergebnis bzw. als UI-Übersetzung; `side_effect_blocked`
+  nur beim KI-Testwerkzeug).
 
 ## Funktionsfelder
 
@@ -643,10 +645,12 @@ keine Endpoint-URL im Klartext.
   `language` (`de`/`en`) und `dangerousAck`. Testbar sind ausschließlich
   read-only HTTP-Funktionen ohne Pflicht-Argumente (GET-only; Manifeste mit
   `shell()`/`mcp.call`/`fn()`/`index` sind ausgeschlossen); ohne `functionName`
-  die erste testbare Funktion. Nutzt ephemere Verbindungen und aufgelöste
-  Parameter aus der Vorschau (keine DB-Verbindung, keine DB-/Cache-Schreibung),
-  erzwingt GET, prüft LAN/Ack/SSRF, begrenzt Timeout auf ≤ 5 s und Ausgabe auf
-  ≤ 4000 Zeichen; Trace und Secrets werden nie zurückgegeben. Antwort
+  die erste testbare Funktion. Der Endpunkt nutzt denselben Test-Runner wie
+  das KI-Testwerkzeug (`capabilityTestRun.ts`) und ephemere Verbindungen und
+  aufgelöste Parameter aus der Vorschau (keine DB-Verbindung, keine
+  DB-/Cache-Schreibung), erzwingt GET, prüft LAN/Ack/SSRF, begrenzt Timeout
+  auf ≤ 5 s und Ausgabe auf ≤ 4000 Zeichen; Trace und Secrets werden nie
+  zurückgegeben. Rate-Limit: 20 Testläufe pro Minute. Antwort
   `{ ok, functionName, output, durationMs, error? }` mit `error: { code,
   message }`; Fehler außerhalb des Testlaufs HTTP 400 (`preview_invalid`,
   `invalid_language`, `dangerous_ack`, `invalid_test_args`), 404
@@ -657,18 +661,30 @@ keine Endpoint-URL im Klartext.
   und `render_failed` (DE/EN-Text je `language`/`assistant_language`). Loggt
   nur Vorlagen-ID, Funktionsname, Erfolg, Code und Dauer. Die UI zeigt den
   Block „Verbindung testen“ nur, wenn `testableFunctions` nicht leer ist, und
-  sendet erst per Klick (mit aktuellem `dangerousAck`).
+  sendet erst per Klick (mit aktuellem `dangerousAck`). Das Auswahlfeld heißt
+  „Testziel (Funktion)“ und zeigt den Funktionsnamen; Hilfetext: testet die
+  aktuell eingetragenen Formularwerte mit der gewählten Funktion (nur
+  lesend/GET). Fehler aus Vorschau/Testlauf/Anlegen fokussieren das betroffene
+  Feld (Titel oder Parameter).
 - `POST /admin/api/capabilities/assist` — vorlagenabhängige KI-Ausfüllhilfe
-  für das Anlegen einer Fähigkeit (Admin-Auth, Admin-Rate-Limit). Unterstützt
+  für das Anlegen einer Fähigkeit (Admin-Auth, Rate-Limit 10 Anfragen pro
+  Minute, sonst HTTP 429 `assist_rate_limited`). Unterstützt
   die Allowlist-Vorlagen `shell-command`, `open-meteo-wetter` und `portainer`, sonst HTTP
   422 `assist_unsupported_template`; die Vorlage muss installiert sein
   (`kind=template`). Gate: `llmCheckStatus().status === 'passed'`, sonst HTTP
   422 `llm_check_required` mit `status` (`missing`/`unchecked`/`failed`/
-  `stale`). Request `{ templateId, wish, current? }`; `wish` 1–500 Zeichen.
-  `current` ist ein Objekt mit ausschließlich Feldern der Vorlagen-Spec
-  (strikte Keys: unbekannte Felder ergeben HTTP 400; Werte müssen Strings
-  sein und die Feldlänge einhalten) und wird als Daten an das Modell
-  gegeben. Feldlisten und Validierung:
+  `stale`). Request `{ templateId, wish, current?, context? }`; `wish` 1–500
+  Zeichen. `current` ist ein Objekt mit ausschließlich Feldern der
+  Vorlagen-Spec (strikte Keys: unbekannte Felder ergeben HTTP 400; Werte
+  müssen Strings sein und die Feldlänge einhalten) und wird als Daten an das
+  Modell gegeben. `context` ist optional (nur für die Testläufe, nie ans
+  Modell): erlaubte Schlüssel `params`, `functions`, `allowPrivate`,
+  `dangerousAck`; `params` nur Manifest-Parameter (keine Spec-Felder), Strings
+  innerhalb der jeweiligen Parameterlänge; `functions` ein nicht-leeres
+  String-Array einer gültigen Funktionsauswahl; `allowPrivate` nur
+  URL-Parameter-Keys; `dangerousAck` ein Boolescher Wert. Ungültiges
+  `context` oder unbekannte `current.functions` → HTTP 400
+  `assist_bad_request`. Feldlisten und Validierung:
   - **`shell-command`:** `title` (≤ 60, Pflicht), `description` (≤ 300,
     Pflicht), `command` (≤ 2000, einzeilig, gültiger Shell-Befehl, keine
     Steuer-/unsichtbaren Zeichen, Pflicht), `triggers` (≤ 300, Pflicht;
@@ -683,32 +699,64 @@ keine Endpoint-URL im Klartext.
     der aktuelle Wert bzw. `Quelle: Open-Meteo.com (CC BY 4.0)`).
     `hybrid_prompt` und `forecast_days` sind nicht Teil der Assist-Felder.
   - **`portainer`:** `title` (≤ 60, Pflicht), `triggers` (≤ 300, Pflicht,
-    wie oben). Nur diese beiden Felder; Verbindungsdaten (`base_url`,
-    `api_key`, `endpoint_id`) sind keine Assist-Felder und werden in Request
-    und Antwort abgelehnt.
-  Response 200: `{ suggestion: { …Felder der Spec… }, explanation,
-  warnings[] }` oder bei begründeter Ablehnung durch das Modell
-  `{ suggestion: null, message }`. `triggers` darf vom Modell als String oder
-  String-Array kommen und wird zu einem kommagetrennten String normalisiert
-  (trimmen, leere Teile verwerfen); Länge (≤ 300) und Steuer-/unsichtbare
-  Zeichen bleiben validiert. Koordinaten akzeptieren Dezimalpunkt (ein Komma
-  wird zu Punkt normalisiert); Zahlen außerhalb der Bereiche lehnt die
-  Validierung ab. Enthält der Vorschlag `latitude`/`longitude`, hängt der
-  Server die Warnung „Koordinaten für den gewünschten Ort von der KI
-  geschätzt – bitte im Formular prüfen.“ an (falls noch Platz in `warnings`,
-  max. 5). Fehlercodes: HTTP 400 `assist_bad_request` (leerer/zu langer
-  Wunsch, `current` zu lang/falscher Typ, unbekannter `current`-Schlüssel),
-  HTTP 422 `assist_unsupported_template` bzw. `llm_check_required`, HTTP 502
-  `assist_llm_error` (Timeout/HTTP-Fehler, 1 Aufruf, kein Providertext an die
-  UI) bzw. `assist_invalid_response` (auch nach einem Reparaturversuch
-  ungültig). Der modellierte Aufruf nutzt `LLM_MODEL` mit 30 s Timeout,
-  `max_tokens` 2000, ohne Tools, höchstens 2 Aufrufe je Klick; die Antwort
-  wird streng validiert (JSON-Objekt mit ausschließlich erlaubten Schlüsseln
-  `ok`, den Spec-Feldern, `explanation` und `warnings`, richtige Typen,
-  `explanation` ≤ 500, max. 5 Warnungen ≤ 200, keine Steuer-/unsichtbaren
-  Zeichen). Der Endpunkt schreibt nichts in die Datenbank, führt nichts aus
-  und liefert kein Ack; geloggt werden nur Vorlagen-ID, Dauer, Code und
-  Aufrufanzahl.
+    wie oben), optional `functions` (nicht-leere Liste bekannter
+    Funktionsnamen der installierten Vorlage, ohne Duplikate, je ≤ 80
+    Zeichen, max. 50). In `current` sind `title`, `triggers` und optional
+    `functions` erlaubt; Verbindungsdaten (`base_url`, `api_key`,
+    `endpoint_id`) sind keine Assist-Felder und werden in Request und Antwort
+    abgelehnt. Der System-Prompt enthält die Funktionsliste der Vorlage (Name
+    und Beschreibung, ohne Secrets).
+  Response 200: `{ suggestion: { …Felder der Spec…, functions? }, explanation,
+  warnings[], testRuns? }` oder bei begründeter Ablehnung durch das Modell
+  `{ suggestion: null, message, testRuns? }`. `functions` (nur `portainer`)
+  muss bekannte Funktionsnamen der installierten Vorlage enthalten.
+  `testRuns` listet bis zu 5 `{ functionName, ok, code? }` der im
+  KI-Testwerkzeug ausgeführten Tests (nur erlaubte Funktionen; fehlgeschlagene
+  mit Fehlercode). `triggers` darf vom Modell als String oder String-Array
+  kommen und wird zu einem kommagetrennten String normalisiert (trimmen, leere
+  Teile verwerfen); Länge (≤ 300) und Steuer-/unsichtbare Zeichen bleiben
+  validiert. Koordinaten akzeptieren Dezimalpunkt (ein Komma wird zu Punkt
+  normalisiert); Zahlen außerhalb der Bereiche lehnt die Validierung ab.
+  Enthält der Vorschlag `latitude`/`longitude`, hängt der Server die Warnung
+  „Koordinaten für den gewünschten Ort von der KI geschätzt – bitte im
+  Formular prüfen.“ an (falls noch Platz in `warnings`, max. 5).
+  **KI-Testwerkzeug:** Für `open-meteo-wetter` und `portainer` und nur wenn
+  `context` mitgeschickt ist, darf das Modell das Werkzeug
+  `test_capability_function` mit `{ functionName, args? }` aufrufen (bis zu 4
+  Ausführungen je Anfrage; 30 Testläufe pro Minute, sonst
+  `tool_budget_exceeded`). `args` sind Strings (≤ 2048 Bytes) und müssen zum
+  Parameterschema der Funktion passen (Pflichtargumente sind hier erlaubt);
+  die Funktion muss im effektiven Umfang liegen und statisch testbar sein
+  (read-only, nur GET, kein `shell()`/`mcp.call`/`fn()`/`index`); zur Laufzeit
+  blockieren Shell-/MCP-Trace-Steps zusätzlich mit `side_effect_blocked`. Der
+  Server führt den Test über denselben Runner wie `/preview/function` mit
+  ephemeren Verbindungen aus `context.params`/`context.functions`/
+  `context.allowPrivate` aus (GET-Zwang, LAN-/SSRF-Prüfung, Timeout ≤ 4 s,
+  Ausgabe redigiert und auf ≤ 1500 Zeichen gekürzt mit `truncated`-Flag);
+  Verbindungsdaten, Secrets und ungekürzte Ausgaben gehen nie an das Modell.
+  Ein privates Ziel verlangt `allowPrivate` und `dangerousAck`, sonst
+  `lan_not_allowed` bzw. `lan_ack_required` (der Server ergänzt eine
+  Warnung); weitere Werkzeug-Codes: `tool_not_allowed`, `function_not_allowed`,
+  `invalid_args`, `function_not_testable`, `invalid_connection_params`,
+  `tool_budget_exceeded` sowie die Testlauf-Codes (`lan_or_ssrf_blocked`,
+  `auth_failed`, `not_found`, `http_status`, `timeout`, `dns_failed`,
+  `unreachable`, `connection_not_bound`, `method_not_allowed`,
+  `side_effect_blocked`, `render_failed`). Fehlercodes: HTTP 400
+  `assist_bad_request` (leerer/zu langer Wunsch, `current`/`context` zu
+  lang/falscher Typ, unbekannter Schlüssel, unbekannte Funktionsnamen), HTTP
+  422 `assist_unsupported_template` bzw. `llm_check_required`, HTTP 429
+  `assist_rate_limited`, HTTP 502 `assist_llm_error` (Timeout/HTTP-Fehler,
+  kein Providertext an die UI) bzw. `assist_invalid_response` (auch nach
+  einem Reparaturversuch ungültig). Der modellierte Aufruf nutzt `LLM_MODEL`
+  mit 30 s Timeout pro Aufruf, `max_tokens` 2000, höchstens 6 Modellaufrufe
+  (inklusive eines Reparaturversuchs) und 60 s Gesamtzeit; die Antwort wird
+  streng validiert (JSON-Objekt mit ausschließlich erlaubten Schlüsseln `ok`,
+  den Spec-Feldern, ggf. `functions`, `explanation` und `warnings`, richtige
+  Typen, `explanation` ≤ 500, max. 5 Warnungen ≤ 200, keine
+  Steuer-/unsichtbaren Zeichen). Der Endpunkt schreibt nichts in die
+  Datenbank, führt nur die begrenzten lesenden GET-Tests aus und liefert kein
+  Ack; geloggt werden nur Vorlagen-ID, Dauer, Code, Aufrufanzahl, Testaufrufe
+  und ggf. ein Ablehnungsgrund (keine Inhalte, keine Verbindungsdaten).
 - Vorlage **`open-meteo-wetter` 1.2.0** (`minGatewayVersion: 0.17.2`,
   Wettervorlage): Parameter `latitude` (Default `52.52`, Pflicht,
   `type: "number"`, `minimum: -90`, `maximum: 90`), `longitude` (Default
