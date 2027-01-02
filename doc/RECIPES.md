@@ -75,10 +75,12 @@ Modell gehen); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben (keine
 Verbindungsdaten im Vorschlag). Hinweis und Knopf „Zu den manuellen Feldern“
 im Assist-Flow führen zum ersten sichtbaren manuellen Pflichtfeld (auch nach
 der Übernahme). Im Vorschau-Bereich des Fähigkeiten-Dialogs
-prüft **„Verbindung testen“** die Verbindung per reinem GET mit den aktuellen
-Formularwerten (kein Speichern, kein Cache, LAN-Haken/Ack nötig); die reinen
-Lese-Funktionen werden dafür in der Vorschau als `testableFunctions`
-angeboten. Bestehende Fähigkeiten und Snapshots bleiben unverändert; für die
+führt der Knopf **„Vorschau“** die komplette ungespeicherte Fähigkeit aus
+(erst `/preview`, dann `/preview/execute` mit identischem Payload; ohne
+Persistenz, ohne DB-Verbindung, LAN-Haken/Ack bzw. KI-Test nötig) und zeigt
+die tatsächliche Ausgabe inline in derselben Karte. Ein Testziel-Auswahlfeld
+oder ein Einzel-Verbindungstest existiert nicht mehr; die Alt-Endpunkte
+`/preview/function` und `/preview/run` bestehen nur zur Kompatibilität. Bestehende Fähigkeiten und Snapshots bleiben unverändert; für die
 konfigurierbaren Auslöser die Vorlage aktualisieren und eine neue Fähigkeit
 anlegen. Nach dem Anlegen lassen sich Funktionen der Fähigkeit in der
 Experten-Sicht abwählen (mindestens eine bleibt; nicht geteilte abgewählte
@@ -243,13 +245,16 @@ einen Befehl `${cap}_run` und **einen** Vorgang `${cap}` an. Der Ablauf:
    Beispiele setzen `confirm: false` (ohne Rückfrage). „Darf auch schalten“
    ist voreingestellt aus und bei erlaubter Vorlage einschaltbar. Ein
    LLM-Tool-Aufruf von `${cap}_run` läuft ohne Rückfrage.
-5. **Vorschau** prüfen: sie zeigt den Vorgang mit Modus und Auslösern sowie
-   den vollständigen Befehl; mit gesetztem Bestätigungshaken ist der Testlauf
-   erlaubt. Bei Hybrid fragt der Testlauf optional nach einer **Testfrage**
-   (leer = erster Auslöser), führt den Befehl genau einmal aus und zeigt
-   zusätzlich die vom LLM formulierte Antwort („So antwortet der Assistent
-   (Hybrid)“); Befehlsausgabe und Testfrage gehen an den LLM-Anbieter —
-   keine Secrets. Die reine Vorschau ruft nie das LLM.
+5. **Vorschau** prüfen: der Knopf **„Vorschau“** zeigt den Vorgang mit
+   Modus und Auslösern sowie den vollständigen Befehl und führt danach die
+   komplette ungespeicherte Fähigkeit aus; die tatsächliche Ausgabe
+   (deterministische Rohausgabe, Hybrid- oder LLM-Antwort) erscheint inline
+   in derselben Karte mit Modus, Werkzeugen und Dauer. Bei Gefahr-/Shell-
+   oder LAN-Fällen ist der Bestätigungshaken nötig; bei `hybrid`/`llm` muss
+   der KI-Akzeptanztest bestanden sein. Funktionsausgabe und Anfrage gehen
+   dann an den LLM-Anbieter — keine Secrets. Die reine Vorschau (`/preview`)
+   führt nichts aus und ruft nie das LLM. Ein Testziel-Auswahlfeld oder ein
+   separater Einzel-Befehlslauf existiert nicht mehr.
 6. **Freie oder kombinierte Fragen** (z. B. „Speicherplatz und Uptime“)
    beantwortet der Assistent über `${cap}_run`, auch bei deterministischer
    Antwortart.
@@ -301,8 +306,8 @@ Zeitzone (Dezimal mit Punkt; München z. B. `48.137`/`11.575`). Der Ablauf:
    die Quelle nicht anderweitig im Hybrid-Prompt/System gesichert ist. Lizenz:
    <https://creativecommons.org/licenses/by/4.0/>.
 6. **Prüfen:** Tab **Funktionen** → `${cap}_run` → **Ausführen**; optional im
-   Fähigkeiten-Dialog Vorschau/Testlauf und den Vorgang `${cap}` mit
-   `wetter heute` bzw. `wettervorhersage` testen.
+   Fähigkeiten-Dialog mit **Vorschau** die komplette Ausführung ansehen oder den
+   Vorgang `${cap}` mit `wetter heute` bzw. `wettervorhersage` testen.
 
 **Grenzen der Vorlage:** Server und Formular prüfen `latitude` (−90..90),
 `longitude` (−180..180) und `forecast_days` (ganze Zahl 1–3) auf

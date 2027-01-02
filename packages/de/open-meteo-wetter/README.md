@@ -99,6 +99,6 @@ erlaubt (Großvater); eine Änderung auf einen ungültigen Wert wird abgelehnt.
 
 1. Tab **Funktionen** → `${cap}_run` → **Ausführen** (Test der Wetterausgabe
    inklusive Quellenangabe).
-2. Optional: Vorschau/Testlauf im Fähigkeiten-Dialog prüfen und den Vorgang
-   `${cap}` mit `wetter heute` oder `wettervorhersage` testen (siehe
-   [Praxisrezepte](../../../doc/RECIPES.md)).
+2. Optional: im Fähigkeiten-Dialog mit **Vorschau** die komplette Ausführung
+   ansehen und den Vorgang `${cap}` mit `wetter heute` oder `wettervorhersage`
+   testen (siehe [Praxisrezepte](../../../doc/RECIPES.md)).

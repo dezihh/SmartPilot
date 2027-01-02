@@ -111,19 +111,15 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Snapshots bleiben unverändert, für die neue Abfrage sind ein Vorlagen-Update
   und eine neue Fähigkeit nötig.
 
-- **Live-Verbindungstest in der Fähigkeiten-Vorschau:** Im Vorschau-Bereich
-  (Erstellen/Bearbeiten) erscheint für testbare reine Lese-HTTP-Funktionen der
-  Block **„Verbindung testen“** (auch ohne Shell-`commands`). Ein Klick führt
-  über `POST /admin/api/capabilities/preview/function` eine reine Lese-Anfrage
-  (nur GET) mit den aktuellen Formularwerten und ephemären Verbindungen aus,
-  ohne etwas zu speichern, ohne HTTP-Cache und ohne Trace-/Secret-Ausgabe;
-  LAN-Ack, SSRF-Schutz, Timeout ≤ 5 s und Ausgabe ≤ 4000 Zeichen gelten auch
-  hier. `/preview` liefert dafür `testableFunctions`; neue DE/EN-Fehlercodes
-  u. a. `lan_or_ssrf_blocked`, `auth_failed`, `not_found`, `http_status`,
-  `timeout`, `dns_failed`, `unreachable`, `connection_not_bound`,
-  `method_not_allowed`, `function_not_testable`, `function_not_found`,
-  `invalid_test_args`, `preview_test_rate_limited`, `render_failed` und
-  `preview_invalid`.
+- **Live-Verbindungstest (Kompatibilitäts-Endpunkt):**
+  `POST /admin/api/capabilities/preview/function` bleibt für bestehende Aufrufer
+  erhalten: reine Lese-Anfrage (nur GET) für testbare read-only
+  HTTP-Funktionen mit den aktuellen Formularwerten und ephemären Verbindungen,
+  ohne Speichern, ohne HTTP-Cache und ohne Trace-/Secret-Ausgabe; LAN-Ack,
+  SSRF-Schutz, Timeout ≤ 5 s, Ausgabe ≤ 4000 Zeichen und 20 Testläufe/Minute.
+  `/preview` liefert `testableFunctions` additiv weiter. Die UI nutzt diesen
+  Endpunkt und den früheren Block „Verbindung testen“/„Testziel (Funktion)“
+  nicht mehr; sie verwendet die End-to-End-Vorschau (siehe „Geändert“).
 
 - **Paketvorlage `portainer` 1.3.0 (DE+EN):** `base_url` und `api_key` sind
   jetzt wie `endpoint_id` Fähigkeits-Parameter (`scope: "capability"`,
@@ -168,6 +164,34 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   Registry-Index und Doku/READMEs aktualisiert. Bestehende Fähigkeiten und
   Snapshots bleiben unverändert.
 
+### Geändert
+
+- **End-to-End-Vorschau in der Fähigkeiten-Vorschau:** Der Knopf „Vorschau“
+  führt jetzt die komplette konfigurierte Fähigkeit aus (deterministisch,
+  hybrid und LLM-Tool-Schleife) und zeigt die tatsächliche Ausgabe inline in
+  derselben Karte (`#cap-preview`: Ausgabe, Eingabe, Modus, Werkzeuge, Dauer),
+  ohne Monitor-/Tab-/Seitenwechsel. Neuer Admin-Endpunkt
+  `POST /admin/api/capabilities/preview/execute` (Request wie `/preview` plus
+  optional `language` und `dangerousAck`; Antwort `{ ok, mode, input, output,
+  tools: [{ name, ok, durationMs }], durationMs }`): ephemäre Funktionen und
+  Verbindungen, keine DB-Persistenz, keine Basis-Index-Werkzeuge; Funktionen,
+  Aktionen und Verbindungen werden wie im Betrieb ausgeführt (`output` ist
+  die tatsächliche finale Ausgabe). Sicherheit: Bestätigung `dangerousAck`
+  bei Gefahren-/Schreib-/Shell-/MCP-/LAN-Fällen (sonst 400 `dangerous_ack`,
+  kein Tool-/Ziel-Aufruf), LAN-/SSRF-Schutz, keine Secrets oder URLs in
+  LLM-Prompt, Tool-Specs, Tool-Ergebnissen, Logs oder Antwort (Redaktion von
+  Prompt, Ergebnissen und finaler Ausgabe), KI-Akzeptanztest-Gate für
+  `llm`/`hybrid` (503 `llm_check_required`), 60 s Gesamtzeit, höchstens 50
+  erfasste Werkzeugaufrufe und 10 Ausführungen pro Minute
+  (`preview_rate_limited`). `/preview` bleibt schreib- und ausführungsfrei
+  und ruft nie das LLM. Das Testziel-Dropdown sowie die Blöcke „Verbindung
+  testen“/„Befehl testweise ausführen“/Einzel-Befehlstest sind aus der UI
+  entfernt; die Alt-Endpunkte `/preview/function` und `/preview/run` bleiben
+  nur aus Kompatibilitätsgründen bestehen und werden von der UI nicht mehr
+  aufgerufen. Formular-/Moduswechsel leert die Vorschau-Ausgabe; während der
+  Ausführung gilt ein Doppelklick-Schutz; alle neuen Zustände/Fehler sind
+  DE/EN übersetzt.
+
 ### Entfernt
 
 - **Paketvorlage `autobahn` entfernt:** Die Vorlage (`packages/de|en/autobahn/`),
@@ -198,12 +222,10 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
   und die Funktionsauswahl blendet keine Parameterwerte mehr aus. KI-Vorschläge
   setzen keine Beispielauswahl mehr zurück.
 
-- **Vorschau-Testziel geklärt:** Der Block „Verbindung testen“ nennt das
-  Auswahlfeld „Testziel (Funktion)“ mit Funktionsnamen und Hilfetext, dass die
-  aktuell eingetragenen Formularwerte mit der gewählten Funktion getestet
-  werden (nur lesend/GET). Validierungsfehler aus Vorschau, Testlauf und
-  Anlegen fokussieren das betroffene Feld (Titel oder Parameter) und zeigen die
-  Servermeldung im Status.
+- **Validierungsfokus im Fähigkeiten-Dialog:** Validierungsfehler aus
+  Vorschau, Vorschau-Ausführung und Anlegen fokussieren das betroffene Feld
+  (Titel oder Parameter) und zeigen die Servermeldung im Status. Ein
+  Testziel-Auswahlfeld gibt es nicht mehr.
 
 - **Manuelle Verbindungsdaten im Fähigkeiten-/Assist-Flow:** Assist-Panel und
   Vorschlagskarte weisen (DE/EN) darauf hin, dass Angaben wie URL und API-Key

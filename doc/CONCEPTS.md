@@ -85,36 +85,29 @@ sichtbaren Felder werden gesendet) und eine **Vorschau** zeigt, welche
 Funktionen, Vorgänge und Verbindungen entstehen; ähnliche Namen müssen
 bestätigt werden. Jede
 Formularänderung leert die Vorschau und verwirft einen gesetzten
-Bestätigungshaken. Bei Fähigkeiten mit Shell-Befehl erscheint direkt unter dem
-Warnblock im Vorschau-Bereich ein Abschnitt **Testlauf**: Erst mit gesetztem
-Bestätigungshaken führt „Befehl testweise ausführen“ genau den angezeigten
-Server-Befehl im Gateway-Container aus (`POST /admin/api/capabilities/preview/run`,
-ohne Template-Rendering, ohne Anlegen und ohne Änderung an Fähigkeiten) und
-zeigt „Das hier wurde ausgeführt: … Ergebnis: …“ maskiert an; die Vorschau
-selbst führt nichts aus und ruft auch bei Hybrid nie das LLM. Bei Fähigkeiten
-mit testbaren reinen Lese-HTTP-Funktionen (read-only, nur GET, ohne
-Pflicht-Argumente; z. B. Portainer) erscheint im Vorschau-Bereich zusätzlich
-der Abschnitt **„Verbindung testen“**: Ein Klick führt eine reine Lese-Anfrage
-mit den aktuellen Formularwerten und den in der Vorschau erzeugten
-Verbindungen aus (`POST /admin/api/capabilities/preview/function`), ohne etwas
-zu speichern, ohne HTTP-Cache und ohne Trace-/Secret-Ausgabe; es gelten
-dieselbe LAN-/Ack-/SSRF-Prüfung (bei Gefahren-/LAN-Vorschau mit Bestätigungshaken),
-Timeout ≤ 5 s und Ausgabe ≤ 4000 Zeichen; höchstens 20 Testläufe pro Minute
-(`preview_test_rate_limited`). Das Auswahlfeld heißt **„Testziel (Funktion)“**
-und zeigt den Funktionsnamen; getestet werden die aktuell eingetragenen
-Formularwerte mit der gewählten Funktion. Die Vorschau liefert die testbaren
-Funktionen als `testableFunctions`; Fehlercodes werden im UI DE/EN übersetzt. Bei einer
-Hybrid-Fähigkeit zeigt der Testlauf zusätzlich ein Feld **„Testfrage für die
-Hybrid-Formulierung“** (leer = erster Auslöser) und den Knopf „Befehl testweise
-ausführen + Hybrid-Antwort“: Der Klick führt den Befehl genau einmal aus und
-lässt die Ausgabe anschließend genau einmal vom LLM mit dem serverseitigen
-Hybrid-Prompt formulieren (kein zweiter Shell-Lauf); Befehlsausgabe und
-Testfrage gehen dabei an den LLM-Anbieter (keine Secrets). Das Ergebnis zeigt
-die Rohausgabe plus „So antwortet der Assistent (Hybrid): …“ inklusive
-Testfrage; bei LLM-Fehler gilt derselbe Fallback wie in der Engine (kurze,
-nicht-JSON-Ausgabe unverändert mit Hinweis „LLM nicht erreichbar – unveränderte
-Ausgabe“, sonst generischer Fehler). Erfolgreiche Hybrid-Testläufe werden in
-der Usage-Statistik gezählt; Logs enthalten keine Inhalte. Die **Regeln** (z. B. „Darf auch schalten“ und die
+Bestätigungshaken. Bei jeder Fähigkeit erscheint im Vorschau-Bereich der Knopf **„Vorschau“**: Ein Klick
+berechnet die Fähigkeit wie bisher schreib- und ausführungsfrei
+(`POST /admin/api/capabilities/preview`) und führt anschließend die komplette
+ungespeicherte Fähigkeit ohne Persistenz aus (`POST
+/admin/api/capabilities/preview/execute`, gleicher Payload, gleiche Auswertung).
+Die tatsächliche Ausgabe (LLM-Antwort, formulierte Hybrid-Antwort oder
+deterministische Rohausgabe) erscheint inline in derselben Karte (`#cap-preview`),
+zusammen mit Eingabe, Modus, Werkzeugen und Dauer; ein Testziel-Auswahlfeld,
+ein Einzel-Befehlslauf und ein Wechsel in Monitor/Tab/Seite entfallen. Die reine
+Vorschau (`/preview`) führt nichts aus und ruft nie das LLM. Die Ausführung nutzt
+ausschließlich ephemäre Funktionen und Verbindungen aus dem Formular (keine
+DB-Verbindung, keine Persistenz, keine Basis-Index-Werkzeuge) und dieselbe Engine
+wie im Betrieb (deterministisch, hybrid, LLM-Tool-Schleife); es gelten das
+KI-Akzeptanztest-Gate für `llm`/`hybrid` (sonst `llm_check_required`), der
+Bestätigungshaken bei Gefahren-/Schreib-/Shell-/MCP-/LAN-Fällen (`dangerous_ack`),
+LAN-/SSRF-Schutz, Redaktion von Secrets/URLs in Prompt, Tool-Ergebnissen, Logs
+und Antwort, 60 s Gesamtzeit, höchstens 50 Werkzeugaufrufe und 10 Ausführungen pro
+Minute (`preview_rate_limited`); Funktionsausgabe und Anfrage gehen bei `llm`/`hybrid`
+an den LLM-Anbieter (keine Secrets). Formular-/Moduswechsel leert die
+Vorschau-Ausgabe und verwirft den Bestätigungshaken; während der Ausführung gilt
+ein Doppelklick-Schutz. Fehlercodes werden im UI DE/EN übersetzt. Die
+Alt-Endpunkte `/preview/run` und `/preview/function` bleiben nur aus Kompatibilität
+bestehen und werden von der UI nicht mehr aufgerufen. Die **Regeln** (z. B. „Darf auch schalten“ und die
 Arbeitsweise; Kommando/Shell ist kein Listenschalter, sondern wird bei
 erlaubter Vorlage über die Risiko-Warnbox bestätigt) gibt die Vorlage als Rahmen
 vor: Erlaubt sie `deterministic`, ist „Deterministisch“ immer aktiv und nicht
@@ -393,8 +386,8 @@ ungeprüft – bitte lesen“, bis er den Befehl ändert oder ein Beispiel wähl
 und Bestätigungen; übrige Formularwerte und eine gewählte Beispielauswahl
 bleiben erhalten (Beispiele setzen `write: false`, neue Fähigkeiten starten
 dank `ruleDefaults.write: false` ebenfalls mit `write` aus). Secrets werden
-nie vorbefüllt. Danach bleibt der Weg unverändert: **Vorschau, Bestätigung
-(`dangerousAck`), Testlauf und Anlegen** — die KI speichert nichts, schreibt
+nie vorbefüllt. Danach bleibt der Weg unverändert: **Vorschau/Ausführung, Bestätigung
+(`dangerousAck`) und Anlegen** — die KI speichert nichts, schreibt
 nichts, liefert kein Ack und ändert keine Regeln; die lesenden GET-Tests
 führt der Server nur auf Anfrage der KI mit dem mitgeschickten `context` aus.
 Voraussetzung ist

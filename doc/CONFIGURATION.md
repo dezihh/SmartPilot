@@ -493,7 +493,8 @@ Fähigkeiten bleiben Snapshots (siehe „Paketsprache (`registry_language`)“).
 
 **Parameter-Constraints und URL-Felder:** Zahlenfelder mit `minimum`/`maximum`/
 `integer` (nur `type: "number"`) prüft der Server bei Create, Preview,
-Preview-Run, PATCH sowie Paket-Update/-Config als Dezimalstring mit Punkt
+Preview-Ausführung (`POST /admin/api/capabilities/preview/execute`),
+Preview-Run (Alt-Endpunkt, Kompatibilität), PATCH sowie Paket-Update/-Config als Dezimalstring mit Punkt
 (kein Komma/Exponent, endlich, optional ganzzahlig, inklusive Grenzen; kein
 stilles Begrenzen); ungültige Werte/Änderungen → HTTP 400
 `code: "invalid_param_value"` + `param`. Unveränderte Altwerte (z. B.

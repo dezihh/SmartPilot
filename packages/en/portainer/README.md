@@ -100,14 +100,19 @@ capability from the template (or recreate the capability from the updated
 template); only then does the capability receive the action `${cap}` with the
 approved Portainer tools and the `triggers` field.
 
-## Test connection
+## Preview/execution check
 
-In the capability dialog's preview area, **"Test connection"** checks the
-connection with the current form values (e.g. `base_url`, `api_key`,
-`endpoint_id`) as a read-only request (GET) via the preview connections:
-nothing is saved, the HTTP cache is not used, and neither trace nor secrets
-are returned. A LAN target requires the "target is on the local network"
-checkbox and confirmation.
+In the capability dialog's preview area, **"Preview"** executes the complete
+unsaved capability (first `/preview`, then `/preview/execute` with the same
+payload) and shows the actual output inline in the same card (input, mode,
+tools, duration) with the current form values (e.g. `base_url`, `api_key`,
+`endpoint_id`): nothing is saved, no DB connection is used, and the preview
+connections' HTTP cache is not used; neither trace nor secrets are returned.
+For `llm`/`hybrid`, the AI acceptance test must have passed
+(`llm_check_required`). A LAN target requires the "target is on the local
+network" checkbox and confirmation; danger/write/shell/MCP cases require the
+confirmation checkbox (`dangerous_ack`). A test-target dropdown or a separate
+single-command run no longer exists.
 
 ## After creating the capability
 

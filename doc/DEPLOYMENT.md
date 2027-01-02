@@ -316,12 +316,17 @@ npm run smoke        # E2E-Smoke-Test gegen laufendes Gateway (Env GATEWAY, ADMI
   (`dangerSignature` enthält Verbindungen und `dangerousItems`).
   `http()`-Ziele in Manifesten gelten als vertraut (SSRF-Prüfung nur für
   dynamische, argumentgesteuerte URLs); nur Registries einsetzen, denen man
-  vertraut. Der Vorschau-Verbindungstest (`POST
-  /admin/api/capabilities/preview/function`) ist auf Admin-Auth, read-only
-  GET-Funktionen ohne Pflicht-Argumente, ephemere Verbindungen (keine
-  DB-/Cache-Schreibung), GET-Zwang, LAN-/Ack-/SSRF-Prüfung, Timeout ≤ 5 s,
-  Ausgabe ≤ 4000 Zeichen und 20 Testläufe pro Minute begrenzt und gibt weder
-  Trace noch Secrets aus. Das KI-Testwerkzeug der Ausfüllhilfe (`POST
+  vertraut. Die End-to-End-Vorschau (`POST
+  /admin/api/capabilities/preview/execute`) ist auf Admin-Auth, ephemere
+  Funktionen/Verbindungen (keine DB-/Cache-Schreibung, keine Persistenz),
+  Bestätigung bei Gefahren-/Schreib-/Shell-/MCP-/LAN-Fällen, LAN-/SSRF-Prüfung,
+  KI-Gate für `llm`/`hybrid`, Redaktion von Secrets/URLs in Prompt,
+  Tool-Ergebnissen, Logs und Antwort, 60 s Gesamtzeit, höchstens 50
+  Werkzeugaufrufe und 10 Ausführungen pro Minute begrenzt und liefert nur
+  Modus, Eingabe, Ausgabe, Werkzeugname/Erfolg/Dauer und Dauer. Die
+  Alt-Endpunkte `/preview/function` (read-only GET-Funktionen, ≤ 5 s, ≤ 4000
+  Zeichen, 20 Testläufe/Minute) und `/preview/run` (Einzel-Shell-Befehl)
+  bleiben aus Kompatibilitätsgründen bestehen; die UI nutzt sie nicht mehr. Das KI-Testwerkzeug der Ausfüllhilfe (`POST
   /admin/api/capabilities/assist`, nur `open-meteo-wetter`/`portainer` mit
   `context`) führt höchstens 4 read-only GET-Tests je Anfrage aus (Timeout
   ≤ 4 s, Ausgabe redigiert und ≤ 1500 Zeichen, 30 Tests/Minute, 60 s

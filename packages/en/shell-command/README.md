@@ -67,8 +67,8 @@ has `write: true`.
   acceptance test (`passed`). The suggestion is **unchecked** and carries the
   note "AI suggestion, unchecked - please read" at the command field until
   the command is changed or an example is selected. The admin explicitly
-  accepts or discards the suggestion; preview, confirmation (`dangerousAck`),
-  test run and creation remain mandatory. The AI also prefills the triggers,
+  accepts or discards the suggestion; preview/execution, confirmation
+  (`dangerousAck`) and creation remain mandatory. The AI also prefills the triggers,
   but stores and runs nothing and changes no rules.
 - **Guidelines / Notes:** The manifest field `guide` is shown by the admin UI
   in the create/edit dialog collapsed by default as a section "Guidelines /
@@ -99,14 +99,15 @@ has `write: true`.
    free space or `ls -la /app` for the working directory. Confirm the warning
    with the full command. For the hybrid answer optionally check the
    "Hybrid LLM support" checkbox and adjust the prompt.
-3. The preview shows action, mode and triggers as well as the full command and
-   runs nothing (no LLM). After setting the confirmation checkbox the test
-   run executes the command exactly once in the gateway container; with hybrid
-   it additionally shows a field "Test question for hybrid wording" (empty =
-   first trigger) and the worded answer ("This is how the assistant answers
-   (hybrid)"). Command output and test question go to the LLM provider — no
-   secrets. Test: "How much space is free in the gateway container?" — the
-   answer comes from the stored command; with hybrid the AI words the output.
+3. The preview shows action, mode and triggers as well as the full command
+   (no LLM); the **"Preview"** button then executes the complete unsaved
+   capability and shows the actual output inline in the same card (input,
+   mode, tools, duration). After setting the confirmation checkbox the command
+   is executed in the gateway container; with hybrid/LLM the AI words the
+   answer (the AI acceptance test must have passed), command output and
+   request go to the LLM provider — no secrets. Test: "How much space is free
+   in the gateway container?" — the answer comes from the stored command;
+   with hybrid the AI words the output.
 
 `systemctl` or other host tools are usually not available in the container;
 test commands in the container first.

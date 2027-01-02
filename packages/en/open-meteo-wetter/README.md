@@ -96,6 +96,6 @@ value is rejected.
 
 1. Tab **Functions** → `${cap}_run` → **Run** (test the weather output
    including source attribution).
-2. Optional: check preview/test run in the capability dialog and test the
-   action `${cap}` with `weather today` or `weather forecast` (see
-   [practice recipes](../../../doc/RECIPES.md)).
+2. Optional: use **Preview** in the capability dialog to see the complete
+   execution and test the action `${cap}` with `weather today` or `weather
+   forecast` (see [practice recipes](../../../doc/RECIPES.md)).

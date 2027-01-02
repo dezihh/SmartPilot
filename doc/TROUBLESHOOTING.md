@@ -324,16 +324,26 @@ In Docker liest `/proc/uptime` möglicherweise die Container- statt der
 Host-Laufzeit. Für Hostdaten ist eine ausdrücklich freigegebene externe Quelle
 nötig.
 
-### Portainer-Verbindung testen (Vorlage 1.5.0)
+### Portainer-Vorschau/Ausführung prüfen (Vorlage 1.5.0)
 
-- Im Vorschau-Bereich des Fähigkeiten-Dialogs prüft **„Verbindung testen“**
-  eine reine Lese-Anfrage (GET) mit den aktuellen Formularwerten über die
-  ephemären Verbindungen der Vorschau; es wird nichts gespeichert und der
-  HTTP-Cache nicht verwendet. Der Block erscheint nur bei testbaren read-only
-  HTTP-Funktionen ohne Pflicht-Argumente.
-- Typische Fehlercodes: `lan_or_ssrf_blocked` (LAN-Haken/Ack bzw. URL-Ziel
-  prüfen), `auth_failed` (API-Key/Rechte), `not_found` (URL/Pfad),
-  `timeout` (≤ 5 s), `dns_failed`, `unreachable`, `connection_not_bound`.
+- Im Vorschau-Bereich des Fähigkeiten-Dialogs führt der Knopf **„Vorschau“**
+  die komplette ungespeicherte Fähigkeit aus (erst `/preview`, dann
+  `/preview/execute` mit identischem Payload) und zeigt die tatsächliche
+  Ausgabe inline in derselben Karte (Eingabe, Modus, Werkzeuge, Dauer); es
+  wird nichts gespeichert, keine DB-Verbindung verwendet und der HTTP-Cache
+  der Vorschau-Verbindungen nicht genutzt. Bei `llm`/`hybrid` ist der
+  bestandene KI-Akzeptanztest Voraussetzung (`llm_check_required`).
+- Typische Fehlercodes: `dangerous_ack` (Bestätigungshaken bei
+  Gefahren-/LAN-/Schreib-/Shell-/MCP-Fällen setzen), `llm_check_required`
+  (KI-Test), `preview_rate_limited` (zu viele Ausführungen), `no_action`,
+  `llm_error`, `llm_invalid_response`, `preview_timeout`,
+  `preview_loop_limit`, `preview_execute_failed`; bei Funktionen z. B.
+  `lan_or_ssrf_blocked` (LAN-Haken/Ack bzw. URL-Ziel prüfen), `auth_failed`
+  (API-Key/Rechte), `not_found` (URL/Pfad), `dns_failed`, `unreachable`,
+  `connection_not_bound`.
+- Die Alt-Endpunkte `/preview/function` und `/preview/run` sowie die früheren
+  Blöcke „Verbindung testen“/„Testziel (Funktion)“/„Befehl testweise
+  ausführen“ sind nicht mehr Teil der UI und bestehen nur zur Kompatibilität.
 - Die Portainer-Vorlage 1.5.0 bringt einen LLM-Vorgang `${cap}` (fest
   `mode: "llm"`, keine Moduswahl pro Fähigkeit; nur lesend, ohne Bestätigung)
   mit konfigurierbaren Auslösern mit: Pflicht-Parameter `triggers`

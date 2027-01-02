@@ -67,7 +67,7 @@ einschaltbar.
   trägt am Befehlsfeld den Hinweis „KI-Vorschlag, ungeprüft – bitte lesen“, bis
   der Befehl geändert oder ein Beispiel gewählt wird. Der Admin übernimmt den
   Vorschlag ausdrücklich oder verwirft ihn; Vorschau, Bestätigung
-  (`dangerousAck`), Testlauf und Anlegen bleiben Pflicht. Die KI füllt auch
+  (`dangerousAck`), Vorschau/Ausführung und Anlegen bleiben Pflicht. Die KI füllt auch
   die Auslöser vor, speichert und führt aber nichts aus und ändert keine
   Regeln.
 - **Leitlinien / Hinweise:** Das Manifest-Feld `guide` zeigt die Admin-UI im
@@ -103,14 +103,15 @@ einschaltbar.
    optional die Checkbox „Hybrid-LLM-Unterstützung“ anhaken und den Prompt
    anpassen.
 3. Die Vorschau zeigt Vorgang, Modus und Trigger sowie den vollständigen
-   Befehl und führt nichts aus (kein LLM). Nach gesetztem Bestätigungshaken
-   führt der Testlauf den Befehl genau einmal im Gateway-Container aus; bei
-   Hybrid zeigt er zusätzlich ein Feld „Testfrage für die Hybrid-Formulierung“
-   (leer = erster Auslöser) und die formulierte Antwort („So antwortet der
-   Assistent (Hybrid)“). Befehlsausgabe und Testfrage gehen dabei an den
-   LLM-Anbieter — keine Secrets. Prüfen: „Wie viel Speicher ist im
-   Gateway-Container frei?“ — die Antwort kommt aus dem hinterlegten Befehl;
-   bei Hybrid formuliert die KI die Ausgabe.
+   Befehl (kein LLM); der Knopf **„Vorschau“** führt danach die komplette
+   ungespeicherte Fähigkeit aus und zeigt die tatsächliche Ausgabe inline in
+   derselben Karte (Eingabe, Modus, Werkzeuge, Dauer). Nach gesetztem
+   Bestätigungshaken wird der Befehl im Gateway-Container ausgeführt; bei
+   Hybrid/LLM formuliert die KI die Antwort (dafür muss der KI-Akzeptanztest
+   bestanden sein), Funktionsausgabe und Anfrage gehen an den LLM-Anbieter —
+   keine Secrets. Prüfen: „Wie viel Speicher ist im Gateway-Container frei?“ —
+   die Antwort kommt aus dem hinterlegten Befehl; bei Hybrid formuliert die
+   KI die Ausgabe.
 
 `systemctl` oder andere Host-Werkzeuge sind im Container meist nicht verfügbar;
 Befehle vorher im Container testen.

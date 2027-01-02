@@ -60,8 +60,9 @@ zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
   Registry-Index, Manifest-Quelle und README-Link; installierte Snapshots und
   Fähigkeiten bleiben unverändert.
 - **KI-Zuordnung:** `capabilityAssist` und `indexAssistant` folgen
-  `ui_language`, `llmCheck` und der Admin-Hybrid-Testlauf folgen
-  `assistant_language`; Assist-Spezifikationen sind pro Sprache unveränderlich
+  `ui_language`; `llmCheck`, die Vorschau-Ausführung (`/preview/execute`) und
+  der Admin-Hybrid-Testlauf (`/preview/run`) folgen `assistant_language`
+  (die Vorschau-Ausführung akzeptiert optional `language`); Assist-Spezifikationen sind pro Sprache unveränderlich
   (gleicher JSON-Vertrag, Limits und Codes).
 - **Login-Sprache (`getLoginUiLanguage()`):** Die Login-Seite folgt der
   gespeicherten Basiseinstellung `ui_language`, hat aber **keinen**
@@ -125,12 +126,16 @@ zurück; die Login-Seite fällt dagegen auf `en`, siehe unten):
   `invalid_action_mode_for_rules` (400), `name_conflict_exact` (409),
   `name_conflict_similar` (409, zusätzlich `needsConfirmation: true`),
   `preview_stale` (409), `hybrid_unavailable` (422),
-  `llm_check_required`/`assist_unsupported_template` (422),
+  `llm_check_required` (`/preview/execute`: 503; Assist: 422),
+  `assist_unsupported_template` (422),
   `assist_bad_request` (400), `assist_rate_limited` (429),
   `assist_llm_error`/`assist_invalid_response` (502), `preview_invalid`
   (400), `function_not_found` (404), `function_not_testable` (422),
   `invalid_test_args` (400), `preview_test_rate_limited` (429), sowie die
-  Vorschau-Testlauf-Codes `method_not_allowed`, `render_failed`,
+  Vorschau-Ausführungs-Codes `no_action` (400), `preview_rate_limited` (429),
+  `llm_error`/`llm_invalid_response`/`preview_timeout`/`preview_loop_limit`/
+  `preview_execute_failed` (502) und die Kompatibilitäts-Testlauf-Codes
+  `method_not_allowed`, `render_failed`,
   `lan_or_ssrf_blocked`, `auth_failed`, `not_found`, `http_status`, `timeout`,
   `dns_failed`, `unreachable`, `connection_not_bound` und
   `side_effect_blocked` (im Ergebnis bzw. als UI-Übersetzung; `side_effect_blocked`
@@ -598,15 +603,63 @@ keine Endpoint-URL im Klartext.
   nur Admin), `httpConnections`, `indexes`, `allowTools`, `items`, `exact`,
   `similar`, `confirmRequired`, `dangerous`/`dangerousItems`, `infoItems`,
   `commands` (`[{ name, command }]`, dekodierte Shell-Befehle), `connections`,
-  `testableFunctions` (`[{ name, title, description? }]` der read-only
-  GET-Funktionen ohne Pflicht-Argumente für den Live-Verbindungstest).
+  `testableFunctions` (`[{ name, title, description? }]`; bleibt additiv für
+  den Alt-Endpunkt `/preview/function` erhalten, die UI nutzt es nicht mehr).
   Die Vorschau zeigt Vorgänge mit Modus und Auslösern und bei nichtleeren
   Regeln eine Regelübersicht inklusive `confirm`/`ssml` (z. B. „Regeln: Nur
   lesen · Vorher nachfragen: Ja · …“), neutral formuliert ohne
   Durchsetzungsbehauptung für Laufzeitregeln. Ungültige Parameterwerte →
   HTTP 400 `code: "invalid_param_value"` + `param`. Schreibt nichts, führt
   nichts aus und ruft nie das LLM (auch nicht bei Hybrid).
-- `POST /admin/api/capabilities/preview/run` — Testlauf für Admins: Create-Body
+- `POST /admin/api/capabilities/preview/execute` — End-to-End-Vorschau für
+  Admins: führt die komplette ungespeicherte Fähigkeit aus und liefert die
+  tatsächliche Ausgabe inline zurück (Button „Vorschau“ im Fähigkeiten-Dialog;
+  ein Testziel-Auswahlfeld gibt es nicht mehr). Request wie `/preview`
+  (`{ templateId, title, params?, rules?, functions?, allowPrivate? }`) plus
+  optional `language` (`de`/`en`; sonst `assistant_language`, ungültig → HTTP
+  400 `invalid_language`) und `dangerousAck` (strikt boolesch). Der Server
+  wertet den Body wie `/preview` aus (installierte Vorlage, Parameter, Regeln,
+  `${cap}`-Ersetzung, Manifestvalidierung; ungültige Parameter → HTTP 400
+  `invalid_param_value` + `param`, ungültige Vorschau → HTTP 400
+  `preview_invalid`). Ohne aktivierte Aktion → HTTP 400 `no_action`; die
+  Testanfrage ist die erste Trigger-Phrase (bzw. der Titel, wenn keine
+  Trigger gesetzt sind), die Aktion wird über den Router gewählt (bei genau
+  einer Aktion diese). Ausgeführt wird dieselbe Engine wie im Betrieb, aber
+  ausschließlich mit ephemären Funktionen und Verbindungen aus dem Body
+  (`httpConnections`, aufgelöste Parameter; keine DB-Verbindungen, keine
+  Basis-Index-Werkzeuge) und ohne Persistenz: es wird keine Fähigkeit, kein
+  Paket, kein Index-Eintrag und kein Verlauf geschrieben. Modi:
+  `deterministic` liefert die Rohausgabe der Funktion ohne LLM; `hybrid`
+  formuliert die Funktionsausgabe einmalig mit dem serverseitigen Prompt
+  (ohne Tool-Schleife); `llm` durchläuft die Tool-Schleife mit den
+  ausgewählten Funktionen (Argumente werden gegen das Parameterschema
+  geprüft; unbekannte/fehlende Pflichtargumente blockieren den Aufruf).
+  Für `llm`/`hybrid` gilt das KI-Akzeptanztest-Gate (nicht `passed` → HTTP
+  503 `llm_check_required`, kein LLM-Aufruf). Bestätigung (`dangerousAck:
+  true`) ist Pflicht, sobald der Vorschau-Gefahrenhinweis aktiv ist (u. a.
+  `shell()`, MCP, schreibende Aktion oder Funktion, `allowPrivate`/LAN-Ziel);
+  ohne Ack → HTTP 400 `dangerous_ack` mit den Gefahrendaten (`commands`,
+  `connections`, `dangerousItems`) und ohne Tool-/Ziel-Aufruf. LAN-Ziele
+  bleiben ohne `allowPrivate` gesperrt (Loopback/Metadaten immer blockiert);
+  Verbindungsdaten, Secrets und URLs gehen weder in den LLM-Prompt noch in
+  Tool-Specs, Tool-Ergebnisse, Logs oder die Antwort: Prompt, Tool-Ergebnisse
+  und finale Ausgabe werden redigiert, `tools` nennt nur Werkzeugname
+  (gekürzt), Erfolg und Dauer ohne Argumente/Inhalte. Limits: 60 s
+  Gesamtzeit, höchstens 50 erfasste Tool-Aufrufe und 10 Ausführungen pro
+  Minute (`preview_rate_limited`, HTTP 429). Antwort HTTP 200 `{ ok: true,
+  mode, input, output, tools: [{ name, ok, durationMs }], durationMs }`;
+  `output` ist die tatsächliche finale Ausgabe (`speech` der Engine: LLM-Antwort,
+  formulierte Hybrid-Antwort oder deterministische Rohausgabe). Fehler als JSON
+  `{ error, code }`: HTTP 400 (`preview_invalid`, `invalid_param_value`,
+  `invalid_language`, `dangerous_ack`, `no_action`), 429
+  (`preview_rate_limited`), 502 (`llm_error`, `llm_invalid_response`,
+  `preview_timeout`, `preview_loop_limit`, `preview_execute_failed`, teils mit
+  `toolCalls`), 503 (`llm_check_required`). Die Logzeile enthält nur
+  Vorlagen-ID, Modus, Dauer, Tool-Anzahl und Code (keine Eingaben, Ausgaben,
+  Befehle, Argumente oder Secrets).
+- `POST /admin/api/capabilities/preview/run` — **Kompatibilität** (Alt-Endpunkt
+  für Einzel-Befehle; die UI nutzt ihn nicht mehr, sie verwendet
+  `/preview/execute`): Testlauf für Admins: Create-Body
   wie bei der Vorschau plus `dangerousAck: true` und `run: { name, command }`
   sowie optional `formulateHybrid?: boolean` und `testQuestion?: string`.
   Sucht den Eintrag mit gleichem `name` und `command` in
@@ -644,8 +697,11 @@ keine Endpoint-URL im Klartext.
   Runtime-Hybrid-Testlauf gibt es kein KI-Akzeptanztest-Gate (der explizite
   Klick ist die Einwilligung); Befehlsausgabe und Testfrage gehen an den
   LLM-Anbieter (keine Secrets).
-- `POST /admin/api/capabilities/preview/function` — Live-Verbindungstest für
-  Admins (Vorschau/Erstellen/Bearbeiten): Create-Body wie bei der Vorschau
+- `POST /admin/api/capabilities/preview/function` — **Kompatibilität**
+  (Alt-Endpunkt für den entfernten Block „Verbindung testen“/„Testziel
+  (Funktion)“; die UI nutzt ihn nicht mehr, sie verwendet `/preview/execute`):
+  Live-Verbindungstest für Admins (Vorschau/Erstellen/Bearbeiten):
+  Create-Body wie bei der Vorschau
   plus optional `functionName`, `args` (nur Strings, zusammen max. 2 KB),
   `language` (`de`/`en`) und `dangerousAck`. Testbar sind ausschließlich
   read-only HTTP-Funktionen ohne Pflicht-Argumente (GET-only; Manifeste mit
@@ -664,13 +720,10 @@ keine Endpoint-URL im Klartext.
   `lan_or_ssrf_blocked`, `auth_failed`, `not_found`, `http_status`, `timeout`,
   `dns_failed`, `unreachable`, `connection_not_bound`, `method_not_allowed`
   und `render_failed` (DE/EN-Text je `language`/`assistant_language`). Loggt
-  nur Vorlagen-ID, Funktionsname, Erfolg, Code und Dauer. Die UI zeigt den
-  Block „Verbindung testen“ nur, wenn `testableFunctions` nicht leer ist, und
-  sendet erst per Klick (mit aktuellem `dangerousAck`). Das Auswahlfeld heißt
-  „Testziel (Funktion)“ und zeigt den Funktionsnamen; Hilfetext: testet die
-  aktuell eingetragenen Formularwerte mit der gewählten Funktion (nur
-  lesend/GET). Fehler aus Vorschau/Testlauf/Anlegen fokussieren das betroffene
-  Feld (Titel oder Parameter).
+  nur Vorlagen-ID, Funktionsname, Erfolg, Code und Dauer. Die UI ruft diesen
+  Alt-Endpunkt nicht mehr auf (früherer Block „Verbindung testen“ mit
+  Auswahlfeld „Testziel (Funktion)“); Fehler aus Vorschau/Ausführung/Anlegen
+  fokussieren das betroffene Feld (Titel oder Parameter).
 - `POST /admin/api/capabilities/assist` — vorlagenabhängige KI-Ausfüllhilfe
   für das Anlegen einer Fähigkeit (Admin-Auth, Rate-Limit 10 Anfragen pro
   Minute, sonst HTTP 429 `assist_rate_limited`). Unterstützt

@@ -104,14 +104,20 @@ der aktualisierten Vorlage neu erstellen); nur so erhält die Fähigkeit den
 Vorgang `${cap}` mit den freigegebenen Portainer-Werkzeugen und dem Feld
 `triggers`.
 
-## Verbindung testen
+## Vorschau/Ausführung prüfen
 
-Im Vorschau-Bereich des Fähigkeiten-Dialogs prüft **„Verbindung testen“** die
-Verbindung mit den aktuellen Formularwerten (z. B. `base_url`, `api_key`,
-`endpoint_id`) als reine Lese-Anfrage (GET) über die Vorschau-Verbindungen:
-Es wird nichts gespeichert, der HTTP-Cache nicht verwendet und weder Trace
-noch Secrets ausgegeben. Ein LAN-Ziel braucht dafür den Haken „Ziel liegt im
-lokalen Netz“ und die Bestätigung.
+Im Vorschau-Bereich des Fähigkeiten-Dialogs führt **„Vorschau“** die komplette
+ungespeicherte Fähigkeit aus (erst `/preview`, dann `/preview/execute` mit
+identischem Payload) und zeigt die tatsächliche Ausgabe inline in derselben
+Karte (Eingabe, Modus, Werkzeuge, Dauer) mit den aktuellen Formularwerten
+(z. B. `base_url`, `api_key`, `endpoint_id`): Es wird nichts gespeichert, keine
+DB-Verbindung verwendet und der HTTP-Cache der Vorschau-Verbindungen nicht
+genutzt; weder Trace noch Secrets werden ausgegeben. Bei `llm`/`hybrid` muss
+der KI-Akzeptanztest bestanden sein (`llm_check_required`). Ein LAN-Ziel
+braucht den Haken „Ziel liegt im lokalen Netz“ und die Bestätigung; bei
+Gefahren-/Schreib-/Shell-/MCP-Fällen ist der Bestätigungshaken nötig
+(`dangerous_ack`). Ein Testziel-Auswahlfeld oder ein separater
+Einzel-Befehlslauf existiert nicht mehr.
 
 ## Nach dem Anlegen der Fähigkeit
 

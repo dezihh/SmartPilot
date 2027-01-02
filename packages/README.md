@@ -103,24 +103,22 @@ Eine Fähigkeit entsteht nur aus einer **installierten Vorlage** (`kind=template
    Funktionsnamen) und `allowPrivate` (Parameter-Keys von `url`-Feldern) im
    Body. Die Antwort enthält `dangerous`, `dangerousItems`, `infoItems`,
    `commands` (`[{ name, command }]`, der vollständige dekodierte Befehl) und
-   `connections` (`[{ name, baseUrl, allowPrivate }]`). Vorschau und Testlauf
-   legen nichts an und ändern keine Fähigkeiten; die Vorschau führt nichts aus
-   und ruft nie das LLM.
-   Ein **Testlauf** (`POST /admin/api/capabilities/preview/run`) führt für
-   Admins auf ausdrücklichen Klick mit `dangerousAck: true` und
-   `run: { name, command }` genau den Server-Eintrag aus `commands` per
-   `runShell` im Gateway-Container aus (kein Template-Rendering, kein
-   MCP-Kontext); der Client-Befehl ist nur Abgleich. Optional `formulateHybrid:
-   true` und `testQuestion` (max. 500 Zeichen, leer = erster Trigger) erzeugen
-   bei einer Hybrid-Aktion nach dem einen Shell-Lauf die Hybrid-Antwort mit
-   dem serverseitigen Prompt; Ausgabe und Testfrage gehen an den LLM-Anbieter
-   (keine Secrets). Antwort `{ name, command, ok, output, error, durationMs,
-   hybrid? }` (bei Hybrid `{ attempted, ok, answer, fallback, testQuestion,
-   durationMs, error? }`), HTTP 400 bei ungültigem Body/Ack/Testfrage, HTTP
-   422 `hybrid_unavailable` bei deterministischer/fehlender Aktion oder ohne
-   Prompt, HTTP 409 ohne passenden Eintrag; Logzeile ohne Inhalte (nur
-   Modus/Erfolg/Fallback/Dauer/Tokens), erfolgreiche Hybrid-Formulierungen
-   zählen in der Usage-Statistik.
+   `connections` (`[{ name, baseUrl, allowPrivate }]`). Vorschau und
+   Ausführung legen nichts an und ändern keine Fähigkeiten; die Vorschau
+   (`/preview`) führt nichts aus und ruft nie das LLM.
+   Die **Vorschau-Ausführung** (`POST /admin/api/capabilities/preview/execute`,
+   Request wie `/preview` plus optional `language` und `dangerousAck`) führt die
+   komplette ungespeicherte Fähigkeit mit ephemären Funktionen/Verbindungen
+   ohne Persistenz aus (deterministisch, hybrid oder LLM-Tool-Schleife, ohne
+   Basis-Index-Werkzeuge); Antwort `{ ok, mode, input, output, tools, durationMs }`,
+   `output` ist die tatsächliche finale Ausgabe. Bestätigung ist bei
+   Gefahren-/Schreib-/Shell-/MCP-/LAN-Fällen nötig (`dangerous_ack`), für
+   `llm`/`hybrid` der bestandene KI-Akzeptanztest (`llm_check_required`); es
+   gelten 60 s Gesamtzeit, höchstens 50 Werkzeugaufrufe und 10 Ausführungen pro
+   Minute (`preview_rate_limited`), Redaktion von Secrets/URLs in Prompt,
+   Tool-Ergebnissen, Logs und Antwort. Der Alt-Endpunkt **`/preview/run`**
+   (Einzel-Befehl per `runShell`, optional `formulateHybrid`/`testQuestion`)
+   bleibt nur zur Kompatibilität bestehen; die UI nutzt ihn nicht mehr.
 2. **Anlegen** (`POST /admin/api/capabilities`) mit `{ templateId, title,
    params, rules?, functions?, allowPrivate?, confirmSimilar?, dangerousAck? }`
    legt die Paket-Zeile (`kind=capability`, `id=cap_<slug>`, `template_id`,
@@ -368,15 +366,17 @@ Anfrage an den LLM-Anbieter — keine Secrets in Befehl, Ausgabe oder Prompt.
   wie `Europe/Berlin`. Die KI füllt nur das Formular: sie speichert nichts,
   führt nichts aus, liefert kein Ack und ändert keine Regeln. Keine Secrets
   oder Passwörter in den Wunsch schreiben (die Eingabe geht an den Provider).
-  Der Vorschlag ist weder geprüft noch „nur lesend“; **Vorschau, Bestätigung
-  (`dangerousAck` bzw. `dangerous_ack`), manueller Testlauf und Anlegen
+  Der Vorschlag ist weder geprüft noch „nur lesend“; **Vorschau/Ausführung,
+  Bestätigung (`dangerousAck` bzw. `dangerous_ack`) und Anlegen
   bleiben Pflicht** und laufen unverändert wie von Hand. „In Felder
   übernehmen“ leert Vorschau und Acks und übernimmt nur die Felder der
   Vorlagen-Feldliste; Paketwerte bzw. aktuelle Formularwerte (z. B. abweichende
-  Koordinaten) bleiben erhalten, Secrets nie vorbefüllt. Der manuelle Testlauf
-  (`POST /admin/api/capabilities/preview/run`) bleibt davon getrennt: er führt
-  auf ausdrücklichen Klick mit `dangerousAck: true` genau den angezeigten
-  Server-Befehl im Gateway-Container aus, ohne die KI einzubeziehen. Kein
+  Koordinaten) bleiben erhalten, Secrets nie vorbefüllt. Die manuelle
+  Vorschau-Ausführung (`POST /admin/api/capabilities/preview/execute`) bleibt
+  davon getrennt: sie führt auf ausdrücklichen Klick die komplette
+  ungespeicherte Fähigkeit aus (bei Bedarf mit `dangerousAck: true`), ohne die
+  KI einzubeziehen; der Alt-Endpunkt `/preview/run` besteht nur zur
+  Kompatibilität. Kein
   „nur lesen“-Versprechen (ohne Sandbox nicht erzwingbar), keine weiteren
   Vorlagen, kein Bearbeiten bestehender Fähigkeiten.
 
