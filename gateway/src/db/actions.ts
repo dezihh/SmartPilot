@@ -1,7 +1,11 @@
 import { getDb } from './schema.js';
 import { itemPackageActiveSql } from './packageFilter.js';
+import { existingParams } from './packages.js';
+import { hashContent, actionContentNew, type ActionHashRow } from './itemHash.js';
 import {
   normalizeRules,
+  resolveRuleActions,
+  substituteManifest,
   substituteTemplateCap,
   validateStoredManifest,
   type PackageAction,
@@ -137,8 +141,28 @@ function findRuleActionCandidate(
   return { action: matches[0]!, manifest };
 }
 
+type ModeOverride = { mode: ActionMode; system_prompt: string | null; tools: string | null };
+
 type ModeSyncPlan =
-  { kind: 'none' } | { kind: 'reject'; message: string } | { kind: 'sync'; capabilityId: string; rules: string };
+  | { kind: 'none' }
+  | { kind: 'reject'; message: string }
+  | { kind: 'sync'; capabilityId: string; rules: string; override?: ModeOverride };
+
+// Ziel-Aktion fuer einen echten Moduswechsel im Editor: substituierter
+// Snapshot mit gespeicherten Parametern, dann resolveRuleActions.
+function resolveTargetAction(capabilityId: string, manifest: PackageManifest, actionName: string, rules: PackageRules): PackageAction | null {
+  const slug = capabilityId.replace(/^cap_/, '');
+  const withCap = substituteTemplateCap(manifest, slug);
+  try {
+    const substituted = substituteManifest(withCap, existingParams(capabilityId, withCap));
+    const resolved = resolveRuleActions(substituted, rules);
+    const matches = (resolved.actions ?? []).filter((a) => a.name === actionName);
+    return matches.length === 1 ? matches[0]! : null;
+  } catch {
+    return null;
+  }
+}
+
 function planModeSync(existing: ParsedAction, input: ActionInput): ModeSyncPlan {
   // Umbenennen loest die Zuordnung zum Snapshot-Namen -> kein Sync.
   if (input.name !== existing.name) return { kind: 'none' };
@@ -159,13 +183,6 @@ function planModeSync(existing: ParsedAction, input: ActionInput): ModeSyncPlan 
   if (!pkg) return { kind: 'none' };
   const candidate = findRuleActionCandidate(capabilityId, pkg.manifest, existing.name);
   if (!candidate || candidate.action.mode_from_rules !== true) return { kind: 'none' };
-
-  if (input.mode === 'llm') {
-    return {
-      kind: 'reject',
-      message: 'Diese Aktion folgt den Faehigkeitsregeln (mode_from_rules); erlaubt sind nur deterministic oder hybrid.',
-    };
-  }
 
   let rawRules: Record<string, unknown> = {};
   let current: PackageRules;
@@ -192,31 +209,40 @@ function planModeSync(existing: ParsedAction, input: ActionInput): ModeSyncPlan 
   const templateRules = normalizeRules(candidate.manifest.rules);
   if (!templateRules.ok) return { kind: 'none' };
   const allowedModes = templateRules.rules.modes;
-  const currentModes = [...new Set(current.modes)];
-  let nextModes: PackageRuleMode[];
-  if (input.mode === 'hybrid') {
-    nextModes = currentModes.includes('hybrid') ? currentModes : [...currentModes, 'hybrid'];
-  } else {
-    nextModes = currentModes.filter((m) => m !== 'hybrid');
-    if (!nextModes.includes('deterministic')) nextModes = ['deterministic', ...nextModes];
-  }
-  if (nextModes.some((m) => !allowedModes.includes(m))) {
-    const mode = input.mode === 'hybrid' ? 'hybrid' : 'deterministic';
+  if (!allowedModes.includes(input.mode)) {
     return {
       kind: 'reject',
-      message: `Modus ${mode} ist von den Regeln der Faehigkeit nicht erlaubt (${allowedModes.join(', ')}).`,
+      message: `Modus ${input.mode} ist von den Regeln der Faehigkeit nicht erlaubt (${allowedModes.join(', ')}).`,
     };
   }
+  // Modus immer als Singleton speichern; uebrige Regelfelder bleiben roh.
+  const nextModes: PackageRuleMode[] = [input.mode];
   const updatedRules = normalizeRules({ ...rawRules, modes: nextModes });
   if (!updatedRules.ok) {
     return { kind: 'reject', message: updatedRules.errors.join('; ') };
   }
-  return { kind: 'sync', capabilityId, rules: JSON.stringify({ ...rawRules, modes: nextModes }) };
+  let override: ModeOverride | undefined;
+  if (input.mode !== existing.mode) {
+    const target = resolveTargetAction(capabilityId, candidate.manifest, existing.name, {
+      ...current,
+      modes: nextModes,
+    });
+    if (!target) {
+      return { kind: 'reject', message: `Zielaktion "${existing.name}" konnte nicht aufgeloest werden.` };
+    }
+    override = {
+      mode: target.mode,
+      system_prompt: target.system_prompt ?? null,
+      tools: target.tools === undefined ? null : JSON.stringify(target.tools),
+    };
+  }
+  return { kind: 'sync', capabilityId, rules: JSON.stringify({ ...rawRules, modes: nextModes }), override };
 }
 
 // Action-Update mit Modus-Sync fuer mode_from_rules-Aktionen einer Faehigkeit:
-// Aktion und packages.rules.modes werden atomar in einer Transaktion
-// geschrieben; unzuordenbare/ungueltige Faelle laufen wie updateAction.
+// Aktion, packages.rules.modes und der Item-Hash werden atomar in einer
+// Transaktion geschrieben; unzuordenbare/ungueltige Faelle laufen wie
+// updateAction.
 export function updateActionWithModeSync(
   id: number,
   input: ActionInput
@@ -227,14 +253,34 @@ export function updateActionWithModeSync(
   if (plan.kind === 'reject') throw new ActionModeForRulesError(plan.message);
   if (plan.kind === 'none') return { action: updateAction(id, input), rulesSynced: false };
   const db = getDb();
+  const effectiveInput: ActionInput = plan.override
+    ? {
+        ...input,
+        mode: plan.override.mode,
+        system_prompt: plan.override.system_prompt,
+        tools: plan.override.tools,
+      }
+    : input;
   let updated: ParsedAction | undefined;
   db.transaction(() => {
-    updated = updateAction(id, input);
+    updated = updateAction(id, effectiveInput);
     const info = db
       .prepare("UPDATE packages SET rules = ? WHERE id = ? AND kind = 'capability'")
       .run(plan.rules, plan.capabilityId);
     if (info.changes !== 1) {
       throw new Error(`Faehigkeit "${plan.capabilityId}" konnte nicht aktualisiert werden`);
+    }
+    // Offizieller Sync schreibt exakt die effektive DB-Zeile: Hash nachziehen,
+    // damit conflictItems leer ist (kein Schein-Konflikt).
+    const row = db.prepare('SELECT * FROM actions WHERE id = ?').get(id) as ActionHashRow | undefined;
+    if (!row) throw new Error(`Aktion "${id}" konnte nicht gelesen werden`);
+    const itemInfo = db
+      .prepare(
+        "UPDATE package_items SET content_hash = ?, row_id = ? WHERE package_id = ? AND kind = 'action' AND name = ?"
+      )
+      .run(hashContent('action', existing.name, actionContentNew(row)), id, plan.capabilityId, existing.name);
+    if (itemInfo.changes !== 1) {
+      throw new Error(`Item zur Aktion "${existing.name}" konnte nicht aktualisiert werden`);
     }
   })();
   return { action: updated, rulesSynced: true };

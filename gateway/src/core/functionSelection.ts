@@ -86,6 +86,11 @@ export function selectFunctions(m: PackageManifest, names: unknown): SelectFunct
           (tool) => !(typeof tool === 'string' && tool.startsWith('fn_') && deselected.has(tool.slice(3)))
         );
       }
+      if (Array.isArray(action.llm_tools)) {
+        action.llm_tools = action.llm_tools.filter(
+          (tool) => !(typeof tool === 'string' && tool.startsWith('fn_') && deselected.has(tool.slice(3)))
+        );
+      }
       return [action];
     });
   }

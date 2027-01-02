@@ -233,10 +233,11 @@ test('validateCapabilityRules: Entscheidungstabelle (einschraenken, verbieten, D
   const confirmDefault = validateCapabilityRules({ confirm: false }, undefined);
   assert.equal(confirmDefault.ok, true);
   if (confirmDefault.ok) assert.equal(confirmDefault.rules.confirm, false, 'fehlend = Vorlage');
-  // modes nur Teilmenge der Vorlage; nicht leer, gueltige Werte.
+  // modes nur Teilmenge der Vorlage; nicht leer, gueltige Werte; kanonisch
+  // als Singleton gespeichert (Prioritaet llm > hybrid > deterministic).
   const subset = validateCapabilityRules(allTrue, { modes: ['llm', 'hybrid', 'llm'] });
   assert.equal(subset.ok, true);
-  if (subset.ok) assert.deepEqual(subset.rules.modes, ['llm', 'hybrid']);
+  if (subset.ok) assert.deepEqual(subset.rules.modes, ['llm']);
   assert.equal(validateCapabilityRules(allFalse, { modes: ['deterministic'] }).ok, true);
   for (const bad of [{ modes: ['llm'] }, { modes: [] }, { modes: ['frei'] }, { modes: 'llm' }, null, [], 'ja']) {
     assert.equal(validateCapabilityRules(allFalse, bad).ok, false, JSON.stringify(bad));

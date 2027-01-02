@@ -24,7 +24,6 @@ import {
   type PackageRules,
 } from '../core/packages.js';
 import { getSetting, setSetting } from './settings.js';
-import { listActions } from './actions.js';
 import { isPrivateHost } from '../core/ssrf.js';
 import { hashContent, actionContentNew, serverContentNew, normalizeHeaders, type ActionHashRow, type ServerHashRow } from './itemHash.js';
 
@@ -201,7 +200,10 @@ export function packageDependents(id: string): PackageDependents {
     dependents.push({ action, via, target });
   };
   if (ownActions.size) {
-    for (const action of listActions(false)) {
+    const actionRows = db
+      .prepare('SELECT name, function_ref, template FROM actions ORDER BY id')
+      .all() as { name: string; function_ref: string | null; template: string | null }[];
+    for (const action of actionRows) {
       if (!ownActions.has(action.name)) continue;
       if (action.function_ref && ownFunctions.has(action.function_ref)) {
         addDependent(action.name, 'function_ref', action.function_ref);
@@ -624,7 +626,11 @@ export function existingParams(id: string, m: PackageManifest): Record<string, s
   }
   const map = (raw: unknown, resolved: unknown): void => {
     const key = placeholderKey(raw);
-    if (key && typeof resolved === 'string' && resolved) out[key] = resolved;
+    // Gespeicherte Nicht-Secret-Parameter (packages.params) haben Vorrang;
+    // Artefakt-Zeilen fuellen nur fehlende Keys (v. a. Secrets) nach. Sonst
+    // wuerde z. B. ein lokal editierter Aktions-Prompt den Parameterwert beim
+    // naechsten PATCH ueberschreiben.
+    if (key && typeof resolved === 'string' && resolved && out[key] === undefined) out[key] = resolved;
   };
   // Struktureller Rueckweg fuer verschachtelte Artefakte (Arrays/Objekte):
   // exakte "${param}"-Blaetter gegen den aufgeloesten DB-Stand mappen.
@@ -1212,14 +1218,22 @@ export function installPackage(
       const existing = db.prepare('SELECT id FROM actions WHERE name = ?').get(a.name) as { id: number } | undefined;
       if (existing && keep(key)) {
         report.kept.push(key);
-        // E5: Lokal geaenderte Zeile eines mode_from_rules-Items bleibt in
-        // allen Feldern erhalten; nur ein Wechsel der Hybrid-Wahl bzw. von
-        // confirm in den Regeln aktualisiert genau diese Spalten.
-        if (a.mode_from_rules === true && actionRules && storedRules) {
-          if (actionRules.modes.includes('hybrid') !== storedRules.modes.includes('hybrid')) {
-            db.prepare("UPDATE actions SET mode = ?, updated_at = datetime('now') WHERE id = ?").run(a.mode, existing.id);
+        // E5: Lokal geaenderte Zeile eines mode_from_rules-Items bleibt
+        // erhalten; nur ein Moduswechsel der Zielaktion (mode/prompt/
+        // tools) bzw. ein confirm-Wechsel in den Regeln zieht diese Spalten
+        // nach. Trigger/sonstige lokale Felder bleiben unangetastet, kein
+        // Hash-Rebase auf den DB-Ist (Konflikt bleibt sichtbar).
+        if (a.mode_from_rules === true && actionRules) {
+          const row = db
+            .prepare('SELECT mode, confirm FROM actions WHERE id = ?')
+            .get(existing.id) as { mode: string; confirm: number } | undefined;
+          if (row && row.mode !== a.mode) {
+            const target = actionContent(a);
+            db.prepare(
+              "UPDATE actions SET mode = ?, system_prompt = ?, tools = ?, updated_at = datetime('now') WHERE id = ?"
+            ).run(target.mode, target.system_prompt, target.tools, existing.id);
           }
-          if (actionRules.confirm !== storedRules.confirm) {
+          if (storedRules && actionRules.confirm !== storedRules.confirm) {
             db.prepare("UPDATE actions SET confirm = ?, updated_at = datetime('now') WHERE id = ?").run(
               actionRules.confirm ? 1 : 0,
               existing.id

@@ -736,24 +736,24 @@ test('Kein Teilmengen-Zwang: unbekannte/nicht erlaubte Tools und ungueltige Argu
   );
 });
 
-test('Ohne action.tools: alle ausgewaehlten Funktionen sind als Tool-Specs erlaubt und ausfuehrbar', async () => {
+test('Tool-Paritaet: ohne action.tools keine Tools (wie DB-Pfad), kein Funktionsaufruf', async () => {
   installTemplate(mainTemplate({ actionTools: null }));
   seedGate();
   llmQueue = [
     toolReply('a1', 'fn_test_container_inspect', { id: 'abc123' }),
-    { content: JSON.stringify({ speech: 'Details geladen.' }) },
+    { content: JSON.stringify({ speech: 'Ohne Werkzeuge.' }) },
   ];
   targetHandler = () => jsonResponse({ Id: 'abc123', Image: 'nginx:latest' });
   const res = await call('POST', '/admin/api/capabilities/preview/execute', mainBody());
   assert.equal(res.status, 200, res.text);
-  assert.equal(res.json.output, 'Details geladen.');
-  const specs = (llmCalls[0]!.body.tools ?? []) as { function: { name: string } }[];
+  assert.equal(res.json.output, 'Ohne Werkzeuge.');
+  assert.equal('tools' in llmCalls[0]!.body, false, 'keine Tool-Specs ohne action.tools');
+  assert.equal(targetCalls.length, 0, 'Funktion ohne Freigabe nicht ausgefuehrt');
+  const tools = res.json.tools as { name: string; ok: boolean }[];
   assert.deepEqual(
-    specs.map((s) => s.function.name).sort(),
-    ['fn_test_container_inspect', 'fn_test_containers', 'fn_test_system']
+    tools.map((t) => ({ name: t.name, ok: t.ok })),
+    [{ name: 'fn_test_container_inspect', ok: false }]
   );
-  assert.equal(targetCalls.length, 1);
-  assert.equal(targetCalls[0]!.url, `${PUBLIC_URL}/api/containers/abc123`);
 });
 
 test('Deterministisch: feste Funktion, Rohausgabe als output, ohne LLM', async () => {

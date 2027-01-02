@@ -15,7 +15,7 @@ process.env.PACKAGES_REGISTRY_URL = 'https://registry.example/packages';
 const { tmpDb } = await import('./_tmpdb.js');
 const { initDb, closeDb, getDb } = await import('../src/db/schema.js');
 const { deleteSetting } = await import('../src/db/settings.js');
-const { installPackage, getInstalledPackage, parseStoredManifest } = await import('../src/db/packages.js');
+const { installPackage, getInstalledPackage, parseStoredManifest, conflictItems } = await import('../src/db/packages.js');
 const { getAction } = await import('../src/db/actions.js');
 const { listCapabilities, parseCapabilityRules } = await import('../src/db/capabilities.js');
 const { createApp } = await import('../src/app.js');
@@ -234,15 +234,13 @@ test('deterministic -> hybrid: Aktion und rules.modes atomar synchronisiert', as
   const { modes: beforeModes, ...beforeRest } = rulesBefore;
   const { modes: afterModes, ...afterRest } = rulesAfter;
   assert.deepEqual(beforeModes, ['deterministic']);
-  assert.ok((afterModes as string[]).includes('hybrid'));
-  assert.ok((afterModes as string[]).includes('deterministic'));
+  assert.deepEqual(afterModes, ['hybrid'], 'Modus als Singleton gespeichert');
   assert.deepEqual(afterRest, beforeRest, 'andere Rules bleiben 1:1 erhalten');
   assert.equal(getInstalledPackage(capId)!.manifest, manifestBefore, 'Snapshot-Manifest bleibt unveraendert');
 
   const cap = listCapabilities().find((c) => c.id === capId);
   assert.ok(cap && cap.rules);
-  assert.ok(cap.rules!.modes.includes('hybrid'));
-  assert.ok(cap.rules!.modes.includes('deterministic'));
+  assert.deepEqual(cap.rules!.modes, ['hybrid']);
   const parsed = parseCapabilityRules(getInstalledPackage(capId)!.rules);
   assert.deepEqual(parsed?.modes, afterModes);
 
@@ -447,11 +445,11 @@ test('Umbenennen einer mode_from_rules-Aktion: kein Sync, rules unveraendert', a
 });
 
 test('gespeicherte Regeln unlesbar/ungueltig oder leer: kein Sync bzw. Default-Sync', async () => {
-  const cases: Array<{ variant: string; rules: string | null; expect: 'none' | 'reject' }> = [
+  const cases: Array<{ variant: string; rules: string | null; expect: 'none' | 'sync' }> = [
     { variant: 'json', rules: '{', expect: 'none' },
     { variant: 'array', rules: '[]', expect: 'none' },
     { variant: 'invalid-modes', rules: '{"modes":"x"}', expect: 'none' },
-    { variant: 'null', rules: null, expect: 'reject' },
+    { variant: 'null', rules: null, expect: 'sync' },
   ];
   for (const { variant, rules, expect } of cases) {
     cleanup();
@@ -466,18 +464,20 @@ test('gespeicherte Regeln unlesbar/ungueltig oder leer: kein Sync bzw. Default-S
     getDb().prepare('UPDATE packages SET rules = ? WHERE id = ?').run(rules, capId);
 
     const res = await call('PUT', `/admin/api/actions/${id}`, actionBody(actionName, 'hybrid'));
-    assert.equal(getInstalledPackage(capId)!.rules, rules, `${variant}: rules unveraendert`);
-    if (expect === 'reject') {
-      assert.deepEqual(getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id), actionBefore, variant);
-      assert.equal(res.status, 400, `${variant}: ${res.text}`);
-      const body = res.json as { code?: string };
-      assert.equal(body.code, 'invalid_action_mode_for_rules', variant);
+    if (expect === 'sync') {
+      assert.equal(res.status, 200, `${variant}: ${res.text}`);
+      const body = res.json as { action: { mode: string }; rulesSynced: boolean };
+      assert.equal(body.rulesSynced, true, variant);
+      assert.equal(body.action.mode, 'hybrid', variant);
+      assert.equal(getInstalledPackage(capId)!.rules, '{"modes":["hybrid"]}', variant);
       continue;
     }
+    assert.equal(getInstalledPackage(capId)!.rules, rules, `${variant}: rules unveraendert`);
     assert.equal(res.status, 200, `${variant}: ${res.text}`);
     const body = res.json as { action: { mode: string }; rulesSynced: boolean };
     assert.equal(body.rulesSynced, false, variant);
     assert.equal(body.action.mode, 'hybrid', variant);
+    assert.notDeepEqual(getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id), actionBefore, variant);
   }
 });
 
@@ -496,7 +496,7 @@ test('Modus-Wechsel: hybrid bleibt, hybrid-only zu deterministic, nicht erlaubte
   assert.equal(hybridRes.status, 200, hybridRes.text);
   const hybridBody = hybridRes.json as { rulesSynced: boolean };
   assert.equal(hybridBody.rulesSynced, true);
-  assert.deepEqual(storedRules(hybridCap).modes, ['deterministic', 'hybrid']);
+  assert.deepEqual(storedRules(hybridCap).modes, ['hybrid'], 'Singleton hybrid');
 
   cleanup();
   installTemplate(SYNC_TEMPLATE);
@@ -556,4 +556,213 @@ test('hybrid nicht von der Vorlage erlaubt: 400, keine Aenderung', async () => {
   const rowAfter = getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id) as Record<string, unknown>;
   assert.deepEqual(rowAfter, rowBefore);
   assert.equal(getInstalledPackage(capId)!.rules, rulesBefore);
+});
+
+const LLM_SYNC_TEMPLATE = {
+  id: 'llm-sync-vorlage',
+  version: '1.0.0',
+  name: 'LLM Sync',
+  summary: 'S',
+  description: 'D',
+  params: [{ key: 'triggers', label: 'Auslöser', required: true, scope: 'capability' }],
+  rules: { ...BASE_RULES, modes: ['deterministic', 'hybrid', 'llm'] },
+  functions: [{ name: '${cap}_run', template: 'Ausgabe' }],
+  actions: [
+    {
+      name: '${cap}',
+      mode: 'deterministic',
+      mode_from_rules: true,
+      function_ref: '${cap}_run',
+      trigger_phrases: ['${triggers}'],
+      system_prompt: 'Hybrid Prompt',
+      llm_system_prompt: 'LLM Prompt',
+      llm_tools: ['fn_${cap}_run'],
+      tools: ['old_tool'],
+      side_effect: 'write',
+      enabled: true,
+    },
+  ],
+  allowTools: ['fn_${cap}_run'],
+};
+
+test('Action-PUT det <-> hybrid <-> llm: Ziel-Felder auf Moduswechsel, Trigger/Input-Felder bleiben, Konflikt leer', async () => {
+  installTemplate(LLM_SYNC_TEMPLATE);
+  const capId = await createCapability('llm-sync-vorlage', 'LLM Sync Cap', {
+    ...BASE_RULES,
+    modes: ['deterministic'],
+  });
+  const actionName = capabilityActionName(capId);
+  const id = actionId(actionName);
+  const manifestBefore = getInstalledPackage(capId)!.manifest;
+  const rulesBefore = storedRules(capId);
+  assert.equal(getAction(id)!.mode, 'deterministic');
+
+  // Lokale Abweichung erzeugt Konflikt; offizieller Sync muss ihn aufloesen.
+  getDb().prepare("UPDATE actions SET system_prompt = 'LOKAL-KONFLIKT' WHERE id = ?").run(id);
+  assert.deepEqual(conflictItems(capId), [`action:${actionName}`]);
+
+  const toHybridBody = {
+    ...actionBody(actionName, 'hybrid'),
+    trigger_phrases: ['eigen eins', 'eigen zwei'],
+    fuzzy_threshold: 0.5,
+    system_prompt: 'EXPERT IGNORIERT',
+    tools: ['fn_ignoriert'],
+    confirm: true,
+  };
+  const toHybrid = await call('PUT', `/admin/api/actions/${id}`, toHybridBody);
+  assert.equal(toHybrid.status, 200, toHybrid.text);
+  assert.equal((toHybrid.json as { rulesSynced: boolean }).rulesSynced, true);
+  const hyb = getAction(id)!;
+  assert.equal(hyb.mode, 'hybrid');
+  assert.equal(hyb.system_prompt, 'Hybrid Prompt', 'Prompt aus Zielaktion');
+  assert.deepEqual(hyb.toolList, ['old_tool'], 'Tools aus Zielaktion');
+  assert.deepEqual(hyb.triggers, ['eigen eins', 'eigen zwei'], 'Trigger aus input');
+  assert.equal(hyb.fuzzy_threshold, 0.5, 'fuzzy aus input');
+  assert.equal(hyb.confirm, 1, 'confirm aus input');
+  assert.deepEqual(storedRules(capId).modes, ['hybrid']);
+  const { modes: _bm, ...hybridRest } = storedRules(capId);
+  const { modes: _bbm, ...beforeRest } = rulesBefore;
+  assert.deepEqual(hybridRest, beforeRest, 'uebrige Regelfelder erhalten');
+  assert.equal(getInstalledPackage(capId)!.manifest, manifestBefore, 'Snapshot bytegleich');
+  assert.deepEqual(conflictItems(capId), [], 'conflictItems nach Sync leer');
+
+  const toLlmBody = {
+    ...actionBody(actionName, 'llm'),
+    system_prompt: 'INPUT IGNORIERT',
+    tools: ['fn_ignoriert'],
+    trigger_phrases: ['llm eins'],
+  };
+  const toLlm = await call('PUT', `/admin/api/actions/${id}`, toLlmBody);
+  assert.equal(toLlm.status, 200, toLlm.text);
+  const llm = getAction(id)!;
+  assert.equal(llm.mode, 'llm');
+  assert.equal(llm.system_prompt, 'LLM Prompt', 'llm_system_prompt substituiert');
+  assert.deepEqual(llm.toolList, [`fn_${actionName}_run`], 'llm_tools substituiert');
+  assert.deepEqual(llm.triggers, ['llm eins']);
+  assert.deepEqual(storedRules(capId).modes, ['llm']);
+  assert.equal(getInstalledPackage(capId)!.manifest, manifestBefore);
+  assert.deepEqual(conflictItems(capId), []);
+
+  const toDet = await call('PUT', `/admin/api/actions/${id}`, {
+    ...actionBody(actionName, 'deterministic'),
+    system_prompt: 'INPUT IGNORIERT',
+    tools: ['fn_ignoriert'],
+    trigger_phrases: ['det eins'],
+  });
+  assert.equal(toDet.status, 200, toDet.text);
+  const det = getAction(id)!;
+  assert.equal(det.mode, 'deterministic');
+  assert.equal(det.system_prompt, 'Hybrid Prompt');
+  assert.deepEqual(det.toolList, ['old_tool']);
+  assert.deepEqual(det.triggers, ['det eins']);
+  assert.deepEqual(storedRules(capId).modes, ['deterministic']);
+  assert.deepEqual(conflictItems(capId), []);
+});
+
+test('Action-PUT gleicher Modus: Experten-Prompt/Tool-Edits bleiben lokal, Hash wird nachgezogen', async () => {
+  installTemplate(LLM_SYNC_TEMPLATE);
+  const capId = await createCapability('llm-sync-vorlage', 'LLM Same Mode', {
+    ...BASE_RULES,
+    modes: ['llm'],
+  });
+  const actionName = capabilityActionName(capId);
+  const id = actionId(actionName);
+  assert.equal(getAction(id)!.mode, 'llm');
+
+  const res = await call('PUT', `/admin/api/actions/${id}`, {
+    ...actionBody(actionName, 'llm'),
+    system_prompt: 'EXPERTEN-PROMPT',
+    tools: ['fn_expert'],
+  });
+  assert.equal(res.status, 200, res.text);
+  const row = getAction(id)!;
+  assert.equal(row.mode, 'llm');
+  assert.equal(row.system_prompt, 'EXPERTEN-PROMPT', 'Experten-Prompt bleibt');
+  assert.deepEqual(row.toolList, ['fn_expert'], 'Experten-Tools bleiben');
+  assert.deepEqual(storedRules(capId).modes, ['llm']);
+  assert.deepEqual(conflictItems(capId), [], 'Hash folgt der effektiven Zeile');
+});
+
+test('Action-PUT Rollback bei package_items-Fehler: Action, rules und content_hash unveraendert', async () => {
+  installTemplate(LLM_SYNC_TEMPLATE);
+  const capId = await createCapability('llm-sync-vorlage', 'LLM Rollback Item', {
+    ...BASE_RULES,
+    modes: ['deterministic'],
+  });
+  const actionName = capabilityActionName(capId);
+  const id = actionId(actionName);
+  const rowBefore = getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id) as Record<string, unknown>;
+  const rulesBefore = storedRules(capId);
+  const itemBefore = getDb()
+    .prepare("SELECT * FROM package_items WHERE package_id = ? AND kind = 'action' AND name = ?")
+    .get(capId, actionName) as Record<string, unknown>;
+  const db = getDb();
+  db.exec(
+    "CREATE TRIGGER block_item_hash_update BEFORE UPDATE ON package_items BEGIN SELECT RAISE(ABORT, 'item hash blocked'); END"
+  );
+  try {
+    const res = await call('PUT', `/admin/api/actions/${id}`, actionBody(actionName, 'hybrid'));
+    assert.equal(res.status, 400, res.text);
+    assert.match((res.json as { error: string }).error, /item hash blocked/);
+    assert.deepEqual(getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id), rowBefore);
+    assert.deepEqual(storedRules(capId), rulesBefore);
+    assert.deepEqual(
+      getDb().prepare("SELECT * FROM package_items WHERE package_id = ? AND kind = 'action' AND name = ?").get(capId, actionName),
+      itemBefore
+    );
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS block_item_hash_update');
+  }
+});
+
+test('Action-PUT llm gegen Alt-Snapshot ohne llm: 400, keine Aenderung', async () => {
+  installTemplate(LLM_SYNC_TEMPLATE);
+  const capId = await createCapability('llm-sync-vorlage', 'LLM Alt Snapshot', {
+    ...BASE_RULES,
+    modes: ['deterministic'],
+  });
+  const actionName = capabilityActionName(capId);
+  const id = actionId(actionName);
+  const manifest = JSON.parse(getInstalledPackage(capId)!.manifest!) as { rules: Record<string, unknown> };
+  manifest.rules = { ...manifest.rules, modes: ['deterministic', 'hybrid'] };
+  getDb().prepare('UPDATE packages SET manifest = ? WHERE id = ?').run(JSON.stringify(manifest), capId);
+  const rowBefore = getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id) as Record<string, unknown>;
+  const rulesBefore = storedRules(capId);
+
+  const res = await call('PUT', `/admin/api/actions/${id}`, actionBody(actionName, 'llm'));
+  assert.equal(res.status, 400, res.text);
+  const body = res.json as { code?: string; error: string };
+  assert.equal(body.code, 'invalid_action_mode_for_rules');
+  assert.ok(body.error.length > 0);
+  assert.deepEqual(getDb().prepare('SELECT * FROM actions WHERE id = ?').get(id), rowBefore);
+  assert.deepEqual(storedRules(capId), rulesBefore);
+});
+
+test('Action-PUT Multi-Owner: kein Sync, rules unveraendert', async () => {
+  installTemplate(SYNC_TEMPLATE);
+  const capId = await createCapability('sync-vorlage', 'Sync Multi Owner', {
+    ...BASE_RULES,
+    modes: ['deterministic'],
+  });
+  const actionName = capabilityActionName(capId);
+  const id = actionId(actionName);
+  const item = getDb()
+    .prepare("SELECT row_id, content_hash FROM package_items WHERE package_id = ? AND kind = 'action' AND name = ?")
+    .get(capId, actionName) as { row_id: number | null; content_hash: string };
+  getDb()
+    .prepare("INSERT INTO packages (id, version, source, manifest_hash, kind) VALUES ('cap_multi_owner','1.0.0','capability','x','capability')")
+    .run();
+  getDb()
+    .prepare(
+      "INSERT INTO package_items (package_id, kind, name, row_id, content_hash) VALUES ('cap_multi_owner','action',?,?,?)"
+    )
+    .run(actionName, item.row_id, item.content_hash);
+  const rulesBeforeRaw = getInstalledPackage(capId)!.rules;
+
+  const res = await call('PUT', `/admin/api/actions/${id}`, actionBody(actionName, 'hybrid'));
+  assert.equal(res.status, 200, res.text);
+  const body = res.json as { action: { mode: string }; rulesSynced: boolean };
+  assert.equal(body.rulesSynced, false);
+  assert.equal(body.action.mode, 'hybrid');
+  assert.equal(getInstalledPackage(capId)!.rules, rulesBeforeRaw);
 });

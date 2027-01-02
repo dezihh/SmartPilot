@@ -148,7 +148,7 @@ test('exampleFormState: Uebergangsmatrix je Parameterart und Funktionsauswahl', 
   assert.deepEqual(applied.functions, ['fn_b'], 'Funktionsauswahl aus Beispiel');
   assert.equal(applied.rules.write, false, 'Beispiel-Regel geklemmt');
   assert.equal(applied.rules.confirm, false);
-  assert.deepEqual(applied.rules.modes, ['deterministic', 'hybrid'], 'Deterministisch ergaenzt');
+  assert.deepEqual(applied.rules.modes, ['hybrid'], 'Beispiel-Modus als Singleton');
 
   // URL ohne Beispielwert behaelt aktuellen Wert; Nicht-URL/Secret nutzt Default (nie aktuell).
   const partial = exampleFormState({

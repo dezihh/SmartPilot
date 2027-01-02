@@ -62,8 +62,8 @@ export interface PackageParam {
    * faellt in paramValues auf den Default zurueck.
    */
   multiline?: boolean;
-  /** Feld nur in der Hybrid-Arbeitsweise zeigen (nur scope capability). */
-  showWhenMode?: 'hybrid';
+  /** Feld nur in der Hybrid-/LLM-Arbeitsweise zeigen (nur scope capability). */
+  showWhenMode?: 'hybrid' | 'llm';
   /**
    * Zahlenbereich fuer type "number" (inklusiv, endliche Zahl). Server und
    * Formular pruefen den Wert; ungueltige Eingaben werden nie still begrenzt.
@@ -246,13 +246,17 @@ export interface PackageAction {
   /** Issue #4 Stufe 3: Parameter-Allowlist je Tool (Tool -> erlaubte Keys). */
   tool_params?: Record<string, string[]>;
   /**
-   * Arbeitsweise folgt den Regeln der Faehigkeit (deterministic/hybrid),
+   * Arbeitsweise folgt den Regeln der Faehigkeit (deterministic/hybrid/llm),
    * Trigger werden aus dem Param ${triggers} getrennt. Nur mit function_ref
-   * und mode deterministic|hybrid erlaubt. Die Trigger-Trennung aus
+   * und mode deterministic|hybrid|llm erlaubt. Die Trigger-Trennung aus
    * ${triggers} gilt unabhaengig davon fuer jede Aktion mit
    * trigger_phrases: ["${triggers}"].
    */
   mode_from_rules?: boolean;
+  /** Eigener System-Prompt fuer den LLM-Modus (nur mit mode_from_rules). */
+  llm_system_prompt?: string;
+  /** Tool-Liste fuer den LLM-Modus (nur mit mode_from_rules, nicht leer). */
+  llm_tools?: string[];
 }
 
 export interface PackageHttpConnection {
@@ -346,6 +350,16 @@ export const DEFAULT_PACKAGE_RULES: PackageRules = {
 
 const RULE_BOOLEAN_KEYS = ['write', 'confirm', 'ssml', 'askWhenUnsure', 'index', 'internet', 'shell'] as const;
 const RULE_MODES: readonly PackageRuleMode[] = ['deterministic', 'llm', 'hybrid'];
+
+// Gewaehlter Modus aus einer Modus-Liste: Prioritaet llm > hybrid >
+// deterministic; Unbekanntes/Leer/kein Array faellt auf deterministic zurueck.
+export function selectedRuleMode(modes: unknown): PackageRuleMode {
+  if (Array.isArray(modes)) {
+    if (modes.includes('llm')) return 'llm';
+    if (modes.includes('hybrid')) return 'hybrid';
+  }
+  return 'deterministic';
+}
 
 function normalizeFollowUpKeywords(
   raw: unknown
@@ -444,10 +458,11 @@ function cloneRules(rules: PackageRules): PackageRules {
 }
 
 // API-Default fuer rules.modes: Fehlt modes in Anfrage/Install und erlaubt die
-// Vorlage deterministic, gilt nur ['deterministic'] (Opt-in fuer hybrid, wie
-// in der UI). Erlaubt die Vorlage deterministic nicht, bleiben ihre Modi.
+// Vorlage deterministic, gilt nur ['deterministic'] (Opt-in fuer hybrid/llm,
+// wie in der UI). Erlaubt die Vorlage deterministic nicht, gilt ihr erster
+// erlaubter Modus - immer ein Singleton.
 function defaultCapabilityModes(template: PackageRules): PackageRuleMode[] {
-  return template.modes.includes('deterministic') ? ['deterministic'] : [...template.modes];
+  return template.modes.includes('deterministic') ? ['deterministic'] : [template.modes[0]!];
 }
 
 export function validateCapabilityRules(
@@ -531,7 +546,7 @@ export function validateCapabilityRules(
       if (notAllowed.length) {
         errors.push(`rules.modes enthaelt von der Vorlage nicht erlaubte Modi: ${notAllowed.join(', ')}`);
       } else {
-        out.modes = unique;
+        out.modes = [selectedRuleMode(unique)];
       }
     }
   }
@@ -582,17 +597,32 @@ function actionTriggerError(name: string, error: unknown): Error {
   return new Error(`action "${name}": ${message}`);
 }
 
+// Zielmodus fuer mode_from_rules: gewaehlt aus rules.modes (Prioritaet
+// llm > hybrid > deterministic). Fehlt modes im Aufruf, gilt deterministic,
+// wenn die Manifest-Regeln es erlauben, sonst deren gewaehlter Modus.
+function resolveRuleMode(
+  m: PackageManifest,
+  rules: Pick<PackageRules, 'modes' | 'confirm'> | undefined
+): PackageRuleMode {
+  const ruleModes = rules?.modes;
+  if (Array.isArray(ruleModes) && ruleModes.length > 0) return selectedRuleMode(ruleModes);
+  const manifestModes = m.rules?.modes;
+  if (!Array.isArray(manifestModes) || manifestModes.includes('deterministic')) return 'deterministic';
+  return selectedRuleMode(manifestModes);
+}
+
 // Loest Aktionen mit mode_from_rules anhand der Faehigkeits-Regeln auf:
-// mode = hybrid nur wenn gewaehlt, sonst deterministic; confirm aus den Regeln;
+// mode = gewaehlter Modus (deterministic/hybrid/llm), confirm aus den Regeln;
 // trigger_phrases an Komma/Zeilenumbruch trennen, trimmen, Leeres entfernen.
-// Aktionen ohne Marker bleiben in mode/confirm unveraendert. Reine Funktion
-// (Manifest bleibt unveraendert, Kopie mit neuen Aktionen).
+// Im LLM-Modus kommen system_prompt/tools aus llm_system_prompt/llm_tools
+// bzw. dem Funktions-Fallback. Aktionen ohne Marker bleiben unveraendert.
+// Reine Funktion (Manifest bleibt unveraendert, Kopie mit neuen Aktionen).
 export function resolveRuleActions(
   m: PackageManifest,
   rules: Pick<PackageRules, 'modes' | 'confirm'> | undefined
 ): PackageManifest {
   if (!m.actions?.length) return m;
-  const mode: PackageAction['mode'] = rules?.modes?.includes('hybrid') ? 'hybrid' : 'deterministic';
+  const mode = resolveRuleMode(m, rules);
   const confirm = rules?.confirm === true;
   const actions = m.actions.map((a) => {
     if (a.mode_from_rules !== true) return a;
@@ -604,12 +634,18 @@ export function resolveRuleActions(
         throw actionTriggerError(a.name, e);
       }
     }
-    return {
+    const resolved: PackageAction = {
       ...a,
       mode,
       confirm,
       ...(triggerPhrases !== undefined ? { trigger_phrases: triggerPhrases } : {}),
     };
+    if (mode === 'llm') {
+      resolved.system_prompt = a.llm_system_prompt ?? a.system_prompt;
+      resolved.tools =
+        Array.isArray(a.llm_tools) && a.llm_tools.length > 0 ? [...a.llm_tools] : [`fn_${a.function_ref}`];
+    }
+    return resolved;
   });
   return { ...m, actions };
 }
@@ -1220,8 +1256,25 @@ export function validateManifest(
         }
         if (a?.mode_from_rules === true) {
           if (!a.function_ref) errors.push(`action "${a?.name}": mode_from_rules braucht function_ref`);
-          if (a.mode !== 'deterministic' && a.mode !== 'hybrid') {
-            errors.push(`action "${a?.name}": mode_from_rules ist nur mit mode deterministic oder hybrid erlaubt`);
+        }
+        if (a?.llm_system_prompt !== undefined) {
+          if (typeof a.llm_system_prompt !== 'string') {
+            errors.push(`action "${a?.name}": llm_system_prompt muss ein String sein`);
+          }
+          if (a.mode_from_rules !== true) {
+            errors.push(`action "${a?.name}": llm_system_prompt nur mit mode_from_rules erlaubt`);
+          }
+        }
+        if (a?.llm_tools !== undefined) {
+          if (
+            !Array.isArray(a.llm_tools) ||
+            a.llm_tools.length === 0 ||
+            a.llm_tools.some((t) => typeof t !== 'string' || !/^[a-z0-9_-]{1,60}$/.test(t))
+          ) {
+            errors.push(`action "${a?.name}": llm_tools muss ein nicht-leeres Array aus Tool-Namen sein`);
+          }
+          if (a.mode_from_rules !== true) {
+            errors.push(`action "${a?.name}": llm_tools nur mit mode_from_rules erlaubt`);
           }
         }
         if (a?.tool_params !== undefined) {
@@ -1323,7 +1376,9 @@ export function validateManifest(
           }
         }
         if (p?.showWhenMode !== undefined) {
-          if (p.showWhenMode !== 'hybrid') errors.push(`param "${p.key}": showWhenMode muss hybrid sein`);
+          if (p.showWhenMode !== 'hybrid' && p.showWhenMode !== 'llm') {
+            errors.push(`param "${p.key}": showWhenMode muss hybrid oder llm sein`);
+          }
           if (p.scope !== 'capability') errors.push(`param "${p.key}": showWhenMode braucht scope capability`);
           if (isSecretParam(p)) errors.push(`param "${p.key}": showWhenMode darf nicht secret sein`);
         }
@@ -1336,6 +1391,18 @@ export function validateManifest(
   if (m.rules !== undefined) {
     const rules = normalizeRules(m.rules);
     if (!rules.ok) errors.push(...rules.errors);
+    // LLM-Modus braucht je mode_from_rules-Aktion eine nicht-leere Tool-Liste
+    // (llm_tools oder Fallback fn_<function_ref>).
+    if (Array.isArray(m.rules.modes) && m.rules.modes.includes('llm')) {
+      for (const a of m.actions ?? []) {
+        if (a?.mode_from_rules !== true) continue;
+        const declared = Array.isArray(a.llm_tools) ? a.llm_tools : [];
+        const tools = declared.length > 0 ? declared : a.function_ref ? [`fn_${a.function_ref}`] : [];
+        if (tools.length === 0 || tools.some((t) => typeof t !== 'string' || !t)) {
+          errors.push(`action "${a.name}": LLM-Modus braucht llm_tools oder function_ref`);
+        }
+      }
+    }
   }
   if (m.ruleDefaults !== undefined) {
     if (m.rules === undefined) {

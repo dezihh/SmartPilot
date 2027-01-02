@@ -16,7 +16,7 @@ process.env.PACKAGES_REGISTRY_URL = 'https://registry.example/packages';
 const { tmpDb } = await import('./_tmpdb.js');
 const { initDb, closeDb, getDb } = await import('../src/db/schema.js');
 const { deleteSetting } = await import('../src/db/settings.js');
-const { installPackage, getInstalledPackage, listPackageItems } = await import('../src/db/packages.js');
+const { installPackage, getInstalledPackage, listPackageItems, conflictItems } = await import('../src/db/packages.js');
 const { createApp } = await import('../src/app.js');
 const {
   resolveRuleActions,
@@ -127,6 +127,72 @@ const TEMPLATE = {
   allowTools: ['fn_${cap}_run'],
 };
 
+// Vorlage mit allen drei Arbeitsweisen und LLM-Hilfsfeldern.
+const LLM_TEMPLATE = {
+  id: 'llm-vorlage',
+  version: '1.0.0',
+  name: 'LLM-Vorlage',
+  summary: 'S',
+  description: 'D',
+  params: [
+    { key: 'triggers', label: 'Auslöser', required: true, scope: 'capability' },
+    {
+      key: 'hybrid_prompt',
+      label: 'Prompt',
+      type: 'text',
+      scope: 'capability',
+      multiline: true,
+      showWhenMode: 'hybrid',
+      default: 'Standardprompt',
+    },
+    {
+      key: 'llm_prompt',
+      label: 'LLM-Prompt',
+      type: 'text',
+      scope: 'capability',
+      multiline: true,
+      showWhenMode: 'llm',
+      default: 'LLM-Prompt Standard',
+    },
+  ],
+  rules: {
+    write: false,
+    confirm: true,
+    ssml: false,
+    askWhenUnsure: true,
+    index: false,
+    internet: false,
+    shell: false,
+    modes: ['deterministic', 'hybrid', 'llm'],
+  },
+  functions: [{ name: '${cap}_run', template: 'Ausgabe' }],
+  actions: [
+    {
+      name: '${cap}',
+      mode: 'deterministic',
+      mode_from_rules: true,
+      function_ref: '${cap}_run',
+      system_prompt: '${hybrid_prompt}',
+      llm_system_prompt: '${llm_prompt}',
+      llm_tools: ['fn_${cap}_run'],
+      trigger_phrases: ['${triggers}'],
+      side_effect: 'write',
+      enabled: true,
+      tools: [],
+    },
+    {
+      name: '${cap}_fixed',
+      mode: 'deterministic',
+      function_ref: '${cap}_run',
+      system_prompt: 'FIX',
+      trigger_phrases: ['fest ${cap}'],
+      enabled: true,
+      tools: ['x_tool'],
+    },
+  ],
+  allowTools: ['fn_${cap}_run'],
+};
+
 // Bestands-Vorlage ohne Marker (T10).
 const PLAIN_TEMPLATE = {
   id: 'plain-vorlage',
@@ -224,11 +290,12 @@ const BASE_MANIFEST: PackageManifest = {
 };
 
 test('T1 resolveRuleActions: modes-Tabelle x Marker an/aus, ohne Marker unveraendert', () => {
-  const cases: { modes: ('deterministic' | 'hybrid' | 'llm')[]; confirm: boolean; expected: 'deterministic' | 'hybrid' }[] = [
+  const cases: { modes: ('deterministic' | 'hybrid' | 'llm')[]; confirm: boolean; expected: 'deterministic' | 'hybrid' | 'llm' }[] = [
     { modes: ['deterministic'], confirm: false, expected: 'deterministic' },
     { modes: ['deterministic', 'hybrid'], confirm: true, expected: 'hybrid' },
     { modes: ['hybrid'], confirm: false, expected: 'hybrid' },
-    { modes: ['llm'], confirm: true, expected: 'deterministic' },
+    { modes: ['llm'], confirm: true, expected: 'llm' },
+    { modes: ['hybrid', 'llm'], confirm: false, expected: 'llm' },
   ];
   for (const c of cases) {
     const resolved = resolveRuleActions(BASE_MANIFEST, { modes: c.modes, confirm: c.confirm });
@@ -237,6 +304,12 @@ test('T1 resolveRuleActions: modes-Tabelle x Marker an/aus, ohne Marker unveraen
     assert.equal(marked.confirm, c.confirm);
     assert.equal(marked.function_ref, 'f');
     assert.deepEqual(marked.trigger_phrases, ['a', 'b']);
+    if (c.expected === 'llm') {
+      assert.deepEqual(marked.tools, ['fn_f'], 'llm: Fallback-Tool nicht leer');
+    } else {
+      assert.equal(marked.tools, undefined, 'det/hybrid: tools unveraendert aus Aktion');
+      assert.equal(marked.system_prompt, undefined, 'det/hybrid: Prompt unveraendert aus Aktion');
+    }
     // Aktion ohne Marker bleibt unveraendert.
     assert.deepEqual(resolved.actions!.find((a) => a.name === 'plain'), PLAIN_ACTION);
     // Eingabe bleibt unveraendert (rein).
@@ -317,12 +390,11 @@ test('T3 Validierung: mode_from_rules ohne function_ref bzw. mit llm abgelehnt; 
   const noRef = validateManifest(manifestWithAction({ name: 'a', mode: 'deterministic', mode_from_rules: true }));
   assert.equal(noRef.ok, false);
   if (!noRef.ok) assert.ok(noRef.errors.some((e) => /mode_from_rules braucht function_ref/.test(e)));
-  // Marker mit mode llm -> Fehler.
+  // Marker mit Startwert mode llm ist gueltig (Stored-Manifest-Validierung).
   const withLlm = validateManifest(
     manifestWithAction({ name: 'a', mode: 'llm', mode_from_rules: true, function_ref: 'f' })
   );
-  assert.equal(withLlm.ok, false);
-  if (!withLlm.ok) assert.ok(withLlm.errors.some((e) => /nur mit mode deterministic oder hybrid/.test(e)));
+  assert.equal(withLlm.ok, true);
   // Marker kein Boolean -> Fehler.
   assert.equal(
     validateManifest(manifestWithAction({ name: 'a', mode: 'deterministic', mode_from_rules: 'ja', function_ref: 'f' })).ok,
@@ -350,15 +422,27 @@ test('T3 Validierung: mode_from_rules ohne function_ref bzw. mit llm abgelehnt; 
     ).ok,
     false
   );
-  // showWhenMode nur hybrid und nur scope capability, nicht secret.
+  // showWhenMode nur hybrid/llm und nur scope capability, nicht secret.
   assert.equal(
     validateManifest(manifestWithParam({ key: 'p', label: 'P', scope: 'capability', showWhenMode: 'hybrid' })).ok,
+    true
+  );
+  assert.equal(
+    validateManifest(manifestWithParam({ key: 'p', label: 'P', scope: 'capability', showWhenMode: 'llm' })).ok,
     true
   );
   assert.equal(validateManifest(manifestWithParam({ key: 'p', label: 'P', showWhenMode: 'llm' })).ok, false);
   assert.equal(validateManifest(manifestWithParam({ key: 'p', label: 'P', showWhenMode: 'hybrid' })).ok, false);
   assert.equal(
     validateManifest(manifestWithParam({ key: 'p', label: 'P', scope: 'capability', secret: true, showWhenMode: 'hybrid' })).ok,
+    false
+  );
+  assert.equal(
+    validateManifest(manifestWithParam({ key: 'p', label: 'P', scope: 'capability', type: 'password', showWhenMode: 'llm' })).ok,
+    false
+  );
+  assert.equal(
+    validateManifest(manifestWithParam({ key: 'p', label: 'P', scope: 'capability', showWhenMode: 'frei' })).ok,
     false
   );
 });
@@ -405,7 +489,7 @@ test('API-Default: fehlendes rules.modes ergibt deterministic, nur wenn Vorlage 
   if (req.ok) assert.deepEqual(req.rules.modes, ['deterministic']);
   const noDet = validateCapabilityRules({ modes: ['hybrid', 'llm'] }, undefined);
   assert.equal(noDet.ok, true);
-  if (noDet.ok) assert.deepEqual(noDet.rules.modes, ['hybrid', 'llm']);
+  if (noDet.ok) assert.deepEqual(noDet.rules.modes, ['hybrid'], 'Singleton: erster erlaubter Modus');
 });
 
 // ---- T4: Anlegen det/hybrid, API ohne rules -> det ----
@@ -488,9 +572,9 @@ test('T5 PATCH det<->hybrid: unveraenderte Zeile aktualisiert, Trigger vollstaen
 
 // ---- T6: PATCH mit lokal geaenderten Triggern (kept-Sonderfall) ----
 
-test('T6 PATCH lokal geaenderte Aktion: nur mode/confirm wechseln, ohne Regeländerung bleibt manueller Modus', async () => {
+test('T6 PATCH lokal geaenderte Aktion: Moduswechsel zieht mode/prompt/tools nach, gleicher Modus laesst Zeile und Konflikt', async () => {
   installTemplate();
-  // Faehigkeit A: lokal Trigger, Modus und Prompt geaendert.
+  // Faehigkeit A: lokal Trigger geaendert, Zeilenmodus hybrid != Ziel deterministic.
   const a = await call('POST', '/admin/api/capabilities', {
     templateId: TEMPLATE.id,
     title: 'Lokal A',
@@ -499,33 +583,26 @@ test('T6 PATCH lokal geaenderte Aktion: nur mode/confirm wechseln, ohne Regelän
   assert.equal(a.status, 200, a.text);
   const db = getDb();
   db.prepare(
-    "UPDATE actions SET trigger_phrases = ?, mode = 'hybrid', confirm = 1, system_prompt = 'LOKAL' WHERE name = 'lokal_a'"
+    "UPDATE actions SET trigger_phrases = ?, mode = 'hybrid', confirm = 1, system_prompt = 'LOKAL', tools = '[\"lokal_tool\"]' WHERE name = 'lokal_a'"
   ).run(JSON.stringify(['mein trigger']));
+  assert.deepEqual(conflictItems('cap_lokal_a'), ['action:lokal_a'], 'lokale Abweichung sichtbar');
 
-  // PATCH ohne Regeländerung (gleiche Regeln wie gespeichert): manueller Modus bleibt.
+  // Karten-PATCH (gleiche Regeln): Moduswechsel hybrid -> deterministic aktualisiert
+  // mode/system_prompt/tools, Trigger bleibt lokal, kein Hash-Rebase.
   const same = await call('PATCH', '/admin/api/capabilities/cap_lokal_a', {
     rules: { modes: ['deterministic'], confirm: true },
   });
   assert.equal(same.status, 200, same.text);
   assert.ok((same.json as { report: { kept: string[] } }).report.kept.includes('action:lokal_a'));
   const keptRow = actionRow('lokal_a')!;
-  assert.equal(keptRow.mode, 'hybrid', 'manueller Modus bleibt ohne Regeländerung');
-  assert.equal(keptRow.confirm, 1, 'manueller confirm bleibt ohne Regeländerung');
+  assert.equal(keptRow.mode, 'deterministic', 'Zielmodus zieht nach');
+  assert.equal(keptRow.confirm, 1, 'confirm unveraendert');
+  assert.equal(keptRow.system_prompt, 'Du bist {assistant_name}. Antworte kurz.');
+  assert.equal(keptRow.tools, '[]');
   assert.deepEqual(JSON.parse(String(keptRow.trigger_phrases)), ['mein trigger']);
-  assert.equal(keptRow.system_prompt, 'LOKAL');
+  assert.deepEqual(conflictItems('cap_lokal_a'), ['action:lokal_a'], 'kein Hash-Rebase auf DB-Ist');
 
-  // PATCH nur confirm geaendert: confirm folgt, Modus bleibt manuell.
-  const confirmOnly = await call('PATCH', '/admin/api/capabilities/cap_lokal_a', {
-    rules: { modes: ['deterministic'], confirm: false },
-  });
-  assert.equal(confirmOnly.status, 200, confirmOnly.text);
-  const rowAfterConfirm = actionRow('lokal_a')!;
-  assert.equal(rowAfterConfirm.mode, 'hybrid', 'Hybrid-Wahl unveraendert -> manueller Modus bleibt');
-  assert.equal(rowAfterConfirm.confirm, 0, 'confirm folgt den Regeln');
-  assert.deepEqual(JSON.parse(String(rowAfterConfirm.trigger_phrases)), ['mein trigger']);
-  assert.equal(rowAfterConfirm.system_prompt, 'LOKAL');
-
-  // Faehigkeit B: manueller Modus deterministic, dann Regeln auf hybrid.
+  // Faehigkeit B: Zeilenmodus == Zielmodus; nur confirm aendert sich.
   const b = await call('POST', '/admin/api/capabilities', {
     templateId: TEMPLATE.id,
     title: 'Lokal B',
@@ -533,18 +610,57 @@ test('T6 PATCH lokal geaenderte Aktion: nur mode/confirm wechseln, ohne Regelän
   });
   assert.equal(b.status, 200, b.text);
   db.prepare(
-    "UPDATE actions SET trigger_phrases = ?, mode = 'deterministic', system_prompt = 'LOKAL B' WHERE name = 'lokal_b'"
+    "UPDATE actions SET trigger_phrases = ?, mode = 'deterministic', system_prompt = 'LOKAL B', tools = '[\"lokal_tool\"]' WHERE name = 'lokal_b'"
   ).run(JSON.stringify(['nur meiner']));
-  const toggle = await call('PATCH', '/admin/api/capabilities/cap_lokal_b', {
-    rules: { modes: ['hybrid'], confirm: true },
+  const confirmOnly = await call('PATCH', '/admin/api/capabilities/cap_lokal_b', {
+    rules: { modes: ['deterministic'], confirm: false },
   });
-  assert.equal(toggle.status, 200, toggle.text);
-  assert.ok((toggle.json as { report: { kept: string[] } }).report.kept.includes('action:lokal_b'));
+  assert.equal(confirmOnly.status, 200, confirmOnly.text);
+  assert.ok((confirmOnly.json as { report: { kept: string[] } }).report.kept.includes('action:lokal_b'));
   const rowB = actionRow('lokal_b')!;
-  assert.equal(rowB.mode, 'hybrid', 'Hybrid-Wahl geaendert -> mode aktualisiert');
-  assert.equal(rowB.confirm, 1);
+  assert.equal(rowB.mode, 'deterministic', 'kein Moduswechsel -> mode bleibt');
+  assert.equal(rowB.system_prompt, 'LOKAL B', 'kein Moduswechsel -> lokaler Prompt bleibt');
+  assert.equal(rowB.tools, '["lokal_tool"]', 'kein Moduswechsel -> lokale Tools bleiben');
+  assert.equal(rowB.confirm, 0, 'confirm folgt den Regeln');
   assert.deepEqual(JSON.parse(String(rowB.trigger_phrases)), ['nur meiner'], 'lokale Trigger bleiben');
-  assert.equal(rowB.system_prompt, 'LOKAL B', 'lokaler Prompt bleibt');
+  assert.deepEqual(conflictItems('cap_lokal_b'), ['action:lokal_b'], 'kein Hash-Rebase auf DB-Ist');
+});
+
+test('kept: Moduswechsel det -> llm -> det aktualisiert mode/prompt/tools, Trigger bleibt lokal', async () => {
+  installTemplate(LLM_TEMPLATE);
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: LLM_TEMPLATE.id,
+    title: 'Llm Lokal',
+    params: { triggers: 'wetter, regen', llm_prompt: 'Eigener LLM-Prompt' },
+  });
+  assert.equal(created.status, 200, created.text);
+  const db = getDb();
+  db.prepare(
+    "UPDATE actions SET trigger_phrases = ?, system_prompt = 'LOKAL' WHERE name = 'llm_lokal'"
+  ).run(JSON.stringify(['nur lokal']));
+  assert.equal(actionRow('llm_lokal')!.mode, 'deterministic');
+
+  const toLlm = await call('PATCH', '/admin/api/capabilities/cap_llm_lokal', {
+    rules: { modes: ['llm'], confirm: true },
+  });
+  assert.equal(toLlm.status, 200, toLlm.text);
+  assert.ok((toLlm.json as { report: { kept: string[] } }).report.kept.includes('action:llm_lokal'));
+  const rowLlm = actionRow('llm_lokal')!;
+  assert.equal(rowLlm.mode, 'llm');
+  assert.equal(rowLlm.system_prompt, 'Eigener LLM-Prompt');
+  assert.deepEqual(JSON.parse(String(rowLlm.tools)), ['fn_llm_lokal_run']);
+  assert.deepEqual(JSON.parse(String(rowLlm.trigger_phrases)), ['nur lokal'], 'lokale Trigger bleiben');
+  assert.deepEqual(conflictItems('cap_llm_lokal'), ['action:llm_lokal'], 'kein Hash-Rebase');
+
+  const toDet = await call('PATCH', '/admin/api/capabilities/cap_llm_lokal', {
+    rules: { modes: ['deterministic'], confirm: true },
+  });
+  assert.equal(toDet.status, 200, toDet.text);
+  const rowDet = actionRow('llm_lokal')!;
+  assert.equal(rowDet.mode, 'deterministic');
+  assert.equal(rowDet.system_prompt, 'Standardprompt');
+  assert.equal(rowDet.tools, '[]');
+  assert.deepEqual(JSON.parse(String(rowDet.trigger_phrases)), ['nur lokal'], 'lokale Trigger bleiben');
 });
 
 // ---- T7: Vorschau ----
@@ -651,6 +767,140 @@ test('T8 hybrid_prompt: Default, eigener mehrzeiliger Text bleibt erhalten', asy
   const tl = tooLong.json as { ok: boolean; errors: string[] };
   assert.equal(tl.ok, false);
   assert.ok(tl.errors.some((e) => /2000/.test(e)));
+});
+
+// ---- Neue Arbeitsweise: Create/PATCH det -> hybrid -> llm -> det ----
+
+test('Create/PATCH det->hybrid->llm->det: Singleton-Regeln, Snapshot bytegleich, Nicht-Marker unveraendert', async () => {
+  installTemplate(LLM_TEMPLATE);
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: LLM_TEMPLATE.id,
+    title: 'Llm Zyklus',
+    params: { triggers: 'zyklus, durchlauf', llm_prompt: 'LLM Zyklus Prompt' },
+  });
+  assert.equal(created.status, 200, created.text);
+  const capId = 'cap_llm_zyklus';
+  const manifestBefore = getInstalledPackage(capId)!.manifest;
+  assert.deepEqual(storedModes(capId), ['deterministic']);
+  assert.equal(actionRow('llm_zyklus')!.mode, 'deterministic');
+  assert.equal(actionRow('llm_zyklus')!.system_prompt, 'Standardprompt');
+  assert.equal(actionRow('llm_zyklus_fixed')!.mode, 'deterministic');
+  assert.equal(actionRow('llm_zyklus_fixed')!.system_prompt, 'FIX');
+  assert.equal(actionRow('llm_zyklus_fixed')!.tools, '["x_tool"]');
+
+  const toHybrid = await call('PATCH', `/admin/api/capabilities/${capId}`, {
+    rules: { modes: ['hybrid'], confirm: true },
+  });
+  assert.equal(toHybrid.status, 200, toHybrid.text);
+  assert.deepEqual(storedModes(capId), ['hybrid'], 'hybrid ist Singleton');
+  assert.equal(actionRow('llm_zyklus')!.mode, 'hybrid');
+  assert.equal(actionRow('llm_zyklus')!.system_prompt, 'Standardprompt');
+  assert.equal(getInstalledPackage(capId)!.manifest, manifestBefore, 'Snapshot bytegleich');
+
+  const toLlm = await call('PATCH', `/admin/api/capabilities/${capId}`, {
+    rules: { modes: ['llm'], confirm: true },
+  });
+  assert.equal(toLlm.status, 200, toLlm.text);
+  assert.deepEqual(storedModes(capId), ['llm'], 'llm ist Singleton');
+  const llmRow = actionRow('llm_zyklus')!;
+  assert.equal(llmRow.mode, 'llm');
+  assert.equal(llmRow.system_prompt, 'LLM Zyklus Prompt');
+  assert.deepEqual(JSON.parse(String(llmRow.tools)), ['fn_llm_zyklus_run']);
+  // Nicht-Marker-Aktion bleibt in allen Feldern unveraendert.
+  assert.equal(actionRow('llm_zyklus_fixed')!.mode, 'deterministic');
+  assert.equal(actionRow('llm_zyklus_fixed')!.system_prompt, 'FIX');
+  assert.equal(actionRow('llm_zyklus_fixed')!.tools, '["x_tool"]');
+  assert.equal(getInstalledPackage(capId)!.manifest, manifestBefore, 'Snapshot bytegleich');
+
+  const toDet = await call('PATCH', `/admin/api/capabilities/${capId}`, {
+    rules: { modes: ['deterministic'], confirm: true },
+  });
+  assert.equal(toDet.status, 200, toDet.text);
+  assert.deepEqual(storedModes(capId), ['deterministic']);
+  const detRow = actionRow('llm_zyklus')!;
+  assert.equal(detRow.mode, 'deterministic');
+  assert.equal(detRow.system_prompt, 'Standardprompt');
+  assert.equal(detRow.tools, '[]');
+  assert.equal(getInstalledPackage(capId)!.manifest, manifestBefore, 'Snapshot bytegleich');
+});
+
+function storedModes(capId: string): string[] {
+  const raw = getInstalledPackage(capId)!.rules;
+  assert.ok(raw, `Regeln zu ${capId} fehlen`);
+  return (JSON.parse(raw!) as { modes: string[] }).modes;
+}
+
+test('PATCH confirm-only (Persistenz): Regeln mit bestehendem LLM-Modus behalten Modus', async () => {
+  installTemplate(LLM_TEMPLATE);
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: LLM_TEMPLATE.id,
+    title: 'Llm Confirm',
+    params: { triggers: 'bestaetigen' },
+    rules: { modes: ['llm'], confirm: true },
+  });
+  assert.equal(created.status, 200, created.text);
+  const capId = 'cap_llm_confirm';
+  const pkg = getInstalledPackage(capId)!;
+  const snapshot = JSON.parse(pkg.manifest!) as Record<string, unknown>;
+  const stored = JSON.parse(pkg.rules!) as Record<string, unknown>;
+  assert.deepEqual(stored.modes, ['llm']);
+  const { substituteTemplateCap } = await import('../src/core/packages.js');
+  const withCap = {
+    ...(substituteTemplateCap(snapshot, 'llm_confirm') as Record<string, unknown>),
+    id: capId,
+    name: 'Llm Confirm',
+  };
+  installPackage(withCap as never, {
+    source: 'capability',
+    values: { triggers: 'bestaetigen', hybrid_prompt: 'Standardprompt', llm_prompt: 'LLM-Prompt Standard' },
+    configOnly: true,
+    capability: {
+      templateId: LLM_TEMPLATE.id,
+      title: 'Llm Confirm',
+      rules: { ...stored, modes: ['llm'], confirm: false } as never,
+      snapshot: snapshot as never,
+    },
+  });
+  const row = actionRow('llm_confirm')!;
+  assert.equal(row.mode, 'llm');
+  assert.equal(row.confirm, 0);
+  assert.equal(row.system_prompt, 'LLM-Prompt Standard');
+  assert.deepEqual(JSON.parse(String(row.tools)), ['fn_llm_confirm_run']);
+});
+
+test('Create mit von der Vorlage nicht erlaubtem Modus: 400, keine Nebenwirkung', async () => {
+  installTemplate();
+  const res = await call('POST', '/admin/api/capabilities', {
+    templateId: TEMPLATE.id,
+    title: 'Verbotener Modus',
+    params: { triggers: 'verboten' },
+    rules: { modes: ['llm'] },
+  });
+  assert.equal(res.status, 400, res.text);
+  assert.equal(actionCount(), 0, 'keine Aktion angelegt');
+  assert.equal(getInstalledPackage('cap_verbotener_modus'), undefined, 'keine Faehigkeit angelegt');
+});
+
+test('Alt-Snapshot ohne llm: PATCH auf llm -> 400, keine Aenderung', async () => {
+  installTemplate();
+  const created = await call('POST', '/admin/api/capabilities', {
+    templateId: TEMPLATE.id,
+    title: 'Alt Snapshot',
+    params: { triggers: 'alt' },
+  });
+  assert.equal(created.status, 200, created.text);
+  const capId = 'cap_alt_snapshot';
+  const rowBefore = getDb().prepare("SELECT * FROM actions WHERE name = 'alt_snapshot'").get();
+  const rulesBefore = getInstalledPackage(capId)!.rules;
+  const manifestBefore = getInstalledPackage(capId)!.manifest;
+
+  const res = await call('PATCH', `/admin/api/capabilities/${capId}`, {
+    rules: { modes: ['llm'] },
+  });
+  assert.equal(res.status, 400, res.text);
+  assert.deepEqual(getDb().prepare("SELECT * FROM actions WHERE name = 'alt_snapshot'").get(), rowBefore);
+  assert.equal(getInstalledPackage(capId)!.rules, rulesBefore);
+  assert.equal(getInstalledPackage(capId)!.manifest, manifestBefore);
 });
 
 // ---- T10: Bestands-Snapshot ohne Marker ----

@@ -1310,7 +1310,13 @@ capabilitiesRoutes.patch('/admin/api/capabilities/:id', requireAdminAuth, (req, 
     const storedRules = parseCapabilityRules(pkg.rules);
     let rules = storedRules;
     if (body.rules !== undefined) {
-      const rulesRes = validateCapabilityRules(snapshot.rules, body.rules, snapshot.ruleDefaults);
+      // Teil-Update: fehlende Felder (insbesondere modes) erben den
+      // gespeicherten Stand statt auf Vorlagen-Defaults zurueckzufallen.
+      const requestedRules =
+        body.rules !== null && typeof body.rules === 'object' && !Array.isArray(body.rules)
+          ? { ...(storedRules ?? {}), ...(body.rules as Record<string, unknown>) }
+          : body.rules;
+      const rulesRes = validateCapabilityRules(snapshot.rules, requestedRules, snapshot.ruleDefaults);
       if (!rulesRes.ok) return res.status(400).json({ error: rulesRes.errors.join('; '), errors: rulesRes.errors });
       rules = rulesRes.rules;
     } else if (!rules) {

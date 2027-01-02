@@ -141,22 +141,17 @@ function parseToolParams(raw: PackageAction['tool_params']): Record<string, stri
   return out;
 }
 
-function toParsedAction(
-  raw: PackageAction,
-  index: number,
-  allFunctionNames: string[]
-): ParsedAction {
+function toParsedAction(raw: PackageAction, index: number): ParsedAction {
   const triggers = Array.isArray(raw.trigger_phrases)
     ? raw.trigger_phrases
         .filter((phrase): phrase is string => typeof phrase === 'string')
         .map((phrase) => phrase.trim())
         .filter((phrase) => phrase.length > 0)
     : [];
-  // Ohne explizite tools-Liste gelten alle ausgewaehlten Funktionen der
-  // Faehigkeit als erlaubt; eine leere Liste bedeutet bewusst "keine Tools".
-  const toolList = Array.isArray(raw.tools)
-    ? raw.tools.map(String)
-    : allFunctionNames.map((name) => `fn_${name}`);
+  // Wie der DB-Pfad (actionContent -> parseAction): fehlt tools, gilt "keine
+  // Tools". Fuer mode_from_rules im LLM-Modus setzt resolveRuleActions die
+  // Liste bereits explizit (llm_tools oder fn_<function_ref>).
+  const toolList = Array.isArray(raw.tools) ? raw.tools.map(String) : [];
   return {
     id: -1 - index,
     name: raw.name,
@@ -286,10 +281,9 @@ export async function runCapabilityPreviewExecute(
   const language = opts.language;
   const rawActions = (opts.applied.actions ?? []).filter((action) => action.enabled !== false);
   if (rawActions.length === 0) return fail(400, 'no_action', language);
-  const allFunctionNames = (opts.applied.functions ?? []).map((fn) => fn.name);
   const prepared = rawActions.map((raw, index) => ({
     raw,
-    action: toParsedAction(raw, index, allFunctionNames),
+    action: toParsedAction(raw, index),
   }));
   const input = firstTriggerPhrase(rawActions) || opts.title.trim();
   const fuzzyGlobal = getSetting('fuzzy_global') !== '0';
@@ -373,6 +367,9 @@ export async function runCapabilityPreviewExecute(
   const runtime: ActionRuntime = {
     functions: [...fnMap.values()],
     renderOptions: { connections, functions: fnMap },
+    // Bewusste Preview-Konvention: includeBasisTools:false blendet nur
+    // lesende Index-Basis-Tools aus (kein Sicherheits-/Antwortproblem, keine
+    // Basis-Tools in der Vorschau nachruesten).
     includeBasisTools: false,
     validateFunctionArgs: (name, args) => validateFunctionArgs(fnMap.get(name), args, language),
     deadlineAt,
