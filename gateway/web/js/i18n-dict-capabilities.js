@@ -93,10 +93,10 @@ export const CAPABILITIES_MESSAGES = {
   'capabilities.kind.template': { de: 'Vorlage', en: 'Template' },
 
   'capabilities.fill.chooseExample': { de: 'Beispiel wählen', en: 'Choose example' },
-  'capabilities.fill.emptyOption': { de: '— leer —', en: '— empty —' },
+  'capabilities.fill.examplePlaceholder': { de: 'Beispiel wählen …', en: 'Choose example …' },
   'capabilities.fill.selfHint': {
-    de: 'Fülle die Felder unten selbst aus.',
-    en: 'Fill in the fields below yourself.',
+    de: 'Fülle die Felder innerhalb der Vorlage manuell aus (Felder sind leer, außer URL und API-Key) und prüfe sie mit „Vorschau“.',
+    en: 'Fill in the fields within the template manually (fields are empty except URL and API key) and check them with “Preview”.',
   },
   'capabilities.fill.heading': { de: 'Vorlage ausfüllen', en: 'Fill from template' },
   'capabilities.fill.help': {
@@ -156,9 +156,13 @@ export const CAPABILITIES_MESSAGES = {
     de: 'Beispiel – vor dem Anlegen prüfen',
     en: 'Example – check before creating',
   },
-  'capabilities.confirm.discardExample': {
-    de: 'Eigene Änderungen verwerfen und das Beispiel wechseln?',
-    en: 'Discard your changes and switch the example?',
+  'capabilities.confirm.switchFillMode': {
+    de: 'Modus wechseln? Eingaben außer URL, API-Key und LAN-Haken werden geleert.',
+    en: 'Switch mode? Inputs except URL, API key and LAN checkbox will be cleared.',
+  },
+  'capabilities.confirm.applyExample': {
+    de: 'Beispiel anwenden? Eingaben außer URL, API-Key und LAN-Haken werden ersetzt.',
+    en: 'Apply example? Inputs except URL, API key and LAN checkbox will be replaced.',
   },
 
   'capabilities.preview.check': { de: 'Bitte prüfen', en: 'Please check' },

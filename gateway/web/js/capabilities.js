@@ -16,8 +16,11 @@ import {
   assistManualParams,
   assistCardNotesHtml,
   assistOverwrittenFields,
+  assistOverwrittenFunctions,
   assistSectionHtml,
   assistSuggestionHtml,
+  assistSuggestedFunctions,
+  assistSuggestFunctions,
   assistSupported,
   buildAssistRequest,
   capabilityTitlePlaceholder,
@@ -29,13 +32,16 @@ import {
   clampRulesToTemplate,
   commandRiskHtml,
   configHasRuleActions,
+  connectionTestErrorText,
   connectionTestResultHtml,
   connectionTestSectionHtml,
   confirmSimilarSatisfied,
   deriveCapabilityTiles,
+  emptyFormState,
   exampleFormState,
   filterCapabilities,
   guideHtml,
+  hasLosableValues,
   isDangerAckRejection,
   paramForm,
   parseFollowUpKeywords,
@@ -49,7 +55,6 @@ import {
   testRunButtonLabel,
   testRunResultHtml,
   testRunSectionHtml,
-  visibleParamKeys,
 } from './packages-view.js';
 import { closeDialog as closeNativeDialog, openDialog as openNativeDialog } from './dialog.js';
 import { openExpert } from './expert.js';
@@ -250,8 +255,6 @@ function bindSingleLineGuard(root) {
 function collectParams(root) {
   const params = {};
   for (const input of root.querySelectorAll('[data-param]')) {
-    const field = typeof input.closest === 'function' ? input.closest('.field') : null;
-    if (input.hidden === true || field?.classList?.contains('hidden')) continue;
     const value = String(input.value ?? '');
     params[input.dataset.param] = isSingleLineField(input) ? singleLineValue(value) : value;
   }
@@ -262,8 +265,6 @@ function collectAllowPrivate(root) {
   const keys = [];
   for (const cb of root.querySelectorAll('[data-lan-param]')) {
     if (cb.checked !== true) continue;
-    const field = typeof cb.closest === 'function' ? cb.closest('.field') : null;
-    if (field?.classList?.contains('hidden')) continue;
     keys.push(cb.dataset.lanParam);
   }
   return keys;
@@ -290,10 +291,6 @@ function setParamFieldHidden(input, hidden) {
     if ('hidden' in field) field.hidden = hidden;
   }
   input.hidden = hidden;
-  if (input.dataset?.required === '1') {
-    if (hidden) input.removeAttribute?.('required');
-    else input.setAttribute?.('required', '');
-  }
 }
 
 function revealModeField(input) {
@@ -314,7 +311,7 @@ function visibleParamInput(root, key) {
 }
 
 // Sprungziel: erstes sichtbares manuelles Pflichtfeld, sonst erstes sichtbares
-// manuelles Feld. Ausgeblendete Parameter (syncParamVisibility) werden uebersprungen.
+// manuelles Feld.
 function revealManualParam(root, manualParams = []) {
   const list = Array.isArray(manualParams) ? manualParams : [];
   const keysOf = (filter) => list
@@ -333,7 +330,54 @@ function revealManualParam(root, manualParams = []) {
   return true;
 }
 
-function syncParamVisibility(root, params, functions, hasFunctionChoice, opts = {}) {
+function errorMessagesFrom(error) {
+  const data = error?.data && typeof error.data === 'object' ? error.data : null;
+  const messages = [];
+  const push = (value) => {
+    if (typeof value === 'string' && value.trim()) messages.push(value.trim());
+  };
+  if (Array.isArray(data?.errors)) data.errors.forEach(push);
+  if (Array.isArray(data?.validationErrors)) data.validationErrors.forEach(push);
+  push(data?.error);
+  push(error?.message);
+  return messages;
+}
+
+function firstErrorTargetKey(data, messages, params) {
+  const direct = typeof data?.param === 'string' ? data.param.trim() : '';
+  if (direct) return direct;
+  const list = Array.isArray(params) ? params : [];
+  const titleError = t('capabilities.error.title');
+  for (const message of Array.isArray(messages) ? messages : []) {
+    const text = String(message ?? '');
+    if (!text) continue;
+    if (/\btitle\b/i.test(text) || text === titleError) return 'title';
+    for (const p of list) {
+      const key = String(p?.key ?? '').trim();
+      if (!key) continue;
+      const label = String(p?.label ?? '').trim();
+      if (text.includes(`"${key}"`) || (label && text.includes(label))) return key;
+    }
+  }
+  return '';
+}
+
+function focusErrorTarget(root, data, messages, params) {
+  const key = firstErrorTargetKey(data, messages, params);
+  if (!key) return false;
+  if (key === 'title') {
+    const title = root.querySelector('#cap-title');
+    if (!title) return false;
+    revealModeField(title);
+    return true;
+  }
+  const input = root.querySelector(`[data-param="${key}"]`);
+  if (!input) return false;
+  revealModeField(input);
+  return true;
+}
+
+function syncModeVisibility(root, opts = {}) {
   const hybridOn = hybridModeOn(root);
   const revealHybrid = opts?.revealModeHybrid === true;
   const hiddenModeInputs = revealHybrid
@@ -341,18 +385,32 @@ function syncParamVisibility(root, params, functions, hasFunctionChoice, opts = 
         (input) => input.dataset?.showWhenMode === 'hybrid' && input.hidden === true
       )
     : [];
-  const visible = hasFunctionChoice
-    ? new Set(visibleParamKeys(params, functions, collectFunctions(root)))
-    : null;
   for (const input of root.querySelectorAll('[data-param]')) {
-    let hidden = visible ? !visible.has(input.dataset.param) : false;
-    if (!hybridOn && input.dataset?.showWhenMode === 'hybrid') hidden = true;
+    const hidden = !hybridOn && input.dataset?.showWhenMode === 'hybrid';
     setParamFieldHidden(input, hidden);
   }
   if (revealHybrid) {
     const input = hiddenModeInputs.find((candidate) => candidate.hidden !== true);
     if (input) revealModeField(input);
   }
+}
+
+function formHasLosableValues(body, ctx = {}) {
+  const previewEl = body.querySelector('#cap-preview');
+  const dialog = capState.dialog;
+  return hasLosableValues({
+    params: ctx.params,
+    currentParams: collectParams(body),
+    title: String(body.querySelector('#cap-title')?.value ?? ''),
+    functions: ctx.functions,
+    currentFunctions: ctx.hasFunctionChoice ? collectFunctions(body) : [],
+    templateRules: ctx.templateRules,
+    ruleDefaults: ctx.ruleDefaults,
+    currentRules: collectRulesSelection(body),
+    exampleId: dialog?.exampleId ?? '',
+    assistSuggestion: dialog?.assistSuggestion ?? null,
+    previewVisible: Boolean(previewEl && previewEl.innerHTML !== ''),
+  });
 }
 
 function collectRulesSelection(root) {
@@ -506,7 +564,7 @@ async function openCreateForTemplate(templateId) {
         <div class="field">
           <div class="field-head"><label for="cap-example">${esc(t('capabilities.fill.chooseExample'))}</label></div>
           <select id="cap-example" data-example-select>
-            <option value="">${esc(t('capabilities.fill.emptyOption'))}</option>
+            <option value="">${esc(t('capabilities.fill.examplePlaceholder'))}</option>
             ${examples.map((ex) => `<option value="${esc(ex.id)}">${esc(ex.label ?? ex.id)}</option>`).join('')}
           </select>
           <div class="field-help" id="cap-example-desc"></div>
@@ -566,8 +624,8 @@ async function openCreateForTemplate(templateId) {
   showCapDialog(t('capabilities.dialog.createFrom', { name: templateName }), html);
   bindShellToggle(body);
   const assist = bindAssist(body, { templateId, cfg, params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions });
-  bindCreateForm(body, { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, fallbackValues: cfg.values ?? {} });
-  const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice, ruleDefaults });
+  bindCreateForm(body, { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, values: cfg.values ?? {} });
+  const handle = (doCreate) => () => handleCreate(body, templateId, templateRules, doCreate, { functions, hasFunctionChoice, ruleDefaults, params });
   body.querySelector('#cap-preview-go')?.addEventListener('click', handle(false));
   body.querySelector('#cap-create-go')?.addEventListener('click', handle(true));
 }
@@ -590,7 +648,7 @@ function applyCreateFormState(body, state, { templateRules, ruleDefaults, params
     rulesForm.innerHTML = rulesFormHtml(templateRules, state.rules, { hasRuleActions, ruleDefaults });
     bindShellToggle(body);
   }
-  syncParamVisibility(body, params ?? [], functions ?? [], hasFunctionChoice === true);
+  syncModeVisibility(body);
 }
 
 function clearCreatePreview(body) {
@@ -612,34 +670,6 @@ function collectAssistFields(body, fieldKeys = ['title', 'description']) {
     fields[key] = String(body.querySelector(selector)?.value ?? '');
   }
   return fields;
-}
-
-// Aktuelle Formularwerte (ohne Secrets) als Fallback fuer die
-// Beispielauswahl; fehlende Felder fallen auf die Paketwerte zurueck,
-// explizit leere einzeilige Felder bleiben erhalten.
-function collectFormFallbackValues(body, params, baseValues = {}) {
-  const merged = {};
-  for (const [key, value] of Object.entries(baseValues ?? {})) {
-    if (typeof value === 'string' ? value !== '' : value !== undefined && value !== null) merged[key] = value;
-  }
-  const form = {};
-  for (const input of body.querySelectorAll('[data-param]')) {
-    const key = input.dataset?.param;
-    if (!key) continue;
-    const value = String(input.value ?? '');
-    if (String(input.tagName ?? '').toLowerCase() === 'textarea' && value === '') continue;
-    form[key] = value;
-  }
-  for (const p of params ?? []) {
-    const key = String(p?.key ?? '');
-    if (!key) continue;
-    if (p?.type === 'password' || p?.secret === true) {
-      delete merged[key];
-      continue;
-    }
-    if (Object.hasOwn(form, key)) merged[key] = form[key];
-  }
-  return merged;
 }
 
 function inAssistTarget(target) {
@@ -681,7 +711,9 @@ function bindAssist(body, ctx) {
   const goBtn = body.querySelector('#cap-assist-go');
   const statusEl = body.querySelector('#cap-assist-status');
   const resultEl = body.querySelector('#cap-assist-result');
+  const dangerousAckBox = body.querySelector('#cap-assist-dangerous-ack');
   const blocked = assistBlocked(cfg);
+  const suggestFunctions = assistSuggestFunctions(cfg, templateId);
   section.querySelector('#cap-assist-goto-manual')?.addEventListener('click', gotoManual);
 
   const setCommandNote = (visible) => {
@@ -693,12 +725,16 @@ function bindAssist(body, ctx) {
     statusEl.textContent = text;
     if (typeof statusEl.classList?.toggle === 'function') statusEl.classList.toggle('error-text', isError);
   };
+  const overwrittenFunctionsNow = (suggestion) => (suggestFunctions
+    ? assistOverwrittenFunctions(collectFunctions(body), suggestion, { functions, suggestFunctions })
+    : []);
   const refreshNotes = () => {
     const notesEl = resultEl?.querySelector('#cap-assist-notes');
     if (!notesEl) return;
+    const suggestion = capState.dialog?.assistSuggestion ?? undefined;
     notesEl.innerHTML = assistCardNotesHtml({
-      overwritten: assistOverwrittenFields(collect(), capState.dialog?.assistSuggestion ?? undefined, { fields }),
-      resetExample: Boolean(capState.dialog?.exampleId),
+      overwritten: assistOverwrittenFields(collect(), suggestion, { fields }),
+      overwrittenFunctions: overwrittenFunctionsNow(suggestion),
       fields,
     });
   };
@@ -714,16 +750,6 @@ function bindAssist(body, ctx) {
   const applySuggestion = (suggestion) => {
     const dialogNow = capState.dialog;
     if (!dialogNow || !suggestion || typeof suggestion !== 'object') return;
-    if (dialogNow.exampleId) {
-      const fallbackValues = cfg?.values && typeof cfg.values === 'object' ? cfg.values : {};
-      const state = exampleFormState({ params, functions, templateRules, ruleDefaults, example: null, fallbackValues });
-      applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
-      const select = body.querySelector('[data-example-select]');
-      if (select) select.value = '';
-      const desc = body.querySelector('#cap-example-desc');
-      if (desc) desc.textContent = '';
-      dialogNow.exampleId = '';
-    }
     const values = assistApplyValues(suggestion, { fields });
     const titleInput = body.querySelector('#cap-title');
     if (titleInput) titleInput.value = values.title;
@@ -734,6 +760,15 @@ function bindAssist(body, ctx) {
       if (rawValue === undefined || rawValue === null) continue;
       const input = body.querySelector(`[data-param="${key}"]`);
       if (input) input.value = String(rawValue);
+    }
+    if (suggestFunctions) {
+      const suggested = assistSuggestedFunctions(suggestion, { functions, suggestFunctions });
+      if (suggested.length) {
+        const wanted = new Set(suggested);
+        for (const cb of body.querySelectorAll('[data-fn-check]')) {
+          cb.checked = wanted.has(cb.dataset.fnCheck);
+        }
+      }
     }
     clearCreatePreview(body);
     dialogNow.dirty = true;
@@ -769,7 +804,21 @@ function bindAssist(body, ctx) {
     const current = dialog.assistSuggestion
       ? assistApplyValues(dialog.assistSuggestion, { fields })
       : collect();
-    const requestBody = buildAssistRequest({ templateId, wish, current, fields });
+    const selectedFunctions = collectFunctions(body);
+    const requestBody = buildAssistRequest({
+      templateId,
+      wish,
+      current,
+      fields,
+      params,
+      functions: selectedFunctions,
+      context: {
+        params: collectParams(body),
+        functions: selectedFunctions,
+        allowPrivate: collectAllowPrivate(body),
+        dangerousAck: dangerousAckBox ? dangerousAckBox.checked === true : false,
+      },
+    });
     const dialogRef = dialog;
     const epoch = dialogRef.assistModeEpoch ?? 0;
     dialogRef.assistBusy = true;
@@ -790,8 +839,12 @@ function bindAssist(body, ctx) {
         resultEl.innerHTML = assistSuggestionHtml(response, {
           fields,
           params,
+          cfg,
+          templateId,
+          functions,
+          suggestFunctions,
           overwritten: assistOverwrittenFields(collect(), dialogRef.assistSuggestion ?? undefined, { fields }),
-          exampleSelected: Boolean(dialogRef.exampleId),
+          overwrittenFunctions: overwrittenFunctionsNow(dialogRef.assistSuggestion ?? undefined),
         });
         resultEl.querySelector('#cap-assist-apply')?.addEventListener('click', () => {
           applySuggestion(dialogRef.assistSuggestion);
@@ -821,10 +874,10 @@ function bindAssist(body, ctx) {
 }
 
 // Radio-Gruppe im Abschnitt „Vorlage ausfüllen“: blendet die Panels ein/aus.
-// Beim Wechsel weg von „Beispiel“ werden aktive Beispielwerte wie beim
-// Dropdown-Wechsel auf „leer“ zurückgesetzt; rein manuelle Eingaben bleiben.
+// Ein bestaetigter Wechsel leert alle verlierbaren Werte; URL, Secrets und
+// LAN-Haken bleiben erhalten.
 function bindFillModes(body, ctx = {}) {
-  const { assist, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, fallbackValues = {} } = ctx;
+  const { assist, params, functions, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions } = ctx;
   const radios = Array.from(body.querySelectorAll('[data-fill-mode]'));
   const dialog = capState.dialog;
   if (!radios.length || !dialog) return;
@@ -836,14 +889,14 @@ function bindFillModes(body, ctx = {}) {
     }
   };
   sync(initial);
-  const resetExample = () => {
-    const state = exampleFormState({
+  const resetForSwitch = () => {
+    const state = emptyFormState({
       params,
       functions,
       templateRules,
       ruleDefaults,
-      example: null,
-      fallbackValues,
+      values: collectParams(body),
+      allowPrivate: collectAllowPrivate(body),
     });
     applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
     clearCreatePreview(body);
@@ -851,26 +904,33 @@ function bindFillModes(body, ctx = {}) {
     if (select) select.value = '';
     const desc = body.querySelector('#cap-example-desc');
     if (desc) desc.textContent = '';
+    const wish = body.querySelector('#cap-assist-wish');
+    if (wish) wish.value = '';
+    const dangerAck = body.querySelector('#cap-assist-dangerous-ack');
+    if (dangerAck) dangerAck.checked = false;
+    assist?.onCommandChanged?.();
+    assist?.discardSuggestion?.();
     if (capState.dialog) {
       capState.dialog.exampleId = '';
       capState.dialog.dirty = false;
+      capState.dialog.assistModeEpoch = (capState.dialog.assistModeEpoch ?? 0) + 1;
     }
   };
   for (const radio of radios) {
     radio.addEventListener('change', () => {
       const mode = radio.dataset.fillMode ?? null;
       const dialogNow = capState.dialog;
-      if (mode !== 'example' && dialogNow?.exampleId) {
-        if (dialogNow.dirty && !confirm(t('capabilities.confirm.discardExample'))) {
-          for (const r of radios) r.checked = r.dataset.fillMode === 'example';
-          return;
-        }
-        resetExample();
-        assist?.onExampleChanged?.();
+      if (!dialogNow) return;
+      const previous = dialogNow.fillMode ?? null;
+      if (mode === previous) return;
+      const losable = formHasLosableValues(body, { params, functions, templateRules, ruleDefaults, hasFunctionChoice });
+      if (losable && !confirm(t('capabilities.confirm.switchFillMode'))) {
+        for (const r of radios) r.checked = r.dataset.fillMode === previous;
+        return;
       }
-      if (capState.dialog) capState.dialog.fillMode = mode;
+      dialogNow.fillMode = mode;
       sync(mode);
-      if (mode !== 'assist') assist?.discardSuggestion?.();
+      resetForSwitch();
     });
   }
 }
@@ -881,7 +941,7 @@ function inFillModeTarget(target) {
 }
 
 function bindCreateForm(body, ctx) {
-  const { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, fallbackValues = {} } = ctx;
+  const { params, functions, examples, templateRules, ruleDefaults, hasFunctionChoice, hasRuleActions, assist, values = {} } = ctx;
   const dialog = capState.dialog;
   if (dialog) {
     dialog.dirty = false;
@@ -892,8 +952,8 @@ function bindCreateForm(body, ctx) {
     dialog.similarAck = false;
     dialog.previewModel = null;
   }
-  const syncParams = (opts) => syncParamVisibility(body, params, functions, hasFunctionChoice, opts);
-  syncParams();
+  const initialState = emptyFormState({ params, functions, templateRules, ruleDefaults, values });
+  applyCreateFormState(body, initialState, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
   bindFillModes(body, {
     assist,
     params,
@@ -902,11 +962,7 @@ function bindCreateForm(body, ctx) {
     ruleDefaults,
     hasFunctionChoice,
     hasRuleActions,
-    fallbackValues,
   });
-  for (const cb of body.querySelectorAll('[data-fn-check]')) {
-    cb.addEventListener('change', syncParams);
-  }
   const select = body.querySelector('[data-example-select]');
   if (select) {
     const describe = (id) => {
@@ -918,35 +974,42 @@ function bindCreateForm(body, ctx) {
         : '';
     };
     select.addEventListener('change', () => {
-      const prev = capState.dialog?.exampleId ?? '';
+      const dialogNow = capState.dialog;
+      if (!dialogNow || capState.dialog !== dialog) return;
+      const prev = dialogNow.exampleId ?? '';
       const nextId = select.value ?? '';
       if (nextId === prev) return;
-      if (capState.dialog?.dirty && !confirm(t('capabilities.confirm.discardExample'))) {
+      if (formHasLosableValues(body, { params, functions, templateRules, ruleDefaults, hasFunctionChoice })
+        && !confirm(t('capabilities.confirm.applyExample'))) {
         select.value = prev;
         return;
       }
       const ex = examples.find((e) => e.id === nextId) ?? null;
-      const exampleFallback = ex ? collectFormFallbackValues(body, params, fallbackValues) : fallbackValues;
-      const state = exampleFormState({
-        params,
-        functions,
-        templateRules,
-        ruleDefaults,
-        example: ex,
-        fallbackValues: exampleFallback,
-        preserveEmptyFallback: Boolean(ex),
-      });
+      const current = { params: collectParams(body), allowPrivate: collectAllowPrivate(body) };
+      const state = ex
+        ? exampleFormState({
+            params,
+            functions,
+            templateRules,
+            ruleDefaults,
+            example: ex,
+            current,
+          })
+        : emptyFormState({
+            params,
+            functions,
+            templateRules,
+            ruleDefaults,
+            values: current.params,
+            allowPrivate: current.allowPrivate,
+          });
       applyCreateFormState(body, state, { templateRules, ruleDefaults, params, functions, hasFunctionChoice, hasRuleActions });
-      syncParams();
       clearCreatePreview(body);
-      if (capState.dialog) {
-        capState.dialog.exampleId = nextId;
-        capState.dialog.dirty = false;
-        capState.dialog.dangerSig = null;
-        capState.dialog.dangerAck = false;
-      }
-      describe(nextId);
+      dialogNow.exampleId = ex ? nextId : '';
+      dialogNow.dirty = false;
+      describe(dialogNow.exampleId);
       assist?.discardSuggestion?.();
+      assist?.onCommandChanged?.();
       assist?.onExampleChanged?.();
     });
     describe('');
@@ -959,7 +1022,7 @@ function bindCreateForm(body, ctx) {
     normalizeSingleLineField(target);
     if (target?.dataset?.ruleMode !== undefined && e?.type !== 'input') {
       const revealHybrid = target.dataset.ruleMode === 'hybrid' && target.checked === true;
-      syncParams({ revealModeHybrid: revealHybrid });
+      syncModeVisibility(body, { revealModeHybrid: revealHybrid });
     }
     if (typeof target?.closest === 'function' && target.closest('#cap-preview')) return;
     if (target?.matches?.('[data-example-select]') || target?.dataset?.exampleSelect !== undefined) return;
@@ -1125,13 +1188,15 @@ function connectionTestErrorFromException(e) {
 
 // Bindet den Verbindungstest im Vorschau-Abschnitt: sendet denselben
 // Vorschau-Payload plus functionName und den aktuellen Gefahren-Ack.
-function bindConnectionTest(root, model, payload) {
+function bindConnectionTest(root, model, payload, opts = {}) {
   if (!root) return;
   const functions = Array.isArray(model?.testableFunctions) ? model.testableFunctions : [];
   const select = root.querySelector('#cap-connection-test-function');
   const btn = root.querySelector('#cap-connection-test-go');
   const resultEl = root.querySelector('#cap-connection-test-result');
   if (!functions.length || !btn) return;
+  const pageBody = opts.body ?? root;
+  const params = Array.isArray(opts.params) ? opts.params : [];
   const label = t('packages.connectionTest.button');
   select?.addEventListener('change', () => {
     if (resultEl) resultEl.innerHTML = '';
@@ -1151,11 +1216,22 @@ function bindConnectionTest(root, model, payload) {
         body: { ...payload, functionName, dangerousAck },
       });
       if (resultEl) resultEl.innerHTML = connectionTestResultHtml(result);
+      if (result && result.ok !== true) {
+        const error = result.error && typeof result.error === 'object' ? result.error : {};
+        const message = typeof error.message === 'string' ? error.message : '';
+        const errorText = connectionTestErrorText(error.code, message);
+        const statusEl = pageBody.querySelector('#cap-create-status');
+        if (statusEl) statusEl.textContent = errorText;
+        focusErrorTarget(pageBody, null, [message, String(error.code ?? '')], params);
+      }
     } catch (e) {
       const error = connectionTestErrorFromException(e);
       if (resultEl) {
         resultEl.innerHTML = connectionTestResultHtml({ ok: false, functionName, error });
       }
+      const statusEl = pageBody.querySelector('#cap-create-status');
+      if (statusEl) statusEl.textContent = connectionTestErrorText(error.code, error.message);
+      focusErrorTarget(pageBody, e?.data, errorMessagesFrom(e), params);
     } finally {
       delete btn.dataset.running;
       btn.textContent = label;
@@ -1186,6 +1262,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
   const collected = collectCreateForm(body, templateId, templateRules, ctx);
   if (collected.error) {
     if (status) status.textContent = collected.error;
+    focusErrorTarget(body, null, [collected.error], ctx.params);
     return;
   }
   const payload = collected.payload;
@@ -1204,11 +1281,13 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
       bindCreateDangerAck(previewEl, commandSignature(model));
       bindCreateSimilarAck(previewEl, similarSignature(model));
       bindTestRun(previewEl, model, payload);
-      bindConnectionTest(previewEl, model, payload);
+      bindConnectionTest(previewEl, model, payload, { body, params: ctx.params });
       if (capState.dialog) capState.dialog.previewModel = model;
     }
     if (!model.ok) {
-      if (status) status.textContent = t('capabilities.create.noticeCheck');
+      const messages = Array.isArray(model.errors) ? model.errors : [];
+      focusErrorTarget(body, null, messages, ctx.params);
+      if (status) status.textContent = messages.join('; ') || t('capabilities.create.noticeCheck');
       return;
     }
     if (!doCreate) return;
@@ -1235,6 +1314,7 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
   } catch (e) {
     const data = e?.data;
     if (capState.dialog) capState.dialog.previewModel = null;
+    focusErrorTarget(body, data, errorMessagesFrom(e), ctx.params);
     if (isDangerAckRejection(e)) {
       const cmds = Array.isArray(data?.commands) ? data.commands : [];
       if (previewEl) {
@@ -1265,7 +1345,9 @@ async function handleCreate(body, templateId, templateRules, doCreate, ctx = {})
       });
       renderPreviewPreview(previewEl, model);
     }
-    if (status) status.textContent = data?.error ?? e.message;
+    if (status) {
+      status.textContent = typeof data?.error === 'string' ? data.error : e.message;
+    }
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -1338,7 +1420,7 @@ async function openCapabilityDialog(id) {
     <div id="cap-edit-status" class="field-help"></div>`;
   showCapDialog(cap.title ?? id, html);
   bindShellToggle(body);
-  const syncModeFields = (opts) => syncParamVisibility(body, params, [], false, opts);
+  const syncModeFields = (opts) => syncModeVisibility(body, opts);
   syncModeFields();
 
   const commandParams = params.filter((p) => p?.type === 'command');

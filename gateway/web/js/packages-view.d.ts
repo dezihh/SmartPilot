@@ -131,17 +131,51 @@ export function assistFields(cfg?: unknown, templateId?: unknown): AssistField[]
 export function assistSectionHtml(cfg?: unknown, opts?: { hidden?: boolean; templateId?: unknown }): string;
 export function capabilityTitlePlaceholder(templateId?: unknown): string;
 export function assistWishPlaceholder(cfg?: unknown, templateId?: unknown): string;
+export function assistSuggestFunctions(cfg?: unknown, templateId?: unknown): boolean;
+export function assistSuggestedFunctions(suggestion?: unknown, opts?: AssistFieldSource & { suggestFunctions?: boolean; functions?: unknown }): string[];
+export function assistOverwrittenFunctions(
+  currentNames: unknown,
+  suggestion?: unknown,
+  opts?: AssistFieldSource & { suggestFunctions?: boolean; functions?: unknown },
+): string[];
 export function buildAssistRequest(opts?: AssistFieldSource & {
   templateId?: unknown;
   wish?: unknown;
   current?: Record<string, unknown> | null;
-}): { templateId: string; wish: string; current?: Record<string, string> };
+  functions?: unknown;
+  params?: unknown;
+  context?: {
+    params?: Record<string, unknown>;
+    functions?: unknown;
+    allowPrivate?: unknown;
+    dangerousAck?: unknown;
+  };
+}): {
+  templateId: string;
+  wish: string;
+  current?: Record<string, unknown>;
+  context: {
+    params: Record<string, string>;
+    functions: string[];
+    allowPrivate: string[];
+    dangerousAck: boolean;
+  };
+};
 export function assistApplyValues(suggestion?: unknown, opts?: AssistFieldSource | AssistField[]): Record<string, string>;
 export function assistOverwrittenFields(fields?: Record<string, unknown>, suggestion?: unknown, opts?: AssistFieldSource | AssistField[]): string[];
-export function assistCardNotesHtml(opts?: AssistFieldSource & { overwritten?: unknown; resetExample?: unknown }): string;
+export function assistCardNotesHtml(opts?: AssistFieldSource & {
+  overwritten?: unknown;
+  overwrittenFunctions?: unknown;
+}): string;
 export function assistSuggestionHtml(
   response?: unknown,
-  opts?: AssistFieldSource & { overwritten?: unknown; exampleSelected?: boolean },
+  opts?: AssistFieldSource & {
+    overwritten?: unknown;
+    overwrittenFunctions?: unknown;
+    templateId?: unknown;
+    suggestFunctions?: boolean;
+    functions?: unknown;
+  },
 ): string;
 export function isCapabilityOnlyParam(param: unknown): boolean;
 export function templateParamList(params: unknown): unknown[];
@@ -331,22 +365,45 @@ export function connectionTestSectionHtml(
 export function connectionTestErrorText(code: unknown, message?: string): string;
 export function connectionTestResultHtml(result: unknown): string;
 export function previewCreateLines(model: Partial<CapabilityPreviewModel> | null | undefined): string[];
-export function visibleParamKeys(params: unknown, functions: unknown, selectedNames: unknown): string[];
+export interface FormState {
+  title: string;
+  params: Record<string, string>;
+  rules: PackageRules;
+  functions: string[];
+  allowPrivate: string[];
+}
+export function emptyFormState(opts?: {
+  params?: unknown;
+  functions?: unknown;
+  templateRules?: unknown;
+  ruleDefaults?: unknown;
+  values?: unknown;
+  cfgValues?: unknown;
+  allowPrivate?: unknown;
+}): FormState;
 export function exampleFormState(opts?: {
   params?: unknown;
   functions?: unknown;
   templateRules?: unknown;
   ruleDefaults?: unknown;
   example?: unknown;
-  fallbackValues?: unknown;
-  preserveEmptyFallback?: boolean;
-}): {
-  title: string;
-  params: Record<string, string>;
-  rules: PackageRules;
-  functions: string[];
-  allowPrivate: string[];
-};
+  current?: { params?: unknown; allowPrivate?: unknown };
+  currentValues?: unknown;
+  allowPrivate?: unknown;
+}): FormState;
+export function hasLosableValues(opts?: {
+  params?: unknown;
+  currentParams?: unknown;
+  title?: unknown;
+  functions?: unknown;
+  currentFunctions?: unknown;
+  templateRules?: unknown;
+  ruleDefaults?: unknown;
+  currentRules?: unknown;
+  exampleId?: unknown;
+  assistSuggestion?: unknown;
+  previewVisible?: unknown;
+}): boolean;
 export function capabilityAckSignature(source?: unknown): string;
 export function confirmSimilarSatisfied(required: unknown, checked: unknown): boolean;
 export function buildCapabilityCreateBody(opts?: {

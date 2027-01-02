@@ -153,8 +153,8 @@ export const PACKAGES_MESSAGES = {
 
   // ---- KI-Ausfuellhilfe ----
   'packages.assist.privacyHint': {
-    de: 'Wunsch und aktuelle Formularwerte der unten genannten Felder gehen an das Sprachmodell. Keine Passwörter oder Tokens eingeben.',
-    en: 'Wish and current form values of the fields listed below are sent to the language model. Do not enter passwords or tokens.',
+    de: 'Wunsch und aktuelle Formularwerte der genannten Felder gehen an das Sprachmodell. URL, API-Key und Secrets werden nicht an die KI gesendet. Auf Wunsch führt der Server lesende Testabfragen mit der Verbindung aus und gibt nur gekürzte Ergebnisse an die KI zurück.',
+    en: 'The wish and current form values of the listed fields are sent to the language model. URL, API key and secrets are not sent to the AI. On request, the server runs read-only test queries against the connection and returns only shortened results to the AI.',
   },
   'packages.assist.disabledHint': {
     de: 'KI-Ausfüllhilfe nicht verfügbar: Der KI-Akzeptanztest ist nicht bestanden. Bitte zuerst in den Einstellungen den KI-Akzeptanztest ausführen.',
@@ -202,9 +202,27 @@ export const PACKAGES_MESSAGES = {
     de: 'Beim Übernehmen werden ersetzt: {labels}.',
     en: 'Replaced on apply: {labels}.',
   },
-  'packages.assist.exampleResetNote': {
-    de: 'Beim Übernehmen wird das Beispiel auf „leer“ gesetzt und die Regeln werden auf den Vorlagen-Standard zurückgesetzt.',
-    en: 'On apply, the example is set to “empty” and the rules are reset to the template default.',
+  'packages.assist.functionsLabel': { de: 'Funktionen:', en: 'Functions:' },
+  'packages.assist.functionsNote': {
+    de: 'Beim Übernehmen wird die Funktionsauswahl gesetzt: {functions}.',
+    en: 'On apply, the function selection is set to: {functions}.',
+  },
+  'packages.assist.dangerousAck': {
+    de: 'Lesende Testabfragen an diese Verbindung erlaubt',
+    en: 'Read-only test queries to this connection allowed',
+  },
+  'packages.assist.testRuns.heading': { de: 'Testabfragen:', en: 'Test queries:' },
+  'packages.assist.testRuns.okOne': {
+    de: '1 Testabfrage ausgeführt.',
+    en: '1 test query executed.',
+  },
+  'packages.assist.testRuns.okOther': {
+    de: '{count} Testabfragen ausgeführt.',
+    en: '{count} test queries executed.',
+  },
+  'packages.assist.testRuns.mixed': {
+    de: '{ok} Testabfragen ausgeführt, {failed} fehlgeschlagen.',
+    en: '{ok} test queries executed, {failed} failed.',
   },
   'packages.assist.noSuggestion': {
     de: 'Die KI hat keinen Vorschlag geliefert.',
@@ -309,7 +327,11 @@ export const PACKAGES_MESSAGES = {
     de: 'Führt eine reine Lese-Anfrage (GET) mit den aktuellen Formularwerten aus, ohne etwas zu speichern.',
     en: 'Runs a read-only request (GET) with the current form values without saving anything.',
   },
-  'packages.connectionTest.functionLabel': { de: 'Funktion', en: 'Function' },
+  'packages.connectionTest.functionLabel': { de: 'Testziel (Funktion)', en: 'Test target (function)' },
+  'packages.connectionTest.functionHelp': {
+    de: 'Testet die aktuell eingetragenen Formularwerte mit der gewählten Funktion (nur lesend/GET).',
+    en: 'Tests the currently entered form values with the selected function (read-only/GET only).',
+  },
   'packages.connectionTest.button': { de: 'Verbindung testen', en: 'Test connection' },
   'packages.connectionTest.running': { de: 'Wird getestet …', en: 'Testing …' },
   'packages.connectionTest.okLine': {

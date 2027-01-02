@@ -532,6 +532,15 @@ function manualHintHtml(buttonId) {
     </div>`;
 }
 
+function assistDangerousAckRelevant(cfg) {
+  if (!cfg || typeof cfg !== 'object') return false;
+  if (cfg.dangerous === true) return true;
+  if (Array.isArray(cfg.dangerousItems) && cfg.dangerousItems.length > 0) return true;
+  if (cfg.assist && cfg.assist.dangerous === true) return true;
+  const params = Array.isArray(cfg.params) ? cfg.params : [];
+  return params.some((p) => p?.type === 'url');
+}
+
 // Markup des Panels „Mit KI vorschlagen“ im Create-Dialog (Teil von
 // #cap-prefill; die Radio-Auswahl in capabilities.js blendet es ein/aus).
 export function assistSectionHtml(cfg, opts = {}) {
@@ -542,6 +551,9 @@ export function assistSectionHtml(cfg, opts = {}) {
   const manualHtml = assistManualParams(cfg, opts).length
     ? manualHintHtml('cap-assist-goto-manual')
     : '';
+  const dangerousAckHtml = assistDangerousAckRelevant(cfg)
+    ? `<label class="pkg-check cap-assist-dangerous-ack-wrap"><input id="cap-assist-dangerous-ack" type="checkbox"> ${esc(t('packages.assist.dangerousAck'))}</label>`
+    : '';
   return `<div id="cap-assist" class="cap-prefill-block cap-assist" data-fill-panel="assist"${hidden}>
     <div class="field">
       <div class="field-head"><label for="cap-assist-wish">${esc(t('packages.assist.wishLabel'))}</label></div>
@@ -549,6 +561,7 @@ export function assistSectionHtml(cfg, opts = {}) {
       <div class="field-help">${esc(t('packages.assist.privacyHint'))}</div>
     </div>
     ${manualHtml}
+    ${dangerousAckHtml}
     ${blocked ? `<p id="cap-assist-blocked" class="field-help">${esc(t('packages.assist.disabledHint'))}</p>` : ''}
     <div class="pkg-dialog-actions">
       <button id="cap-assist-go" class="btn" type="button"${blocked ? ' disabled' : ''}>${esc(t('packages.assist.generate'))}</button>
@@ -558,22 +571,103 @@ export function assistSectionHtml(cfg, opts = {}) {
   </div>`;
 }
 
-// Request-Body fuer POST /admin/api/capabilities/assist. `current` nur
-// mitschicken, wenn mindestens ein Feld gefuellt ist.
+function normalizeFunctionNames(input) {
+  const out = [];
+  for (const item of Array.isArray(input) ? input : []) {
+    const raw = typeof item === 'string' ? item : item?.name;
+    const name = typeof raw === 'string' ? raw.trim() : '';
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+// Vorlagen, bei denen die KI eine Funktionsauswahl vorschlagen darf.
+export function assistSuggestFunctions(cfg, templateId) {
+  if (templateIdOf(cfg, templateId) === 'portainer') return true;
+  return Boolean(cfg && typeof cfg === 'object' && cfg.assist && cfg.assist.suggestFunctions === true);
+}
+
+// Gewaehlte Funktionsnamen eines Vorschlags (nur bekannte, im cfg-Format).
+export function assistSuggestedFunctions(suggestion, opts = {}) {
+  if (!suggestion || typeof suggestion !== 'object') return [];
+  const enabled = opts?.suggestFunctions === true
+    || assistSuggestFunctions(opts?.cfg ?? opts, opts?.templateId ?? opts?.cfg?.id);
+  if (!enabled) return [];
+  const raw = normalizeFunctionNames(suggestion.functions);
+  if (!raw.length) return [];
+  const knownRaw = Array.isArray(opts?.functions)
+    ? opts.functions
+    : Array.isArray(opts?.cfg?.functions)
+      ? opts.cfg.functions
+      : [];
+  const known = new Set(normalizeFunctionNames(knownRaw));
+  if (!known.size) return raw;
+  return raw.filter((name) => known.has(name));
+}
+
+// Funktionsnamen, die beim Uebernehmen eine abweichende Auswahl setzen.
+export function assistOverwrittenFunctions(currentNames, suggestion, opts = {}) {
+  const suggested = assistSuggestedFunctions(suggestion, opts);
+  if (!suggested.length) return [];
+  const current = new Set(normalizeFunctionNames(currentNames));
+  if (suggested.length === current.size && suggested.every((name) => current.has(name))) return [];
+  return suggested;
+}
+
+// Request-Body fuer POST /admin/api/capabilities/assist. `current` enthaelt
+// nur Spec-Felder (Strings) und optional die Funktionsauswahl; `context`
+// traegt Verbindungsdaten fuer den eigenen Server (nie ans LLM).
 export function buildAssistRequest(opts = {}) {
   const body = {
     templateId: String(opts?.templateId ?? ''),
     wish: String(opts?.wish ?? '').trim(),
   };
+  const fields = resolveAssistFields(opts);
+  const specKeys = new Set(fields.map(({ key }) => key));
   const current = opts?.current && typeof opts.current === 'object' ? opts.current : null;
+  const selectedFunctions = normalizeFunctionNames(
+    Array.isArray(opts?.functions)
+      ? opts.functions
+      : current && Array.isArray(current.functions)
+        ? current.functions
+        : [],
+  );
   if (current) {
     const picked = {};
-    for (const { key } of resolveAssistFields(opts)) {
+    for (const { key } of fields) {
       const value = current[key];
       if (typeof value === 'string' && value.trim()) picked[key] = value;
     }
+    if (selectedFunctions.length) picked.functions = selectedFunctions;
     if (Object.keys(picked).length) body.current = picked;
   }
+  const contextIn = opts?.context && typeof opts.context === 'object' ? opts.context : null;
+  const rawForm = contextIn?.params && typeof contextIn.params === 'object' ? contextIn.params : {};
+  const manifestParams = Array.isArray(opts?.params)
+    ? opts.params
+    : Array.isArray(opts?.cfg?.params)
+      ? opts.cfg.params
+      : [];
+  const contextParams = {};
+  for (const p of manifestParams) {
+    const key = typeof p?.key === 'string' ? p.key.trim() : '';
+    if (!key || specKeys.has(key) || !Object.hasOwn(rawForm, key)) continue;
+    contextParams[key] = String(rawForm[key] ?? '');
+  }
+  const contextFunctions = Array.isArray(contextIn?.functions)
+    ? normalizeFunctionNames(contextIn.functions)
+    : selectedFunctions;
+  const allowPrivateRaw = Array.isArray(contextIn?.allowPrivate)
+    ? contextIn.allowPrivate
+    : Array.isArray(opts?.allowPrivate)
+      ? opts.allowPrivate
+      : [];
+  body.context = {
+    params: contextParams,
+    functions: contextFunctions,
+    allowPrivate: allowPrivateRaw.map(String).filter(Boolean),
+    dangerousAck: contextIn?.dangerousAck === true,
+  };
   return body;
 }
 
@@ -602,7 +696,7 @@ export function assistOverwrittenFields(fields = {}, suggestion, opts) {
     });
 }
 
-// Hinweise in der Vorschlagskarte: ueberschriebene Felder und Beispiel-Reset.
+// Hinweise in der Vorschlagskarte: ueberschriebene Felder und Funktionsauswahl.
 export function assistCardNotesHtml(opts = {}) {
   const labelsByKey = new Map(resolveAssistFields(opts).map(({ key, label }) => [key, label]));
   const labels = (Array.isArray(opts?.overwritten) ? opts.overwritten : [])
@@ -612,10 +706,36 @@ export function assistCardNotesHtml(opts = {}) {
   if (labels.length) {
     parts.push(`<p class="field-help cap-assist-replace">${esc(t('packages.assist.replacedNote', { labels: labels.join(', ') }))}</p>`);
   }
-  if (opts?.resetExample === true) {
-    parts.push(`<p class="field-help cap-assist-example-reset">${esc(t('packages.assist.exampleResetNote'))}</p>`);
+  const fnNames = (Array.isArray(opts?.overwrittenFunctions) ? opts.overwrittenFunctions : [])
+    .map((name) => String(name ?? '').trim())
+    .filter(Boolean);
+  if (fnNames.length) {
+    parts.push(`<p class="field-help cap-assist-functions-note">${esc(t('packages.assist.functionsNote', { functions: fnNames.join(', ') }))}</p>`);
   }
   return parts.join('');
+}
+
+function assistTestRunsHtml(response) {
+  const runs = (Array.isArray(response?.testRuns) ? response.testRuns : [])
+    .map((run) => ({
+      functionName: String(run?.functionName ?? '').trim(),
+      ok: run?.ok === true,
+      code: typeof run?.code === 'string' ? run.code.trim() : '',
+    }))
+    .filter((run) => run.functionName || run.code || run.ok);
+  if (!runs.length) return '';
+  const okCount = runs.filter((run) => run.ok).length;
+  const failed = runs.filter((run) => !run.ok);
+  const summary = failed.length === 0
+    ? t(okCount === 1 ? 'packages.assist.testRuns.okOne' : 'packages.assist.testRuns.okOther', { count: okCount })
+    : t('packages.assist.testRuns.mixed', { ok: okCount, failed: failed.length });
+  const failureParts = failed
+    .map((run) => [run.functionName, run.code].filter(Boolean).join(': '))
+    .filter(Boolean);
+  const failures = failureParts.length
+    ? ` <span class="cap-assist-testrun-failures">${esc(failureParts.join(', '))}</span>`
+    : '';
+  return `<p class="field-help cap-assist-testruns" id="cap-assist-testruns"><strong>${esc(t('packages.assist.testRuns.heading'))}</strong> ${esc(summary)}${failures}</p>`;
 }
 
 // Karte „KI-Vorschlag“ bzw. Ablehnungsmeldung. Alle LLM-Felder werden maskiert.
@@ -637,12 +757,17 @@ export function assistSuggestionHtml(response, opts = {}) {
     .filter(Boolean);
   const notes = assistCardNotesHtml({
     overwritten: opts?.overwritten,
-    resetExample: opts?.exampleSelected === true,
+    overwrittenFunctions: opts?.overwrittenFunctions,
     fields: specs,
   });
   const warningHtml = warnings.length
     ? `<div class="cap-assist-warnings" id="cap-assist-warnings"><strong>${esc(t('packages.assist.warnings'))}</strong><ul class="pkg-danger-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>`
     : '';
+  const suggestedFunctions = assistSuggestedFunctions(suggestion, opts);
+  const functionsHtml = suggestedFunctions.length
+    ? `<p class="cap-assist-field" id="cap-assist-functions-line"><strong>${esc(t('packages.assist.functionsLabel'))}</strong> <span id="cap-assist-functions">${esc(suggestedFunctions.join(', '))}</span></p>`
+    : '';
+  const testRunsHtml = assistTestRunsHtml(response);
   const fieldHtml = specs.map(({ key, label }) => {
     if (!Object.hasOwn(suggestion, key)) return '';
     const rawValue = suggestion[key];
@@ -660,6 +785,8 @@ export function assistSuggestionHtml(response, opts = {}) {
     <h4>${esc(t('packages.assist.cardTitle'))}</h4>
     <p class="field-help cap-assist-pending" id="cap-assist-pending">${esc(t('packages.assist.pending'))}</p>
     ${fieldHtml}
+    ${functionsHtml}
+    ${testRunsHtml}
     <p class="cap-assist-field" id="cap-assist-explanation"><strong>${esc(t('packages.assist.explanation'))}</strong> <span>${esc(explanation)}</span></p>
     ${warningHtml}
     ${manualHtml}
@@ -852,9 +979,8 @@ export function connectionTestSectionHtml(model, opts = {}) {
   const selected = String(opts?.selected ?? '');
   const options = functions
     .map((fn) => {
-      const label = fn.title || fn.name;
       const isSelected = selected ? fn.name === selected : fn.name === functions[0].name;
-      return `<option value="${esc(fn.name)}"${isSelected ? ' selected' : ''}>${esc(label)}</option>`;
+      return `<option value="${esc(fn.name)}"${isSelected ? ' selected' : ''}>${esc(fn.name)}</option>`;
     })
     .join('');
   return `<h4>${esc(t('packages.connectionTest.heading'))}</h4>
@@ -862,6 +988,7 @@ export function connectionTestSectionHtml(model, opts = {}) {
     <div class="field">
       <label for="cap-connection-test-function">${esc(t('packages.connectionTest.functionLabel'))}</label>
       <select id="cap-connection-test-function" data-connection-test-function="1">${options}</select>
+      <div class="field-help">${esc(t('packages.connectionTest.functionHelp'))}</div>
     </div>
     <div class="pkg-dialog-actions"><button id="cap-connection-test-go" class="btn small" type="button" data-connection-test="1">${esc(t('packages.connectionTest.button'))}</button></div>
     <div id="cap-connection-test-result"></div>`;
@@ -1756,66 +1883,157 @@ export function previewCreateLines(model) {
   return lines;
 }
 
-// Parameter-Keys, die zu mindestens einer angewaehlten Funktion gehoeren.
-// Parameter, die keine Funktion nennt, bleiben immer sichtbar; ohne
-// Funktionsauswahl bleibt alles sichtbar.
-export function visibleParamKeys(params, functions, selectedNames) {
-  const allKeys = (Array.isArray(params) ? params : []).map((p) => String(p?.key ?? '')).filter(Boolean);
-  const fnList = Array.isArray(functions) ? functions : [];
-  if (!fnList.length) return allKeys;
-  const listed = new Set();
-  for (const fn of fnList) {
-    for (const key of Array.isArray(fn?.params) ? fn.params : []) listed.add(String(key));
-  }
-  const selected = new Set((Array.isArray(selectedNames) ? selectedNames : []).map(String));
-  const allowed = new Set();
-  for (const fn of fnList) {
-    if (!selected.has(String(fn?.name ?? ''))) continue;
-    for (const key of Array.isArray(fn?.params) ? fn.params : []) allowed.add(String(key));
-  }
-  return allKeys.filter((key) => allowed.has(key) || !listed.has(key));
+function isUrlParam(p) {
+  return p?.type === 'url';
 }
 
-// Formularzustand fuer „Beispiel“ (Anwenden) bzw. Ausgangszustand (Reset).
-// Geheimnis-Parameter werden nie aus dem Beispiel uebernommen, die
-// LAN-Freigabe bleibt aus. Nicht im Beispiel enthaltene Parameter nutzen
-// den Paketwert (fallbackValues) vor dem Manifest-Default; mit
-// preserveEmptyFallback gilt auch ein explizit leerer Fallbackwert (z. B.
-// geleerte attribution) als gesetzt.
-export function exampleFormState({ params = [], functions = [], templateRules = undefined, ruleDefaults = undefined, example = null, fallbackValues = {}, preserveEmptyFallback = false } = {}) {
-  const ex = example && typeof example === 'object' ? example : null;
-  const fallback = fallbackValues && typeof fallbackValues === 'object' ? fallbackValues : {};
-  const values = {};
+function isSecretParam(p) {
+  return p?.type === 'password' || p?.secret === true;
+}
+
+function allFunctionNames(functions) {
+  return (Array.isArray(functions) ? functions : [])
+    .map((f) => String(typeof f === 'string' ? f : f?.name ?? '').trim())
+    .filter(Boolean);
+}
+
+function selectedExampleFunctions(functions, example) {
+  const all = allFunctionNames(functions);
+  if (example && Array.isArray(example.functions) && example.functions.length) {
+    const wanted = new Set(example.functions.map(String));
+    const picked = all.filter((name) => wanted.has(name));
+    if (picked.length) return picked;
+  }
+  return all;
+}
+
+// Ausgangszustand des Formulars: nur URL- und Secret-Felder uebernehmen
+// vorhandene Werte (z. B. cfg.values), alle uebrigen Felder starten leer.
+export function emptyFormState({
+  params = [],
+  functions = [],
+  templateRules = undefined,
+  ruleDefaults = undefined,
+  values = undefined,
+  cfgValues = undefined,
+  allowPrivate = [],
+} = {}) {
+  const source = values && typeof values === 'object'
+    ? values
+    : cfgValues && typeof cfgValues === 'object'
+      ? cfgValues
+      : {};
+  const lan = new Set((Array.isArray(allowPrivate) ? allowPrivate : []).map(String));
+  const outParams = {};
+  const keepLan = [];
   for (const p of Array.isArray(params) ? params : []) {
     const key = String(p?.key ?? '');
     if (!key) continue;
-    const secret = p?.type === 'password' || p?.secret === true;
-    const provided = ex?.params && typeof ex.params === 'object' && Object.hasOwn(ex.params, key);
-    const fbRaw = Object.hasOwn(fallback, key) ? fallback[key] : undefined;
-    const hasFallback = preserveEmptyFallback
-      ? typeof fbRaw === 'string' || (fbRaw !== undefined && fbRaw !== null)
-      : typeof fbRaw === 'string'
-        ? fbRaw !== ''
-        : fbRaw !== undefined && fbRaw !== null;
-    values[key] = secret ? '' : provided ? String(ex.params[key] ?? '') : hasFallback ? String(fbRaw) : String(p?.default ?? '');
+    const url = isUrlParam(p);
+    const secret = isSecretParam(p);
+    if (url || secret) {
+      const raw = Object.hasOwn(source, key) ? source[key] : undefined;
+      outParams[key] = raw !== undefined && raw !== null && String(raw) !== '' ? String(raw) : '';
+    } else {
+      outParams[key] = '';
+    }
+    if (url && lan.has(key)) keepLan.push(key);
   }
-  const allFunctions = (Array.isArray(functions) ? functions : [])
-    .map((f) => String(typeof f === 'string' ? f : f?.name ?? ''))
-    .filter(Boolean);
-  let selectedFunctions = allFunctions;
-  if (ex && Array.isArray(ex.functions) && ex.functions.length) {
-    const wanted = new Set(ex.functions.map(String));
-    const picked = allFunctions.filter((name) => wanted.has(name));
-    if (picked.length) selectedFunctions = picked;
+  return {
+    title: '',
+    params: outParams,
+    rules: clampRulesToTemplate(templateRules, undefined, ruleDefaults),
+    functions: allFunctionNames(functions),
+    allowPrivate: keepLan,
+  };
+}
+
+// Formularzustand beim Anwenden eines Beispiels: Secrets bleiben beim
+// aktuellen Feldwert, URLs behalten ihren Wert und LAN-Haken ohne Beispielwert,
+// uebrige Felder kommen aus dem Beispiel oder dem Manifest-Default.
+export function exampleFormState({
+  params = [],
+  functions = [],
+  templateRules = undefined,
+  ruleDefaults = undefined,
+  example = null,
+  current = {},
+  currentValues = undefined,
+  allowPrivate = undefined,
+} = {}) {
+  const ex = example && typeof example === 'object' ? example : null;
+  const cur = current && typeof current === 'object' ? current : {};
+  const nestedParams = cur.params && typeof cur.params === 'object' ? cur.params : null;
+  const directParams = currentValues && typeof currentValues === 'object' ? currentValues : null;
+  const curParams = nestedParams ?? directParams ?? {};
+  const lanRaw = Array.isArray(cur.allowPrivate)
+    ? cur.allowPrivate
+    : Array.isArray(allowPrivate)
+      ? allowPrivate
+      : [];
+  const curLan = new Set(lanRaw.map(String));
+  const exParams = ex?.params && typeof ex.params === 'object' ? ex.params : {};
+  const values = {};
+  const keepLan = [];
+  for (const p of Array.isArray(params) ? params : []) {
+    const key = String(p?.key ?? '');
+    if (!key) continue;
+    const url = isUrlParam(p);
+    const secret = isSecretParam(p);
+    if (secret) {
+      values[key] = String(curParams[key] ?? '');
+      continue;
+    }
+    if (url) {
+      const provided = Boolean(ex) && Object.hasOwn(exParams, key);
+      values[key] = provided ? String(exParams[key] ?? '') : String(curParams[key] ?? '');
+      if (curLan.has(key)) keepLan.push(key);
+      continue;
+    }
+    const provided = Boolean(ex) && Object.hasOwn(exParams, key);
+    values[key] = provided ? String(exParams[key] ?? '') : String(p?.default ?? '');
   }
   const rules = clampRulesToTemplate(templateRules, ex?.rules, ruleDefaults);
   return {
     title: ex && typeof ex.title === 'string' ? ex.title : '',
     params: values,
     rules,
-    functions: selectedFunctions,
-    allowPrivate: [],
+    functions: selectedExampleFunctions(functions, ex),
+    allowPrivate: keepLan,
   };
+}
+
+function rulesEqual(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// Prueft, ob ein Modus-/Beispielwechsel verlierbare Werte oder Zustaende
+// ersetzen wuerde. URL-, Secret-Felder und LAN-Haken allein zaehlen nicht.
+export function hasLosableValues(opts = {}) {
+  const params = Array.isArray(opts?.params) ? opts.params : [];
+  const currentParams = opts?.currentParams && typeof opts.currentParams === 'object' ? opts.currentParams : {};
+  if (String(opts?.title ?? '').trim() !== '') return true;
+  for (const p of params) {
+    const key = String(p?.key ?? '');
+    if (!key || isUrlParam(p) || isSecretParam(p)) continue;
+    if (String(currentParams[key] ?? '').trim() !== '') return true;
+  }
+  const functionNames = allFunctionNames(opts?.functions);
+  if (functionNames.length) {
+    const currentList = Array.isArray(opts?.currentFunctions) ? opts.currentFunctions : functionNames;
+    const selected = new Set(currentList.map(String));
+    if (!functionNames.every((name) => selected.has(name))) return true;
+  }
+  const defaultRules = clampRulesToTemplate(opts?.templateRules, undefined, opts?.ruleDefaults);
+  if (opts?.currentRules && typeof opts.currentRules === 'object') {
+    const currentRules = clampRulesToTemplate(opts.templateRules, opts.currentRules, opts.ruleDefaults);
+    if (!rulesEqual(currentRules, defaultRules)) return true;
+  }
+  if (String(opts?.exampleId ?? '').trim() !== '') return true;
+  if (opts?.assistSuggestion === true) return true;
+  if (opts?.assistSuggestion && typeof opts.assistSuggestion === 'object') return true;
+  if (opts?.previewVisible === true) return true;
+  return false;
 }
 
 // Signatur fuer die Gefahren-Bestaetigung: Befehle, Aenderungen, Verbindungen

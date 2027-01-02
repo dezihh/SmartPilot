@@ -221,11 +221,19 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
     { key: 'triggers', label: 'Triggers' },
   ];
   const card = view.assistSuggestionHtml(
-    { suggestion: { title: 'T', command: 'echo ok', attribution: '' }, explanation: 'E', warnings: ['W'] },
-    { overwritten: ['title'], exampleSelected: true, fields: shellFields },
+    {
+      suggestion: { title: 'T', command: 'echo ok', attribution: '', functions: ['f1'] },
+      explanation: 'E',
+      warnings: ['W'],
+      testRuns: [{ functionName: 'f1', ok: true }],
+    },
+    { overwritten: ['title'], overwrittenFunctions: ['f1'], templateId: 'portainer', fields: shellFields },
   );
   assert.match(card, /AI suggestion/);
   assert.match(card, /Replaced on apply: Title\./);
+  assert.match(card, /On apply, the function selection is set to: f1\./);
+  assert.match(card, /Functions:.*f1/);
+  assert.match(card, /1 test query executed\./);
   assert.match(card, /Apply to fields/);
   assert.match(card, /Discard/);
   assert.match(card, /Explanation:/);
@@ -236,9 +244,20 @@ test('EN nach Modulimport: Status, Art, Modus, Followup, Tiles, Diff und Assist-
   );
   assert.match(emptyAttribution, /\(empty – will be hidden\)/);
 
-  const notes = view.assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true, fields: shellFields });
+  const notes = view.assistCardNotesHtml({
+    overwritten: ['title', 'command'],
+    overwrittenFunctions: ['f1'],
+    fields: shellFields,
+  });
   assert.match(notes, /Replaced on apply: Title, Command\./);
-  assert.match(notes, /rules are reset to the template default/);
+  assert.match(notes, /On apply, the function selection is set to: f1\./);
+  assert.equal(notes.includes('template default'), false, 'kein Beispiel-Reset-Hinweis mehr');
+  assert.match(String(dict['packages.assist.dangerousAck']!.en), /Read-only test queries/);
+  assert.match(String(dict['packages.assist.dangerousAck']!.de), /Lesende Testabfragen/);
+  assert.equal(dict['packages.connectionTest.functionLabel']!.en, 'Test target (function)');
+  assert.equal(dict['packages.connectionTest.functionLabel']!.de, 'Testziel (Funktion)');
+  assert.match(String(dict['packages.connectionTest.functionHelp']!.en), /read-only\/GET/);
+  assert.match(String(dict['packages.connectionTest.functionHelp']!.de), /nur lesend\/GET/);
   assert.equal(view.assistFields({ id: 'shell-command' })[2]!.label, 'Command');
   assert.deepEqual(view.assistFields({}).map((field) => field.key), ['title', 'description'], 'neutrale Felder ohne Vorlage');
   assert.equal(

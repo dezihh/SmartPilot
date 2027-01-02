@@ -938,7 +938,7 @@ test('Arbeitsweise: Portainer-Vorlage mit allen drei Modi (Det gesperrt, Hybrid/
   assert.match(dialogBody.innerHTML, /data-rule-mode="llm"[^>]*> KI</);
 });
 
-test('Create-Formular: Portainer zeigt base_url, api_key und endpoint_id mit Default 1', async () => {
+test('Create-Formular: Portainer zeigt base_url, api_key und endpoint_id leer (kein stiller Default)', async () => {
   calls = [];
   const portainer = { id: 'portainer', kind: 'template', title: 'Portainer', version: '1.3.0', summary: 'Container' };
   const cfg = {
@@ -1002,7 +1002,7 @@ test('Create-Formular: Portainer zeigt base_url, api_key und endpoint_id mit Def
   assert.doesNotMatch(dialogBody.innerHTML, /\(gesetzt\)/, 'kein gespeichertes Secret vorbelegt');
   const endpoint = dialogBody.querySelector('[data-param="endpoint_id"]');
   assert.ok(endpoint, 'endpoint_id im Erstellen-Dialog sichtbar');
-  assert.equal(endpoint.value, '1', 'Default 1 vorbelegt');
+  assert.equal(endpoint.value, '', 'Default 1 wird nicht still vorbelegt');
   assert.equal(endpoint.attrs.placeholder, '1');
   assert.match(dialogBody.innerHTML, /Endpoint-ID \*/);
 });
@@ -1084,9 +1084,14 @@ test('Create-Formular Portainer 1.5.0: manuelle Felder, KI-Hinweis/Sprung und Se
     if (call.method === 'POST' && path === '/capabilities/assist') {
       return {
         json: {
-          suggestion: { title: 'Container-Status', triggers: 'container status, container' },
+          suggestion: {
+            title: 'Container-Status',
+            triggers: 'container status, container',
+            functions: ['portainer_system'],
+          },
           explanation: 'E',
           warnings: [],
+          testRuns: [{ functionName: 'portainer_system', ok: true }],
         },
       };
     }
@@ -1135,6 +1140,8 @@ test('Create-Formular Portainer 1.5.0: manuelle Felder, KI-Hinweis/Sprung und Se
   base.value = 'http://192.168.1.50:9000';
   dialogBody.querySelector('[data-param="api_key"]')!.value = 'secret-token';
   dialogBody.querySelector('[data-param="endpoint_id"]')!.value = '3';
+  const lanBox = dialogBody.querySelector('[data-lan-param="base_url"]')!;
+  lanBox.checked = true;
   const wish = dialogBody.querySelector('#cap-assist-wish')!;
   wish.value = 'Zeige Container';
   await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
@@ -1142,17 +1149,26 @@ test('Create-Formular Portainer 1.5.0: manuelle Felder, KI-Hinweis/Sprung und Se
 
   assert.equal(assistCalls().length, 1, 'genau eine KI-Anfrage');
   const requestBody = assistCalls()[0]!.body ?? {};
-  const requestText = JSON.stringify(requestBody);
-  assert.equal(requestText.includes('http://192.168.1.50:9000'), false, 'base_url nicht im KI-Request');
-  assert.equal(requestText.includes('secret-token'), false, 'api_key nicht im KI-Request');
   const current = (requestBody.current ?? {}) as Record<string, unknown>;
-  for (const key of ['base_url', 'api_key', 'endpoint_id']) {
+  for (const key of ['base_url', 'api_key', 'endpoint_id', 'triggers']) {
     assert.equal(Object.hasOwn(requestBody, key), false, `${key} nicht top-level im KI-Request`);
     assert.equal(Object.hasOwn(current, key), false, `${key} nicht in current des KI-Requests`);
   }
+  const context = (requestBody.context ?? {}) as Record<string, unknown>;
+  assert.deepEqual(context.params, {
+    base_url: 'http://192.168.1.50:9000',
+    api_key: 'secret-token',
+    endpoint_id: '3',
+  }, 'context.params traegt Nicht-Spec-Verbindungsdaten nur fuer den eigenen Server');
+  assert.deepEqual(context.functions, ['portainer_system', 'portainer_endpoints', 'portainer_containers']);
+  assert.deepEqual(context.allowPrivate, ['base_url']);
+  assert.equal(context.dangerousAck, false, 'ohne Haken keine Testfreigabe');
+  assert.ok(dialogBody.querySelector('#cap-assist-dangerous-ack'), 'Bestaetigungs-Checkbox im KI-Panel vorhanden');
 
   const resultEl = dialogBody.querySelector('#cap-assist-result')!;
   assert.match(resultEl.innerHTML, /werden nicht an die KI gesendet/);
+  assert.match(resultEl.innerHTML, /<span id="cap-assist-functions">portainer_system<\/span>/);
+  assert.match(resultEl.innerHTML, /1 Testabfrage ausgeführt\./);
   assert.match(resultEl.innerHTML, /id="cap-assist-goto-manual-card"[^>]*type="button"[^>]*>Zu den manuellen Feldern<\/button>/);
   const cardBtn = resultEl.querySelector('#cap-assist-goto-manual-card');
   assert.ok(cardBtn, 'Sprung-Button in der Vorschlagskarte vorhanden');
@@ -1175,13 +1191,32 @@ test('Create-Formular Portainer 1.5.0: manuelle Felder, KI-Hinweis/Sprung und Se
     dialogBody.querySelector('#cap-assist-status')!.textContent,
     'Vorschlag übernommen.',
   );
+  assert.equal(dialogBody.querySelector('[data-param="base_url"]')!.value, 'http://192.168.1.50:9000', 'URL bleibt beim Uebernehmen');
+  assert.equal(dialogBody.querySelector('[data-param="api_key"]')!.value, 'secret-token', 'Secret bleibt beim Uebernehmen');
+  assert.equal(dialogBody.querySelector('[data-param="endpoint_id"]')!.value, '3', 'Endpoint bleibt beim Uebernehmen');
+  assert.equal(lanBox.checked, true, 'LAN-Haken bleibt beim Uebernehmen');
+  assert.deepEqual(
+    Object.fromEntries(Array.from(dialogBody.querySelectorAll('[data-fn-check]')).map((cb) => [cb.dataset.fnCheck, cb.checked])),
+    { portainer_system: true, portainer_endpoints: false, portainer_containers: false },
+    'Uebernehmen setzt Funktions-Checkboxen aus suggestion.functions',
+  );
 
   const select = dialogBody.querySelector('[data-example-select]')!;
   select.value = 'system-status';
   select.dispatch('change');
-  assert.equal(isHidden(dialogBody.querySelector('[data-param="endpoint_id"]')!), true, 'endpoint_id bei Funktions-Teilmenge ausgeblendet');
+  assert.equal(isHidden(dialogBody.querySelector('[data-param="endpoint_id"]')!), false, 'Funktions-Teilmenge blendet keine Felder mehr aus');
   assert.equal(isHidden(dialogBody.querySelector('[data-param="base_url"]')!), false, 'base_url bleibt sichtbar');
   assert.equal(isHidden(dialogBody.querySelector('[data-param="api_key"]')!), false, 'api_key bleibt sichtbar');
+  assert.equal(dialogBody.querySelector('[data-param="base_url"]')!.value, 'http://192.168.1.50:9000', 'URL bleibt beim Beispiel erhalten');
+  assert.equal(dialogBody.querySelector('[data-param="api_key"]')!.value, 'secret-token', 'Secret bleibt beim Beispiel erhalten');
+  assert.equal(dialogBody.querySelector('[data-param="endpoint_id"]')!.value, '1', 'nicht im Beispiel enthaltener Parameter nutzt Manifest-Default');
+  assert.equal(dialogBody.querySelector('[data-lan-param="base_url"]')!.checked, true, 'LAN-Haken bleibt beim Beispiel erhalten');
+  const fnBoxes = Array.from(dialogBody.querySelectorAll('[data-fn-check]'));
+  assert.deepEqual(
+    Object.fromEntries(fnBoxes.map((cb) => [cb.dataset.fnCheck, cb.checked])),
+    { portainer_system: true, portainer_endpoints: true, portainer_containers: false },
+    'Beispiel setzt Funktions-Checkboxen',
+  );
 });
 
 test('Arbeitsweise bearbeiten: Altmodus hybrid wird mit Deterministisch gespeichert, Det-only laesst Hybrid aus', async () => {
@@ -1687,8 +1722,10 @@ test('Verbindungstest: HTTP-only-Vorschau zeigt Block, Vorschau allein sendet ni
   const previewEl = dialogBody.querySelector('#cap-preview')!;
   assert.match(previewEl.innerHTML, /<h4>Verbindung testen<\/h4>/);
   assert.match(previewEl.innerHTML, /Führt eine reine Lese-Anfrage \(GET\) mit den aktuellen Formularwerten aus, ohne etwas zu speichern\./);
-  assert.match(previewEl.innerHTML, /<option value="portainer_status" selected>Container-Status<\/option>/);
-  assert.match(previewEl.innerHTML, /<option value="portainer_health">Health<\/option>/);
+  assert.match(previewEl.innerHTML, /Testziel \(Funktion\)/);
+  assert.match(previewEl.innerHTML, /Testet die aktuell eingetragenen Formularwerte mit der gewählten Funktion \(nur lesend\/GET\)\./);
+  assert.match(previewEl.innerHTML, /<option value="portainer_status" selected>portainer_status<\/option>/);
+  assert.match(previewEl.innerHTML, /<option value="portainer_health">portainer_health<\/option>/);
   assert.ok(previewEl.querySelector('#cap-connection-test-function'), 'Select vorhanden');
   assert.ok(previewEl.querySelector('#cap-connection-test-go'), 'Button vorhanden');
   assert.ok(previewEl.querySelector('#cap-connection-test-result'), 'Ergebnisbereich vorhanden');
@@ -2070,7 +2107,8 @@ test('KI-Abschnitt: nur bei assist, Reihenfolge Kopf -> Vorlage ausfüllen -> Ra
   assert.equal(html.includes('cap-prefill-title'), false, 'keine doppelten Untertitel in den Panels');
   assert.match(html, /Was soll die Fähigkeit tun\?/);
   assert.match(html, /maxlength="500"/);
-  assert.match(html, /Wunsch und aktuelle Formularwerte der unten genannten Felder gehen an das Sprachmodell\. Keine Passwörter oder Tokens eingeben\./);
+  assert.match(html, /Wunsch und aktuelle Formularwerte der genannten Felder gehen an das Sprachmodell\. URL, API-Key und Secrets werden nicht an die KI gesendet\./);
+  assert.match(html, /führt der Server lesende Testabfragen mit der Verbindung aus und gibt nur gekürzte Ergebnisse an die KI zurück\./);
   assert.equal(dialogBody.querySelector('[data-fill-mode="example"]')!.checked, true, 'Default: Beispiel');
   assert.equal(dialogBody.querySelector('#cap-example-block')!.hidden, false, 'Beispiel-Panel sichtbar');
   assert.equal(dialogBody.querySelector('#cap-assist')!.hidden, true, 'KI-Panel verborgen');
@@ -2149,7 +2187,7 @@ test('Vorlage ausfüllen: Radio wählt Vorbefüllweg, nur passendes Panel sichtb
   }
 });
 
-test('Radio-Umschaltung ändert nur die Sichtbarkeit: keine Felder, Vorschau oder Acks werden geleert', async () => {
+test('Radio-Umschaltung: Abbruch laesst alles; Bestaetigung leert Felder, Vorschau und Acks', async () => {
   calls = [];
   const example = { id: 'uptime', label: 'Uptime', title: 'Uptime', params: {}, functions: [] };
   const cfg = { ...ASSIST_PARAMS_CONFIG, assist: { status: 'passed' }, examples: [example] };
@@ -2160,6 +2198,16 @@ test('Radio-Umschaltung ändert nur die Sichtbarkeit: keine Felder, Vorschau ode
     return null;
   });
   await openAssistCreate(cfg);
+  const panel = (mode: string) => dialogBody.querySelector(mode === 'example' ? '#cap-example-block' : mode === 'assist' ? '#cap-assist' : '#cap-fill-self')!;
+  const selfRadio = dialogBody.querySelector('[data-fill-mode="self"]')!;
+  selfRadio.checked = true;
+  selfRadio.dispatch('change');
+  assert.equal(panel('self').hidden, false, 'Selbst-Panel sichtbar');
+  assert.equal(panel('example').hidden, true, 'Beispiel-Panel verborgen');
+  assert.equal(panel('assist').hidden, true, 'KI-Panel verborgen');
+  assert.match(dialogBody.innerHTML, /Fülle die Felder innerhalb der Vorlage manuell aus/);
+  assert.match(dialogBody.innerHTML, /prüfe sie mit „Vorschau“/);
+
   const title = dialogBody.querySelector('#cap-title')!;
   const desc = dialogBody.querySelector('[data-param="description"]')!;
   const command = dialogBody.querySelector('[data-param="command"]')!;
@@ -2173,44 +2221,34 @@ test('Radio-Umschaltung ändert nur die Sichtbarkeit: keine Felder, Vorschau ode
   assert.ok(ack, 'Vorschau mit Ack gerendert');
   ack.checked = true;
   ack.dispatch('change');
-  const previewHtml = previewEl.innerHTML;
 
-  const panel = (mode: string) => dialogBody.querySelector(mode === 'example' ? '#cap-example-block' : mode === 'assist' ? '#cap-assist' : '#cap-fill-self')!;
-  const selfRadio = dialogBody.querySelector('[data-fill-mode="self"]')!;
-  selfRadio.checked = true;
-  selfRadio.dispatch('change');
-  assert.equal(panel('self').hidden, false, 'Selbst-Panel sichtbar');
-  assert.equal(panel('example').hidden, true, 'Beispiel-Panel verborgen');
-  assert.equal(panel('assist').hidden, true, 'KI-Panel verborgen');
-  assert.match(dialogBody.innerHTML, /Fülle die Felder unten selbst aus\./);
-  assert.equal(dialogBody.innerHTML.includes('Fülle Titel, Beschreibung und Befehl'), false);
-  assert.equal(title.value, 'Mein Titel', 'Titel bleibt');
-  assert.equal(desc.value, 'Meine Beschreibung', 'Beschreibung bleibt');
-  assert.equal(command.value, 'echo hallo', 'Befehl bleibt');
-  assert.equal(previewEl.innerHTML, previewHtml, 'Vorschau bleibt');
-  assert.equal(ack.checked, true, 'Ack bleibt');
-
-  // Change-Event mit Radio als Ziel (Bubbling im Browser) gilt nicht als Formularänderung.
-  dialogBody.dispatch('change', { target: selfRadio });
-  dialogBody.dispatch('input', { target: selfRadio });
-  assert.equal(previewEl.innerHTML, previewHtml, 'Radio-Change leert die Vorschau nicht');
-  assert.equal(ack.checked, true, 'Ack bleibt bei Radio-Change');
-
+  const originalConfirm = (globalThis as unknown as { confirm: () => boolean }).confirm;
   const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
-  assistRadio.checked = true;
-  assistRadio.dispatch('change');
-  assert.equal(panel('assist').hidden, false, 'KI-Panel sichtbar');
-  assert.equal(panel('self').hidden, true, 'Selbst-Panel verborgen');
-  assert.equal(title.value, 'Mein Titel');
-  assert.equal(previewEl.innerHTML, previewHtml);
+  try {
+    Object.defineProperty(globalThis, 'confirm', { configurable: true, value: () => false });
+    assistRadio.checked = true;
+    assistRadio.dispatch('change');
+    assert.equal(selfRadio.checked, true, 'Abbruch stellt Radio auf vorherigen Modus zurueck');
+    assert.equal(assistRadio.checked, false, 'neues Radio nicht aktiv');
+    assert.equal(panel('self').hidden, false, 'Panel bleibt beim Abbruch');
+    assert.equal(title.value, 'Mein Titel', 'Titel bleibt beim Abbruch');
+    assert.equal(previewEl.innerHTML.includes('cap-similar-ack'), true, 'Vorschau bleibt beim Abbruch');
+    assert.equal(calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/assist').length, 0);
 
-  const exampleRadio = dialogBody.querySelector('[data-fill-mode="example"]')!;
-  exampleRadio.checked = true;
-  exampleRadio.dispatch('change');
-  assert.equal(panel('example').hidden, false, 'Beispiel-Panel sichtbar');
-  assert.equal(panel('assist').hidden, true, 'KI-Panel verborgen');
-  assert.equal(title.value, 'Mein Titel');
-  assert.equal(previewEl.innerHTML, previewHtml);
+    Object.defineProperty(globalThis, 'confirm', { configurable: true, value: () => true });
+    assistRadio.checked = true;
+    assistRadio.dispatch('change');
+    assert.equal(assistRadio.checked, true, 'Bestaetigung wechselt Modus');
+    assert.equal(panel('assist').hidden, false, 'KI-Panel sichtbar');
+    assert.equal(panel('self').hidden, true, 'Selbst-Panel verborgen');
+    assert.equal(title.value, '', 'Titel geleert');
+    assert.equal(desc.value, '', 'Beschreibung geleert');
+    assert.equal(command.value, '', 'Befehl geleert');
+    assert.equal(previewEl.innerHTML, '', 'Vorschau geleert');
+    assert.equal(calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/assist').length, 0, 'Moduswechsel ruft keine KI');
+  } finally {
+    Object.defineProperty(globalThis, 'confirm', { configurable: true, value: originalConfirm });
+  }
 });
 
 test('Regression: Wechsel von Beispiel zu KI/Selbst setzt Beispielwerte, Dropdown und Vorschau zurueck', async () => {
@@ -2516,7 +2554,8 @@ test('KI-Anfrage: Ladezustand, Request-Body ohne current, Karte, Verfeinern mit 
   assert.deepEqual(assistCalls()[0]!.body, {
     templateId: 'shell-command',
     wish: 'Zeige freien Speicherplatz',
-  }, 'ohne current, wenn Felder leer sind');
+    context: { params: {}, functions: [], allowPrivate: [], dangerousAck: false },
+  }, 'ohne current, wenn Felder leer sind; context immer dabei');
 
   release({ json: { suggestion: suggestion1, explanation: 'Liest /\\.', warnings: ['Nur lesend pruefen'] } });
   await clickPromise;
@@ -2542,8 +2581,9 @@ test('KI-Anfrage: Ladezustand, Request-Body ohne current, Karte, Verfeinern mit 
     templateId: 'shell-command',
     wish: 'kürzer',
     current: suggestion1,
+    context: { params: {}, functions: [], allowPrivate: [], dangerousAck: false },
   }, 'current = offene Karte, kein Verlauf');
-  assert.equal(Object.keys(second.body ?? {}).sort().join(','), 'current,templateId,wish');
+  assert.equal(Object.keys(second.body ?? {}).sort().join(','), 'context,current,templateId,wish');
 });
 
 test('KI-current: ohne offene Karte gehen die Formularwerte mit', async () => {
@@ -2649,7 +2689,7 @@ test('KI-Uebernehmen ohne Beispiel: genau drei Felder, Vorschau+Acks geleert, Re
   assert.equal(previewEl.innerHTML, '', 'Befehlsaenderung leert Vorschau');
 });
 
-test('KI-Uebernehmen mit Beispiel: Dropdown leer, Regeln auf Vorlagen-Standard, Karte nennt das', async () => {
+test('KI-Uebernehmen laesst Beispiel und Regeln unangetastet (kein Beispiel-Reset)', async () => {
   calls = [];
   const cfg = {
     ...ASSIST_PARAMS_CONFIG,
@@ -2680,28 +2720,30 @@ test('KI-Uebernehmen mit Beispiel: Dropdown leer, Regeln auf Vorlagen-Standard, 
   select.dispatch('change');
   assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Beispiel Titel');
   assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Beispiel setzt write:false');
+  const descText = dialogBody.querySelector('#cap-example-desc')!.textContent;
+  assert.ok(descText.length > 0, 'Beispielbeschreibung sichtbar');
 
   const wish = dialogBody.querySelector('#cap-assist-wish')!;
   wish.value = 'Liste Dateien';
   await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
   await settle();
   const resultEl = dialogBody.querySelector('#cap-assist-result')!;
-  assert.match(resultEl.innerHTML, /Beispiel auf „leer“ gesetzt/);
-  assert.match(resultEl.innerHTML, /Vorlagen-Standard/);
+  assert.equal(resultEl.innerHTML.includes('Beispiel auf „leer“ gesetzt'), false, 'kein Beispiel-Reset-Hinweis');
 
   resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
-  assert.equal(select.value, '', 'Beispiel-Dropdown auf leer');
-  assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, '');
+  assert.equal(select.value, 'ex1', 'Beispiel-Dropdown bleibt gewaehlt');
+  assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, descText, 'Beispielbeschreibung bleibt');
   assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Neu Titel');
   assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Neue Beschreibung');
   assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'ls -la');
-  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln auf Vorlagen-Standard');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Regeln bleiben unveraendert');
   const note = dialogBody.querySelector('#cap-assist-command-note')!;
   assert.equal(note.hidden, false, 'Kennzeichnung sichtbar');
 
   select.value = 'ex1';
   select.dispatch('change');
-  assert.equal(note.hidden, true, 'Beispielwahl versteckt Kennzeichnung');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Neu Titel', 'gleiches Beispiel erneut setzt nichts zurueck');
+  assert.equal(note.hidden, false, 'Kennzeichnung bleibt');
 });
 
 test('KI: Verwerfen, Fehler und suggestion:null aendern keine Felder; leerer/zu langer Wunsch sendet nicht', async () => {
@@ -2931,7 +2973,7 @@ const HYBRID_PARAMS_CONFIG = {
   ],
 };
 
-test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, ausgeblendet nicht gesendet', async () => {
+test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt und wird auch ausgeblendet gesendet', async () => {
   calls = [];
   const templateRules = HYBRID_PARAMS_CONFIG.rules;
   handler = baseHandler((call) => {
@@ -2961,10 +3003,10 @@ test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, a
   assert.equal(prompt.attrs.rows, '5');
   assert.equal(prompt.attrs.maxlength, '2000');
   assert.match(dialogBody.innerHTML, /data-help="Nur bei Hybrid wirksam\."/);
-  assert.match(dialogBody.innerHTML, />Standardprompt\nZeile zwei<\/textarea>/);
+  assert.equal(prompt.value, '', 'Prompt startet leer (kein stiller Default)');
   assert.equal(prompt.hidden, true, 'Prompt anfangs ausgeblendet');
   assert.ok(field, 'Feld-Wrapper ist mit showWhenMode ausgezeichnet');
-  assert.equal(prompt.getAttribute('required'), null, 'required nur sichtbar');
+  assert.equal(prompt.getAttribute('required'), null, 'Pflichtpruefung macht der Server');
   assert.equal(field.scrollCalls.length, 0, 'initiales Rendern scrollt nicht');
   assert.equal(prompt.focusCalls.length, 0, 'initiales Rendern fokussiert nicht');
 
@@ -2973,7 +3015,10 @@ test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, a
   await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
   await settle();
   let previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
-  assert.deepEqual(previewCalls.at(-1)!.body?.params, { triggers: 'wetter, regen' }, 'ausgeblendeter Prompt nicht gesendet');
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, {
+    triggers: 'wetter, regen',
+    hybrid_prompt: 'Eigener Prompt\nZeile zwei',
+  }, 'ausgeblendeter Prompt wird trotzdem gesendet');
   const previewEl = dialogBody.querySelector('#cap-preview')!;
   assert.match(previewEl.innerHTML, /Vorgang „wetter_berlin“ \(Modus: hybrid\) — Auslöser: „wetter“, „berlin“/);
 
@@ -2981,7 +3026,7 @@ test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, a
   dialogBody.dispatch('change', { target: hybrid });
   assert.equal(prompt.hidden, false, 'Prompt bei Hybrid sichtbar');
   assert.ok(field);
-  assert.notEqual(prompt.getAttribute('required'), null, 'required bei Hybrid gesetzt');
+  assert.equal(prompt.getAttribute('required'), null, 'kein required-Toggle im Client');
   assert.equal(prompt.value, 'Eigener Prompt\nZeile zwei', 'Prompt-Wert bleibt erhalten');
   assert.equal(previewEl.innerHTML, '', 'Regeländerung leert Vorschau wie bisher');
   assert.deepEqual(field.scrollCalls, [{ block: 'center', behavior: 'smooth' }], 'Prompt-Feld wird ins Sichtfeld gescrollt');
@@ -3004,10 +3049,13 @@ test('T11 Anlegen: showWhenMode nur bei Hybrid, live umschaltbar, Wert bleibt, a
   await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
   await settle();
   previewCalls = calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
-  assert.deepEqual(previewCalls.at(-1)!.body?.params, { triggers: 'wetter, regen' });
+  assert.deepEqual(previewCalls.at(-1)!.body?.params, {
+    triggers: 'wetter, regen',
+    hybrid_prompt: 'Eigener Prompt\nZeile zwei',
+  }, 'ausgeblendeter Prompt bleibt im Payload');
 });
 
-test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt, ausgeblendet nicht im PATCH', async () => {
+test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt und wird auch ausgeblendet im PATCH gesendet', async () => {
   calls = [];
   const templateRules = HYBRID_PARAMS_CONFIG.rules;
   const cap = {
@@ -3063,13 +3111,13 @@ test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt, ausgeblendet nic
   assert.equal(hybrid.checked, true, 'gespeicherte Hybrid-Wahl aktiv');
   assert.equal(prompt.hidden, false);
   assert.ok(field);
-  assert.notEqual(prompt.getAttribute('required'), null);
+  assert.equal(prompt.getAttribute('required'), null, 'kein required-Toggle im Client');
   assert.equal(field.scrollCalls.length, 0, 'initiales Rendern scrollt nicht');
   assert.equal(prompt.focusCalls.length, 0, 'initiales Rendern fokussiert nicht');
   hybrid.checked = false;
   dialogBody.dispatch('change', { target: hybrid });
   assert.equal(prompt.hidden, true, 'ausgeblendet');
-  assert.equal(prompt.getAttribute('required'), null, 'required nur sichtbar');
+  assert.equal(prompt.getAttribute('required'), null, 'kein required-Toggle beim Ausblenden');
   assert.equal(prompt.value, 'Gespeichert\nPrompt', 'Wert bleibt erhalten');
   hybrid.checked = true;
   dialogBody.dispatch('change', { target: hybrid });
@@ -3084,7 +3132,7 @@ test('T11 Bearbeiten: showWhenMode nur bei Hybrid, Wert bleibt, ausgeblendet nic
   await settle();
   let patch = calls.find((c) => c.method === 'PATCH' && pathOf(c.url) === '/capabilities/cap_hybrid_edit');
   assert.ok(patch, 'PATCH gesendet');
-  assert.deepEqual(patch.body?.params, { triggers: 'uptime' }, 'ausgeblendeter Prompt nicht im PATCH');
+  assert.deepEqual(patch.body?.params, { triggers: 'uptime', hybrid_prompt: 'Gespeichert\nPrompt' }, 'ausgeblendeter Prompt bleibt im PATCH');
 
   calls = [];
   prompt = await openEdit();
@@ -3479,8 +3527,8 @@ test('Sequenz Beispiel -> KI-Uebernehmen -> Hybrid anhaken zeigt den Hybrid-Prom
   assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Freier Speicher auf /');
   assert.equal(dialogBody.querySelector('[data-param="command"]')!.value, 'df -h /');
   assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'speicherplatz, festplatte');
-  assert.equal(dialogBody.querySelector('[data-example-select]')!.value, '', 'Beispiel-Dropdown geleert');
-  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Regeln zurueck auf ruleDefaults');
+  assert.equal(dialogBody.querySelector('[data-example-select]')!.value, 'uptime', 'Beispiel-Dropdown bleibt (kein Reset)');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Regeln bleiben unveraendert');
 
   const hybrid = dialogBody.querySelector('[data-rule-mode="hybrid"]')!;
   const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
@@ -3493,7 +3541,7 @@ test('Sequenz Beispiel -> KI-Uebernehmen -> Hybrid anhaken zeigt den Hybrid-Prom
   assert.ok(field, 'Feld-Wrapper im DOM');
   assert.equal(field.classList.contains('hidden'), false, 'Feld-Wrapper nicht mehr hidden');
   assert.equal(field.hidden, false);
-  assert.notEqual(prompt.getAttribute('required'), null, 'Pflichtfeld bei Hybrid');
+  assert.equal(prompt.getAttribute('required'), null, 'kein required-Toggle im Client');
   assert.equal(prompt.value, 'Standardprompt\nZeile zwei', 'Default-Prompt bleibt erhalten');
   prompt.value = 'Eigener Prompt\nZeile zwei';
   fireBubbling(prompt, 'input');
@@ -3559,7 +3607,7 @@ const WEATHER_ASSIST_CONFIG = {
   rules: { ...ASSIST_RULES_TEMPLATE },
 };
 
-test('Wetter: Beispiel/leer/Abbruch erben Paket-Koordinaten aus cfg.values, ohne Key Manifest-Default', async () => {
+test('Wetter: Start leer; Beispiel nutzt Manifest-Defaults statt cfg.values; Leeren setzt zurueck', async () => {
   let cfg: Record<string, unknown> = WEATHER_ASSIST_CONFIG;
   handler = baseHandler((call) => {
     const path = pathOf(call.url);
@@ -3573,24 +3621,32 @@ test('Wetter: Beispiel/leer/Abbruch erben Paket-Koordinaten aus cfg.values, ohne
   const lat = dialogBody.querySelector('[data-param="latitude"]')!;
   const lon = dialogBody.querySelector('[data-param="longitude"]')!;
   const tz = dialogBody.querySelector('[data-param="timezone"]')!;
-  assert.equal(lat.value, '48.137', 'Startwert aus cfg.values');
-  assert.equal(lon.value, '11.575');
-  assert.equal(tz.value, 'Europe%2FBerlin');
+  const attr = dialogBody.querySelector('[data-param="attribution"]')!;
+  assert.equal(title.value, '', 'Titel startet leer (kein stilles Beispiel)');
+  assert.equal(lat.value, '', 'Nicht-URL/Secret startet leer (kein cfg.values)');
+  assert.equal(lon.value, '');
+  assert.equal(tz.value, '');
+  assert.equal(attr.value, '', 'kein stiller Manifest-Default beim Oeffnen');
+  assert.equal(dialogBody.querySelector('[data-example-select]')!.value, '', 'Beispiel-Dropdown startet auf Platzhalter');
+  assert.match(dialogBody.innerHTML, /Beispiel wählen …/);
 
   const select = dialogBody.querySelector('[data-example-select]')!;
   select.value = 'muenchen';
   select.dispatch('change');
   assert.equal(title.value, 'Wetter München');
-  assert.equal(lat.value, '48.137', 'Beispiel ohne latitude erbt Paketwert');
-  assert.equal(lon.value, '11.575');
+  assert.equal(lat.value, '53.6653', 'Beispiel ohne latitude nutzt Manifest-Default');
+  assert.equal(lon.value, '10.2826');
   assert.equal(tz.value, 'Europe%2FBerlin');
-  assert.equal(dialogBody.querySelector('[data-param="attribution"]')!.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'ohne Paketwert gilt Manifest-Default');
+  assert.equal(attr.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'Manifest-Default');
+  assert.equal(dialogBody.querySelector('[data-param="description"]')!.value, 'Wetter in München', 'Beispielwert');
+  assert.equal(dialogBody.querySelector('[data-param="triggers"]')!.value, 'wetter münchen', 'Beispielwert');
 
   select.value = '';
   select.dispatch('change');
-  assert.equal(title.value, '');
-  assert.equal(lat.value, '48.137', 'leer erbt Paketwert');
-  assert.equal(lon.value, '11.575');
+  assert.equal(title.value, '', 'Leeren setzt Titel zurueck');
+  assert.equal(lat.value, '', 'Leeren setzt Nicht-URL/Secret auf leer');
+  assert.equal(lon.value, '');
+  assert.equal(attr.value, '');
 
   cfg = { ...WEATHER_ASSIST_CONFIG, values: {} };
   openCapabilityCreate('open-meteo-wetter');
@@ -3598,18 +3654,14 @@ test('Wetter: Beispiel/leer/Abbruch erben Paket-Koordinaten aus cfg.values, ohne
   const select2 = dialogBody.querySelector('[data-example-select]')!;
   const lat2 = dialogBody.querySelector('[data-param="latitude"]')!;
   const lon2 = dialogBody.querySelector('[data-param="longitude"]')!;
-  assert.equal(lat2.value, '53.6653', 'ohne cfg.values gilt Manifest-Default');
-  assert.equal(lon2.value, '10.2826');
+  assert.equal(lat2.value, '', 'Start leer');
   select2.value = 'muenchen';
   select2.dispatch('change');
   assert.equal(lat2.value, '53.6653', 'Beispiel ohne Paketwert nutzt Manifest-Default');
   assert.equal(lon2.value, '10.2826');
-  select2.value = '';
-  select2.dispatch('change');
-  assert.equal(lat2.value, '53.6653');
 });
 
-test('Wetter: konkretes Beispiel behaelt manuelle Werte und leere attribution; Reset nutzt Paketwerte; Secrets nie', async () => {
+test('Wetter: Beispiel ersetzt Nicht-URL/Secret, behaelt Secret; Leeren behaelt Secret', async () => {
   const cfg = {
     ...WEATHER_ASSIST_CONFIG,
     values: { latitude: '52.52', longitude: '13.405', timezone: 'Europe/Berlin' },
@@ -3631,9 +3683,9 @@ test('Wetter: konkretes Beispiel behaelt manuelle Werte und leere attribution; R
   const attr = dialogBody.querySelector('[data-param="attribution"]')!;
   const token = dialogBody.querySelector('[data-param="api_token"]')!;
   const select = dialogBody.querySelector('[data-example-select]')!;
-  assert.equal(lat.value, '52.52', 'initial Paketwert');
-  assert.equal(lon.value, '13.405');
-  assert.equal(attr.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'initial Manifest-Default');
+  assert.equal(lat.value, '', 'initial leer');
+  assert.equal(lon.value, '');
+  assert.equal(attr.value, '');
 
   lat.value = '48.137';
   lon.value = '11.575';
@@ -3642,20 +3694,21 @@ test('Wetter: konkretes Beispiel behaelt manuelle Werte und leere attribution; R
   lat.dispatch('input');
   select.value = 'muenchen';
   select.dispatch('change');
-  assert.equal(lat.value, '48.137', 'manuelle Koordinaten bleiben beim Beispiel');
-  assert.equal(lon.value, '11.575');
-  assert.equal(attr.value, '', 'leere attribution bleibt leer');
-  assert.equal(token.value, '', 'Secret nie aus dem Formular uebernommen');
+  assert.equal(lat.value, '53.6653', 'Beispiel ersetzt manuelle Koordinaten mit Manifest-Default');
+  assert.equal(lon.value, '10.2826');
+  assert.equal(attr.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'Beispiel nutzt Manifest-Default');
+  assert.equal(token.value, 'geheim', 'Secret bleibt aktueller Feldwert');
   assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter München', 'Beispiel setzt Titel');
 
   select.value = '';
   select.dispatch('change');
-  assert.equal(lat.value, '52.52', 'Reset nutzt Paketwert');
-  assert.equal(lon.value, '13.405');
-  assert.equal(attr.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'Reset nutzt Manifest-Default');
+  assert.equal(lat.value, '', 'Leeren setzt Koordinaten zurueck');
+  assert.equal(lon.value, '');
+  assert.equal(attr.value, '');
+  assert.equal(token.value, 'geheim', 'Secret bleibt beim Leeren erhalten');
 });
 
-test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder auf Paket-/Manifest-Default, Dropdown/Regeln/Vorschau/Acks zurueckgesetzt', async () => {
+test('Wetter-KI: Moduswechsel leert Beispielwerte; Uebernehmen setzt nur Vorschlagsfelder', async () => {
   calls = [];
   const suggestion = {
     title: 'Wetter Berlin',
@@ -3704,36 +3757,46 @@ test('Wetter-KI mit gewaehltem Beispiel: nicht vorgeschlagene Felder auf Paket-/
   const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
   assistRadio.checked = true;
   assistRadio.dispatch('change');
+  assert.equal(dialogBody.querySelector('#cap-title')!.value, '', 'Moduswechsel leert Beispielwerte');
+  assert.equal(attribution.value, '');
+  assert.equal(timezone.value, '', 'Nicht-URL/Secret wird beim Wechsel geleert');
+  assert.equal(forecast.value, '');
+  assert.equal(hybridPrompt.value, '');
+  assert.equal(select.value, '', 'Beispiel-Dropdown zurueckgesetzt');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln auf Vorlagen-Standard');
+  assert.equal(previewEl.innerHTML, '', 'Vorschau/Acks verworfen');
+
   const wish = dialogBody.querySelector('#cap-assist-wish')!;
   wish.value = 'Wetter in Berlin';
   await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
   await settle();
-  assert.deepEqual(assistCalls()[0]!.body?.current, {
-    latitude: '48.137',
-    longitude: '11.575',
-    timezone: 'Europe%2FBerlin',
-    attribution: 'Quelle: Open-Meteo.com (CC BY 4.0)',
-  }, 'current enthaelt die dynamischen Wetter-Spec-Felder nach Beispiel-Reset');
+  const requestBody = assistCalls()[0]!.body ?? {};
+  assert.equal(Object.hasOwn(requestBody, 'current'), false, 'geleertes Formular sendet kein current');
+  assert.deepEqual(requestBody.context, {
+    params: { forecast_days: '', hybrid_prompt: '' },
+    functions: [],
+    allowPrivate: [],
+    dangerousAck: false,
+  }, 'context.params enthaelt nur Nicht-Spec-Params');
 
   const resultEl = dialogBody.querySelector('#cap-assist-result')!;
   resultEl.querySelector('#cap-assist-apply')!.dispatch('click');
   assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter Berlin');
   assert.equal(dialogBody.querySelector('[data-param="latitude"]')!.value, '52.52');
   assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '13.405');
-  assert.equal(attribution.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'nicht vorgeschlagene attribution auf Manifest-Default');
-  assert.equal(timezone.value, 'Europe%2FBerlin', 'nicht vorgeschlagene timezone auf Paketwert');
-  assert.equal(forecast.value, '4', 'forecast_days auf Manifest-Default');
-  assert.equal(hybridPrompt.value, 'Standardprompt', 'hybrid_prompt auf Manifest-Default');
-  assert.equal(select.value, '', 'Beispiel-Dropdown auf leer');
-  assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, '');
-  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln auf Vorlagen-Standard');
+  assert.equal(attribution.value, '', 'nicht vorgeschlagenes Feld bleibt leer (kein Default-Reset)');
+  assert.equal(timezone.value, '', 'nicht vorgeschlagenes Feld bleibt leer');
+  assert.equal(forecast.value, '', 'forecast_days bleibt leer');
+  assert.equal(hybridPrompt.value, '', 'hybrid_prompt bleibt leer');
+  assert.equal(select.value, '', 'Beispiel-Dropdown bleibt leer');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln bleiben');
   assert.equal(previewEl.innerHTML, '', 'Vorschau geleert');
   assert.equal(resultEl.innerHTML, '', 'Karte entfernt');
   assert.equal(dialogBody.querySelector('#cap-assist-command-note'), null, 'kein Befehl-Feld bei Wetter');
   assert.equal(calls.filter((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities').length, 0, 'kein POST /capabilities');
 });
 
-test('Regression: Wetter-KI-Uebernahme mit aktivem Beispiel nutzt Paket-/Manifest-Defaults statt Beispielwerte', async () => {
+test('Regression: Wetter-KI-Uebernahme bei aktivem Beispiel setzt weder Beispiel noch Regeln zurueck', async () => {
   calls = [];
   const suggestion = {
     title: 'Wetter Berlin',
@@ -3775,13 +3838,13 @@ test('Regression: Wetter-KI-Uebernahme mit aktivem Beispiel nutzt Paket-/Manifes
   assert.equal(dialogBody.querySelector('#cap-title')!.value, 'Wetter Berlin');
   assert.equal(dialogBody.querySelector('[data-param="latitude"]')!.value, '52.52');
   assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '13.405');
-  assert.equal(attribution.value, 'Quelle: Open-Meteo.com (CC BY 4.0)', 'attribution auf Manifest-Default');
-  assert.equal(timezone.value, 'Europe%2FBerlin', 'timezone auf Paketwert');
-  assert.equal(forecast.value, '4', 'forecast_days auf Manifest-Default');
-  assert.equal(hybridPrompt.value, 'Standardprompt', 'hybrid_prompt auf Manifest-Default');
-  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, true, 'Regeln auf Vorlagen-Standard');
-  assert.equal(select.value, '', 'Beispiel-Dropdown auf leer');
-  assert.equal(dialogBody.querySelector('#cap-example-desc')!.textContent, '');
+  assert.equal(attribution.value, 'Eigene Quelle', 'nicht vorgeschlagene attribution bleibt');
+  assert.equal(timezone.value, 'Europe/Paris', 'nicht vorgeschlagene timezone bleibt');
+  assert.equal(forecast.value, '7', 'forecast_days bleibt');
+  assert.equal(hybridPrompt.value, 'Eigener Prompt', 'hybrid_prompt bleibt');
+  assert.equal(dialogBody.querySelector('[data-rule="write"]')!.checked, false, 'Beispiel-Regeln bleiben');
+  assert.equal(select.value, 'muenchen', 'Beispiel-Dropdown bleibt');
+  assert.ok(dialogBody.querySelector('#cap-example-desc')!.textContent.length > 0, 'Beispielbeschreibung bleibt');
 });
 
 test('Wetter-KI ohne Beispiel: attribution:"" leert das Feld, nicht vorgeschlagene Felder bleiben, Vorschau/Acks geleert', async () => {
@@ -3807,6 +3870,9 @@ test('Wetter-KI ohne Beispiel: attribution:"" leert das Feld, nicht vorgeschlage
   await loadCapabilities();
   openCapabilityCreate('open-meteo-wetter');
   await settle();
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
   const title = dialogBody.querySelector('#cap-title')!;
   const desc = dialogBody.querySelector('[data-param="description"]')!;
   const triggers = dialogBody.querySelector('[data-param="triggers"]')!;
@@ -3827,9 +3893,6 @@ test('Wetter-KI ohne Beispiel: attribution:"" leert das Feld, nicht vorgeschlage
   await settle();
   assert.ok(previewEl.querySelector('#cap-similar-ack'), 'Vorschau mit Ack gerendert');
 
-  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
-  assistRadio.checked = true;
-  assistRadio.dispatch('change');
   const wish = dialogBody.querySelector('#cap-assist-wish')!;
   wish.value = 'Wetter Berlin ohne Quelle';
   await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
@@ -3987,10 +4050,14 @@ test('Wetter-KI ohne assist.fields: kein Shell-Feld in UI/Request, Wetter-Felder
   await settle();
   const body = assistCalls()[0]!.body ?? {};
   assert.equal(body.templateId, 'open-meteo-wetter');
-  const current = (body.current ?? {}) as Record<string, string>;
-  assert.equal(Object.hasOwn(current, 'command'), false, 'kein command im Request');
-  assert.equal(current.latitude, '48.137', 'Paketwert geht als current mit');
-  assert.equal(current.timezone, 'Europe%2FBerlin');
+  assert.equal(Object.hasOwn(body, 'current'), false, 'leeres Formular sendet kein current');
+  assert.equal(JSON.stringify(body).includes('command'), false, 'kein command im Request');
+  assert.deepEqual(body.context, {
+    params: { forecast_days: '', hybrid_prompt: '' },
+    functions: [],
+    allowPrivate: [],
+    dangerousAck: false,
+  });
 
   const html = dialogBody.querySelector('#cap-assist-result')!.innerHTML;
   assert.match(html, /Breitengrad \(Standort\):<\/strong> <span id="cap-assist-latitude">53\.5511<\/span>/);
@@ -4005,4 +4072,491 @@ test('Wetter-KI ohne assist.fields: kein Shell-Feld in UI/Request, Wetter-Felder
   assert.equal(dialogBody.querySelector('[data-param="longitude"]')!.value, '9.9937');
   assert.equal(dialogBody.querySelector('[data-param="timezone"]')!.value, 'Europe/Berlin');
   assert.equal(dialogBody.querySelector('[data-param="attribution"]')!.value, '', 'leere attribution wird geleert');
+});
+
+// ---- Moduswechsel, Beispielwechsel, Funktions-Payload, Fehlerfokus ----
+
+const MODE_SWITCH_CFG = {
+  ...TEMPLATE_CONFIG,
+  params: [
+    { key: 'base_url', label: 'Portainer-URL', type: 'url', scope: 'capability', required: true },
+    { key: 'api_key', label: 'Portainer API-Key', type: 'password', secret: true, scope: 'capability', required: true },
+    { key: 'endpoint_id', label: 'Endpoint-ID', scope: 'capability', required: true, default: '1' },
+  ],
+  functions: [
+    { name: 'fn_a', description: 'A', params: [] },
+    { name: 'fn_b', description: 'B', params: [] },
+  ],
+  examples: [
+    { id: 'ex1', label: 'Beispiel 1', title: 'Bsp-Titel', params: { endpoint_id: '2' }, functions: ['fn_a'], rules: { ...TEMPLATE_CONFIG.rules, confirm: false } },
+  ],
+  assist: { status: 'passed' },
+  values: {},
+};
+
+test('Moduswechsel-Entscheidungstabelle: Warnung nur bei verlierbaren Werten, keine Netz-/LLM-Aufrufe, URL/API/LAN bleiben', async () => {
+  let confirmMessages: string[] = [];
+  let confirmAnswer = false;
+  const originalConfirm = (globalThis as unknown as { confirm: (m?: unknown) => boolean }).confirm;
+  Object.defineProperty(globalThis, 'confirm', {
+    configurable: true,
+    value: (message: unknown) => {
+      confirmMessages.push(String(message));
+      return confirmAnswer;
+    },
+  });
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: MODE_SWITCH_CFG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: PREVIEW_OK };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return { json: { suggestion: { title: 'KI Titel' }, explanation: 'E', warnings: [] } };
+    }
+    return null;
+  });
+  const setup = async () => {
+    calls = [];
+    await loadCapabilities();
+    openCapabilityCreate('shell-command');
+    await settle();
+    confirmMessages = [];
+    const input = (key: string) => dialogBody.querySelector(`[data-param="${key}"]`)!;
+    return {
+      title: dialogBody.querySelector('#cap-title')!,
+      base: input('base_url'),
+      api: input('api_key'),
+      endpoint: input('endpoint_id'),
+      lan: dialogBody.querySelector('[data-lan-param="base_url"]')!,
+      fnA: dialogBody.querySelector('[data-fn-check="fn_a"]')!,
+      fnB: dialogBody.querySelector('[data-fn-check="fn_b"]')!,
+      confirmBox: dialogBody.querySelector('[data-rule="confirm"]')!,
+      select: dialogBody.querySelector('[data-example-select]')!,
+      selfRadio: dialogBody.querySelector('[data-fill-mode="self"]')!,
+      assistRadio: dialogBody.querySelector('[data-fill-mode="assist"]')!,
+      exampleRadio: dialogBody.querySelector('[data-fill-mode="example"]')!,
+    };
+  };
+  try {
+    // Zelle: nur URL, API-Key und LAN-Haken gefuellt -> keine Warnung, keine Aenderung dieser Werte
+    let el = await setup();
+    let beforeCalls = calls.length;
+    el.base.value = 'http://192.168.1.10:9000';
+    el.api.value = 'token';
+    el.lan.checked = true;
+    confirmAnswer = false;
+    el.selfRadio.checked = true;
+    el.selfRadio.dispatch('change');
+    assert.equal(confirmMessages.length, 0, 'nur URL/API/LAN loest keine Warnung aus');
+    assert.equal(el.base.value, 'http://192.168.1.10:9000');
+    assert.equal(el.api.value, 'token');
+    assert.equal(el.lan.checked, true);
+    assert.equal(el.title.value, '');
+    assert.equal(calls.length, beforeCalls, 'Moduswechsel ohne Netz-/LLM-Aufruf');
+
+    // Zellen mit verlierbaren Werten: Titel, Endpoint, Funktionen, Regeln, Beispiel
+    const cases: Array<{ name: string; prep: (e: typeof el) => void }> = [
+      { name: 'Titel', prep: (e) => { e.title.value = 'Eigener Titel'; } },
+      { name: 'Endpoint', prep: (e) => { e.endpoint.value = '3'; } },
+      { name: 'Funktionen', prep: (e) => { e.fnB.checked = false; } },
+      { name: 'Regeln', prep: (e) => { e.confirmBox.checked = false; } },
+      {
+        name: 'Beispiel',
+        prep: (e) => {
+          e.select.value = 'ex1';
+          e.select.dispatch('change');
+        },
+      },
+    ];
+    for (const entry of cases) {
+      el = await setup();
+      el.base.value = 'http://192.168.1.10:9000';
+      el.api.value = 'token';
+      el.lan.checked = true;
+      entry.prep(el);
+      const ruleBox = () => dialogBody.querySelector('[data-rule="confirm"]')!;
+      const beforeState = {
+        title: el.title.value,
+        endpoint: el.endpoint.value,
+        fnB: el.fnB.checked,
+        confirm: ruleBox().checked,
+        select: el.select.value,
+      };
+      beforeCalls = calls.length;
+      confirmMessages = [];
+      confirmAnswer = false;
+      el.selfRadio.checked = true;
+      el.selfRadio.dispatch('change');
+      assert.equal(confirmMessages.length, 1, `${entry.name}: Rueckfrage gestellt`);
+      assert.match(confirmMessages[0]!, /Modus wechseln\? Eingaben außer URL, API-Key und LAN-Haken werden geleert\./);
+      assert.equal(el.selfRadio.checked, false, `${entry.name}: Abbruch setzt Radio zurueck`);
+      assert.equal(el.exampleRadio.checked, true, `${entry.name}: vorheriger Modus bleibt`);
+      assert.deepEqual({
+        title: el.title.value,
+        endpoint: el.endpoint.value,
+        fnB: el.fnB.checked,
+        confirm: ruleBox().checked,
+        select: el.select.value,
+      }, beforeState, `${entry.name}: Abbruch laesst alles unveraendert`);
+      assert.equal(calls.length, beforeCalls, `${entry.name}: Abbruch ohne Netz-/LLM-Aufruf`);
+
+      confirmMessages = [];
+      confirmAnswer = true;
+      el.selfRadio.checked = true;
+      el.selfRadio.dispatch('change');
+      assert.equal(el.base.value, 'http://192.168.1.10:9000', `${entry.name}: URL bleibt`);
+      assert.equal(el.api.value, 'token', `${entry.name}: Secret bleibt`);
+      assert.equal(el.lan.checked, true, `${entry.name}: LAN-Haken bleibt`);
+      assert.equal(el.title.value, '', `${entry.name}: Titel geleert`);
+      assert.equal(el.endpoint.value, '', `${entry.name}: Endpoint geleert`);
+      assert.equal(el.fnA.checked, true, `${entry.name}: alle Funktionen an`);
+      assert.equal(el.fnB.checked, true, `${entry.name}: alle Funktionen an`);
+      assert.equal(ruleBox().checked, true, `${entry.name}: Regeln auf Template-Default`);
+      assert.equal(el.select.value, '', `${entry.name}: Beispiel-Dropdown verworfen`);
+      assert.equal(dialogBody.querySelector('#cap-preview')!.innerHTML, '', `${entry.name}: Vorschau leer`);
+      assert.equal(calls.length, beforeCalls, `${entry.name}: bestaetigter Wechsel ohne Netz-/LLM-Aufruf`);
+    }
+
+    // Zelle: Vorschau sichtbar
+    el = await setup();
+    el.title.value = 'Titel';
+    await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+    await settle();
+    assert.notEqual(dialogBody.querySelector('#cap-preview')!.innerHTML, '');
+    beforeCalls = calls.length;
+    confirmMessages = [];
+    confirmAnswer = false;
+    el.selfRadio.checked = true;
+    el.selfRadio.dispatch('change');
+    assert.equal(confirmMessages.length, 1, 'Vorschau loest Warnung aus');
+    assert.notEqual(dialogBody.querySelector('#cap-preview')!.innerHTML, '', 'Abbruch behaelt Vorschau');
+    confirmMessages = [];
+    confirmAnswer = true;
+    el.selfRadio.checked = true;
+    el.selfRadio.dispatch('change');
+    assert.equal(dialogBody.querySelector('#cap-preview')!.innerHTML, '', 'Bestaetigung leert Vorschau/Acks');
+    assert.equal(calls.length, beforeCalls, 'Wechsel mit Vorschau ohne Netz-/LLM-Aufruf');
+
+    // Zelle: offene KI-Karte
+    el = await setup();
+    confirmAnswer = true;
+    el.assistRadio.checked = true;
+    el.assistRadio.dispatch('change');
+    const wish = dialogBody.querySelector('#cap-assist-wish')!;
+    wish.value = 'Status';
+    await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+    await settle();
+    assert.ok(dialogBody.querySelector('#cap-assist-card'), 'KI-Karte offen');
+    beforeCalls = calls.length;
+    confirmMessages = [];
+    confirmAnswer = false;
+    el.selfRadio.checked = true;
+    el.selfRadio.dispatch('change');
+    assert.equal(confirmMessages.length, 1, 'offene KI-Karte loest Warnung aus');
+    assert.ok(dialogBody.querySelector('#cap-assist-card'), 'Abbruch behaelt KI-Karte');
+    confirmMessages = [];
+    confirmAnswer = true;
+    el.selfRadio.checked = true;
+    el.selfRadio.dispatch('change');
+    assert.equal(dialogBody.querySelector('#cap-assist-card'), null, 'Bestaetigung verwirft KI-Karte');
+    assert.equal(dialogBody.querySelector('#cap-assist-wish')!.value, '', 'KI-Wunsch verworfen');
+    assert.equal(calls.length, beforeCalls, 'Wechsel mit KI-Karte ohne Netz-/LLM-Aufruf');
+  } finally {
+    Object.defineProperty(globalThis, 'confirm', { configurable: true, value: originalConfirm });
+  }
+});
+
+test('Beispiel A->B: Warnung, Abbruch stellt Auswahl zurueck, gleiches Beispiel erneut setzt nicht zurueck', async () => {
+  let confirmMessages: string[] = [];
+  let confirmAnswer = false;
+  const originalConfirm = (globalThis as unknown as { confirm: (m?: unknown) => boolean }).confirm;
+  Object.defineProperty(globalThis, 'confirm', {
+    configurable: true,
+    value: (message: unknown) => {
+      confirmMessages.push(String(message));
+      return confirmAnswer;
+    },
+  });
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    params: [
+      { key: 'description', label: 'Beschreibung', type: 'text', scope: 'capability' },
+      { key: 'command', label: 'Befehl', type: 'command', scope: 'capability' },
+    ],
+    examples: [
+      { id: 'ex1', label: 'Beispiel 1', title: 'Titel E1', params: { description: 'D1', command: 'echo 1' }, functions: [] },
+      { id: 'ex2', label: 'Beispiel 2', title: 'Titel E2', params: { description: 'D2', command: 'echo 2' }, functions: [] },
+    ],
+    assist: { status: 'passed' },
+  };
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    return null;
+  });
+  try {
+    await loadCapabilities();
+    openCapabilityCreate('shell-command');
+    await settle();
+    const select = dialogBody.querySelector('[data-example-select]')!;
+    const title = dialogBody.querySelector('#cap-title')!;
+    const desc = dialogBody.querySelector('[data-param="description"]')!;
+    const beforeCalls = calls.length;
+
+    select.value = 'ex1';
+    select.dispatch('change');
+    assert.equal(title.value, 'Titel E1');
+    assert.equal(desc.value, 'D1');
+
+    title.value = 'Eigene Aenderung';
+    title.dispatch('input');
+    confirmMessages = [];
+    confirmAnswer = false;
+    select.value = 'ex2';
+    select.dispatch('change');
+    assert.equal(confirmMessages.length, 1, 'A->B fragt nach');
+    assert.match(confirmMessages[0]!, /Beispiel anwenden\?/);
+    assert.equal(select.value, 'ex1', 'Abbruch stellt vorherige Auswahl wieder her');
+    assert.equal(title.value, 'Eigene Aenderung', 'Abbruch laesst Werte unveraendert');
+    assert.equal(desc.value, 'D1');
+    assert.equal(calls.length, beforeCalls, 'Beispielwechsel ohne Netz-/LLM-Aufruf');
+
+    confirmMessages = [];
+    confirmAnswer = true;
+    select.value = 'ex2';
+    select.dispatch('change');
+    assert.equal(select.value, 'ex2');
+    assert.equal(title.value, 'Titel E2');
+    assert.equal(desc.value, 'D2');
+    assert.equal(calls.length, beforeCalls, 'bestaetigter Beispielwechsel ohne Netz-/LLM-Aufruf');
+
+    title.value = 'Eigene Aenderung 2';
+    title.dispatch('input');
+    confirmMessages = [];
+    confirmAnswer = false;
+    select.value = 'ex1';
+    select.dispatch('change');
+    assert.equal(confirmMessages.length, 1, 'B->A fragt nach');
+    assert.equal(select.value, 'ex2');
+    assert.equal(title.value, 'Eigene Aenderung 2');
+
+    confirmMessages = [];
+    select.value = 'ex2';
+    select.dispatch('change');
+    assert.equal(confirmMessages.length, 0, 'gleiches Beispiel erneut fragt nicht und setzt nichts zurueck');
+    assert.equal(title.value, 'Eigene Aenderung 2');
+  } finally {
+    Object.defineProperty(globalThis, 'confirm', { configurable: true, value: originalConfirm });
+  }
+});
+
+test('Funktionsabwahl entfernt base_url/api_key nicht aus dem Vorschau-Payload', async () => {
+  calls = [];
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    params: [
+      { key: 'base_url', label: 'Basis-URL', type: 'url', scope: 'capability', required: true },
+      { key: 'api_key', label: 'API-Key', type: 'password', secret: true, scope: 'capability', required: true },
+      { key: 'endpoint_id', label: 'Endpoint-ID', type: 'text', scope: 'capability' },
+    ],
+    functions: [
+      { name: 'fn_a', description: 'A', params: ['base_url'] },
+      { name: 'fn_b', description: 'B', params: ['api_key'] },
+    ],
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: PREVIEW_OK };
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  dialogBody.querySelector('#cap-title')!.value = 'Test';
+  dialogBody.querySelector('[data-param="base_url"]')!.value = 'http://192.168.1.10';
+  dialogBody.querySelector('[data-param="api_key"]')!.value = 'secret';
+  dialogBody.querySelector('[data-param="endpoint_id"]')!.value = '3';
+  const lan = dialogBody.querySelector('[data-lan-param="base_url"]')!;
+  lan.checked = true;
+  const fnB = dialogBody.querySelector('[data-fn-check="fn_b"]')!;
+  assert.equal(fnB.checked, true);
+  fnB.checked = false;
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewCall = calls.find((c) => c.method === 'POST' && pathOf(c.url) === '/capabilities/preview');
+  assert.ok(previewCall, 'Vorschau gesendet');
+  const params = (previewCall.body?.params ?? {}) as Record<string, string>;
+  assert.equal(params.base_url, 'http://192.168.1.10', 'base_url bleibt trotz Funktionsabwahl');
+  assert.equal(params.api_key, 'secret', 'api_key bleibt trotz Funktionsabwahl');
+  assert.equal(params.endpoint_id, '3');
+  assert.deepEqual(previewCall.body?.functions, ['fn_a'], 'nur angehakte Funktionen');
+  assert.deepEqual(previewCall.body?.allowPrivate, ['base_url']);
+  assert.equal(isHidden(dialogBody.querySelector('[data-param="base_url"]')!), false, 'Felder werden nicht ausgeblendet');
+  assert.equal(isHidden(dialogBody.querySelector('[data-param="api_key"]')!), false);
+});
+
+test('Fehler aus /preview und /preview/function: Statusmeldung und Fokus auf betroffenes Feld', async () => {
+  // 400-Param-Fehler fuer showWhenMode-Feld (optisch ausgeblendet)
+  calls = [];
+  let previewResult: MockResult = {
+    status: 400,
+    json: { error: 'Parameter "Hybrid-Prompt" ist erforderlich', code: 'param_required', param: 'hybrid_prompt' },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HYBRID_PARAMS_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return previewResult;
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  dialogBody.querySelector('#cap-title')!.value = 'Test';
+  const prompt = dialogBody.querySelector('#param-hybrid_prompt')!;
+  assert.equal(prompt.hidden, true, 'Hybrid-Prompt ist ausgeblendet');
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(dialogBody.querySelector('#cap-create-status')!.textContent, 'Parameter "Hybrid-Prompt" ist erforderlich');
+  assert.deepEqual(prompt.focusCalls, [{ preventScroll: true }], 'Fokus trotz optisch verborgenem Feld');
+  assert.ok(prompt.scrollCalls.some((opts) => (opts as { block?: string } | null)?.block === 'center'));
+
+  // 200 mit errors aus /preview: Fokus ueber Parameterlabel
+  calls = [];
+  previewResult = { status: 200, json: { ...PREVIEW_OK, ok: false, errors: ['Parameter "Basis-URL" ist erforderlich'] } };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return previewResult;
+    if (call.method === 'POST' && path === '/capabilities/preview/function') {
+      return { status: 400, json: { error: 'Parameter "Endpunkt-ID" ist erforderlich', code: 'param_required', param: 'endpoint_id' } };
+    }
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  dialogBody.querySelector('#cap-title')!.value = 'Test';
+  const baseUrl = dialogBody.querySelector('#param-base_url')!;
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(dialogBody.querySelector('#cap-create-status')!.textContent, 'Parameter "Basis-URL" ist erforderlich');
+  assert.ok(baseUrl.focusCalls.length > 0, 'Fokus auf betroffenes Parameterfeld');
+
+  // /preview/function-Fehler: Status + Fokus
+  calls = [];
+  previewResult = { status: 200, json: HTTP_PREVIEW };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return previewResult;
+    if (call.method === 'POST' && path === '/capabilities/preview/function') {
+      return { status: 400, json: { error: 'Parameter "Endpunkt-ID" ist erforderlich', code: 'param_required', param: 'endpoint_id' } };
+    }
+    return null;
+  });
+  openCapabilityCreate('shell-command');
+  await settle();
+  dialogBody.querySelector('#cap-title')!.value = 'Test';
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const endpoint = dialogBody.querySelector('#param-endpoint_id')!;
+  endpoint.focusCalls.length = 0;
+  await dialogBody.querySelector('#cap-connection-test-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(dialogBody.querySelector('#cap-create-status')!.textContent, 'Parameter "Endpunkt-ID" ist erforderlich');
+  assert.ok(endpoint.focusCalls.length > 0, 'Fokus auf betroffenes Feld beim Verbindungstest');
+
+  // Client-Pflichtfeld Titel: Fokus auf #cap-title
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: TEMPLATE_CONFIG };
+    return null;
+  });
+  openCapabilityCreate('shell-command');
+  await settle();
+  const title = dialogBody.querySelector('#cap-title')!;
+  title.focusCalls.length = 0;
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(dialogBody.querySelector('#cap-create-status')!.textContent, 'Bitte einen Titel angeben.');
+  assert.ok(title.focusCalls.length > 0, 'Fokus auf Titel');
+});
+
+test('KI-Panel: Bestaetigungs-Checkbox setzt context.dangerousAck, KI laeuft auch ohne Haken', async () => {
+  calls = [];
+  const cfg = {
+    ...TEMPLATE_CONFIG,
+    id: 'portainer',
+    title: 'Portainer',
+    params: [
+      { key: 'base_url', label: 'Portainer-URL', type: 'url', scope: 'capability', required: true },
+      { key: 'triggers', label: 'Auslöser', type: 'text', scope: 'capability' },
+    ],
+    functions: [{ name: 'portainer_system', description: 'Sys', params: [] }],
+    assist: { status: 'passed', fields: [{ key: 'title', label: 'Titel' }, { key: 'triggers', label: 'Auslöser' }] },
+  };
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: cfg };
+    if (call.method === 'POST' && path === '/capabilities/assist') {
+      return { json: { suggestion: { title: 'Status' }, explanation: 'E', warnings: [] } };
+    }
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  const assistRadio = dialogBody.querySelector('[data-fill-mode="assist"]')!;
+  assert.ok(assistRadio, 'KI-Radio vorhanden');
+  assistRadio.checked = true;
+  assistRadio.dispatch('change');
+  const ackBox = dialogBody.querySelector('#cap-assist-dangerous-ack')!;
+  assert.ok(ackBox, 'Bestaetigungs-Checkbox fuer Testabfragen vorhanden');
+  assert.equal(ackBox.checked, false);
+  const wish = dialogBody.querySelector('#cap-assist-wish')!;
+  wish.value = 'Status';
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(assistCalls().length, 1, 'KI laeuft auch ohne Bestaetigungshaken');
+  assert.equal((assistCalls()[0]!.body?.context as Record<string, unknown>).dangerousAck, false);
+
+  ackBox.checked = true;
+  await dialogBody.querySelector('#cap-assist-go')!.dispatch('click')[0];
+  await settle();
+  assert.equal(assistCalls().length, 2);
+  assert.equal((assistCalls()[1]!.body?.context as Record<string, unknown>).dangerousAck, true);
+});
+
+test('Testziel-Wechsel leert nur das Testergebnis, nicht die Vorschau- oder Acks', async () => {
+  calls = [];
+  handler = baseHandler((call) => {
+    const path = pathOf(call.url);
+    if (call.method === 'GET' && path === '/packages/shell-command/config') return { json: HTTP_TEMPLATE_CONFIG };
+    if (call.method === 'POST' && path === '/capabilities/preview') return { json: { ...HTTP_PREVIEW, similar: SIMILAR_PREVIEW.similar, confirmRequired: true } };
+    if (call.method === 'POST' && path === '/capabilities/preview/function') {
+      return { json: { ok: true, functionName: 'portainer_status', output: 'ok', durationMs: 1 } };
+    }
+    return null;
+  });
+  await loadCapabilities();
+  openCapabilityCreate('shell-command');
+  await settle();
+  dialogBody.querySelector('#cap-title')!.value = 'Test';
+  await dialogBody.querySelector('#cap-preview-go')!.dispatch('click')[0];
+  await settle();
+  const previewEl = dialogBody.querySelector('#cap-preview')!;
+  const select = previewEl.querySelector('#cap-connection-test-function')!;
+  assert.match(previewEl.innerHTML, /<option value="portainer_status" selected>portainer_status<\/option>/, 'erster Eintrag vorausgewaehlt');
+  assert.match(previewEl.innerHTML, /<option value="portainer_health">portainer_health<\/option>/);
+  const previewHtml = previewEl.innerHTML;
+  const resultEl = previewEl.querySelector('#cap-connection-test-result')!;
+  resultEl.innerHTML = '<p>altes Ergebnis</p>';
+  select.value = 'portainer_health';
+  select.dispatch('change');
+  assert.equal(resultEl.innerHTML, '', 'Wechsel des Testziels leert altes Ergebnis');
+  assert.equal(previewEl.innerHTML, previewHtml, 'Vorschau/Acks bleiben erhalten');
+  assert.equal(connectionTestCalls().length, 0, 'Wechsel loest keinen Test aus');
 });

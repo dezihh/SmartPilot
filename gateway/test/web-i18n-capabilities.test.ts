@@ -478,7 +478,7 @@ test('EN: Renderpfad nach Modulimport (keine eingefrorene Sprache), Assist-Label
   assert.match(formHtml, /e.g. Check disk space/);
   assert.match(formHtml, /e.g. Show free disk space on \//);
   assert.equal(formHtml.includes('e.g. Weather Berlin'), false, 'kein Wetter-Platzhalter in der Shell-Vorlage');
-  assert.match(formHtml, /Fill in the fields below yourself\./);
+  assert.match(formHtml, /Fill in the fields within the template manually \(fields are empty except URL and API key\) and check them with “Preview”\./);
   assert.equal(formHtml.includes('description and command'), false, 'selfHint ohne Befehl');
   assert.match(formHtml, /Template questions/);
   assert.match(formHtml, /Create capability/);
@@ -491,7 +491,7 @@ test('EN: Renderpfad nach Modulimport (keine eingefrorene Sprache), Assist-Label
   select.value = 'ex1';
   confirmResult = false;
   select.dispatch('change');
-  assert.deepEqual(confirms, ['Discard your changes and switch the example?']);
+  assert.deepEqual(confirms, ['Apply example? Inputs except URL, API key and LAN checkbox will be replaced.']);
   assert.equal(select.value, '', 'Abbruch stellt die Vorauswahl wieder her');
   confirmResult = true;
   select.value = 'ex1';

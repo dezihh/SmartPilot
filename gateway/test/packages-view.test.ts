@@ -23,8 +23,11 @@ import {
   assistCardNotesHtml,
   assistFields,
   assistOverwrittenFields,
+  assistOverwrittenFunctions,
   assistSectionHtml,
+  assistSuggestedFunctions,
   assistSuggestionHtml,
+  assistSuggestFunctions,
   assistSupported,
   assistWishPlaceholder,
   buildAssistRequest,
@@ -54,6 +57,7 @@ import {
   describeNameMatch,
   diffPreview,
   defaultConflictDecisions,
+  emptyFormState,
   exampleFormState,
   filterCapabilities,
   filterPackageTiles,
@@ -96,7 +100,6 @@ import {
   tileStatusText,
   updateNotice,
   updatePreview,
-  visibleParamKeys,
 } from '../web/js/packages-view.js';
 
 const LOGO_SVG = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=';
@@ -1544,55 +1547,113 @@ const EXAMPLE_FUNCTIONS = [
 ];
 const EXAMPLE_RULES = { write: false, confirm: true, internet: true, shell: false };
 
-test('exampleFormState: Auswahl wendet Titel, Params, Regeln und Funktionen an, Reset stellt Ausgangszustand wieder her', () => {
+test('emptyFormState: startet leer, uebernimmt nur URL/Secret aus values, alle Funktionen, Regeln Template-Default', () => {
+  const params = [
+    { key: 'url', label: 'URL', type: 'url', default: 'https://example.com' },
+    { key: 'secret', label: 'Geheim', type: 'password', secret: true },
+    { key: 'endpoint_id', label: 'Endpoint', default: '1' },
+    { key: 'triggers', label: 'Ausloeser', default: 'alt' },
+  ];
+  const state = emptyFormState({
+    params,
+    functions: EXAMPLE_FUNCTIONS,
+    templateRules: EXAMPLE_RULES,
+    values: { url: 'https://from-cfg', secret: 'tok', endpoint_id: '9', triggers: 'x' },
+    allowPrivate: ['url'],
+  });
+  assert.equal(state.title, '');
+  assert.equal(state.params.url, 'https://from-cfg', 'URL aus values uebernommen');
+  assert.equal(state.params.secret, 'tok', 'Secret aus values uebernommen');
+  assert.equal(state.params.endpoint_id, '', 'Nicht-URL/Secret startet leer');
+  assert.equal(state.params.triggers, '', 'Vorgabewert wird nicht still angewendet');
+  assert.deepEqual(state.functions, ['${cap}_abruf', '${cap}_ip'], 'alle Funktionen an');
+  assert.equal(state.rules.write, false);
+  assert.equal(state.rules.internet, true);
+  assert.deepEqual(state.rules.modes, ['deterministic']);
+  assert.deepEqual(state.allowPrivate, ['url'], 'LAN-Haken nur fuer URL-Felder erhalten');
+
+  const empty = emptyFormState({
+    params,
+    functions: EXAMPLE_FUNCTIONS,
+    templateRules: EXAMPLE_RULES,
+    values: { url: '', secret: '' },
+  });
+  assert.equal(empty.params.url, '');
+  assert.equal(empty.params.secret, '');
+  assert.deepEqual(empty.allowPrivate, []);
+});
+
+test('exampleFormState: URL/Secret/LAN erhalten, triggers aus Beispiel, Regeln clamp, keine Fallbacks', () => {
+  const params = [
+    ...EXAMPLE_PARAMS,
+    { key: 'triggers', label: 'Ausloeser', default: 'alt' },
+  ];
+  const templateRules = { ...EXAMPLE_RULES, modes: ['deterministic', 'hybrid'] as RuleMode[] };
   const example = {
     id: 'eigene-url',
     label: 'Eigene URL',
     title: 'Eigene URL',
-    params: { url: 'https://jsonplaceholder.typicode.com/todos/1' },
-    rules: { write: false, confirm: true, internet: true },
+    params: {
+      url: 'https://jsonplaceholder.typicode.com/todos/1',
+      triggers: 'eigene, url',
+      secret: 'nie-aus-beispiel',
+    },
+    rules: { write: false, confirm: true, internet: true, modes: ['hybrid'] },
     functions: ['${cap}_abruf'],
   };
+  const current = {
+    params: {
+      url: 'http://192.168.1.10/old',
+      ip_url: 'http://192.168.1.10/ip',
+      label: 'Eigener Wert',
+      secret: 'getipptes-secret',
+      triggers: 'alt',
+    },
+    allowPrivate: ['url', 'ip_url'],
+  };
   const applied = exampleFormState({
-    params: EXAMPLE_PARAMS,
+    params,
     functions: EXAMPLE_FUNCTIONS,
-    templateRules: EXAMPLE_RULES,
+    templateRules,
     example,
+    current,
   });
   assert.equal(applied.title, 'Eigene URL');
-  assert.equal(applied.params.url, 'https://jsonplaceholder.typicode.com/todos/1');
-  assert.equal(applied.params.ip_url, 'https://ifconfig.me/all.json', 'fehlende Beispielwerte nutzen den Vorgabewert');
-  assert.equal(applied.params.secret, '', 'Geheimnis wird nie aus dem Beispiel uebernommen');
+  assert.equal(applied.params.url, 'https://jsonplaceholder.typicode.com/todos/1', 'URL aus Beispiel');
+  assert.equal(applied.params.ip_url, 'http://192.168.1.10/ip', 'URL ohne Beispiel behaelt aktuellen Wert');
+  assert.equal(applied.params.label, 'IP', 'sonstiger Parameter ohne Beispiel nutzt Manifest-Default');
+  assert.equal(applied.params.triggers, 'eigene, url', 'triggers kommt aus ex.params');
+  assert.equal(applied.params.secret, 'getipptes-secret', 'Secret bleibt aktueller Feldwert, nie aus Beispiel');
+  assert.deepEqual(applied.allowPrivate, ['url', 'ip_url'], 'LAN-Haken bleiben erhalten');
+  assert.deepEqual(applied.functions, ['${cap}_abruf']);
   assert.equal(applied.rules.internet, true);
   assert.equal(applied.rules.write, false);
-  assert.deepEqual(applied.rules.modes, ['deterministic'], 'Beispiel ohne Modi startet deterministisch');
-  assert.deepEqual(applied.functions, ['${cap}_abruf']);
-  assert.deepEqual(applied.allowPrivate, [], 'Beispiele setzen nie die LAN-Freigabe');
+  assert.deepEqual(applied.rules.modes, ['deterministic', 'hybrid'], 'Beispiel-Regeln werden auf die Vorlage geklemmt');
 
-  const reset = exampleFormState({ params: EXAMPLE_PARAMS, functions: EXAMPLE_FUNCTIONS, templateRules: EXAMPLE_RULES, example: null });
-  assert.equal(reset.title, '');
-  assert.equal(reset.params.url, 'https://example.com');
-  assert.deepEqual(reset.functions, ['${cap}_abruf', '${cap}_ip'], 'Vorgabe alle Funktionen');
-  assert.equal(reset.rules.internet, true, 'Vorlagen-Regeln bleiben Ausgangszustand');
-  assert.deepEqual(reset.rules.modes, ['deterministic'], 'Reset startet deterministisch');
-  assert.deepEqual(reset.allowPrivate, []);
-
-  const withHybrid = exampleFormState({
-    params: EXAMPLE_PARAMS,
+  const withoutExample = exampleFormState({
+    params,
     functions: EXAMPLE_FUNCTIONS,
-    templateRules: EXAMPLE_RULES,
-    example: { ...example, rules: { ...example.rules, modes: ['hybrid'] } },
+    templateRules,
+    example: null,
+    current: { params: { url: 'http://keep', secret: 's', ip_url: 'http://ip' }, allowPrivate: ['url'] },
   });
-  assert.deepEqual(withHybrid.rules.modes, ['deterministic', 'hybrid'], 'Beispiel mit Hybrid ergaenzt Deterministisch');
-});
+  assert.equal(withoutExample.title, '');
+  assert.equal(withoutExample.params.url, 'http://keep', 'ohne Beispiel bleibt aktueller URL-Wert');
+  assert.equal(withoutExample.params.ip_url, 'http://ip');
+  assert.equal(withoutExample.params.secret, 's');
+  assert.equal(withoutExample.params.label, 'IP');
+  assert.equal(withoutExample.params.triggers, 'alt');
+  assert.deepEqual(withoutExample.allowPrivate, ['url']);
+  assert.deepEqual(withoutExample.functions, ['${cap}_abruf', '${cap}_ip'], 'ohne Beispiel alle Funktionen');
 
-test('visibleParamKeys: nur Parameter angewaehlter Funktionen, ungenutzte bleiben sichtbar', () => {
-  const params = [...EXAMPLE_PARAMS, { key: 'extra', label: 'Extra' }];
-  const all = visibleParamKeys(params, EXAMPLE_FUNCTIONS, ['${cap}_abruf', '${cap}_ip']);
-  assert.deepEqual(all, ['url', 'ip_url', 'label', 'secret', 'extra']);
-  const subset = visibleParamKeys(params, EXAMPLE_FUNCTIONS, ['${cap}_abruf']);
-  assert.deepEqual(subset, ['url', 'secret', 'extra'], 'ip_url und label sind ausgeblendet');
-  assert.deepEqual(visibleParamKeys(params, [], []), ['url', 'ip_url', 'label', 'secret', 'extra']);
+  const unknownFunctions = exampleFormState({
+    params,
+    functions: EXAMPLE_FUNCTIONS,
+    templateRules,
+    example: { ...example, functions: ['gibt_es_nicht'] },
+    current: { params: {}, allowPrivate: [] },
+  });
+  assert.deepEqual(unknownFunctions.functions, ['${cap}_abruf', '${cap}_ip'], 'unbekannte Funktionen werden ignoriert');
 });
 
 test('paramForm: url-Parameter mit type=url und LAN-Checkbox, Vorgabe aus allowPrivate', () => {
@@ -1699,8 +1760,10 @@ test('Faehigkeiten-UI: Beispiel-Dropdown, Funktionen, LAN-Feld, PATCH-urlChanges
   assert.match(src, /data-example-select/);
   assert.match(src, /capabilities\.example\.note/);
   assert.match(src, /exampleFormState\(/);
+  assert.match(src, /emptyFormState\(/);
+  assert.match(src, /hasLosableValues\(/);
   assert.match(src, /data-fn-check/);
-  assert.match(src, /visibleParamKeys\(/);
+  assert.equal(src.includes('visibleParamKeys'), false, 'keine Funktions-Sichtbarkeitsfilterung mehr');
   assert.match(src, /data-lan-param/);
   assert.match(src, /allowPrivate: collectAllowPrivate\(body\)/);
   assert.match(src, /urlChanges: serverUrlChanges/);
@@ -1889,10 +1952,12 @@ test('connectionTestSectionHtml: nur bei ok+testableFunctions, Select/Button/Hin
   });
   assert.match(html, /<h4>Verbindung testen<\/h4>/);
   assert.match(html, /Führt eine reine Lese-Anfrage \(GET\) mit den aktuellen Formularwerten aus, ohne etwas zu speichern\./);
-  assert.match(html, /<label for="cap-connection-test-function">Funktion<\/label>/);
+  assert.match(html, /<label for="cap-connection-test-function">Testziel \(Funktion\)<\/label>/);
+  assert.match(html, /Testet die aktuell eingetragenen Formularwerte mit der gewählten Funktion \(nur lesend\/GET\)\./);
   assert.match(html, /<select id="cap-connection-test-function"[^>]*>/);
-  assert.match(html, /<option value="portainer_status" selected>Container &lt;Status&gt;<\/option>/);
+  assert.match(html, /<option value="portainer_status" selected>portainer_status<\/option>/);
   assert.match(html, /<option value="portainer_health">portainer_health<\/option>/);
+  assert.equal(html.includes('Container &lt;Status&gt;'), false, 'kurzer Funktionsname statt Titel');
   assert.match(html, /<button id="cap-connection-test-go"[^>]*>Verbindung testen<\/button>/);
   assert.match(html, /id="cap-connection-test-result"/);
   assert.equal(html.includes('<Status>'), false, 'Titel escaped');
@@ -1992,10 +2057,12 @@ test('assistSectionHtml: nur bei unterstuetzter Vorlage, Hinweise und Sperre', (
   assert.match(hidden, /id="cap-assist"[^>]* data-fill-panel="assist" hidden>/);
 });
 
-test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', () => {
+const EMPTY_ASSIST_CONTEXT = { params: {}, functions: [], allowPrivate: [], dangerousAck: false };
+
+test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt, context immer dabei', () => {
   assert.deepEqual(
     buildAssistRequest({ templateId: 'shell-command', wish: '  Speicherplatz  ' }),
-    { templateId: 'shell-command', wish: 'Speicherplatz' },
+    { templateId: 'shell-command', wish: 'Speicherplatz', context: EMPTY_ASSIST_CONTEXT },
   );
   assert.deepEqual(
     buildAssistRequest({
@@ -2007,24 +2074,85 @@ test('buildAssistRequest: current nur mit gefuellten Feldern, Wunsch getrimmt', 
       templateId: 'shell-command',
       wish: 'kuerzer',
       current: { title: 'Alt', command: 'df -h /' },
+      context: EMPTY_ASSIST_CONTEXT,
     },
   );
   assert.deepEqual(
     buildAssistRequest({
       templateId: 'shell-command',
       wish: 'kuerzer',
-      current: { triggers: 'speicherplatz, festplatte' },
+      current: { title: 'Triggers', triggers: 'speicherplatz, festplatte' },
     }),
     {
       templateId: 'shell-command',
       wish: 'kuerzer',
-      current: { triggers: 'speicherplatz, festplatte' },
+      current: { title: 'Triggers', triggers: 'speicherplatz, festplatte' },
+      context: EMPTY_ASSIST_CONTEXT,
     },
   );
   assert.deepEqual(
     buildAssistRequest({ templateId: 'shell-command', wish: 'x', current: { title: '', description: ' ' } }),
-    { templateId: 'shell-command', wish: 'x' },
+    { templateId: 'shell-command', wish: 'x', context: EMPTY_ASSIST_CONTEXT },
   );
+});
+
+test('buildAssistRequest: context trennt Spec-Felder, enthaelt Secrets nur fuer den Server, functions/dangerousAck', () => {
+  const fields = [
+    { key: 'title', label: 'Titel' },
+    { key: 'triggers', label: 'Auslöser' },
+  ];
+  const manifestParams = [
+    { key: 'base_url', type: 'url' },
+    { key: 'api_key', type: 'password', secret: true },
+    { key: 'endpoint_id', type: 'text' },
+    { key: 'triggers', type: 'text' },
+    { key: 'title', type: 'text' },
+  ];
+  const body = buildAssistRequest({
+    templateId: 'portainer',
+    wish: '  Status  ',
+    fields,
+    params: manifestParams,
+    current: {
+      title: 'Alt',
+      triggers: 'a, b',
+      base_url: 'http://192.168.1.10:9000',
+      api_key: 'secret-token',
+      endpoint_id: '3',
+      fremd: 'weg',
+    },
+    functions: ['portainer_system', 'portainer_containers'],
+    context: {
+      params: {
+        title: 'Alt',
+        triggers: 'a, b',
+        base_url: 'http://192.168.1.10:9000',
+        api_key: 'secret-token',
+        endpoint_id: '3',
+        fremd: 'weg',
+      },
+      functions: ['portainer_system', 'portainer_containers'],
+      allowPrivate: ['base_url'],
+      dangerousAck: true,
+    },
+  });
+  assert.deepEqual(body.current, {
+    title: 'Alt',
+    triggers: 'a, b',
+    functions: ['portainer_system', 'portainer_containers'],
+  }, 'current nur Spec-Felder und functions, keine Secrets');
+  assert.deepEqual(body.context, {
+    params: {
+      base_url: 'http://192.168.1.10:9000',
+      api_key: 'secret-token',
+      endpoint_id: '3',
+    },
+    functions: ['portainer_system', 'portainer_containers'],
+    allowPrivate: ['base_url'],
+    dangerousAck: true,
+  }, 'context.params enthaelt nur Nicht-Spec-Manifest-Params, inkl. Secrets fuer den eigenen Server');
+  assert.equal(Object.hasOwn(body.context.params, 'triggers'), false, 'Spec-Felder nicht in context.params');
+  assert.equal(Object.hasOwn(body.context.params, 'fremd'), false, 'fremde Keys nicht in context.params');
 });
 
 test('Portainer: Assist-Fallback nur title und triggers, Platzhalter, Uebernehmen ohne Verbindungsdaten', () => {
@@ -2074,7 +2202,12 @@ test('Portainer: Assist-Fallback nur title und triggers, Platzhalter, Uebernehme
       wish: '  Container-Status  ',
       current: { title: 'T', triggers: 'a, b', base_url: 'http://x', api_key: 'k', endpoint_id: '1' },
     }),
-    { templateId: 'portainer', wish: 'Container-Status', current: { title: 'T', triggers: 'a, b' } },
+    {
+      templateId: 'portainer',
+      wish: 'Container-Status',
+      current: { title: 'T', triggers: 'a, b' },
+      context: EMPTY_ASSIST_CONTEXT,
+    },
   );
   const html = paramForm(
     {
@@ -2266,6 +2399,11 @@ test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
     command: 'C',
     triggers: '',
   });
+  assert.deepEqual(
+    assistApplyValues({ title: 'T', functions: ['f1'] }, { fields: shellFields }),
+    { title: 'T', description: '', command: '', triggers: '' },
+    'functions ist kein String-Spec-Feld',
+  );
   assert.deepEqual(assistApplyValues({ title: 'T', description: 'D', command: 'C', triggers: 'a, b' }, { fields: shellFields }), {
     title: 'T',
     description: 'D',
@@ -2291,13 +2429,45 @@ test('assistApplyValues/assistOverwrittenFields/assistCardNotesHtml', () => {
     ['title'],
     'ohne Vorlage gilt der neutrale Fallback ohne command',
   );
-  assert.equal(assistCardNotesHtml({ overwritten: [], resetExample: false }), '');
-  const notes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: true, fields: shellFields });
+  assert.equal(assistCardNotesHtml({ overwritten: [], overwrittenFunctions: [] }), '');
+  const notes = assistCardNotesHtml({
+    overwritten: ['title', 'command'],
+    overwrittenFunctions: ['portainer_system'],
+    fields: shellFields,
+  });
   assert.match(notes, /Beim Übernehmen werden ersetzt: Titel, Befehl\./);
-  assert.match(notes, /Beispiel auf „leer“ gesetzt/);
-  assert.match(notes, /Vorlagen-Standard/);
-  const neutralNotes = assistCardNotesHtml({ overwritten: ['title', 'command'], resetExample: false });
+  assert.match(notes, /Funktionsauswahl gesetzt: portainer_system\./);
+  const neutralNotes = assistCardNotesHtml({ overwritten: ['title', 'command'], overwrittenFunctions: [] });
   assert.match(neutralNotes, /Beim Übernehmen werden ersetzt: Titel\./);
+});
+
+test('assistSuggestFunctions/assistSuggestedFunctions/assistOverwrittenFunctions: nur Portainer oder opt-in', () => {
+  const fns = [
+    { name: 'portainer_system', description: 'Sys', params: [] },
+    { name: 'portainer_endpoints', description: 'Endp', params: [] },
+  ];
+  assert.equal(assistSuggestFunctions({ id: 'portainer' }), true);
+  assert.equal(assistSuggestFunctions({ id: 'portainer' }, 'portainer'), true);
+  assert.equal(assistSuggestFunctions({ id: 'shell-command' }), false);
+  assert.equal(assistSuggestFunctions({ assist: { suggestFunctions: true } }), true);
+  assert.deepEqual(
+    assistSuggestedFunctions({ functions: ['portainer_system', 'unbekannt'] }, { templateId: 'portainer', functions: fns }),
+    ['portainer_system'],
+  );
+  assert.deepEqual(
+    assistSuggestedFunctions({ functions: ['portainer_system'] }, { templateId: 'shell-command', functions: fns }),
+    [],
+    'ohne Portainer/opt-in wird functions nicht uebernommen',
+  );
+  assert.deepEqual(
+    assistOverwrittenFunctions(['portainer_system', 'portainer_endpoints'], { functions: ['portainer_system'] }, { templateId: 'portainer', functions: fns }),
+    ['portainer_system'],
+  );
+  assert.deepEqual(
+    assistOverwrittenFunctions(['portainer_system'], { functions: ['portainer_system'] }, { templateId: 'portainer', functions: fns }),
+    [],
+    'gleiche Auswahl meldet keine Aenderung',
+  );
 });
 
 test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
@@ -2320,11 +2490,22 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
         description: 'Beschreibung <b>fett</b>',
         command: "echo '<img src=x>' && df -h /",
         triggers: 'speicherplatz, <b>festplatte</b>',
+        functions: ['portainer_system'],
       },
       explanation: 'Erklaerung <i>kursiv</i>',
       warnings: ['Aendert <u>Dateien</u>', 'Zweite Warnung'],
+      testRuns: [
+        { functionName: 'portainer_system', ok: true },
+        { functionName: 'portainer_health', ok: false, code: 'timeout' },
+      ],
     },
-    { overwritten: ['title'], exampleSelected: true, fields: shellFields },
+    {
+      overwritten: ['title'],
+      overwrittenFunctions: ['portainer_system'],
+      templateId: 'portainer',
+      functions: [{ name: 'portainer_system' }, { name: 'portainer_health' }],
+      fields: shellFields,
+    },
   );
   assert.match(card, /KI-Vorschlag/);
   assert.match(card, /id="cap-assist-pending">Noch nicht übernommen – mit „In Felder übernehmen“ in das Formular schreiben\.<\/p>/);
@@ -2338,10 +2519,24 @@ test('assistSuggestionHtml: Karte, Meldung, Escaping aller LLM-Felder', () => {
   assert.equal(card.includes('<img src=x>'), false);
   assert.equal(card.includes('<u>Dateien</u>'), false);
   assert.match(card, /Aendert &lt;u&gt;Dateien&lt;\/u&gt;/);
+  assert.match(card, /<strong>Funktionen:<\/strong> <span id="cap-assist-functions">portainer_system<\/span>/);
+  assert.match(card, /id="cap-assist-testruns"[^>]*>.*Testabfragen.*1 Testabfragen ausgeführt, 1 fehlgeschlagen\./);
+  assert.match(card, /portainer_health: timeout/);
   assert.match(card, /Beim Übernehmen werden ersetzt: Titel\./);
-  assert.match(card, /Vorlagen-Standard/);
+  assert.match(card, /Funktionsauswahl gesetzt: portainer_system\./);
   assert.match(card, /id="cap-assist-apply"[^>]*>In Felder übernehmen<\/button>/);
   assert.match(card, /id="cap-assist-discard"[^>]*>Verwerfen<\/button>/);
+
+  const allOk = assistSuggestionHtml({
+    suggestion: { title: 'T' },
+    explanation: 'E',
+    warnings: [],
+    testRuns: [
+      { functionName: 'a', ok: true },
+      { functionName: 'b', ok: true },
+    ],
+  });
+  assert.match(allOk, /2 Testabfragen ausgeführt\./);
 
   const noTriggers = assistSuggestionHtml({
     suggestion: { title: 'T', description: 'D', command: 'C' },
@@ -2404,7 +2599,12 @@ test('assistFields: cfg.assist.fields generisch, Fallback je Vorlage ohne Shell-
       wish: 'Wetter Berlin',
       current: { title: 'Wetter', command: 'df -h /', latitude: '52.52' },
     }),
-    { templateId: 'open-meteo-wetter', wish: 'Wetter Berlin', current: { title: 'Wetter', latitude: '52.52' } },
+    {
+      templateId: 'open-meteo-wetter',
+      wish: 'Wetter Berlin',
+      current: { title: 'Wetter', latitude: '52.52' },
+      context: EMPTY_ASSIST_CONTEXT,
+    },
     'Wetter ohne fields sendet kein command',
   );
   assert.deepEqual(
@@ -2413,7 +2613,12 @@ test('assistFields: cfg.assist.fields generisch, Fallback je Vorlage ohne Shell-
       wish: 'Speicherplatz',
       current: { title: 'Speicher', command: 'df -h /' },
     }),
-    { templateId: 'shell-command', wish: 'Speicherplatz', current: { title: 'Speicher', command: 'df -h /' } },
+    {
+      templateId: 'shell-command',
+      wish: 'Speicherplatz',
+      current: { title: 'Speicher', command: 'df -h /' },
+      context: EMPTY_ASSIST_CONTEXT,
+    },
     'Shell ohne fields unveraendert',
   );
 
@@ -2561,6 +2766,7 @@ test('Assist-Helfer generisch ueber Wetter-Felder: unbekannte Keys weg, leere St
       templateId: 'open-meteo-wetter',
       wish: 'Wetter München',
       current: { title: 'Wetter', latitude: '48.137' },
+      context: EMPTY_ASSIST_CONTEXT,
     },
   );
   assert.deepEqual(
@@ -2597,7 +2803,7 @@ test('Assist-Helfer generisch ueber Wetter-Felder: unbekannte Keys weg, leere St
     ['title', 'latitude'],
     'nur gefuellte Spec-Felder gelten als ersetzt',
   );
-  assert.equal(assistCardNotesHtml({ overwritten: [], resetExample: false, fields }), '');
+  assert.equal(assistCardNotesHtml({ overwritten: [], overwrittenFunctions: [], fields }), '');
   const notes = assistCardNotesHtml({ overwritten: ['latitude', 'longitude'], fields });
   assert.match(notes, /Beim Übernehmen werden ersetzt: Breitengrad \(Standort\), Längengrad \(Standort\)\./);
   assert.match(assistSuggestionHtml({ suggestion: { title: 'T', latitude: '48.137' }, explanation: 'E', warnings: [] }, { fields }), /Breitengrad \(Standort\)/);
@@ -2655,62 +2861,52 @@ test('assistSuggestionHtml: Wetter-Spec ohne Befehl, leere Quellenangabe, Warnun
   assert.equal(partial.includes('undefined'), false);
 });
 
-test('exampleFormState: fallbackValues (Paketwerte) vor Manifest-Default, Secrets nie per Fallback', () => {
+test('exampleFormState: Nicht-URL/Secret nutzt Beispiel oder Manifest-Default, nie cfg.values; Secret/URL/LAN bleiben', () => {
   const params = [
     { key: 'latitude', label: 'Breitengrad', default: '53.6653' },
     { key: 'longitude', label: 'Längengrad', default: '10.2826' },
     { key: 'timezone', label: 'Zeitzone', default: 'Europe%2FBerlin' },
     { key: 'secret', label: 'Token', type: 'password', secret: true, default: 'manifest-secret' },
+    { key: 'base_url', label: 'URL', type: 'url' },
   ];
-  const fallbackValues = {
-    latitude: '48.137',
-    longitude: '11.575',
-    timezone: 'Europe/Berlin',
-    secret: 'paket-secret',
+  const current = {
+    params: {
+      latitude: '48.137',
+      longitude: '11.575',
+      timezone: 'Europe/Berlin',
+      secret: 'paket-secret',
+      base_url: 'http://192.168.1.10:9000',
+    },
+    allowPrivate: ['base_url'],
   };
-  const applied = exampleFormState({
+  const withDefaults = exampleFormState({
     params,
-    fallbackValues,
+    current,
     example: { id: 'muc', label: 'München', title: 'Wetter München', params: {}, functions: [] },
   });
-  assert.equal(applied.params.latitude, '48.137', 'fehlende Beispielwerte nutzen Paketwert');
-  assert.equal(applied.params.longitude, '11.575');
-  assert.equal(applied.params.timezone, 'Europe/Berlin');
-  assert.equal(applied.params.secret, '', 'Geheimnis nie aus fallbackValues');
+  assert.equal(withDefaults.params.latitude, '53.6653', 'fehlendes Beispiel nutzt Manifest-Default');
+  assert.equal(withDefaults.params.longitude, '10.2826');
+  assert.equal(withDefaults.params.timezone, 'Europe%2FBerlin');
+  assert.equal(withDefaults.params.secret, 'paket-secret', 'Secret bleibt aktueller Feldwert');
+  assert.equal(withDefaults.params.base_url, 'http://192.168.1.10:9000', 'URL ohne Beispiel bleibt aktueller Wert');
+  assert.deepEqual(withDefaults.allowPrivate, ['base_url'], 'LAN-Haken bleibt erhalten');
 
   const withExample = exampleFormState({
     params,
-    fallbackValues,
+    current,
     example: {
       id: 'berlin',
       label: 'Berlin',
       title: 'Wetter Berlin',
-      params: { latitude: '52.52' },
+      params: { latitude: '52.52', base_url: 'https://example.org' },
       functions: [],
     },
   });
-  assert.equal(withExample.params.latitude, '52.52', 'Beispielwert schlaegt Paketwert');
-  assert.equal(withExample.params.longitude, '11.575', 'fehlender Beispielwert nutzt Paketwert');
-
-  const reset = exampleFormState({ params, fallbackValues, example: null });
-  assert.equal(reset.title, '');
-  assert.equal(reset.params.latitude, '48.137', 'Reset erbt Paketwert');
-  assert.equal(reset.params.longitude, '11.575');
-  assert.equal(reset.params.secret, '');
-
-  const withoutFallback = exampleFormState({ params, example: null });
-  assert.equal(withoutFallback.params.latitude, '53.6653', 'ohne Paketwert gilt Manifest-Default');
-  assert.equal(withoutFallback.params.longitude, '10.2826');
-  const emptyFallback = exampleFormState({ params, fallbackValues: { latitude: '' }, example: null });
-  assert.equal(emptyFallback.params.latitude, '53.6653', 'leerer Paketwert gilt als nicht gesetzt');
-  const preservedEmpty = exampleFormState({
-    params,
-    fallbackValues: { latitude: '' },
-    example: { id: 'x', label: 'X', title: 'X', params: {}, functions: [] },
-    preserveEmptyFallback: true,
-  });
-  assert.equal(preservedEmpty.params.latitude, '', 'explizit leerer Formularwert bleibt beim Beispiel erhalten');
-  assert.equal(preservedEmpty.params.secret, '', 'Geheimnis bleibt leer');
+  assert.equal(withExample.params.latitude, '52.52', 'Beispielwert schlaegt Manifest-Default');
+  assert.equal(withExample.params.longitude, '10.2826', 'fehlender Beispielwert nutzt Manifest-Default');
+  assert.equal(withExample.params.base_url, 'https://example.org', 'Beispiel-URL ersetzt aktuellen Wert');
+  assert.deepEqual(withExample.allowPrivate, ['base_url'], 'LAN-Haken bleibt trotz Beispiel-URL erhalten');
+  assert.equal(withExample.params.secret, 'paket-secret', 'Secret nie aus Beispiel');
 });
 
 test('Regel-Marker: mode_from_rules wird erkannt, fixed-Hinweis ist Text', () => {
