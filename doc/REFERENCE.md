@@ -331,7 +331,10 @@ Der Host ist durch die Base-URL fixiert; Pfade können ihn nicht verlassen.
 Header gehen nur an diese Origin, Redirects werden pro Etappe geprüft.
 `allow_private` gilt pro Verbindung. Verbindungen kommen aus der Admin-API
 `/admin/api/http-connections` oder aus einem Paket-Manifest
-(`httpConnections`). `http.request(name, '')` (leerer Pfad) ruft exakt die
+(`httpConnections`). In der Experten-Sicht lassen sich die live gefundenen
+Verbindungen inline über `PUT /admin/api/http-connections/:id` bearbeiten
+(`base_url`, `allow_private`, `timeout_ms`, `description`, `headers`;
+unveränderte maskierte Header bleiben erhalten, `{}` leert sie). `http.request(name, '')` (leerer Pfad) ruft exakt die
 Base-URL als vollen Endpunkt ab. Verbindungen eines `url`-Parameters dürfen
 im Manifest kein `allowPrivate` setzen; die LAN-Freigabe kommt aus dem
 Fähigkeits-Formular (`allowPrivate`) und wird im Snapshot an der Verbindung
@@ -521,7 +524,9 @@ keine Endpoint-URL im Klartext.
 - `GET /admin/api/packages/:id/config` — Parameter eines installierten Pakets
   (`values` mit maskierten Secrets, `params` aus dem Manifest,
   `ruleDefaults` für neue Fähigkeiten, `manifestSource`: `stored`, `registry`
-  oder bei Fähigkeiten ohne lesbares Manifest `none`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
+  oder bei Fähigkeiten ohne lesbares Manifest `none`, additiv `manifestHash`:
+  Hash des gespeicherten Manifests bzw. `null`, passend zu
+  `expectedManifestHash` in `PATCH /admin/api/capabilities/:id`). Bei solchen Alt-Fähigkeiten antwortet die Route mit 200
   und `legacy: true`, `params: []`, `values: {}`, `examples: []`,
   `allowPrivate: []`, ohne `guide`/`dangerous`/`dangerousItems`,
   `functions` aus den Items (`{ name, description: '', params: [] }`),
@@ -835,10 +840,18 @@ keine Endpoint-URL im Klartext.
   an, dass ein Treiber-Update oder Deaktivieren die Fähigkeit betroffen hat;
   `GET /admin/api/packages?kind=capability` liefert es ebenfalls.
 - `PATCH /admin/api/capabilities/:id` — Body `{ title?, params?, rules?,
-  confirmSimilar?, decisions?, dangerousAck?, expectedManifestHash? }`. Ändert
+  functions?, confirmSimilar?, decisions?, dangerousAck?, expectedManifestHash? }`.
+  Ändert
   Parameter (configOnly-Manifest-Hash-Mechanik, optional optimistic per
   `expectedManifestHash` → 409), Titel (Slug/ID/technische Namen bleiben) und
-  Regeln. Verwendet immer den gespeicherten Snapshot, nie die aktuelle
+  Regeln. `functions` ist optional eine nicht-leere Teilmenge der Funktionen
+  des gespeicherten Snapshots (Namen roh mit `${cap}` oder aufgelöst; roh und
+  aufgelöst für dieselbe Funktion gelten als Duplikat). Leere Liste,
+  Nicht-Strings, Doppelte oder nicht im Snapshot vorhandene Namen (auch
+  Funktionen nur der aktuellen Vorlage) → HTTP 400 mit `errors`, ohne
+  Änderung. Abgewählte Funktionen werden samt nicht mehr referenzierter
+  Live-Artefakte (Funktion, Allowlist, Aktion, Index) in derselben Transaktion
+  entfernt und im `report` (`removed`) geführt; geteilte Funktionen bleiben. Verwendet immer den gespeicherten Snapshot, nie die aktuelle
   Vorlage; Antwort enthält `report` (`kept`/`updated`/…), `manifestHash`,
   `restartRequired`/`restartHint`, `attention: 0`. Neue Zahlen-/
   Bereichs-Constraints prüft `paramValues` nur für fehlende oder geänderte
@@ -859,7 +872,7 @@ keine Endpoint-URL im Klartext.
   Alt-Fähigkeiten ohne lesbares Manifest ändert `PATCH` nur `title` und
   `rules` (Regeln fail-closed auf die Standardvorgaben: `write`, `shell` und
   `internet` nicht aktivierbar; `confirm`, `followUp` und Weiter-Wörter frei);
-  nichtleere `params`, `allowPrivate` oder `decisions`
+  nichtleere `params`, `allowPrivate`, `decisions` oder `functions`
   antworten mit 400, ohne etwas zu schreiben; `manifest`, Hash, `params` und
   Items bleiben unberührt (`report` leer, `restartRequired: false`).
 - `POST /admin/api/capabilities/:id/ack` — „erledigt": setzt `attention = 0`

@@ -14,6 +14,27 @@ Beitrag mit nennenswerter Änderung? Bitte unter `[Unreleased]` eintragen
 
 ### Hinzugefügt
 
+- **Expertenmenü: HTTP-Verbindungen und Funktionsauswahl bearbeiten:** In der
+  Experten-Sicht lassen sich die live gefundenen HTTP-Verbindungen inline
+  bearbeiten (Basis-URL, LAN-Freigabe, Timeout, Beschreibung, Header über
+  `PUT /admin/api/http-connections/:id`; unveränderte maskierte Header bleiben
+  erhalten, `{}` leert sie). Bei Fähigkeiten erscheint zusätzlich die
+  Funktionsauswahl des gespeicherten Snapshots als Checkboxen (mindestens eine
+  Funktion bleibt; Abwählen entfernt die Funktion samt nicht mehr referenzierter
+  Artefakte in derselben Transaktion, Gefahrenhinweis mit Bestätigung wie im
+  Dialog). Nach erfolgreichem Anlegen öffnet die UI direkt den
+  Bearbeiten-Dialog der neuen Fähigkeit.
+
+- **Funktions-Teilmenge per `PATCH /admin/api/capabilities/:id`:** Der Body
+  akzeptiert optional `functions` als nicht-leere Teilmenge der
+  Snapshot-Funktionen (rohe `${cap}`-Namen oder aufgelöste Namen; roh und
+  aufgelöst für dieselbe Funktion gelten als Duplikat). Leere, doppelte oder
+  nicht im Snapshot vorhandene Namen (auch Funktionen der aktuellen Vorlage) →
+  HTTP 400 ohne Änderung; Alt-Fähigkeiten ohne Manifest lehnen `functions` mit
+  400 ab. `GET /admin/api/packages/:id/config` liefert additiv `manifestHash`
+  (Hash des gespeicherten Manifests bzw. `null`), der als
+  `expectedManifestHash` mitgeschickt werden kann; ein veralteter Hash → 409.
+
 - **KI-Testwerkzeug in der KI-Ausfüllhilfe (begrenzt, nur lesend):** Die
   KI-Ausfüllhilfe für `open-meteo-wetter` und `portainer` darf über das
   optionale Werkzeug `test_capability_function` höchstens vier lesende

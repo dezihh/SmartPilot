@@ -225,7 +225,15 @@ das Manifest-JSON pretty-printed und **read-only** (Secrets maskiert)
 sowie die enthaltenen Bausteine als Monospace-Text: Funktionen mit
 Nunjucks-Template, Vorgänge mit Trigger-Phrasen, Modus, `function_ref`,
 System-Prompt und Tools, HTTP-Verbindungen mit Name/URL, Index-Quellen,
-MCP-Server und Tool-Allowlist. „Im Expertenmenü bearbeiten“ springt in den
+MCP-Server und Tool-Allowlist. Zusätzlich bearbeitet die Experten-Sicht die
+live gefundenen HTTP-Verbindungen inline (Basis-URL, LAN-Freigabe, Timeout,
+Beschreibung, Header über `PUT /admin/api/http-connections/:id`; unveränderte
+maskierte Header bleiben erhalten, `{}` leert sie) und bietet bei Fähigkeiten
+die Funktionsauswahl des gespeicherten Snapshots als Checkboxen (mindestens
+eine Funktion bleibt; Abwählen entfernt die Funktion samt nicht mehr
+referenzierter Artefakte über `PATCH /admin/api/capabilities/:id` mit
+`functions` und `expectedManifestHash`; Gefahrenhinweis mit Bestätigung wie
+im Dialog). „Im Expertenmenü bearbeiten“ springt in den
 passenden Tab, öffnet den vorhandenen Editor (Funktion, Vorgang,
 Index-Quelle, MCP-Server), scrollt ihn in den Blick, fokussiert das erste
 Feld und hebt ihn kurz hervor; einen eigenen Schreibweg an der Validierung
@@ -233,7 +241,9 @@ vorbei gibt es nicht. Der Sprung ist als Deep-Link teilbar
 (`#tab=functions&ref=7`; Index-Quelle `ref=<key>`, leer = Standard). Fehlt
 der Eintrag (z. B. gelöscht), bleibt die Übersicht stehen, ein Hinweis
 erscheint und die Ref wird aus der URL entfernt. Manifest-Änderungen laufen
-weiter über Vorlagen-Update/Import bzw. das Fähigkeiten-Formular.
+weiter über Vorlagen-Update/Import bzw. das Fähigkeiten-Formular; nach
+erfolgreichem Anlegen öffnet die UI direkt den Bearbeiten-Dialog der neuen
+Fähigkeit.
 
 ## Werkzeug
 

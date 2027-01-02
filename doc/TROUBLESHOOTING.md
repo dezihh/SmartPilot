@@ -340,8 +340,10 @@ nötig.
   (einzeilig, kommagetrennt, Standard = bisherige feste Auslöser). Eine zweite
   Portainer-Instanz braucht eigene, disjunkte Auslöser; exakt gleiche Auslöser
   einer anderen Fähigkeit verhindern das Anlegen (409). Die KI-Ausfüllhilfe
-  unterstützt Portainer, schlägt aber nur Titel und Auslöser vor
-  (ungeprüft); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben unter
+  unterstützt Portainer und schlägt Titel, Auslöser und optional eine
+  Funktionsauswahl aus der Vorlage vor (ungeprüft; optional begrenzte
+  lesende GET-Tests über das KI-Testwerkzeug, Verbindungsdaten bleiben
+  serverseitig); URL, API-Key und Endpoint-ID bleiben manuelle Eingaben unter
   „Fragen der Vorlage“ — Hinweis und Knopf „Zu den manuellen Feldern“ im
   Assist-Flow führen dorthin (auch nach der Übernahme); keine Secrets an die
   KI.

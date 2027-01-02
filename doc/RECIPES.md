@@ -80,7 +80,10 @@ Formularwerten (kein Speichern, kein Cache, LAN-Haken/Ack nötig); die reinen
 Lese-Funktionen werden dafür in der Vorschau als `testableFunctions`
 angeboten. Bestehende Fähigkeiten und Snapshots bleiben unverändert; für die
 konfigurierbaren Auslöser die Vorlage aktualisieren und eine neue Fähigkeit
-anlegen.
+anlegen. Nach dem Anlegen lassen sich Funktionen der Fähigkeit in der
+Experten-Sicht abwählen (mindestens eine bleibt; nicht geteilte abgewählte
+Funktionen werden aus der Fähigkeit entfernt) und die HTTP-Verbindung inline
+bearbeiten.
 
 **Hinweis zu `web_url_read`:** Das Lesen konkreter Seiten/Feeds läuft über das
 MCP-Werkzeug `web_url_read`. Es gehört zur `searxng`-Brücke (`mcp-searxng`) und

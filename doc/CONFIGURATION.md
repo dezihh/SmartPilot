@@ -648,9 +648,13 @@ reserviert. Der Wert ist ein Header, kein Token in der URL.
 Benannte Verbindungen kombinieren Base-URL, Header und eine explizite
 LAN-Freigabe; sie sind der empfohlene Weg für feste Systeme und ergänzen
 `http_headers` nur für rohe oder dynamische URLs. Pflege über die Admin-API
-`/admin/api/http-connections` oder das Paket-Manifest `httpConnections`; eine
-Liste in der Admin-UI fehlt noch (Issue #36). Header sind in Admin-Antworten
-maskiert; `{}` löscht sie. Nach einer Schlüsselrotation den Eintrag ersetzen.
+`/admin/api/http-connections` oder das Paket-Manifest `httpConnections`; in der
+Experten-Sicht einer Fähigkeit oder Vorlage lassen sich die live gefundenen
+Verbindungen inline bearbeiten (Basis-URL, LAN-Freigabe, Timeout, Beschreibung,
+Header). Eine eigenständige Verbindungsliste in der Admin-UI fehlt weiterhin
+(Issue #36). Header sind in Admin-Antworten maskiert; `{}` löscht sie;
+unveränderte maskierte Werte bleiben beim Speichern erhalten. Nach einer
+Schlüsselrotation den Eintrag ersetzen.
 
 ## Abnahme
 
